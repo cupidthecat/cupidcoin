@@ -2,7 +2,7 @@
 
 CupidCoin is an experimental C++20 cryptocurrency core with ML-DSA-65 transaction signatures and SHA3-384 commitments. It uses a UTXO ledger, proof of work and cumulative-work chain selection, drawing on Bitcoin's whitepaper, the original v0.1 source and modern Bitcoin Core validation rules.
 
-The executable implements regtest with manually configured IPv4 and IPv6 peers. It can create and recover an encrypted single-key wallet, mine rewards, sign payments, validate competing branches, persist indexed chainstate, and synchronize through bounded header and block pages over TCP. Public peer discovery, automatic propagation and a production wallet remain unfinished. Regtest coins are test data.
+The executable implements regtest with manually configured IPv4 and IPv6 peers. It can create and recover an encrypted single-key wallet, mine rewards, sign payments, validate competing branches, persist indexed chainstate, and coordinate listeners with bounded outbound synchronization over TCP. Public peer discovery, automatic propagation and a production wallet remain unfinished. Regtest coins are test data.
 
 The whitepaper is available as [PDF](docs/whitepaper.pdf) and [LaTeX source](docs/whitepaper.tex). It specifies the protocol and its assumptions. The [research notes](docs/research.md) record sources and decisions; the [threat model](docs/threat-model.md) identifies trust boundaries and remaining risks. [Development work](docs/roadmap.md) lists the remaining work for a public launch, and the [protocol change process](docs/protocol-changes.md) defines how proposals are reviewed.
 
@@ -60,6 +60,8 @@ Create a separate encrypted backup with `wallet-backup FILE` and test it with `w
 
 Every encrypted save reopens the published file and verifies its public key before reporting success. If publication succeeded but directory synchronization or readback failed, the command reports that uncertainty and preserves the file. Keep it and the source backup for inspection; an occupied destination is never replaced automatically. The [wallet recovery record](docs/research/wallet-recovery-2026-12-02.md) describes the tested Linux failure boundaries and remaining portability work.
 
+The C++ key API can restore an ML-DSA-65 key from its original 32-byte seed and a trusted expected owner. It exports a retained seed only after reproducing the complete public key. Expanded-only keys still need their full encrypted backup. The CLI recovery workflow uses encrypted backups, and a wallet hierarchy and recovery phrase remain under design. [Seed recovery design and tests](docs/research/mldsa-seed-recovery-2026-12-02.md).
+
 `balance` reports confirmed funds and funds mature for the next block. The latter can include inputs already reserved by pending payments; coin selection excludes those reservations. Coinbase outputs mature after 100 blocks. Regtest halves its 50-coin initial subsidy every 150 heights, and uses an easy fixed target. These values support tests and do not define a public launch.
 
 ## Synchronize two local nodes
@@ -80,9 +82,9 @@ In another terminal:
 
 The bare port in this example binds and connects only to `127.0.0.1`. For IPv6 loopback, use `serve '[::1]:39444'` in the server terminal and `sync '[::1]:39444'` in the client terminal. `serve`, `sync` and `relay` also accept an explicit `IPv4:PORT` or `[IPv6]:PORT`; ports must be in 1..65535. A non-loopback bind is explicit and must name an address available to that host. Clients on other machines use the server's numeric address and port.
 
-Wildcard listeners `0.0.0.0:39444` and `[::]:39444` bind their named address family. IPv6 listeners explicitly accept IPv6 only; one invocation has one listener. Wildcards are rejected as destinations. Hostnames, IPv6 zones and link-local IPv6 addresses are unsupported. Mapped IPv4 literals normalize to IPv4. Endpoint and synchronization arguments are validated before Node opens or creates files, and relay validates its endpoint before opening the transaction file. The [endpoint decision](docs/research/numeric-endpoints-2026-12-02.md) records these rules and the tested scope.
+Wildcard listeners `0.0.0.0:39444` and `[::]:39444` bind their named address family. IPv6 listeners explicitly accept IPv6 only; `serve` has one listener, while `run` below can coordinate both families. Wildcards are rejected as destinations. Hostnames, IPv6 zones and link-local IPv6 addresses are unsupported. Mapped IPv4 literals normalize to IPv4. Endpoint and synchronization arguments are validated before Node opens or creates files, and relay validates its endpoint before opening the transaction file. The [endpoint decision](docs/research/numeric-endpoints-2026-12-02.md) records these rules and the tested scope.
 
-Wire version 2 exchanges a locator of at most 80 known hashes and pages of at most 16 active-chain headers. The client checks every header before requesting unknown block bodies, and every body passes independent consensus validation. Accepted side-branch progress survives disconnects and restarts, and known bodies are reused. An active-height index lets greetings, locators and page assembly avoid temporary copies of the full chain. Per-message bounds, checksums and socket deadlines limit individual exchanges. Downloads remain sequential; public peer discovery, gossip and encrypted transport are unfinished. Version 1 peers must upgrade to synchronize. Stop the server before another command opens the same directory's blockchain state; wallet-only commands use a separate lock.
+Wire version 2 exchanges a locator of at most 80 known hashes and pages of at most 16 active-chain headers. The client checks every header before requesting unknown block bodies, and every body passes independent consensus validation. Accepted side-branch progress survives disconnects and restarts, and known bodies are reused. An active-height index lets greetings, locators and page assembly avoid temporary copies of the full chain. Per-message bounds, checksums and socket deadlines limit individual exchanges. Downloads within a pass remain sequential; `run` can interleave several peers. Public peer discovery, gossip and encrypted transport are unfinished. Version 1 peers must upgrade to synchronize. Stop `serve` or `run` before another command opens the same directory's blockchain state; wallet-only commands use a separate lock.
 
 The server handles up to 16 admitted peers through one nonblocking event loop. Waiting for one peer's bytes does not hold the other sockets. Default policy reserves at most 16 MiB for retained frame headers and payloads, closes connections that exhaust credit, and applies a five-second idle deadline and 60-second lifetime. Only transferred bytes renew idle time. Node validation and storage remain serial and can finish after a deadline; temporary dispatch data, peer metadata and kernel buffers are outside the frame allowance. The [scheduler record](docs/research/peer-scheduler-2026-12-02.md) explains fairness, resource accounting and the remaining public-network work.
 
@@ -101,6 +103,36 @@ The JSON result includes `new_blocks`, `height`, `charged_bytes` and `stop`. A s
 Use `create-payment ADDRESS AMOUNT FEE FILE` to save a signed transaction and `relay ENDPOINT FILE` to submit it to a running peer. A recipient node must first synchronize the blocks containing its funds. The mempool accepts spends of confirmed outputs; unconfirmed transaction chains and replacements of conflicting payments are rejected by policy. When the pool reaches its 256-transaction or 8 MiB serialized limit, a payment may displace lower fee-rate payments. Mining revalidates the bounded pool against the selected database snapshot and derives fresh fees and sizes before selecting higher fee rates first. Sizes include each signature and transaction length prefix. Equal rates retain arrival order; a candidate that exceeds a block limit is skipped while later candidates remain eligible. The [mining record](docs/research/mining-coin-view-2026-12-02.md) describes the snapshot and failure boundaries.
 
 Block acceptance prepares the replacement pending set before committing the selected chain. If the later mempool-file write fails, the block remains accepted and the live pending set already reflects it. Restart filters the older file; a payment recovered from a disconnected branch but never saved may need rebroadcast. Retrying an already known block does not repeat the file write. The [publication record](docs/research/mempool-publication-2026-12-02.md) describes the tested boundaries.
+
+## Run listeners and outbound peers together
+
+`run` owns one Node while servicing listeners and repeated synchronization passes. With Alice's server on port 39444, Bob can listen on both loopback families and keep checking Alice:
+
+```sh
+"$NODE" --datadir "$BOB" run \
+  --listen 127.0.0.1:39445 --listen '[::1]:39445' \
+  --connect 127.0.0.1:39444
+```
+
+Explicit host addresses and the family-specific wildcard listeners above work with `run` too. At most one listener per family and 64 distinct numeric destinations are accepted. Listener-only and outbound-only operation are supported. All listeners bind before the readiness record or any peer dial; a partial bind failure closes the earlier listeners. Accepted blocks persist in the same indexed chainstate used by the one-shot commands.
+
+The three synchronization options above apply to each pass and must be positive for `run`. Additional options are:
+
+| Option | Default | Effect |
+| --- | ---: | --- |
+| `--max-outbound N` | 2 | Concurrent outbound passes, capped by the destination count |
+| `--max-peers N` | 16 | Admitted inbound sessions |
+| `--max-buffer-bytes N` | 16,777,216 | Aggregate retained/reserved frame allowance for both directions |
+| `--refresh-ms N` | 30,000 | Delay after reaching a peer's reported tip |
+| `--limit-interval-ms N` | 250 | Delay after a pass reaches its block, byte or time allowance |
+| `--retry-initial-ms N` | 1,000 | Initial delay after a recoverable peer failure |
+| `--retry-max-ms N` | 60,000 | Maximum exponential retry delay |
+
+Outbound frame entitlements are reserved before the remaining allowance is assigned to inbound sessions. A full inbound set or a peer holding a partial response therefore cannot consume another admitted outbound slot's entitlement. Each peer keeps its own validated progress hint during the run. Node validation, database work and callbacks stay on one owner thread; a synchronous validation or disk operation can still delay other peers. The [runtime decision](docs/research/peer-runtime-2026-12-02.md) specifies these limits and the source comparisons behind them.
+
+Completed passes emit JSON with `peer`, `new_blocks`, `stop` and `charged_bytes`; peer failures go to standard error. Reporting keeps one bounded record per stream. An unread pipe, socket or direct devpts slave can cause later records to be omitted, with an omission count emitted when capacity returns. Permanent output errors disable that stream, and shutdown does not wait to drain it. Regular-file and arbitrary-device stalls remain operating-system limits. These records are best-effort status, not a durable transaction log.
+
+SIGINT or SIGTERM wakes the owner, lets an executing Node unit finish, and closes the peer sessions. An unreported Node failure still propagates; a partial pass is not reported as complete. This command adds manual coordination and retries. Public discovery, independent peer selection, automatic transaction/block announcements, authenticated RPC and sustained multi-host validation remain open.
 
 ## Protocol choices
 
