@@ -2,6 +2,8 @@
 
 Recorded: December 2, 2026. [Issue #34](https://github.com/cupidthecat/cupidcoin/issues/34) moves direct extensions of the selected chain into an owned SQLite write transaction. It continues the storage work in [#3](https://github.com/cupidthecat/cupidcoin/issues/3). Consensus rules, canonical encodings, schema version and branch-selection rules are unchanged.
 
+This record preserves that milestone. Later [sparse branch reconstruction](sparse-branches-2026-12-02.md) removes its side-branch ledger copy while retaining resident lookups and the same side-branch persistence sequence. SQL-owned branch reconstruction and bounded startup remain separate work.
+
 ## Why the coordinator owns validation
 
 Transaction submission and mining already read scoped persistent coin views. Block acceptance still validated against the resident ledger before opening its write transaction. A public persistence method also accepted a prepared `ChainUpdate`, so ownership of validation, stored state and publication depended on each caller assembling that sequence correctly.
