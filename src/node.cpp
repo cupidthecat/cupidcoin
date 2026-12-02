@@ -182,7 +182,7 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
     chainstate_.require_usable();
     static_assert(std::is_nothrow_move_assignable_v<PendingState>);
     PendingState prepared_pending;
-    auto change = chain_.add_persistent(block, now,
+    auto change = chainstate_.accept_block(chain_, block, now,
         [this, &prepared_pending](const ChainUpdate& update) {
             if (update.tip_changed) {
                 // Preserve pending priority, then recover the old branch in
@@ -196,7 +196,6 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
                 }
                 prepared_pending = filter_pending(candidates, update.selected_view, update.selected_height);
             }
-            chainstate_.commit(chain_, update);
         });
     if (change.tip_changed) {
         // Both Chain and policy state were prepared before durability. Publishing
