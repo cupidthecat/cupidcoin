@@ -54,8 +54,7 @@ std::vector<Transaction> Node::filter_pending(const std::vector<Transaction>& ca
             if (conflict) continue;
             // Policy accepts confirmed inputs only; unconfirmed chains are not
             // needed for the first regtest node and are rejected consistently.
-            auto view = chain_.ledger();
-            apply_transaction(tx, view, next_height(chain_), chain_.params());
+            check_transaction(tx, chain_.ledger(), next_height(chain_), chain_.params());
             const auto size = encode_transaction(tx).size() + 4;
             if (size > MAX_MEMPOOL_BYTES - bytes) continue;
             bytes += size;
@@ -116,8 +115,7 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
 
 Hash Node::submit(const Transaction& tx) {
     const auto id = transaction_id(tx);
-    auto view = chain_.ledger();
-    apply_transaction(tx, view, next_height(chain_), chain_.params());
+    check_transaction(tx, chain_.ledger(), next_height(chain_), chain_.params());
     for (const auto& pending : pending_)
         if (transaction_id(pending) == id) return id;
     const auto reserved = reserved_inputs();
@@ -134,7 +132,7 @@ Hash Node::submit(const Transaction& tx) {
 Block Node::mine(const Hash& reward_owner, std::uint64_t now) {
     if (is_zero(reward_owner)) throw Error("reward owner must be nonzero");
     const auto height = next_height(chain_);
-    const auto headers = chain_.ancestry(chain_.tip());
+    const auto headers = chain_.validation_ancestry(chain_.tip());
     const auto median = median_time(headers);
     if (median == std::numeric_limits<std::uint64_t>::max()) throw Error("timestamp exhausted");
     Block block;
@@ -213,8 +211,7 @@ Transaction Node::payment(const KeyPair& wallet, const Hash& recipient, Amount a
     if (total > amount + fee) tx.outputs.push_back({total - amount - fee, ML_DSA_65, owner});
     for (std::size_t i = 0; i < tx.inputs.size(); ++i)
         tx.inputs[i].signature = wallet.sign(signing_message(tx, i, prevouts));
-    auto view = chain_.ledger();
-    apply_transaction(tx, view, height, chain_.params());
+    check_transaction(tx, chain_.ledger(), height, chain_.params());
     return tx;
 }
 } // namespace cupid

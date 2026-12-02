@@ -249,8 +249,9 @@ height at which it is evaluated. Outputs require a positive amount, scheme
 Inputs must be distinct, present, unspent, and mature. Each public key must
 match its previous output's commitment, and every signature must verify.
 Total outputs may not exceed total inputs; the difference is the fee.
-The implementation validates against a temporary ledger and publishes its
-changes only after all checks and insertions succeed. A transaction
+The implementation checks ownership, signatures, and output collisions
+against the existing view, allocating new entries before changing that view.
+Read-only transaction admission does not copy the ledger. A transaction
 identifier may not repeat anywhere in that branch's history, including
 after its earlier outputs have all been spent.
 
@@ -367,22 +368,33 @@ error. Replay accounts for a clock that has moved backwards after a
 previous admission. Pending transactions are stored separately by atomic
 file replacement and revalidated after loading.
 
-All accepted blocks and the active ledger remain in memory. Reconstructing
-a side branch replays it from genesis, and transaction validation copies
-ledger state. These choices simplify the first implementation but impose
-substantial scaling limits. There is no disk-backed UTXO database, pruning,
-snapshot bootstrap, or production indexing layer.
+All accepted blocks, the active ledger, and reversible block changes remain
+in memory. Each block records coins removed from its parent view, coins
+present only in its resulting view, and the transaction identifiers it adds.
+An output created and spent within the same block is absent from both coin
+sets. A competing parent is reconstructed by disconnecting changes to the
+common ancestor and connecting changes along the competing branch. Candidate
+headers are checked before this work; header validation needs at most eleven
+ancestors except at a periodic difficulty boundary. A block is still validated
+on a copied ledger. Startup still replays the journal. Disk-backed UTXO storage,
+pruning, snapshot bootstrap, and production indexing remain unimplemented.
 
 \section{Wallet, transport, and upgrade boundaries}
 
-The command-line wallet generates an ML-DSA key and stores an unencrypted
-PKCS8 PEM file with restrictive access. On POSIX, creation is exclusive,
-permissions are checked, and symbolic or multiply linked wallet files are
-rejected. A filesystem that cannot enforce the permissions causes failure.
-Linux and WSL are the initial node targets; a Linux filesystem should hold
-the runtime data directory. The wallet has no encryption, hierarchical
-derivation, hardware signer integration, or recovery mnemonic. Backups
-must therefore protect the private key itself.
+The command-line wallet encrypts its single ML-DSA private key (PKCS8 PEM)
+using AES-256-GCM. Argon2id derives a 32-byte encryption key from a passphrase
+and random 16-byte salt, using 64 MiB, three passes, and four lanes, following
+the second recommended profile in RFC 9106~\cite{rfc9106}. A random 12-byte
+nonce and a 16-byte authentication tag accompany the ciphertext. The
+versioned 40-byte header is authenticated; the decoder bounds the payload
+and fixes the KDF parameters before deriving a key.
+Creation refuses to overwrite files, checks restrictive permissions, and
+rejects symbolic or multiply linked wallet files. Backup and restore use the
+same authenticated format; migration preserves the original plaintext file.
+Linux and WSL are the initial targets. Hierarchical derivation, hardware
+signer integration, address rotation, and mnemonic recovery remain absent.
+Recovery requires an intact encrypted backup and its passphrase. This format
+and its implementation still require independent security review.
 
 Operators can create payments, submit transaction files, mine local blocks,
 inspect balances, import or export blocks, and replay stored history.
@@ -529,5 +541,10 @@ Revision \path{c719d09ba78c58c8a2083f0967c23fafb2e088bc},
 test group 3, test case 32.
 \url{https://github.com/usnistgov/ACVP-Server}
 \url{https://pages.nist.gov/ACVP/draft-celi-acvp-ml-dsa.html}
+
+\bibitem{rfc9106}
+A. Biryukov, D. Dinu, D. Khovratovich, and S. Josefsson.
+\emph{Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications}.
+RFC 9106, September 2021. \url{https://www.rfc-editor.org/rfc/rfc9106.html}
 \end{thebibliography}
 \end{document}

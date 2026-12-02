@@ -1,13 +1,19 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/network.hpp"
+#include <openssl/crypto.h>
+#include <openssl/ui.h>
+#include <cerrno>
 #include <charconv>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <limits>
 #include <sstream>
 #include <string_view>
+#include <fcntl.h>
+#include <unistd.h>
 
 namespace {
 using namespace cupid;
@@ -51,11 +57,76 @@ std::filesystem::path default_directory() {
     throw Error("set --datadir when HOME and XDG_DATA_HOME are unavailable");
 }
 
+struct Passphrase {
+    std::array<Byte, MAX_WALLET_PASSPHRASE_BYTES + 1> bytes{};
+    std::size_t size = 0;
+    Passphrase() = default;
+    ~Passphrase() { OPENSSL_cleanse(bytes.data(), bytes.size()); }
+    Passphrase(const Passphrase&) = delete;
+    Passphrase& operator=(const Passphrase&) = delete;
+    std::span<const Byte> value() const { return {bytes.data(), size}; }
+};
+
+void read_passphrase_line(int fd, Passphrase& passphrase) {
+    // Read one line without buffering additional secrets or placing them in argv.
+    while (passphrase.size < passphrase.bytes.size()) {
+        auto& next = passphrase.bytes[passphrase.size];
+        const auto count = ::read(fd, &next, 1);
+        if (count < 0 && errno == EINTR) continue;
+        if (count != 1) throw Error("Passphrase input must contain a complete newline-terminated line");
+        if (next == '\n') {
+            next = 0;
+            return;
+        }
+        if (next == 0) throw Error("Passphrase input cannot contain NUL bytes");
+        ++passphrase.size;
+    }
+    throw Error("Wallet passphrase exceeds 1024 bytes");
+}
+
+void read_passphrase(int fd, Passphrase& passphrase, bool confirm) {
+    Passphrase verification;
+    if (fd >= 0) {
+        if (::isatty(fd)) throw Error("--passphrase-fd must refer to a non-terminal input");
+        read_passphrase_line(fd, passphrase);
+        if (confirm) {
+            read_passphrase_line(fd, verification);
+            if (verification.size != passphrase.size ||
+                CRYPTO_memcmp(verification.bytes.data(), passphrase.bytes.data(), passphrase.size) != 0)
+                throw Error("Wallet passphrases do not match");
+        }
+    } else {
+        const auto terminal = ::open("/dev/tty", O_RDWR | O_CLOEXEC);
+        if (terminal < 0) throw Error("No controlling terminal; use --passphrase-fd with a private input pipe");
+        const bool tty = ::isatty(terminal) != 0;
+        ::close(terminal);
+        if (!tty) throw Error("Cannot read a passphrase from a terminal");
+        if (UI_UTIL_read_pw(reinterpret_cast<char*>(passphrase.bytes.data()),
+                            reinterpret_cast<char*>(verification.bytes.data()),
+                            static_cast<int>(passphrase.bytes.size()),
+                            confirm ? "New wallet passphrase: " : "Wallet passphrase: ",
+                            confirm ? 1 : 0) != 0)
+            throw Error("Cannot read or confirm wallet passphrase");
+        passphrase.size = std::strlen(reinterpret_cast<const char*>(passphrase.bytes.data()));
+    }
+    if (passphrase.size == 0) throw Error("Wallet passphrase cannot be empty");
+    if (confirm && passphrase.size < MIN_NEW_WALLET_PASSPHRASE_BYTES)
+        throw Error("New wallet passphrase must contain at least 12 bytes");
+}
+
+bool wallet_exists(const std::filesystem::path& file) {
+    // A dangling symbolic link is an occupied filename too.
+    return std::filesystem::exists(std::filesystem::symlink_status(file));
+}
+
 void usage() {
     std::cout <<
         "CupidCoin Core 0.1.0 (experimental local regtest)\n"
-        "Usage: cupidcoin [--datadir DIRECTORY] COMMAND [ARGS]\n\n"
-        "init                              Create a restricted plaintext test wallet\n"
+        "Usage: cupidcoin [--datadir DIRECTORY] [--passphrase-fd FD | --plaintext-regtest] COMMAND [ARGS]\n\n"
+        "init                              Create or unlock an encrypted single-key wallet\n"
+        "wallet-migrate                    Encrypt an existing wallet.pem without deleting it\n"
+        "wallet-backup FILE                Write a new encrypted backup with the same passphrase\n"
+        "wallet-restore FILE               Restore an encrypted backup into an empty wallet directory\n"
         "address                           Print this wallet's regtest address\n"
         "info                              Show the fully validated chain state\n"
         "balance [ADDRESS]                 Show confirmed and next-block mature funds\n"
@@ -71,7 +142,10 @@ void usage() {
         "verify                            Replay and validate the complete block log\n"
         "--version                         Print the core and crypto versions\n\n"
         "One coin = 100000000 units. Regtest rewards mature after 100 blocks.\n"
-        "Only regtest is implemented. Use a Linux filesystem for wallet permissions.\n";
+        "Only regtest is implemented. Use a Linux filesystem for wallet permissions.\n"
+        "Wallet passphrases are read without terminal echo. --passphrase-fd reads a private\n"
+        "non-terminal descriptor: one newline-terminated passphrase, twice for new wallets.\n"
+        "--plaintext-regtest permits insecure legacy wallet fixtures only.\n";
 }
 
 std::uint16_t port_number(std::string_view value) {
@@ -96,11 +170,27 @@ int main(int argc, char** argv) {
         using namespace cupid;
         int index = 1;
         std::filesystem::path directory;
-        if (index < argc && std::string_view(argv[index]) == "--datadir") {
-            if (++index >= argc) throw Error("--datadir needs a directory");
-            directory = argv[index++];
-            if (directory.empty()) throw Error("--datadir cannot be empty");
+        bool plaintext = false;
+        int passphrase_fd = -1;
+        while (index < argc) {
+            const std::string_view option = argv[index];
+            if (option == "--datadir") {
+                if (!directory.empty() || ++index >= argc) throw Error("--datadir needs one directory");
+                directory = argv[index++];
+                if (directory.empty()) throw Error("--datadir cannot be empty");
+            } else if (option == "--plaintext-regtest") {
+                if (plaintext) throw Error("Duplicate --plaintext-regtest");
+                plaintext = true;
+                ++index;
+            } else if (option == "--passphrase-fd") {
+                if (passphrase_fd >= 0 || ++index >= argc) throw Error("--passphrase-fd needs one descriptor");
+                const auto fd = integer(argv[index++]);
+                if (fd > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+                    throw Error("Invalid passphrase descriptor");
+                passphrase_fd = static_cast<int>(fd);
+            } else break;
         }
+        if (plaintext && passphrase_fd >= 0) throw Error("Plaintext fixtures do not use a passphrase");
         if (index == argc || std::string_view(argv[index]) == "--help") {
             usage(); return 0;
         }
@@ -121,32 +211,79 @@ int main(int argc, char** argv) {
         }
         if (directory.empty()) directory = default_directory();
         Node node(directory);
-        const auto wallet_path = directory / "wallet.pem";
+        const auto legacy_path = directory / "wallet.pem";
+        const auto wallet_path = directory / "wallet.cpw";
+        const auto load_wallet = [&]() {
+            if (plaintext) {
+                if (wallet_exists(wallet_path)) throw Error("Encrypted wallet exists; remove --plaintext-regtest");
+                return KeyPair::load(legacy_path);
+            }
+            if (!wallet_exists(wallet_path) && wallet_exists(legacy_path))
+                throw Error("Legacy wallet found; use wallet-migrate or explicit --plaintext-regtest");
+            Passphrase passphrase;
+            read_passphrase(passphrase_fd, passphrase, false);
+            return KeyPair::load_encrypted(wallet_path, passphrase.value());
+        };
         if (command == "init") {
             need(0,0);
-            if (!std::filesystem::exists(wallet_path)) KeyPair::generate().save(wallet_path);
-            std::cout << address(KeyPair::load(wallet_path).owner()) << '\n';
+            if (plaintext) {
+                if (wallet_exists(wallet_path)) throw Error("Encrypted wallet exists; remove --plaintext-regtest");
+                if (!wallet_exists(legacy_path)) KeyPair::generate().save(legacy_path);
+                std::cout << address(KeyPair::load(legacy_path).owner()) << '\n';
+            } else if (wallet_exists(wallet_path)) {
+                std::cout << address(load_wallet().owner()) << '\n';
+            } else {
+                if (wallet_exists(legacy_path)) throw Error("Legacy wallet found; use wallet-migrate");
+                Passphrase passphrase;
+                read_passphrase(passphrase_fd, passphrase, true);
+                const auto key = KeyPair::generate();
+                key.save_encrypted(wallet_path, passphrase.value());
+                std::cout << address(key.owner()) << '\n';
+            }
+        } else if (command == "wallet-migrate" || command == "wallet-restore") {
+            const bool restore = command == "wallet-restore";
+            need(restore ? 1 : 0, restore ? 1 : 0);
+            if (plaintext) throw Error("Wallet migration and restore require encryption");
+            if (wallet_exists(wallet_path) || (restore && wallet_exists(legacy_path)))
+                throw Error("Wallet destination already exists");
+            const auto source = restore ? std::filesystem::path(argv[index]) : legacy_path;
+            Passphrase passphrase;
+            read_passphrase(passphrase_fd, passphrase, !restore);
+            const auto key = restore ? KeyPair::load_encrypted(source, passphrase.value()) : KeyPair::load(source);
+            key.save_encrypted(wallet_path, passphrase.value());
+            const auto loaded = KeyPair::load_encrypted(wallet_path, passphrase.value());
+            if (loaded.owner() != key.owner()) throw Error("Wallet verification failed; preserve both files");
+            if (!restore) std::cerr << "Legacy wallet.pem is still plaintext. Protect it and retire it separately after verifying your backup.\n";
+            std::cout << address(loaded.owner()) << '\n';
+        } else if (command == "wallet-backup") {
+            need(1,1);
+            if (plaintext) throw Error("Migrate the plaintext wallet before backing it up");
+            Passphrase passphrase;
+            read_passphrase(passphrase_fd, passphrase, false);
+            const auto key = KeyPair::load_encrypted(wallet_path, passphrase.value());
+            key.save_encrypted(argv[index], passphrase.value());
+            std::cout << address(key.owner()) << '\n';
         } else if (command == "address") {
             need(0,0);
-            std::cout << address(KeyPair::load(wallet_path).owner()) << '\n';
+            std::cout << address(load_wallet().owner()) << '\n';
         } else if (command == "info" || command == "verify") {
             need(0,0); print_info(node);
         } else if (command == "balance") {
             need(0,1);
-            const auto owner = index == argc ? KeyPair::load(wallet_path).owner() : parse_address(argv[index]);
+            const auto owner = index == argc ? load_wallet().owner() : parse_address(argv[index]);
             std::cout << "{\"confirmed\":\"" << format_amount(node.balance(owner))
                       << "\",\"mature_next_block\":\"" << format_amount(node.balance(owner,true)) << "\"}\n";
         } else if (command == "mine") {
             need(1,2);
             const auto count = integer(argv[index]);
             if (count == 0 || count > 10'000) throw Error("mine count must be in 1..10000");
-            const auto owner = argc-index == 2 ? parse_address(argv[index+1]) : KeyPair::load(wallet_path).owner();
+            const auto owner = argc-index == 2 ? parse_address(argv[index+1]) : load_wallet().owner();
             for (std::uint64_t i=0; i<count; ++i) node.mine(owner);
             print_info(node);
         } else if (command == "send" || command == "create-payment") {
             const bool file = command == "create-payment";
             need(file ? 4 : 3, file ? 4 : 3);
-            const auto tx = node.payment(KeyPair::load(wallet_path), parse_address(argv[index]),
+            const auto tx = node.payment(load_wallet(), parse_address(argv[index]),
                                          parse_amount(argv[index+1]), parse_amount(argv[index+2]));
             if (file) write_file_new(argv[index+3], encode_transaction(tx));
             else node.submit(tx);

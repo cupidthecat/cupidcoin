@@ -4,9 +4,16 @@
 #include <functional>
 
 namespace cupid {
+/** Net changes from a block's parent to its validated ledger. */
+struct LedgerDelta {
+    Utxos spent;
+    Utxos created;
+    std::set<Hash> transaction_ids;
+};
 struct ChainEntry {
     Block block;
     Work work{};
+    LedgerDelta delta;
 };
 struct ChainChange {
     bool added = false;
@@ -29,8 +36,15 @@ public:
     const std::vector<Hash>& arrival_order() const { return arrival_order_; }
     std::vector<Hash> path(const Hash& tip) const;
     std::vector<BlockHeader> ancestry(const Hash& tip) const;
+    /** Only the headers needed for the next block's difficulty and median time. */
+    std::vector<BlockHeader> validation_ancestry(const Hash& tip) const;
 private:
-    Ledger state_at(const Hash& tip, std::uint64_t now) const;
+    struct BranchPaths {
+        std::vector<Hash> disconnect; // tip to common ancestor (exclusive)
+        std::vector<Hash> connect; // common ancestor (exclusive) to new parent
+    };
+    BranchPaths branch_paths(const Hash& from, const Hash& to) const;
+    Ledger state_at(const BranchPaths& paths) const;
     ConsensusParams params_;
     std::map<Hash, ChainEntry> entries_;
     std::vector<Hash> arrival_order_;

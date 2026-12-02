@@ -196,6 +196,7 @@ void transaction_and_block_tests() {
     const auto invalid_tx = [&](std::string_view label, const Transaction& tx,
                                 std::string_view reason) {
         auto copy = before;
+        rejects(label, [&] { (void)check_transaction(tx, before, 3, params); }, reason);
         rejects(label, [&] { (void)apply_transaction(tx, copy, 3, params); }, reason);
         require(copy == before, "rejected transaction preserves ledger");
     };
@@ -262,6 +263,8 @@ void transaction_and_block_tests() {
     invalid_tx("empty regular outputs", changed, "requires inputs");
 
     auto applied = before;
+    require(check_transaction(payment, applied, 3, params) == 1 && applied == before,
+            "read-only validation returns the fee without mutating the ledger");
     require(apply_transaction(payment, applied, 3, params) == 1, "valid ML-DSA spend and fee");
     require(!applied.coins.contains(first_reward), "spend removes old output");
     require(applied.coins.at(OutPoint{transaction_id(payment), 0}).output.owner == bob.owner(),

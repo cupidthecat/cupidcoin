@@ -2,7 +2,7 @@
 
 CupidCoin is an experimental C++20 cryptocurrency core with ML-DSA-65 transaction signatures and SHA3-384 commitments. It uses a UTXO ledger, proof of work and cumulative-work chain selection, drawing on Bitcoin's whitepaper, the original v0.1 source and modern Bitcoin Core validation rules.
 
-The executable runs a local regression-test network. It can create a wallet, mine rewards, sign payments, validate competing branches, replay its block log, and exchange blocks and transactions over localhost TCP. A public network and a production wallet are not implemented. Regtest coins are test data.
+The executable runs a local regression-test network. It can create and recover an encrypted single-key wallet, mine rewards, sign payments, validate competing branches, replay its block log, and exchange blocks and transactions over localhost TCP. A public network and a production wallet are not implemented. Regtest coins are test data.
 
 The whitepaper is available as [PDF](docs/whitepaper.pdf) and [LaTeX source](docs/whitepaper.tex). It specifies the protocol and its assumptions. The [research notes](docs/research.md) record sources and decisions. [Development work](docs/roadmap.md) lists the remaining work for a public launch.
 
@@ -50,7 +50,9 @@ BOB_ADDRESS=$("$NODE" --datadir "$BOB" init)
 "$NODE" --datadir "$ALICE" verify
 ```
 
-`init` writes an unencrypted PKCS#8 test wallet with restricted permissions and refuses to overwrite an existing key. Protect and back up `wallet.pem`: anyone who obtains it can spend that wallet's coins. The first wallet uses one key for receiving and change; address rotation, encrypted storage and deterministic recovery are future work.
+`init` creates `wallet.cpw`, an encrypted single-key test wallet, or unlocks an existing one. New passphrases require at least 12 bytes and confirmation; use a strong, unique passphrase. Passphrases are read without terminal echo. Automated callers can supply a private input pipe through `--passphrase-fd FD`, with one newline-terminated passphrase for unlocking or two for creation. Do not put passphrases in command arguments or shell history.
+
+Create a separate encrypted backup with `wallet-backup FILE` and test it with `wallet-restore FILE` in an empty wallet directory. Both commands refuse to overwrite existing files. Keep wallet directories owned by your account and not writable by group or other users. `wallet-migrate` creates an encrypted copy of an existing `wallet.pem`; it leaves the original plaintext file intact. Protect that file until the encrypted wallet and backup have been verified, then retire it separately. The `--plaintext-regtest` option exists for legacy test fixtures only. The wallet still uses one key for receiving and change; deterministic recovery, multiple addresses, and independent security review remain outstanding.
 
 `balance` reports confirmed funds and funds mature for the next block. The latter can include inputs already reserved by pending payments; coin selection excludes those reservations. Coinbase outputs mature after 100 blocks. Regtest halves its 50-coin initial subsidy every 150 heights, and uses an easy fixed target. These values support tests and do not define a public launch.
 
@@ -110,7 +112,7 @@ ctest --test-dir build-sanitize --output-on-failure
 
 `CUPID_FUZZING=ON` adds the Clang libFuzzer parser target `codec_fuzz`. The [validation record](docs/validation.md) states which checks were actually run for this revision.
 
-The node retains accepted blocks and transaction IDs in memory and replays a branch to construct its UTXO state. This makes the first implementation inspectable, but its memory and reorganization costs need further work before a long-running public network.
+The node retains accepted blocks, transaction IDs, and reversible per-block ledger changes in memory. It reconstructs a competing branch by disconnecting and connecting changes around the common ancestor. Transaction admission checks the existing ledger without copying it. Block validation still copies a ledger, and startup still replays the block journal. A disk-backed UTXO store, bounded caches, and pruning remain necessary for a long-running public network.
 
 ## Whitepaper
 
