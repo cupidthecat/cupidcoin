@@ -1105,6 +1105,17 @@ isolated database throughput, public-network capacity or bounded memory.
 The complete method, raw outputs and hashes are retained in
 \path{docs/benchmarks/chainstate-2026-12-01.md}.
 
+We repeated the workload at 10,000 blocks on the schema version 2
+implementation. All 2,475 payments confirmed and used 6,720 input
+signatures. The closed database held 4,198 unspent outputs and occupied
+51,027,968 bytes. Three cached opens reproduced the selected state without
+replaying a block. Their median was 793.813\,ms. Full verification took
+2,579.432\,ms and reindex took 2,816.287\,ms. Ingestion, including signing
+and durable writes, took 104.671\,s. This run used a fresh key and a later
+source revision. Differences from the preceding table cannot isolate the cost
+of the owner index. The raw samples are in
+\path{docs/benchmarks/chainstate-10000-2026-12-02.json}.
+
 The sparse-validation report,
 \path{docs/benchmarks/block-validation-2026-12-01.md}, records its later
 integration revision. The benchmark compares the
