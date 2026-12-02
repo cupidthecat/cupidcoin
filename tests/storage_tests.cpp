@@ -306,10 +306,16 @@ void rejects_unchanged_store(const std::filesystem::path& directory, const Conse
     const auto marker = directory / "chainstate.required";
     const bool marked = std::filesystem::exists(marker);
     const auto marker_bytes = marked ? read_file(marker, 1024) : Bytes{};
+    const auto wal = directory / "chainstate.sqlite-wal";
+    const bool wal_present = std::filesystem::exists(wal);
+    const auto wal_bytes = wal_present ? read_file(wal, MAX_BLOCK_BYTES) : Bytes{};
     for (const auto mode : {ChainstateMode::normal, ChainstateMode::reindex}) {
         rejects(label, [&] { Node rejected(directory, params, mode); }, reason);
         require(read_file(file, MAX_BLOCK_BYTES) == original,
-                "rejected format leaves closed database bytes unchanged");
+                "rejected format leaves database bytes unchanged");
+        require(std::filesystem::exists(wal) == wal_present &&
+                    (!wal_present || read_file(wal, MAX_BLOCK_BYTES) == wal_bytes),
+                "rejected format preserves existing WAL bytes");
         require(read_file(directory / "blocks.log", MAX_BLOCK_BYTES) == legacy,
                 "rejected format leaves the legacy journal unchanged");
         require(std::filesystem::exists(marker) == marked &&
@@ -379,6 +385,36 @@ void missing_authoritative_store(const std::filesystem::path& directory, const K
     std::filesystem::rename(backup, database);
     Node restored(directory, params);
     require(restored.chain().tip() == tip, "restoring complete closed database recovers accepted history");
+    restored.verify();
+}
+
+void rejected_wal_metadata(const std::filesystem::path& directory, const KeyPair& alice) {
+    ConsensusParams params;
+    Hash tip{};
+    {
+        Node node(directory, params);
+        node.mine(alice.owner(), params.genesis_timestamp + 1);
+        tip = node.chain().tip();
+    }
+    const auto child = ::fork();
+    if (child < 0) throw Error("cannot fork invalid WAL metadata test");
+    if (child == 0) {
+        try {
+            Database database(directory);
+            database.execute("PRAGMA synchronous=FULL; UPDATE metadata SET value=X'00' WHERE key='ready'");
+            ::_exit(88);
+        } catch (...) { ::_exit(90); }
+    }
+    int status = 0;
+    if (::waitpid(child, &status, 0) != child) throw Error("cannot wait for invalid WAL metadata test");
+    require(WIFEXITED(status) && WEXITSTATUS(status) == 88,
+            "invalid import metadata commits to WAL before the process exits");
+    require(std::filesystem::file_size(directory / "chainstate.sqlite-wal") != 0,
+            "invalid metadata fixture retains an uncheckpointed WAL");
+    rejects_unchanged_store(directory, params, "invalid import in WAL is rejected before checkpointing", "completed import");
+    { Database repaired(directory); repaired.execute("UPDATE metadata SET value=X'01' WHERE key='ready'"); }
+    Node restored(directory, params);
+    require(restored.chain().tip() == tip, "repairing the fixture metadata preserves its accepted history");
     restored.verify();
 }
 
@@ -669,6 +705,7 @@ int main() {
         corruption_and_reindex(temporary.path / "corruption", alice);
         atomic_legacy_import(temporary.path / "legacy", alice);
         missing_authoritative_store(temporary.path / "missing", alice);
+        rejected_wal_metadata(temporary.path / "invalid-wal", alice);
         migration_boundary_recovery(temporary.path, alice);
         frozen_legacy_source(temporary.path, alice);
         storage_faults(temporary.path, alice);

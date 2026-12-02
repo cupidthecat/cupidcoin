@@ -196,6 +196,9 @@ struct Chainstate::Impl {
             throw error;
         }
         try {
+            // A failed preflight must not checkpoint the WAL while closing SQLite.
+            if (sqlite3_db_config(database, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1, nullptr) != SQLITE_OK)
+                database_error(database, "defer chainstate close checkpoints");
             sqlite3_extended_result_codes(database, 1);
             sqlite3_busy_timeout(database, 0);
             sqlite3_limit(database, SQLITE_LIMIT_LENGTH, static_cast<int>(MAX_SQL_BLOB));
@@ -206,6 +209,8 @@ struct Chainstate::Impl {
             // Validate an existing store before persistent pragmas can change it.
             // Once the marker exists, only a completed database is authoritative.
             const bool initialize_database = needs_initialization();
+            if (sqlite3_db_config(database, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 0, nullptr) != SQLITE_OK)
+                database_error(database, "restore chainstate close checkpoints");
             execute(database, "PRAGMA foreign_keys=ON");
             execute(database, "PRAGMA cache_size=-8192");
             execute(database, "PRAGMA temp_store=MEMORY");
