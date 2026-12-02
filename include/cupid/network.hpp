@@ -23,11 +23,39 @@ struct SyncResult {
     SyncStop stop = SyncStop::complete;
 };
 
+/** Local inbound policy; these limits do not alter consensus or wire messages. */
+struct ServeLimits {
+    std::size_t max_peers = 16;
+    /** Two frame headers per peer and reserved/allocated payload bytes. Bounded
+     * peer/allocator metadata, kernel buffers and one synchronous dispatch's temporary
+     * decoding, encoding and checksum data are separate from this allowance.
+     * Body replies reserve MAX_BLOCK_BYTES before disk reads, then release unused credit.
+     */
+    std::size_t max_buffer_bytes = 16'777'216;
+    std::size_t max_accepts_per_round = 4;
+    /** Combined received/sent bytes per peer per polling round. Each peer also
+     * gets at most 16 I/O attempts and one complete request dispatch per round.
+     */
+    std::size_t max_io_bytes_per_peer = 65'536;
+    std::chrono::milliseconds idle_timeout{5'000};
+    std::chrono::milliseconds max_lifetime{60'000};
+};
+
 /**
- * Serve IPv4 loopback peers, with one header page or relay per connection.
- * A zero connection limit keeps serving until the process stops.
+ * Serve bounded concurrent IPv4 loopback sessions on the calling thread.
+ * The caller must serialize all access to Node. A running validation or storage operation
+ * is not preempted by a deadline. Only successful byte transfers renew idle time.
+ * Each connection serves one header page or transaction. Buffer-credit exhaustion
+ * closes that connection before admitting its next payload or response; an ACK
+ * is prepared before submitting a transaction. Other peers keep their credits.
+ * max_connections counts every accepted socket, including rejected connections.
+ * After a finite count, admitted peers drain through completion or their deadlines.
+ * Zero keeps accepting until the process stops. Peer/accept limits must be 1..1024,
+ * buffer bytes at least 58, and the I/O quantum 1..MAX_BLOCK_BYTES+29. Durations must
+ * be positive and representable as steady-clock deadlines; invalid limits throw.
  */
-void serve(Node& node, std::uint16_t port, std::size_t max_connections = 0);
+void serve(Node& node, std::uint16_t port, std::size_t max_connections = 0,
+           ServeLimits limits = {});
 /**
  * Validate header pages and fetch unknown bodies from a loopback peer.
  * Limits bound unknown body requests, reserved frame bytes, and elapsed time.
