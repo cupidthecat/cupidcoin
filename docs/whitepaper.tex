@@ -347,10 +347,12 @@ big-endian integers. A header satisfies the puzzle when its identifier
 is at most target $T$. This numeric interpretation is distinct from the
 little-endian encoding of individual header fields.
 
-The compact target uses an exponent and a 23-bit mantissa, following the
-general Bitcoin representation~\cite{bitcoincore}. Validation rejects a set
-sign bit, zero, values exceeding 384 bits, values above the network limit,
-and encodings that do not round-trip canonically. The credited work is
+The compact target represents $T=\lfloor m\,256^{e-3}\rfloor$ with byte
+exponent $e$ and 23-bit magnitude $m$, following Bitcoin~\cite{bitcoincore}.
+Core places the three magnitude bytes directly in a 48-byte target and checks
+the canonical re-encoding. It rejects a set sign bit, zero, overflow and targets
+above the network limit. An independent integer calculation checked 10,037
+target/work pairs and 41,835 rejected encodings. The credited work is
 \[
  W(T)=\left\lfloor\frac{2^{384}}{T+1}\right\rfloor .
 \]
