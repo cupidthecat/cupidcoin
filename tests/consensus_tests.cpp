@@ -696,6 +696,51 @@ void require_unchanged(const Chain& chain, const Chain& before, const Hash& reje
                 "failed block acceptance preserves every active identifier");
 }
 
+void require_selected_view(const ChainUpdate& update, const Ledger& expected, std::uint64_t height) {
+    require(update.selected_height == height, "prospective view reports the selected height");
+    require(update.selected_view.empty() == (expected.coins.empty() && expected.transaction_ids.empty()),
+            "prospective emptiness includes both coins and transaction history");
+    for (const auto& [point, coin] : expected.coins)
+        require(update.selected_view.coin(point) == coin, "prospective coin matches the independently specified state");
+    for (const auto& id : expected.transaction_ids)
+        require(update.selected_view.contains_transaction(id), "prospective history includes the specified transaction");
+}
+
+void selected_history_view_test() {
+    ConsensusParams params;
+    Chain chain(params);
+    const auto now = params.genesis_timestamp + 100'000;
+    Hash owner{};
+    owner.back() = 1;
+    Ledger expected;
+    for (std::uint64_t height = 1; height <= 2; ++height) {
+        auto block = candidate(chain.validation_ancestry(chain.tip()), params, owner);
+        block.transactions.front().outputs.clear();
+        remine(block, params);
+        const auto id = transaction_id(block.transactions.front());
+        expected.transaction_ids.insert(id);
+        chain.add_persistent(block, now, [&](const ChainUpdate& update) {
+            require_selected_view(update, expected, height);
+            require(!update.selected_view.coin({id, 0}) && !update.selected_view.empty(),
+                    "empty-coinbase prospective state retains history without inventing a coin");
+        });
+    }
+    const auto current = chain.tip();
+    auto side = candidate(chain.validation_ancestry(chain.genesis_id()), params, owner);
+    side.transactions.front().coinbase_nonce = 1;
+    remine(side, params);
+    const auto side_reward = transaction_id(side.transactions.front());
+    chain.add_persistent(side, now, [&](const ChainUpdate& update) {
+        require(!update.tip_changed && update.entry.header.height == 1 && chain.tip() == current,
+                "losing fixture has a different height from the selected tip");
+        require_selected_view(update, expected, 2);
+        require(!update.selected_view.coin({side_reward, 0}) &&
+                !update.selected_view.contains_transaction(side_reward),
+                "losing branch exposes current selected coins and history, not its candidate state");
+    });
+    require(chain.tip() == current && chain.ledger() == expected, "losing view leaves the selected ledger unchanged");
+}
+
 void sparse_validation_tests() {
     const auto alice = KeyPair::generate();
     const auto bob = KeyPair::generate();
@@ -780,6 +825,10 @@ void sparse_validation_tests() {
             reached_persistence = true;
             require(update.id == id && update.entry.delta == expected && update.tip_changed,
                     "persistence receives the complete owned delta");
+            require_selected_view(update, resulting, 3);
+            require(!update.selected_view.coin(original) && !update.selected_view.coin(intermediate) &&
+                    update.selected_view.contains_transaction(intermediate.txid),
+                    "prospective net state hides consumed outputs but preserves their transaction history");
             require_unchanged(chain, before, id);
             throw Error("injected sparse persistence failure");
         });
@@ -815,12 +864,15 @@ void sparse_validation_tests() {
     require(completed && injected_failures != 0, "allocation sweep covers failures and a successful retry");
 
     bool old_state_visible = false;
+    std::optional<Coin> retained_selected_coin;
     ChainChange change;
     {
         allocation_fault::Scope fault(std::numeric_limits<std::size_t>::max());
         change = chain.add_persistent(block, now, [&](const ChainUpdate& update) {
             old_state_visible = chain.tip() == before.tip() && chain.ledger() == before.ledger() &&
                                 !chain.contains(id) && update.entry.delta == expected;
+            require_selected_view(update, resulting, 3);
+            retained_selected_coin = update.selected_view.coin(final);
             fault.forbid_more();
         });
     }
@@ -828,6 +880,8 @@ void sparse_validation_tests() {
             "persistence sees the old state and successful publication needs no C++ allocations");
     require(chain.ledger() == resulting && chain.entry(id).delta == expected,
             "publication retains the full undo delta and the exact resulting ledger");
+    require(retained_selected_coin == resulting.coins.at(final),
+            "owning result survives the prospective view and selected-state publication");
 
     // Reorganize away from both in-block spends. Undo must restore the original
     // parent coin without inventing the intermediate output.
@@ -838,7 +892,12 @@ void sparse_validation_tests() {
     const auto extension_id = block_id(extension.header);
     const auto before_reorg = chain;
     rejects("sparse reorganization persistence failure", [&] {
-        chain.add_persistent(extension, now, [&](const ChainUpdate&) {
+        chain.add_persistent(extension, now, [&](const ChainUpdate& update) {
+            require(update.selected_height == 4 && update.selected_view.coin(original) == original_coin &&
+                    !update.selected_view.coin(intermediate) && !update.selected_view.coin(final) &&
+                    !update.selected_view.contains_transaction(intermediate.txid) &&
+                    !update.selected_view.contains_transaction(final.txid),
+                    "winning fork view restores parent coins and removes disconnected transaction history");
             require_unchanged(chain, before_reorg, extension_id);
             throw Error("injected sparse reorganization failure");
         });
@@ -854,7 +913,10 @@ void sparse_validation_tests() {
     }
     {
         allocation_fault::Scope fault(std::numeric_limits<std::size_t>::max());
-        change = chain.add_persistent(extension, now, [&](const ChainUpdate&) { fault.forbid_more(); });
+        change = chain.add_persistent(extension, now, [&](const ChainUpdate& update) {
+            require_selected_view(update, fork_result, 4);
+            fault.forbid_more();
+        });
     }
     require(change.tip_changed && chain.ledger() == fork_result,
             "sparse reorganization restores exactly the fixture's parent coins without postcommit allocation");
@@ -876,16 +938,23 @@ void active_tip_allocation_bound_test() {
     }
     require(chain.ledger().coins.size() == 8192, "large ledger fixture contains untouched outputs");
     const auto block = candidate(chain.validation_ancestry(chain.tip()), params, owner);
+    const auto untouched = *chain.ledger().coins.begin();
+    const OutPoint reward{transaction_id(block.transactions.front()), 0};
     bool failed = false;
+    bool selected = false;
     try {
         // This loose budget permits ordinary block work but cannot copy the
         // 8,192 untouched map nodes. It does not depend on elapsed time.
         allocation_fault::Scope fault(2048);
-        chain.add(block, now);
+        chain.add_persistent(block, now, [&](const ChainUpdate& update) {
+            selected = update.selected_height == 65 && update.selected_view.coin(untouched.first) == untouched.second &&
+                       update.selected_view.coin(reward) == Coin{block.transactions.front().outputs.front(), 65, true} &&
+                       update.selected_view.contains_transaction(reward.txid) && !update.selected_view.empty();
+        });
     } catch (const std::bad_alloc&) {
         failed = true;
     }
-    require(!failed && chain.tip() == block_id(block.header) && chain.ledger().coins.size() == 8193,
+    require(!failed && selected && chain.tip() == block_id(block.header) && chain.ledger().coins.size() == 8193,
             "active-tip acceptance does not allocate a copy of the untouched ledger");
 }
 
@@ -1064,6 +1133,7 @@ int main() {
         difficulty_tests();
         transaction_and_block_tests();
         coin_view_tests();
+        selected_history_view_test();
         sparse_validation_tests();
         active_tip_allocation_bound_test();
         active_index_tests();

@@ -80,6 +80,13 @@ if(BUILD_TESTING)
     add_test(NAME cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_tests.py $<TARGET_FILE:cupidcoin>)
     set_tests_properties(cli PROPERTIES TIMEOUT 120)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(mempool_tests tests/mempool_tests.cpp)
+        target_link_libraries(mempool_tests PRIVATE cupid_core)
+        target_compile_options(mempool_tests PRIVATE -Wall -Wextra -Wpedantic)
+        # Wrap directory fsync only in this executable, after a committed block.
+        target_link_options(mempool_tests PRIVATE -Wl,--wrap=fsync)
+        add_test(NAME mempool COMMAND mempool_tests)
+        set_tests_properties(mempool PROPERTIES TIMEOUT 90)
         # This object replaces only wallet-file I/O in its dedicated executable.
         # The production library is compiled without the test hook interface.
         add_library(wallet_file_test_boundary OBJECT src/wallet_file.cpp)

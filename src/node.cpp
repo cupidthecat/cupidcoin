@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <limits>
 #include <numeric>
+#include <type_traits>
 
 namespace cupid {
 namespace {
@@ -117,8 +118,11 @@ bool Node::admit_pending(PendingState& state, const Transaction& tx, const Hash&
     return true;
 }
 
-Node::PendingState Node::filter_pending(const std::vector<Transaction>& candidates) const {
+Node::PendingState Node::filter_pending(const std::vector<Transaction>& candidates, const CoinView& view,
+                                       std::uint64_t selected_height) const {
     PendingState result;
+    if (selected_height == std::numeric_limits<std::uint64_t>::max()) return result;
+    const auto height = selected_height + 1;
     for (const auto& tx : candidates) {
         try {
             const auto id = transaction_id(tx);
@@ -130,7 +134,7 @@ Node::PendingState Node::filter_pending(const std::vector<Transaction>& candidat
                 if (reserved.contains(input.previous)) conflict = true;
             if (conflict) continue;
             // Only confirmed inputs are eligible for this policy.
-            const auto fee = check_transaction(tx, chain_.ledger(), next_height(chain_), chain_.params());
+            const auto fee = check_transaction(tx, view, height, chain_.params());
             (void)admit_pending(result, tx, id, fee);
         } catch (const CoinViewError&) {
             // A failed lookup does not establish that a pending payment is invalid.
@@ -170,30 +174,34 @@ void Node::load_pending() {
         cursor=cursor.subspan(length);
     }
     if (!cursor.empty()) throw Error("trailing mempool bytes");
-    pending_ = filter_pending(candidates);
+    pending_ = filter_pending(candidates, LedgerCoinView(chain_.ledger()), chain_.tip_header().height);
     if (pending_.transactions.size() != candidates.size()) save_pending(pending_.transactions);
 }
 
 ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
     chainstate_.require_usable();
-    std::vector<Transaction> candidates;
+    static_assert(std::is_nothrow_move_assignable_v<PendingState>);
+    PendingState prepared_pending;
     auto change = chain_.add_persistent(block, now,
-        [this, &candidates](const ChainUpdate& update) {
+        [this, &prepared_pending](const ChainUpdate& update) {
             if (update.tip_changed) {
                 // Preserve pending priority, then recover the old branch in
                 // ancestor-to-tip order. Reads and allocations precede commit.
                 // This temporary list can still grow with a deep reorganization.
-                candidates = pending_.transactions;
+                auto candidates = pending_.transactions;
                 for (auto it = update.disconnect.rbegin(); it != update.disconnect.rend(); ++it) {
                     auto disconnected = this->block(*it);
                     for (auto& tx : disconnected.transactions)
                         if (!tx.coinbase) candidates.push_back(std::move(tx));
                 }
+                prepared_pending = filter_pending(candidates, update.selected_view, update.selected_height);
             }
             chainstate_.commit(chain_, update);
         });
     if (change.tip_changed) {
-        pending_ = filter_pending(candidates);
+        // Both Chain and policy state were prepared before durability. Publishing
+        // this state cannot allocate; its separate file is written afterward.
+        pending_ = std::move(prepared_pending);
         try { save_pending(pending_.transactions); }
         catch (const Error& e) {
             throw Error(std::string("block was saved, but mempool persistence failed: ") + e.what());

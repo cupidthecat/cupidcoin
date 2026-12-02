@@ -740,7 +740,8 @@ void mismatched_prepared_body(const std::filesystem::path& directory, const KeyP
                 Bytes changed(update.body.begin(), update.body.end());
                 changed.back() ^= 1;
                 ChainUpdate mismatch{update.id, update.entry, changed, update.previous_tip,
-                                     update.tip_changed, update.disconnect, update.connect};
+                                     update.tip_changed, update.disconnect, update.connect,
+                                     update.selected_view, update.selected_height};
                 storage.commit(chain, mismatch);
             });
         }, "body checksum");
