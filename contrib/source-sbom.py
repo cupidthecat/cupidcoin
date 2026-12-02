@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the CycloneDX inventory for the pinned node and ML-DSA test inputs."""
+"""Write the CycloneDX inventory for the pinned node and test inputs."""
 import argparse
 import hashlib
 import json
@@ -70,6 +70,20 @@ def build_inventory():
 
     components.append({"type": "application", "bom-ref": "tests", "name": "CupidCoin ML-DSA tests",
                        "version": version, "scope": "excluded"})
+    addresses = runpy.run_path(str(ROOT / "contrib/address-vectors.py"))
+    address_inputs = []
+    for filename, digest in addresses["PINS"].items():
+        ref = "bech32-" + filename
+        address_inputs.append(ref)
+        revision = addresses["REVISION"]
+        url = f"https://raw.githubusercontent.com/sipa/bech32/{revision}/ref/python/{filename}"
+        components.append(source(ref, filename, revision, url, "SHA-256", digest, kind="file", scope="excluded"))
+    address_fixture = "tests/data/address-vectors.txt"
+    address_digest = hashlib.sha256((ROOT / address_fixture).read_bytes()).hexdigest()
+    components.append({"type": "file", "bom-ref": "address-fixture", "name": address_fixture, "scope": "excluded",
+                       "hashes": [{"alg": "SHA-256", "content": address_digest}]})
+    components.append({"type": "application", "bom-ref": "address-tests", "name": "CupidCoin address tests",
+                       "version": version, "scope": "excluded"})
     return {
         "bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
         "metadata": {
@@ -82,6 +96,8 @@ def build_inventory():
             {"ref": "core", "dependsOn": ["openssl", "sqlite"]},
             {"ref": "tests", "dependsOn": ["core", "oracle", "fixture"]},
             {"ref": "fixture", "dependsOn": inputs},
+            {"ref": "address-fixture", "dependsOn": address_inputs},
+            {"ref": "address-tests", "dependsOn": ["core", "address-fixture"]},
         ],
     }
 

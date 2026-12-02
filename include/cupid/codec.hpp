@@ -52,4 +52,9 @@ void for_each_signing_message(const Transaction& tx, const std::vector<TxOutput>
                               const std::function<void(std::size_t, std::span<const Byte>)>& consume);
 std::string address(const Hash& owner);
 Hash parse_address(const std::string& value);
+enum class AddressFormat { legacy, bech32m };
+/** Encode an owner for the selected network. Only regtest has assigned address formats. */
+std::string address(const Hash& owner, std::uint32_t network, AddressFormat format);
+/** Decode either supported regtest format and require the caller's selected network. */
+Hash parse_address(const std::string& value, std::uint32_t network);
 } // namespace cupid
