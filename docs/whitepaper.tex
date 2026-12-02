@@ -835,6 +835,24 @@ issuance, discovery and rescanning. Linux and WSL are the initial
 targets. Native publication tests, passphrase rotation, hardware
 signers and independent review remain open.
 
+For payments with an explicit fee, the wallet scans the owner's indexed
+unspent outputs and excludes immature and reserved coins. Let $T$ be the
+amount plus the fee. If any coin covers $T$, it takes the smallest such
+coin. Otherwise it takes the largest values first, with ties ordered by
+outpoint. The sum of the $k$ largest eligible values bounds the sum of
+any $k$ eligible coins, so the first prefix that covers $T$ has minimum
+input count. The wallet retains at most 128 candidates and signs after the
+owner snapshot closes. It checks the signed payment against a fresh snapshot.
+This policy leaves multi-input change minimization, privacy grouping and
+fee estimation open.
+
+In a regtest wallet holding 254 one-unit coins and two 600-unit coins, a
+99-unit payment with a one-unit fee previously used 100 inputs and occupied
+532,599 bytes. The indexed selector used one input and 5,482 bytes including
+change. At 1,199 units plus the same fee, the earlier selector reported
+insufficient funds. The new two-input payment occupied 10,749 bytes.
+These are canonical transaction sizes on the specified distribution.
+
 \section{Peer transport and owner scheduling}
 
 Operators can create payments, submit transaction files, mine local blocks,
