@@ -34,6 +34,38 @@ void connect(Ledger& ledger, const LedgerDelta& delta) {
         if (!ledger.transaction_ids.insert(id).second) throw Error("duplicate connected transaction identifier");
 }
 
+/** Borrow the selected ledger, optionally applying a delta already validated
+ * against it. The ledger and delta stay unchanged throughout the callback.
+ */
+class SelectedCoinView final : public CoinView {
+public:
+    SelectedCoinView(const Ledger& ledger, const LedgerDelta* delta) noexcept
+        : ledger_(ledger), delta_(delta) {}
+    std::optional<Coin> coin(const OutPoint& point) const override {
+        if (delta_) {
+            const auto created = delta_->created.find(point);
+            if (created != delta_->created.end()) return created->second;
+            if (delta_->spent.contains(point)) return std::nullopt;
+        }
+        const auto current = ledger_.coins.find(point);
+        if (current == ledger_.coins.end()) return std::nullopt;
+        return current->second;
+    }
+    bool contains_transaction(const Hash& id) const override {
+        return (delta_ && delta_->transaction_ids.contains(id)) || ledger_.transaction_ids.contains(id);
+    }
+    bool empty() const override {
+        if (!ledger_.transaction_ids.empty()) return false;
+        if (!delta_) return ledger_.coins.empty();
+        // Validation establishes that every removal is a distinct parent coin.
+        return delta_->transaction_ids.empty() && delta_->created.empty() &&
+               ledger_.coins.size() == delta_->spent.size();
+    }
+private:
+    const Ledger& ledger_;
+    const LedgerDelta* delta_;
+};
+
 /** Publish a delta validated against this unchanged ledger. The additions are
  * separately allocated copies so the retained undo delta keeps its own nodes.
  * These containers share the default allocator and nonthrowing key comparisons;
@@ -207,8 +239,14 @@ ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
         }
     }
     // Complete all consensus checks before any durable or visible state change.
-    if (persist) persist(ChainUpdate{id, entry.mapped(), body, tip_, change.tip_changed,
-                                    paths.disconnect, paths.connect});
+    if (persist) {
+        const auto& selected_ledger = change.tip_changed && !extends_tip ? fork_state : ledger_;
+        const auto* selected_delta = change.tip_changed && extends_tip ? &entry.mapped().delta : nullptr;
+        const SelectedCoinView selected(selected_ledger, selected_delta);
+        const auto selected_height = change.tip_changed ? b.header.height : tip_header().height;
+        persist(ChainUpdate{id, entry.mapped(), body, tip_, change.tip_changed,
+                            paths.disconnect, paths.connect, selected, selected_height});
+    }
     const auto installed = entries_.insert(std::move(entry));
     arrival_order_.push_back(id);
     if (change.tip_changed) {

@@ -49,7 +49,11 @@ private:
     bool admit_pending(PendingState& state, const Transaction& tx, const Hash& id, Amount fee) const;
     void save_pending(const std::vector<Transaction>& transactions) const;
     void load_pending();
-    PendingState filter_pending(const std::vector<Transaction>& candidates) const;
+    /** Prepare policy state against the prospective selected ledger. At the final
+     * representable height no next-block payment is eligible.
+     */
+    PendingState filter_pending(const std::vector<Transaction>& candidates, const CoinView& view,
+                                std::uint64_t selected_height) const;
     static std::set<OutPoint> reserved_inputs(const PendingState& state);
     std::set<OutPoint> reserved_inputs() const;
     std::filesystem::path directory_;

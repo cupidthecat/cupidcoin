@@ -24,7 +24,10 @@ struct ChainChange {
     bool tip_changed = false;
 };
 
-/** A validated, allocated update. Persistence runs before the Chain changes. */
+/** A validated, allocated update. Persistence runs before the Chain changes.
+ * All references, including the immutable prospective selected view, are valid
+ * only during the synchronous persistence callback and must not be retained.
+ */
 struct ChainUpdate {
     const Hash& id;
     const ChainEntry& entry;
@@ -33,6 +36,9 @@ struct ChainUpdate {
     bool tip_changed;
     const std::vector<Hash>& disconnect;
     const std::vector<Hash>& connect;
+    /** The selected state after publication; unchanged for a losing branch. */
+    const CoinView& selected_view;
+    std::uint64_t selected_height;
 };
 
 class Chain {
