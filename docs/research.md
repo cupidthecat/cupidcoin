@@ -213,3 +213,11 @@ Shutdown wakes the poll loop through an owned pipe and finishes an executing Nod
 ## Identity-preserving ML-DSA seed recovery
 
 The [seed recovery decision](research/mldsa-seed-recovery-2026-12-02.md) uses the documented OpenSSL seed import to recover an existing owner. It records the distinction between an absent retained seed and a provider error, the evidence from official key-generation fixtures and an independent implementation, and the open design questions around wallet-wide recovery.
+
+## Witness inclusion
+
+Core derives a single witness path from the existing block body. Bitcoin's simplified payment verification uses a Merkle branch and a chain of headers. BIP 37 adds a server-side filter and a partial tree for multiple matches. Neither filter state nor a peer message is needed to prove one known position offline. A future protocol for retrieving proofs will have to account for what a peer learns from a request. [Bitcoin whitepaper, section 8](https://bitcoin.org/bitcoin.pdf), [BIP 37](https://github.com/bitcoin/bips/blob/8455d73ddfd763c1057e176d4919b0b061c786f6/bip-0037.mediawiki).
+
+The experimental Certificate Transparency RFC describes a recursive split at the largest power of two below the leaf count. That split gives the same tree shape as carrying an unmatched rightmost node upward. Core builds levels iteratively. A separate Python test splits the tree recursively, serializes synthetic transactions and derives the expected path, root and proof bytes with SHA3-384. For five transactions, the last witness needs only the four-leaf left subtree as its sibling. For 4,096 transactions, each witness needs twelve siblings. [RFC 9162, section 2.1.3](https://www.rfc-editor.org/rfc/rfc9162.html#section-2.1.3).
+
+The caller supplies the expected header root independently of the proof. A match commits to the full witnessed bytes at the specified position. It supplies no evidence of current spendability or confirmation depth. The version-one offline encoding and its verification algorithm are specified in the [whitepaper](whitepaper.pdf).

@@ -20,6 +20,26 @@ Hash transaction_id(const Transaction& tx);
 Hash witness_id(const Transaction& tx);
 Hash block_id(const BlockHeader& header);
 Hash merkle_root(const std::vector<Transaction>& transactions);
+/** One position in the ordered witness tree. Siblings run from the leaf up.
+ * A promoted rightmost node has no sibling entry at that level.
+ */
+struct WitnessInclusionProof {
+    std::uint32_t transaction_count{};
+    std::uint32_t index{};
+    std::vector<Hash> siblings;
+    bool operator==(const WitnessInclusionProof&) const = default;
+};
+/** Build a path from the full ordered block body. Throws for an absent position. */
+WitnessInclusionProof make_witness_proof(const std::vector<Transaction>& transactions,
+                                        std::size_t index);
+/** Verify a witness ID against a separately obtained header root. The caller
+ * establishes header validity and chain membership. Hash-provider failures throw.
+ */
+bool verify_witness_proof(const Hash& witness, const WitnessInclusionProof& proof,
+                          const Hash& expected_root);
+/** Version-one offline encoding. Both directions require the exact path length. */
+Bytes encode_witness_proof(const WitnessInclusionProof& proof);
+WitnessInclusionProof decode_witness_proof(std::span<const Byte> bytes);
 // Prevouts must be in input order. Pure ML-DSA signs the returned full transcript.
 Bytes signing_message(const Transaction& tx, std::size_t input_index,
                       const std::vector<TxOutput>& prevouts);

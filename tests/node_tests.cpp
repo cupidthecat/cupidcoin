@@ -338,12 +338,21 @@ void node_reorg_test(const std::filesystem::path& base, const KeyPair& alice, co
     const auto id = node.submit(payment);
     node.mine(alice.owner(), now + 3);
     require(node.pending().empty(), "original branch confirms payment");
+    const Hash paid_block = node.chain().tip();
+    const auto proof = make_witness_proof(node.block(paid_block).transactions, 1);
+    const auto witness = witness_id(payment);
+    require(verify_witness_proof(witness, proof, node.chain().header(paid_block).merkle),
+            "stored block proves the signed payment");
     const auto alternative = next_block(node.chain(), fork, alice.owner(), now + 4, 100);
     node.accept_block(alternative, now + 4);
     require(node.pending().empty(), "equal work does not disconnect payment");
     const auto extension = next_block(node.chain(), block_id(alternative.header),
                                       alice.owner(), now + 5, 101);
     node.accept_block(extension, now + 5);
+    require(!node.chain().is_active(paid_block) &&
+            verify_witness_proof(witness, proof, node.chain().header(paid_block).merkle) &&
+            !verify_witness_proof(witness, proof, alternative.header.merkle),
+            "proof remains specific to its disconnected block");
     require(node.pending().size() == 1 && transaction_id(node.pending()[0]) == id,
             "reorganization resubmits valid disconnected payment");
     const auto source = payment.inputs[0].previous;

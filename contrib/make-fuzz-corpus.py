@@ -20,3 +20,6 @@ header += struct.pack("<QIQQ", 1_796_169_601, 0x300fffff, 1, 0)
 block = header + struct.pack("<II", 1, len(coinbase)) + coinbase
 for name, data in (("coinbase", coinbase), ("payment", payment), ("block", block)):
     (destination / name).write_bytes(data)
+
+# The last leaf of five is promoted twice and has one sibling at the root.
+(destination / "witness-proof").write_bytes(struct.pack("<III", 1, 5, 4) + owner)

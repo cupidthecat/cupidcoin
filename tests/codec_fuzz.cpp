@@ -15,5 +15,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         const auto encoded = cupid::encode_block(block);
         if (!std::equal(encoded.begin(),encoded.end(),bytes.begin(),bytes.end())) std::abort();
     } catch (const cupid::Error&) {}
+    cupid::WitnessInclusionProof proof;
+    try { proof = cupid::decode_witness_proof(bytes); }
+    catch (const cupid::Error&) { return 0; }
+    const auto encoded = cupid::encode_witness_proof(proof);
+    if (!std::equal(encoded.begin(), encoded.end(), bytes.begin(), bytes.end())) std::abort();
     return 0;
 }

@@ -311,31 +311,120 @@ Hash block_id(const BlockHeader& value) {
     return tagged_hash("CupidCoin/block/v1", encode_header(value));
 }
 
-Hash merkle_root(const std::vector<Transaction>& transactions) {
+namespace {
+std::vector<Hash> witness_leaves(const std::vector<Transaction>& transactions) {
     if (transactions.size() > MAX_BLOCK_TXS) throw Error("Merkle leaf count exceeds limit");
     std::vector<Hash> level;
     level.reserve(transactions.size());
     for (const auto& tx : transactions)
         level.push_back(tagged_hash("CupidCoin/merkle-leaf/v1", witness_id(tx)));
-    while (level.size() > 1) {
-        std::vector<Hash> next;
-        next.reserve((level.size() + 1) / 2);
-        for (std::size_t i = 0; i < level.size(); i += 2) {
-            if (i + 1 == level.size()) {
-                next.push_back(level[i]);
-            } else {
-                Writer pair(96);
-                pair.bytes(level[i]);
-                pair.bytes(level[i + 1]);
-                next.push_back(tagged_hash("CupidCoin/merkle-node/v1", pair.finish()));
-            }
-        }
-        level = std::move(next);
+    return level;
+}
+
+Hash merkle_parent(const Hash& left, const Hash& right) {
+    std::array<Byte, Hash{}.size() * 2> pair;
+    auto middle = std::copy(left.begin(), left.end(), pair.begin());
+    std::copy(right.begin(), right.end(), middle);
+    return tagged_hash("CupidCoin/merkle-node/v1", pair);
+}
+
+void reduce_level(std::vector<Hash>& level) {
+    std::size_t out = 0;
+    for (std::size_t i = 0; i < level.size(); i += 2) {
+        level[out++] = i + 1 < level.size() ? merkle_parent(level[i], level[i + 1]) : level[i];
     }
+    level.resize(out);
+}
+
+Hash bind_merkle_count(std::uint32_t count, std::span<const Byte> top) {
     Writer root(4 + Hash{}.size());
-    root.integer(static_cast<std::uint32_t>(transactions.size()));
-    if (!level.empty()) root.bytes(level.front());
+    root.integer(count);
+    root.bytes(top);
     return tagged_hash("CupidCoin/merkle-root/v1", root.finish());
+}
+
+bool valid_position(std::uint32_t count, std::uint32_t index) {
+    return count <= MAX_BLOCK_TXS && index < count;
+}
+
+// Called with a validated position, so the next width cannot overflow.
+std::size_t path_length(std::uint32_t count, std::uint32_t index) {
+    std::size_t length = 0;
+    while (count > 1) {
+        if ((index ^ 1U) < count) ++length;
+        index /= 2;
+        count = (count + 1) / 2;
+    }
+    return length;
+}
+} // namespace
+
+Hash merkle_root(const std::vector<Transaction>& transactions) {
+    auto level = witness_leaves(transactions);
+    if (level.empty()) return bind_merkle_count(0, {});
+    while (level.size() > 1) reduce_level(level);
+    return bind_merkle_count(static_cast<std::uint32_t>(transactions.size()), level.front());
+}
+
+WitnessInclusionProof make_witness_proof(const std::vector<Transaction>& transactions,
+                                        std::size_t index) {
+    if (index >= transactions.size()) throw Error("Merkle position outside block");
+    auto level = witness_leaves(transactions);
+    WitnessInclusionProof proof{static_cast<std::uint32_t>(level.size()),
+                                static_cast<std::uint32_t>(index), {}};
+    while (level.size() > 1) {
+        const auto sibling = index ^ 1U;
+        if (sibling < level.size()) proof.siblings.push_back(level[sibling]);
+        reduce_level(level);
+        index /= 2;
+    }
+    return proof;
+}
+
+bool verify_witness_proof(const Hash& witness, const WitnessInclusionProof& proof,
+                          const Hash& expected_root) {
+    auto width = proof.transaction_count;
+    auto index = proof.index;
+    if (!valid_position(width, index) || proof.siblings.size() != path_length(width, index))
+        return false;
+    auto node = tagged_hash("CupidCoin/merkle-leaf/v1", witness);
+    auto sibling = proof.siblings.begin();
+    while (width > 1) {
+        if ((index ^ 1U) < width) {
+            node = (index & 1U) ? merkle_parent(*sibling, node) : merkle_parent(node, *sibling);
+            ++sibling;
+        }
+        width = (width + 1) / 2;
+        index /= 2;
+    }
+    return bind_merkle_count(proof.transaction_count, node) == expected_root;
+}
+
+Bytes encode_witness_proof(const WitnessInclusionProof& proof) {
+    if (!valid_position(proof.transaction_count, proof.index) ||
+        proof.siblings.size() != path_length(proof.transaction_count, proof.index))
+        throw Error("Invalid witness inclusion path");
+    Writer writer(12 + proof.siblings.size() * Hash{}.size());
+    writer.integer<std::uint32_t>(1);
+    writer.integer(proof.transaction_count);
+    writer.integer(proof.index);
+    for (const auto& sibling : proof.siblings) writer.bytes(sibling);
+    return writer.finish();
+}
+
+WitnessInclusionProof decode_witness_proof(std::span<const Byte> bytes) {
+    Reader reader(bytes);
+    if (reader.integer<std::uint32_t>() != 1) throw Error("Unknown witness proof version");
+    WitnessInclusionProof proof;
+    proof.transaction_count = reader.integer<std::uint32_t>();
+    proof.index = reader.integer<std::uint32_t>();
+    if (!valid_position(proof.transaction_count, proof.index))
+        throw Error("Invalid witness proof position");
+    const auto length = path_length(proof.transaction_count, proof.index);
+    if (reader.remaining() != length * Hash{}.size()) throw Error("Invalid witness proof size");
+    proof.siblings.reserve(length);
+    for (std::size_t i = 0; i < length; ++i) proof.siblings.push_back(reader.hash());
+    return proof;
 }
 
 Bytes signing_message(const Transaction& tx, std::size_t input_index,

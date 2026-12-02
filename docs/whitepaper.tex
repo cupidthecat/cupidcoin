@@ -295,6 +295,27 @@ and remaining node under \texttt{CupidCoin/merkle-root/v1}. For an empty
 tree, only the zero count is supplied. Domain separation and the count
 binding give the tree an explicit structure without duplicating a final leaf.
 
+Core can construct and verify a single-position inclusion proof for this
+commitment. Let $n$ be the transaction count and $i$ the zero-based position,
+with $0\le i<n\le4096$. The verifier starts at the tagged leaf of the
+supplied witness identifier. At each level, an odd $i$ consumes a left
+sibling. An even $i$ consumes a right sibling if $i+1<n$, and otherwise
+carries its node upward. Then $(i,n)$ becomes
+$(\lfloor i/2\rfloor,\lceil n/2\rceil)$. By induction, the computed node
+covers the same ordered subtree as the node at that position in the full
+tree. At width one, the verifier binds the original count and compares the
+result with the root from the caller's header. This establishes inclusion
+under the collision-resistance assumption. Establishing that the header
+belongs to the selected valid chain requires separate evidence.
+
+The offline encoding consists of three little-endian 32-bit integers
+(version 1, original count, original index), then the 48-byte siblings in
+consumption order. The shape determines the exact length, from 12 bytes for
+one leaf to 588 bytes for a full-depth path. An empty block has no inclusion
+proof. Like the single-leaf paths in RFC~9162~\cite{rfc9162}, verification
+uses the position and tree size to recover the branch directions.
+CupidCoin uses its own hash domains, count commitment and proof encoding.
+
 The block identifier is
 $\Htag(\texttt{CupidCoin/block/v1},\text{132-byte header})$.
 For proof of work, digest and target bytes are interpreted as unsigned
@@ -1651,6 +1672,12 @@ Repository revision \texttt{8455d73ddfd763c1057e176d4919b0b061c786f6}.
 Dhruv Mehta, Tim Ruffing, Jonas Schnelli and Pieter Wuille.
 \emph{BIP 324: Version 2 P2P Encrypted Transport Protocol}.
 \url{https://github.com/bitcoin/bips/blob/8455d73ddfd763c1057e176d4919b0b061c786f6/bip-0324.mediawiki}.
+
+\bibitem{rfc9162}
+B. Laurie, E. Messeri and R. Stradling.
+\emph{Certificate Transparency Version 2.0}, RFC 9162, December 2021,
+sections 2.1.1 and 2.1.3.
+\url{https://www.rfc-editor.org/rfc/rfc9162.html}.
 
 \bibitem{eclipse}
 Ethan Heilman, Alison Kendler, Aviv Zohar and Sharon Goldberg.
