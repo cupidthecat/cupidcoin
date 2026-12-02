@@ -11,26 +11,44 @@ permissions:
 jobs:
   test:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: GCC
+            arch: x64
             compiler: g++
             c_compiler: gcc
             sanitizers: "OFF"
             fuzzing: "OFF"
           - name: Clang sanitizers
+            arch: x64
             compiler: clang++
             c_compiler: clang
             sanitizers: "ON"
             fuzzing: "ON"
+          - name: GCC ARM64
+            arch: arm64
+            compiler: g++
+            c_compiler: gcc
+            sanitizers: "OFF"
+            fuzzing: "OFF"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check native build host
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+          CXX: ${{ matrix.compiler }}
+        run: |
+          host=$(uname -m)
+          target=$("$CXX" -dumpmachine)
+          echo "Host $host, compiler target $target, runner $RUNNER_ARCH"
+          test "${RUNNER_ARCH,,}" = "$EXPECTED_ARCH"
+          test "${target%%-*}" = "$host"
       - name: Cache pinned libraries
         id: dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -40,7 +58,7 @@ jobs:
             .deps/sqlite
             .deps/mldsa-native
             .deps/mldsa-native-c9999d77599a9f0f0281ad745ad59a83f177b22c.tar.gz
-          key: cupid-deps-ubuntu24-x64-${{ hashFiles('contrib/build-openssl.sh', 'contrib/build-sqlite.sh', 'contrib/prepare-mldsa-test.py') }}
+          key: cupid-deps-ubuntu24-${{ matrix.arch }}-${{ hashFiles('contrib/build-openssl.sh', 'contrib/build-sqlite.sh', 'contrib/prepare-mldsa-test.py') }}
       - name: Build pinned dependencies
         if: steps.dependencies.outputs.cache-hit != 'true'
         run: |
