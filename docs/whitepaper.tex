@@ -580,12 +580,30 @@ and fixes the KDF parameters before deriving a key.
 On Linux, creation refuses to overwrite files, checks restrictive permissions,
 and rejects symbolic or multiply linked wallet files. Backup and restore use the
 same authenticated format; migration preserves the original plaintext file.
-Linux and WSL are the initial targets. Hierarchical derivation, hardware
-signer integration, address rotation, and mnemonic recovery remain absent.
-Recovery requires an intact encrypted backup and its passphrase. This format
-does not yet bind a network identity; only regtest is supported. Memory locking,
-passphrase rotation, and wallet-specific crash-boundary testing remain open.
-The format and implementation still require independent security review.
+Wallet-only commands validate arguments and run before node storage is opened.
+A damaged blockchain database or a running node therefore does not prevent
+recovery of an intact wallet. One stable owner-only lock covers both wallet
+filenames and is retained for the operation; ordinary cleanup never unlinks
+it~\cite{linuxflock}.
+
+Linux publication writes an exclusive private temporary file, synchronizes it,
+checks close, renames without replacement, then synchronizes the containing
+directory~\cite{linuxfsync,linuxrename}. Descriptor ownership is released before
+checking close's result, since Linux may have already reused that descriptor;
+close is not retried~\cite{linuxclose}. Every encrypted save reopens the published
+file and compares its complete public key. Before publication, normal unwinding
+attempts to remove only the current operation's temporary file; cleanup errors
+or interruption may leave it. Failures after publication preserve
+the final file and report uncertainty. Readback through the operating-system
+cache and a process-exit test do not establish survival of power loss.
+
+Linux and WSL are the initial targets. Other platforms need native publication
+and recovery tests. Hierarchical derivation, hardware signer integration,
+address rotation, and mnemonic recovery remain absent. Recovery requires an
+intact encrypted backup and its passphrase. This format does not yet bind a
+network identity; only regtest is supported. Memory locking and passphrase
+rotation remain open. The format and implementation still require independent
+security review.
 
 Operators can create payments, submit transaction files, mine local blocks,
 inspect balances, import or export blocks, verify history, and rebuild derived state.
@@ -930,8 +948,18 @@ SQLite pager read failures, malformed rows, lost snapshots, nested mutations
 and denied transaction cleanup must retain their error classifications and
 prevent pending-state publication. A recoverable failure permits a later
 valid submission; unresolved cleanup requires reopening the store.
-Those storage checks do not establish wallet publication crash safety or
-cover every filesystem and power-loss behavior. The repository's
+Wallet tests add 124 file-operation checks and 79 CLI checks. Test-only
+callbacks inject short writes, interrupted operations, synchronization and
+close errors, failed publication, damaged writes and failed readback. Six
+child-process exits cover temporary creation through directory synchronization.
+The final filename must be absent or contain the complete authenticated wallet
+at the tested boundary, and source data remains intact. Separate CLI tests
+recover with damaged node data, operate while a node runs, serialize concurrent
+initialization and migration, and sign a payment with a restored wallet that
+the node accepts. The production binary contains no wallet test-hook symbols.
+The combined wallet and persistent-view source passed all twelve CTest suites
+under GCC Release and Clang with address/undefined-behavior sanitizers. These
+checks do not cover every filesystem or simulate power loss. The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
 these checks. Public deployment additionally needs independent review,
 sustained multi-node testing, adversarial resource measurements, and
@@ -1106,5 +1134,22 @@ SQLite developers. \emph{Memory Allocator Statistics}.
 The Linux kernel contributors. \emph{The /proc Filesystem},
 process status and memory accounting.
 \url{https://docs.kernel.org/filesystems/proc.html}
+
+\bibitem{linuxflock}
+Linux man-pages project. \emph{flock(2)}, advisory locking and open file descriptions.
+\url{https://man7.org/linux/man-pages/man2/flock.2.html}
+
+\bibitem{linuxfsync}
+Linux man-pages project. \emph{fsync(2)}, file and directory synchronization.
+\url{https://man7.org/linux/man-pages/man2/fsync.2.html}
+
+\bibitem{linuxrename}
+Linux man-pages project. \emph{rename(2)}, exclusive publication with
+\texttt{RENAME\_NOREPLACE}.
+\url{https://man7.org/linux/man-pages/man2/rename.2.html}
+
+\bibitem{linuxclose}
+Linux man-pages project. \emph{close(2)}, error reporting and descriptor reuse.
+\url{https://man7.org/linux/man-pages/man2/close.2.html}
 \end{thebibliography}
 \end{document}

@@ -56,6 +56,10 @@ BOB_ADDRESS=$("$NODE" --datadir "$BOB" init)
 
 Create a separate encrypted backup with `wallet-backup FILE` and test it with `wallet-restore FILE` in an empty wallet directory. Both commands refuse to overwrite existing files. Keep wallet directories owned by your account and not writable by group or other users. `wallet-migrate` creates an encrypted copy of an existing `wallet.pem`; it leaves the original plaintext file intact. Protect that file until the encrypted wallet and backup have been verified, then retire it separately. The `--plaintext-regtest` option exists for legacy test fixtures only. The wallet still uses one key for receiving and change; deterministic recovery, multiple addresses, and independent security review remain outstanding.
 
+`init`, `address`, `wallet-backup`, `wallet-restore` and `wallet-migrate` work without opening blockchain or mempool data. An intact wallet can therefore be backed up or restored even when those files are damaged or a node is running. Concurrent wallet operations return a busy error; retry after the other operation finishes. New wallet directories are private to your account, and existing directory permissions are preserved.
+
+Every encrypted save reopens the published file and verifies its public key before reporting success. If publication succeeded but directory synchronization or readback failed, the command reports that uncertainty and preserves the file. Keep it and the source backup for inspection; an occupied destination is never replaced automatically. The [wallet recovery record](docs/research/wallet-recovery-2026-12-02.md) describes the tested Linux failure boundaries and remaining portability work.
+
 `balance` reports confirmed funds and funds mature for the next block. The latter can include inputs already reserved by pending payments; coin selection excludes those reservations. Coinbase outputs mature after 100 blocks. Regtest halves its 50-coin initial subsidy every 150 heights, and uses an easy fixed target. These values support tests and do not define a public launch.
 
 ## Synchronize two local nodes
@@ -74,7 +78,7 @@ In another terminal:
 "$NODE" --datadir "$BOB" verify
 ```
 
-The server binds only to `127.0.0.1`. Wire version 2 exchanges a locator of at most 80 known hashes and pages of at most 16 active-chain headers. The client checks every header before requesting unknown block bodies, and every body passes independent consensus validation. Accepted side-branch progress survives disconnects and restarts, and known bodies are reused. An active-height index lets greetings, locators and page assembly avoid temporary copies of the full chain. Per-message bounds, checksums and socket deadlines limit individual exchanges. Downloads remain sequential; public peer discovery, gossip and encrypted transport are unfinished. Version 1 peers must upgrade to synchronize. Stop the server before opening the same data directory with another command.
+The server binds only to `127.0.0.1`. Wire version 2 exchanges a locator of at most 80 known hashes and pages of at most 16 active-chain headers. The client checks every header before requesting unknown block bodies, and every body passes independent consensus validation. Accepted side-branch progress survives disconnects and restarts, and known bodies are reused. An active-height index lets greetings, locators and page assembly avoid temporary copies of the full chain. Per-message bounds, checksums and socket deadlines limit individual exchanges. Downloads remain sequential; public peer discovery, gossip and encrypted transport are unfinished. Version 1 peers must upgrade to synchronize. Stop the server before another command opens the same directory's blockchain state; wallet-only commands use a separate lock.
 
 Each `sync` call shares one budget across all its connections. Optional limits follow the port:
 
@@ -113,6 +117,8 @@ ML-DSA addresses the signature attacks associated with quantum computers. It doe
 ## Validation and development
 
 Tests cover 70 pinned NIST ML-DSA-65 key-generation, signing and verification cases, all 210 cases in a pinned Wycheproof ML-DSA-65 verification set, an independently encrypted wallet compatibility fixture, hash/serialization vectors, malformed encodings, real signatures, monetary rules, maturity, proof of work, reorganizations and paged localhost exchange. Storage tests exercise cached restart, migration, reindex, corrupt records and injected write, synchronization and process failures.
+
+Linux wallet tests cover failed writes, synchronization, close, publication and readback; six process-interruption boundaries; concurrent wallet commands; and recovery with damaged node files or a running node. A restored wallet must sign a payment accepted by the regtest validator. These tests preserve the v1 compatibility fixture and distinguish process interruption from power loss.
 
 To include the independent ML-DSA implementation used by both CI configurations:
 
