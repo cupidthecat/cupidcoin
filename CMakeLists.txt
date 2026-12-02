@@ -22,7 +22,7 @@ endif()
 
 add_library(cupid_core
     src/codec.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp
-    src/chain.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
+    src/chain.cpp src/branch_state.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
     src/node.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
     src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/wallet_file.cpp)
 target_include_directories(cupid_core PUBLIC include)
@@ -121,6 +121,11 @@ if(BUILD_TESTING)
         target_compile_options(persistent_tip_tests PRIVATE -Wall -Wextra -Wpedantic)
         add_test(NAME persistent_tip COMMAND persistent_tip_tests)
         set_tests_properties(persistent_tip PROPERTIES TIMEOUT 120)
+        add_executable(branch_tests tests/branch_tests.cpp)
+        target_link_libraries(branch_tests PRIVATE cupid_core)
+        target_compile_options(branch_tests PRIVATE -Wall -Wextra -Wpedantic)
+        add_test(NAME branch COMMAND branch_tests)
+        set_tests_properties(branch PROPERTIES TIMEOUT 120)
         add_executable(mining_tests tests/mining_tests.cpp)
         target_link_libraries(mining_tests PRIVATE cupid_core)
         target_compile_options(mining_tests PRIVATE -Wall -Wextra -Wpedantic)

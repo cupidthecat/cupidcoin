@@ -828,8 +828,8 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
 
     const auto id = block_id(block.header);
     if (chain.contains(id) || block.header.previous != chain.tip()) {
-        // Known bodies keep their existing no-callback path. Side branches still
-        // validate the materialized parent and prepare policy before persistence.
+        // Known bodies keep their existing no-callback path. Side branches use
+        // a resident parent overlay and prepare policy before persistence.
         return chain.add_persistent(block, now, [&](const ChainUpdate& update) {
             if (prepare_policy) prepare_policy(update);
             commit(chain, update);

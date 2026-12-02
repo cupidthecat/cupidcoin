@@ -97,7 +97,6 @@ private:
         std::vector<Hash> connect; // common ancestor (exclusive) to new parent
     };
     BranchPaths branch_paths(const Hash& from, const Hash& to) const;
-    Ledger state_at(const BranchPaths& paths) const;
     ConsensusParams params_;
     std::map<Hash, ChainEntry> entries_;
     std::vector<Hash> arrival_order_;

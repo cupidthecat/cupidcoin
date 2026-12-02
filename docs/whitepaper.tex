@@ -537,7 +537,7 @@ prepared Chain publication and a nonthrowing pending-state move remain;
 the separate pending-file write retains its later failure boundary.
 
 Known bodies keep their identity check and no-op path. The resident
-\texttt{Ledger} adapter remains for side-branch validation and startup policy
+ledger remains the base for side-branch reconstruction and startup policy
 recovery. Point comparisons do not check every unrelated row, remove those
 resident structures or replace full startup consistency checks. The private
 storage mutation path cannot accept an arbitrary caller-supplied delta.
@@ -570,8 +570,55 @@ references. After success, known spent entries are erased and prepared nodes
 are transferred into the ledger without allocation. A failed validation or
 callback leaves accepted state unchanged. The compatibility API returning a
 complete ledger applies the same validator's delta to a copy; it does not
-maintain a second set of acceptance rules. Side branches still reconstruct a
-private full ledger before validation.
+maintain a second set of acceptance rules.
+
+Competing branches use a separate private overlay over the unchanged selected
+ledger. Write that ledger as $(U_0,H_0)$, where $H_0$ is historical transaction-ID
+membership. For each touched outpoint the overlay owns its original and current
+optional Coin; for each touched identifier it records original and current
+membership. Untouched queries consult the resident base. A retained delta
+$(R,A,T)$ connects by the ordered transition
+\[
+ U'=(U\setminus\operatorname{dom}(R))\cup A,\qquad H'=H\cup T,
+\]
+after checking complete equality for every removed coin, absence for every
+insertion, and absence for each new identifier. Disconnection first checks and
+removes $A$, restores $R$ only at absent keys, and removes only present members
+of $T$. These are checked map operations, not overwrite permissions.
+
+Reconstruction disconnects from the selected tip to the common ancestor, then
+connects toward the candidate parent. After each operation, touched entries
+describe that logical state and untouched entries still equal the base.
+Induction over this sequence gives the same parent as the former checked
+materialized reconstruction, assuming the retained deltas and initial ledger
+are consistent. The candidate still uses the single block validator. No new
+consensus rule follows from the representation change.
+
+The original/current distinction preserves cancellations and replacements.
+The same regular transaction can appear on competing branches at different
+heights. Its surviving outpoint key remains equal while its Coin height changes;
+that change must be published. Its historical identifier can disappear and
+reappear with unchanged final membership. Cancellation requires complete Coin
+equality, including height and coinbase status. Checked presence transitions
+maintain exact coin and history cardinalities; \texttt{empty()} requires both
+counts to be zero, including during reconstruction from genesis.
+
+A losing or tied candidate exposes the unchanged selected view, while its body
+is stored on disk and its metadata/undo enters the index. A winning candidate
+is composed into the overlay before persistence. Preparation checks original
+base values, records removal iterators and allocates distinct final insertion
+nodes, preserving the permanent per-block undo. After acknowledgement, Chain
+installs its prepared entry, arrival order, active suffix and tip, then erases
+and transfers the prepared ledger nodes. There is no callback or allocation
+between these publication steps. Equal default allocators and nonthrowing
+fixed-field comparisons satisfy the node-transfer contract~\cite{cppnodes}.
+
+This overlay stores all distinct touched records until destruction, including
+cancelled ones. Its extra state scales with touched coins/identifiers and the
+divergent path; a deep fork can touch most of the resident ledger. Side-branch
+lookups remain resident, and the existing SQL coordinator still applies and
+checks the ordered stored deltas. Reconstructing inside SQL with checked
+savepoints is separate work. No fork-depth validity limit is introduced.
 
 The chain index retains each header, canonical-body digest, accumulated work
 and reversible delta. It does not own historical transaction or witness
@@ -626,8 +673,8 @@ or independent peers.
 The database persists UTXOs, but the current application still materializes
 headers, transaction identifiers, the active ledger, and reversible changes
 in memory. Ordinary
-active-tip block acceptance uses sparse changes; side-branch reconstruction
-and the compatibility API returning a complete ledger still make separate copies.
+active-tip block acceptance and side-branch reconstruction use sparse changes;
+the compatibility API returning a complete ledger still makes a separate copy.
 Mining assembly reads persistent coins without making that copy.
 Startup still reads retained body records and
 reconstructs a comparison ledger. Its SQLite integrity check also scans
@@ -885,8 +932,9 @@ isolated database throughput, public-network capacity or bounded memory.
 The complete method, raw outputs and hashes are retained in
 \path{docs/benchmarks/chainstate-2026-12-01.md}.
 
-The sparse-validation benchmark uses the later integration revision recorded
-in \path{docs/benchmarks/block-validation-2026-12-01.md}. It compares the
+The sparse-validation report,
+\path{docs/benchmarks/block-validation-2026-12-01.md}, records its later
+integration revision. The benchmark compares the
 current sparse and materialized APIs over six synthetic parent-container
 sizes, using the same validator and fixed blocks. Historical transactions
 are not replayed to construct those parents. One block contains only a
@@ -1171,6 +1219,37 @@ that exact fixture correction. The failed and corrected runs remain separately
 recorded. This is one-host namespace coverage, without a routing, NAT,
 multi-host, native Windows or macOS claim.
 
+Sparse-branch tests specify signed histories independently, then compare the
+same result with materialized validation. Forward and reverse reorganizations
+replace the same outpoint at heights two and three, preserve consumed-output
+and identifier rules, and compare exact selected views, undo bytes, SQL rows
+and reopened state. Losing and tied candidates leave selection unchanged.
+Genesis forks and a coinless history exercise cardinalities through public
+calls; the intermediate empty parent itself is private and source-reviewed.
+Cached inactive-undo disagreement, late invalid signatures, failed policy and
+disconnected-body reads must precede publication. Actual commit veto and
+postcommit WAL errors retain their different durable outcomes.
+
+The first focused gates pass all nine suites under GCC Release and Clang with
+address/undefined-behavior sanitizers. The new suite reports 53,097 checks,
+including 175 Chain preparation and 740 Node precommit allocation failures.
+Allocation denial armed by an actual WAL notification permits complete Chain
+and pending publication before later file serialization fails. A fixed touched
+suffix uses 106, 108 and 116 ordinary C++ allocations for losing, tied and winning
+candidates respectively, with untouched coin/identifier counts of $(64,64)$,
+$(8192,64)$ and $(64,8192)$ at the common ancestor. The old library exceeds the
+unchanged 2,048 allowance in the 8,192-coin case. These counts exclude fixture
+construction, reference copies, aligned allocation forms, C allocators and RSS.
+They do not establish a fixed memory bound or throughput. The initial fixture
+compile error and its narrow correction remain separately recorded.
+The combined source, including numeric endpoints, passes all twenty suites
+under GCC Release and Clang with address/undefined-behavior sanitizers, with
+the real isolated namespace required and no skipped suites. Both benchmark
+smokes pass. The recorded source, fixture, oracle, dependency and prior-evidence
+hashes remain unchanged; named test-control symbols are absent from the
+production executable. The external OpenSSL and SQLite libraries remain
+uninstrumented, and this local gate does not run a new fuzz campaign.
+
 The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
 these checks. Public deployment additionally needs independent review,
@@ -1426,6 +1505,12 @@ User Interfaces}. RFC 9844, August 2025; obsoletes RFC 6874.
 Linux man-pages project. \emph{accept(2)}, address lengths and Linux pending
 network-error handling.
 \url{https://man7.org/linux/man-pages/man2/accept.2.html}
+
+\bibitem{cppnodes}
+C++ working draft. \emph{Associative-container requirements and node-handle
+overview}. Allocator compatibility, ownership transfer and exception contracts.
+\url{https://eel.is/c++draft/associative.reqmts}
+\url{https://eel.is/c++draft/container.node.overview}
 
 \end{thebibliography}
 \end{document}
