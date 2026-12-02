@@ -1,0 +1,206 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "lifecycles": [
+      {
+        "phase": "pre-build"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "bom-ref": "core",
+      "name": "CupidCoin",
+      "version": "0.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "openssl",
+      "name": "openssl",
+      "version": "3.5.10",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "sqlite",
+      "name": "sqlite",
+      "version": "3.54.1",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA3-256",
+          "content": "b6ced585c750916b1052667239a12c25a7ff34e7f06e1e6e01ecb0427657d9c4"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "oracle",
+      "name": "mldsa-native",
+      "version": "c9999d77599a9f0f0281ad745ad59a83f177b22c",
+      "scope": "excluded",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "188ab60e397777464eea17f718be9474f6c72c8f0902ca8b4c66ee94b15494f3"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://codeload.github.com/pq-code-package/mldsa-native/tar.gz/c9999d77599a9f0f0281ad745ad59a83f177b22c"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "fixture",
+      "name": "tests/data/mldsa65_vectors.bin",
+      "scope": "excluded",
+      "version": "CUPMLDS1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b900bd37473ed14a3d025d0f9734e91de967a1c95b7cee77ab3b2ac0aea80068"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "acvp-keyGen.json",
+      "name": "acvp-keyGen.json",
+      "version": "c719d09ba78c58c8a2083f0967c23fafb2e088bc",
+      "scope": "excluded",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d4f2771fcb883f8cb77503b6e10416b0e2d4f7c20f5cd4998fa387a3b8ac9c8c"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://raw.githubusercontent.com/usnistgov/ACVP-Server/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files/ML-DSA-keyGen-FIPS204/internalProjection.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "acvp-sigGen.json",
+      "name": "acvp-sigGen.json",
+      "version": "c719d09ba78c58c8a2083f0967c23fafb2e088bc",
+      "scope": "excluded",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ba88872cab864233a00a440bd8702fc6592ab28c46f556d608c82e36a6b0d3b6"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://raw.githubusercontent.com/usnistgov/ACVP-Server/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files/ML-DSA-sigGen-FIPS204/internalProjection.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "acvp-sigVer.json",
+      "name": "acvp-sigVer.json",
+      "version": "c719d09ba78c58c8a2083f0967c23fafb2e088bc",
+      "scope": "excluded",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4854f7925098fab1a5d934ad9d18c7173588257fded326749977630d5fe9173a"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://raw.githubusercontent.com/usnistgov/ACVP-Server/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files/ML-DSA-sigVer-FIPS204/internalProjection.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "wycheproof-verify.json",
+      "name": "wycheproof-verify.json",
+      "version": "c0cfeee0654850a5f407628a00381e6e685227cd",
+      "scope": "excluded",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1ca235f61928421a173a171780beb00264ae9155dc33c52a11e1766cc7979034"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://raw.githubusercontent.com/C2SP/wycheproof/c0cfeee0654850a5f407628a00381e6e685227cd/testvectors_v1/mldsa_65_verify_test.json"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "tests",
+      "name": "CupidCoin ML-DSA tests",
+      "version": "0.1.0",
+      "scope": "excluded"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "core",
+      "dependsOn": [
+        "openssl",
+        "sqlite"
+      ]
+    },
+    {
+      "ref": "tests",
+      "dependsOn": [
+        "core",
+        "oracle",
+        "fixture"
+      ]
+    },
+    {
+      "ref": "fixture",
+      "dependsOn": [
+        "acvp-keyGen.json",
+        "acvp-sigGen.json",
+        "acvp-sigVer.json",
+        "wycheproof-verify.json"
+      ]
+    }
+  ]
+}
