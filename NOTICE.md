@@ -34,6 +34,10 @@ SOFTWARE.
 
 OpenSSL implements the cryptographic primitives and is distributed under the [Apache License 2.0](https://github.com/openssl/openssl/blob/openssl-3.5.10/LICENSE.txt). Its sources remain a separate dependency. Binary distribution must include the applicable OpenSSL license and notices.
 
+## SQLite
+
+SQLite supplies the embedded chainstate database. The pinned build uses SQLite 3.54.1; its deliverable library and documentation are [dedicated to the public domain](https://www.sqlite.org/copyright.html). The dependency script compiles the amalgamation with extension loading disabled. Source archive provenance is recorded in [docs/research.md](docs/research.md).
+
 ## Standards and vectors
 
 The whitepaper cites NIST FIPS 202, 204 and 205. The cryptography test contains a public NIST ACVP verification fixture with its source revision and case identifiers. These references do not imply endorsement or certification of CupidCoin by the original authors or standards bodies.
