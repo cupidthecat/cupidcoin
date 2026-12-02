@@ -49,12 +49,11 @@ Hash to_target(const BIGNUM* value) {
     }
     return result;
 }
-} // namespace
 
-std::uint32_t bits_from_target(const Hash& target) {
+std::uint32_t compact_encoding(const Hash& target) noexcept {
     const auto first = std::find_if(target.begin(), target.end(),
                                     [](Byte byte) { return byte != 0; });
-    if (first == target.end()) throw Error("zero proof-of-work target");
+    if (first == target.end()) return 0;
     auto size = static_cast<std::uint32_t>(target.end() - first);
     std::uint32_t word = 0;
     if (size <= 3) {
@@ -72,33 +71,47 @@ std::uint32_t bits_from_target(const Hash& target) {
     return (size << 24) | word;
 }
 
+/** Expand the three magnitude bytes at their signed offsets in the 48-byte
+ * target. Bytes below the units position truncate. A nonzero byte above the
+ * most significant position overflows. Re-encoding checks canonical padding.
+ */
+const char* decode_target(std::uint32_t bits, Hash& target) noexcept {
+    const auto exponent = static_cast<int>(bits >> 24);
+    const auto magnitude = bits & 0x007fffffU;
+    if ((bits & 0x00800000U) != 0 || magnitude == 0)
+        return "negative or zero compact target";
+    const auto width = static_cast<int>(target.size());
+    target.fill(0);
+    for (int digit = 0; digit < 3; ++digit) {
+        const auto byte = static_cast<Byte>(magnitude >> (8 * (2 - digit)));
+        const int offset = width - exponent + digit;
+        if (offset < 0 && byte != 0) return "target is outside the 384-bit positive range";
+        if (offset >= 0 && offset < width) target[static_cast<std::size_t>(offset)] = byte;
+    }
+    const auto canonical = compact_encoding(target);
+    if (canonical == 0) return "target is outside the 384-bit positive range";
+    if (canonical != bits) return "noncanonical compact target";
+    return nullptr;
+}
+} // namespace
+
+std::uint32_t bits_from_target(const Hash& target) {
+    const auto bits = compact_encoding(target);
+    if (bits == 0) throw Error("zero proof-of-work target");
+    return bits;
+}
+
 Hash target_from_bits(std::uint32_t bits) {
-    const auto exponent = bits >> 24;
-    const auto mantissa = bits & 0x007fffffU;
-    if ((bits & 0x00800000U) != 0 || mantissa == 0) {
-        throw Error("negative or zero compact target");
-    }
-    auto target = big();
-    if (exponent <= 3) {
-        checked(BN_set_word(target.get(), mantissa >> (8 * (3 - exponent))));
-    } else {
-        checked(BN_set_word(target.get(), mantissa));
-        checked(BN_lshift(target.get(), target.get(), static_cast<int>(8 * (exponent - 3))));
-    }
-    auto result = to_target(target.get());
-    if (bits_from_target(result) != bits) throw Error("noncanonical compact target");
+    Hash result;
+    if (const char* error = decode_target(bits, result)) throw Error(error);
     return result;
 }
 
 bool valid_proof(const BlockHeader& header, const ConsensusParams& params) {
     Hash target{};
     Hash limit{};
-    try {
-        target = target_from_bits(header.bits);
-        limit = target_from_bits(params.pow_limit_bits);
-    } catch (const Error&) {
+    if (decode_target(header.bits, target) || decode_target(params.pow_limit_bits, limit))
         return false;
-    }
     if (target > limit) return false;
     return block_id(header) <= target;
 }

@@ -603,3 +603,9 @@ Two cached Tectonic builds at `SOURCE_DATE_EPOCH=1796169600` produced the same 2
 The provider fixture passed 27 checks in each static OpenSSL build. The pinned verifier returned zero and queued a fatal allocation diagnostic when its system allocation was refused. A paired run against `d96fa66` and the revised library recorded how many payments survived each failure. [Comparison and limitations](research/mempool-publication-2026-12-02.md#when-the-signature-provider-fails).
 
 GCC Release passed 31 of 31 suites in 76.95 s. Clang with ASan, UBSan and leak checking passed 31 of 31 in 125.58 s. Both runs required IPv4 and IPv6 namespace coverage. Both parser fuzzers completed 20,000 executions. Two cached Tectonic builds at `SOURCE_DATE_EPOCH=1796169600` reproduced the 28-page PDF with SHA-256 `b50db044419906d3a855ea97579fba484fd58a6ae8b8933b9439123dc268b410`. The first 11 page renders matched the preceding paper, and the 17 changed pages were inspected.
+
+## Compact target decoding, December 2, 2026
+
+The same GCC test object linked with the earlier and revised cores matched Python on 10,037 numeric targets and work values and 41,835 rejections. Refusing a large-integer allocation made the earlier core reject a valid control header. The revised proof check passed. The [timing study](research/difficulty-response-2026-12-02.md#compact-targets-and-credited-work) records the input schedule and all 56 samples.
+
+GCC Release passed 32 of 32 suites in 75.33 s. Clang with ASan, UBSan and leak checks passed 32 of 32 in 120.29 s. Both required the IPv4 and IPv6 namespace suites. The parser fuzzers each completed 20,000 executions. Two cached Tectonic builds at `SOURCE_DATE_EPOCH=1796169600` produced the same 28-page PDF, SHA-256 `97c803c5e26d8f0b573ead8458e04b938b3a6964eccb9fa2d844eee32602a730`. Only pages six and seven changed in the rendered comparison.

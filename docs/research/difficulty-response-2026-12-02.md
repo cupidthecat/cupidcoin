@@ -64,3 +64,13 @@ Reproduce the [partition results](../benchmarks/difficulty-partitions-2026-12-02
 python3 contrib/difficulty-study.py --partitions > build/difficulty-partitions.json
 cmp build/difficulty-partitions.json docs/benchmarks/difficulty-partitions-2026-12-02.json
 ```
+
+## Compact targets and credited work
+
+For exponent `e` and unsigned magnitude `m`, the represented integer is `floor(m * 256**e / 256**3)`. Core places each of the three magnitude bytes at its corresponding offset in the 48-byte big-endian target. It discards bytes below the units position, rejects a nonzero byte above the top position, and re-encodes the result to check the original word. This preserves the possible leading zero used for sign padding. Bitcoin Core uses a 256-bit range and returns separate sign and overflow flags. CupidCoin retains its own 384-bit range and canonical encoding rule. [Bitcoin Core compact representation](https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/arith_uint256.cpp).
+
+The Python oracle expands the number with arbitrary-precision integers, derives the shortest unsigned byte string, adds sign padding when needed and computes credited work independently. It covers all 256 exponents, magnitudes bordering each bit position, both sign settings, and a deterministic sample of full words and targets. The earlier and revised cores agreed with Python on all 10,037 accepted targets, their 512-bit work encodings and 41,835 rejections. The Linux test then refuses `BN_new` and checks the same previously valid regtest header. The earlier core reports false. The revised check still validates the header. Computing block work and performing retarget arithmetic continue to use OpenSSL large integers.
+
+The [timing samples](../benchmarks/compact-target-decode-2026-12-02.csv) cover 200,000 valid decodes per sample. One GCC 13.3 Release test object was linked separately with the earlier core at `71c1e6b` and the revised core. Four rounds collected seven samples per variant, alternating process order and binding each process to logical CPU 0 on WSL x86-64. Other host work continued. The medians were 439.94 and 18.62 ns per decode, respectively. Each earlier sample made 200,000 calls to `BN_new`; the revised samples made zero. Every checksum was 25,088,320. The timer excludes header hashing, chain-work division, networking, storage and block-body validation.
+
+Run `ctest --test-dir build -V -R '^compact_target$'` for the integer comparison and Linux allocation check. Run `taskset -c 0 build/compact_target_tests --profile` for the decoding workload.
