@@ -126,6 +126,8 @@ void lifecycle_test(const std::filesystem::path& base, const KeyPair& alice, con
     }
     {
         Node restarted(directory, params);
+        require(restarted.loaded_chainstate() && restarted.replayed_blocks() == 0,
+                "ordinary restart loads indexed state without consensus replay");
         require(restarted.chain().tip() == expected_tip, "restart restores tip");
         require(restarted.chain().work() == expected_work, "restart restores chain work");
         require(restarted.chain().ledger() == expected_ledger, "restart restores ledger");
@@ -311,7 +313,8 @@ void delta_reorg_test(const std::filesystem::path& base, const KeyPair& alice, c
     }
     Node restarted(directory, params);
     require(restarted.chain().tip() == expected_tip && restarted.chain().ledger() == expected,
-            "journal restart reconstructs fork deltas and the same active state");
+            "indexed restart reconstructs fork deltas and the same active state");
+    restarted.verify();
 }
 
 void validation_window_test(const KeyPair& alice) {
@@ -394,11 +397,19 @@ void storage_test(const std::filesystem::path& base, const KeyPair& alice) {
         Node node(seed, params);
         first = node.mine(alice.owner(), now);
         first_tip = node.chain().tip();
-        first_bytes = read_file(seed / "blocks.log", MAX_BLOCK_BYTES);
         second = node.mine(alice.owner(), now + 1);
         final_tip = node.chain().tip();
         final_ledger = node.chain().ledger();
-        full_bytes = read_file(seed / "blocks.log", MAX_BLOCK_BYTES);
+    }
+    // Legacy journal fixtures remain independently constructed: new nodes store
+    // accepted blocks in SQLite and keep blocks.log only for migration and locking.
+    const auto legacy = base / "legacy-seed";
+    {
+        BlockLog log(legacy, block_id(genesis_block(params).header), params.network);
+        log.append(first);
+        first_bytes = read_file(legacy / "blocks.log", MAX_BLOCK_BYTES);
+        log.append(second);
+        full_bytes = read_file(legacy / "blocks.log", MAX_BLOCK_BYTES);
     }
     auto partial_header = full_bytes;
     partial_header.insert(partial_header.end(), {Byte{'C'}, Byte{'U'}, Byte{'P'}});
@@ -464,8 +475,11 @@ void storage_test(const std::filesystem::path& base, const KeyPair& alice) {
     ++other_params.network;
     rejects("cross-network storage",
             [&] { Node failed(seed, other_params); }, "another network");
-    require(read_file(seed / "blocks.log", MAX_BLOCK_BYTES) == full_bytes,
-            "wrong-network open leaves data unchanged");
+    {
+        Node unchanged(seed, params);
+        require(unchanged.chain().tip() == final_tip && unchanged.chain().ledger() == final_ledger,
+                "wrong-network open leaves indexed state unchanged");
+    }
 
     const auto excessive_count = base / "mempool-count";
     std::filesystem::create_directories(excessive_count);

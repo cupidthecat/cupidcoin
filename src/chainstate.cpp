@@ -1,0 +1,495 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#include "cupid/chainstate.hpp"
+#include "cupid/crypto.hpp"
+#include "chainstate_codec.hpp"
+#include <sqlite3.h>
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <limits>
+#include <string_view>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace cupid {
+namespace {
+namespace codec = chainstate_codec;
+constexpr int SCHEMA_VERSION = 1;
+constexpr int APPLICATION_ID = 0x43555043;
+constexpr std::size_t MAX_SQL_BLOB = MAX_BLOCK_BYTES + codec::MAX_DELTA_BYTES + 1024;
+constexpr std::size_t MARKER_PREFIX_BYTES = 8 + 2 * Hash{}.size();
+
+Bytes encode_size(std::uint64_t value) {
+    Bytes result;
+    for (unsigned index = 0; index < 8; ++index)
+        result.push_back(static_cast<Byte>(value >> (index * 8)));
+    return result;
+}
+std::uint64_t decode_size(std::span<const Byte> bytes) {
+    if (bytes.size() != 8) throw Error("invalid frozen legacy journal length");
+    std::uint64_t value = 0;
+    for (unsigned index = 0; index < 8; ++index)
+        value |= static_cast<std::uint64_t>(bytes[index]) << (index * 8);
+    return value;
+}
+
+[[noreturn]] void database_error(sqlite3* database, const char* action) {
+    throw Error(std::string(action) + ": " + sqlite3_errmsg(database));
+}
+void execute(sqlite3* database, const char* sql) {
+    if (sqlite3_exec(database, sql, nullptr, nullptr, nullptr) != SQLITE_OK)
+        database_error(database, "chainstate SQL");
+}
+class Statement {
+public:
+    Statement(sqlite3* database, const char* sql) : database_(database) {
+        if (sqlite3_prepare_v2(database, sql, -1, &statement_, nullptr) != SQLITE_OK)
+            database_error(database, "prepare chainstate query");
+    }
+    ~Statement() { sqlite3_finalize(statement_); }
+    Statement(const Statement&) = delete;
+    Statement& operator=(const Statement&) = delete;
+    void bytes(int index, std::span<const Byte> value) {
+        if (value.size() > MAX_SQL_BLOB) throw Error("chainstate value exceeds byte limit");
+        // A non-null pointer preserves the BLOB type for an empty value.
+        static constexpr Byte empty = 0;
+        const auto* data = value.empty() ? &empty : value.data();
+        if (sqlite3_bind_blob(statement_, index, data, static_cast<int>(value.size()), SQLITE_TRANSIENT) != SQLITE_OK)
+            database_error(database_, "bind chainstate value");
+    }
+    void text(int index, const char* value) {
+        if (sqlite3_bind_text(statement_, index, value, -1, SQLITE_TRANSIENT) != SQLITE_OK)
+            database_error(database_, "bind chainstate key");
+    }
+    void number(int index, sqlite3_int64 value) {
+        if (sqlite3_bind_int64(statement_, index, value) != SQLITE_OK)
+            database_error(database_, "bind chainstate number");
+    }
+    bool row() {
+        const auto result = sqlite3_step(statement_);
+        if (result == SQLITE_ROW) return true;
+        if (result == SQLITE_DONE) return false;
+        database_error(database_, "read chainstate query");
+    }
+    void done() {
+        if (row()) throw Error("chainstate mutation unexpectedly returned a row");
+    }
+    Bytes bytes(int index, std::size_t maximum) const {
+        if (sqlite3_column_type(statement_, index) != SQLITE_BLOB)
+            throw Error("chainstate value has the wrong storage type");
+        const auto size = sqlite3_column_bytes(statement_, index);
+        if (size < 0 || static_cast<std::size_t>(size) > maximum)
+            throw Error("stored chainstate value exceeds byte limit");
+        if (size == 0) return {};
+        const auto* data = static_cast<const Byte*>(sqlite3_column_blob(statement_, index));
+        if (!data) throw Error("cannot read chainstate value");
+        return Bytes(data, data + size);
+    }
+    sqlite3_int64 number(int index) const {
+        if (sqlite3_column_type(statement_, index) != SQLITE_INTEGER)
+            throw Error("chainstate number has the wrong storage type");
+        return sqlite3_column_int64(statement_, index);
+    }
+    std::string text(int index) const {
+        if (sqlite3_column_type(statement_, index) != SQLITE_TEXT ||
+            sqlite3_column_bytes(statement_, index) > 256)
+            throw Error("chainstate query returned invalid text");
+        const auto* value = sqlite3_column_text(statement_, index);
+        if (!value) throw Error("cannot read chainstate text");
+        return std::string(reinterpret_cast<const char*>(value),
+                           static_cast<std::size_t>(sqlite3_column_bytes(statement_, index)));
+    }
+private:
+    sqlite3* database_;
+    sqlite3_stmt* statement_ = nullptr;
+};
+class TransactionScope {
+public:
+    explicit TransactionScope(sqlite3* database) : database_(database) {
+        execute(database_, "BEGIN IMMEDIATE");
+    }
+    ~TransactionScope() {
+        if (!committed_) sqlite3_exec(database_, "ROLLBACK", nullptr, nullptr, nullptr);
+    }
+    void commit() {
+        execute(database_, "COMMIT");
+        committed_ = true;
+    }
+private:
+    sqlite3* database_;
+    bool committed_ = false;
+};
+template<std::size_t Size> std::array<Byte, Size> fixed(const Bytes& value) {
+    if (value.size() != Size) throw Error("chainstate fixed-width field has wrong length");
+    std::array<Byte, Size> result{};
+    std::copy(value.begin(), value.end(), result.begin());
+    return result;
+}
+sqlite3_int64 scalar(sqlite3* database, const char* sql) {
+    Statement query(database, sql);
+    if (!query.row()) throw Error("missing chainstate query result");
+    const auto value = query.number(0);
+    if (query.row()) throw Error("duplicate chainstate query result");
+    return value;
+}
+void check_regular(const std::filesystem::path& path, bool optional) {
+    struct stat info{};
+    if (::lstat(path.c_str(), &info) != 0) {
+        if (optional && errno == ENOENT) return;
+        throw Error("cannot inspect chainstate file: " + std::string(std::strerror(errno)));
+    }
+    if (!S_ISREG(info.st_mode) || info.st_uid != ::geteuid() ||
+        (info.st_mode & 0022) != 0 || info.st_nlink != 1)
+        throw Error("chainstate file must be a regular, owner-controlled file");
+}
+}
+
+struct Chainstate::Impl {
+    sqlite3* database = nullptr;
+    ConsensusParams params;
+    Hash genesis{};
+    std::filesystem::path marker;
+    Bytes marker_bytes;
+    bool marker_present = false;
+    bool loaded = false;
+    bool cached = false;
+    bool failed = false;
+    std::size_t replayed = 0;
+
+    Impl(const std::filesystem::path& directory, const ConsensusParams& parameters)
+        : params(parameters), genesis(block_id(genesis_block(params).header)),
+          marker(directory / "chainstate.required") {
+        if (sqlite3_libversion_number() < 3051003)
+            throw Error("SQLite 3.51.3 or newer is required for durable chainstate");
+        struct stat info{};
+        if (::stat(directory.c_str(), &info) != 0 || !S_ISDIR(info.st_mode) ||
+            info.st_uid != ::geteuid() || (info.st_mode & 0022) != 0)
+            throw Error("chainstate directory must be owned by the user and not writable by others");
+        const auto file = directory / "chainstate.sqlite";
+        marker_bytes = Bytes{'C','U','P','I','D','C','S','1'};
+        marker_bytes.insert(marker_bytes.end(), genesis.begin(), genesis.end());
+        const auto parameter_hash = tagged_hash("CupidCoin/chainstate-parameters/v1", codec::parameters(params));
+        marker_bytes.insert(marker_bytes.end(), parameter_hash.begin(), parameter_hash.end());
+        marker_present = std::filesystem::exists(std::filesystem::symlink_status(marker));
+        if (marker_present) {
+            check_regular(marker, false);
+            const auto recorded = read_file(marker, marker_bytes.size() + 8);
+            if (recorded.size() != marker_bytes.size() + 8 ||
+                !std::equal(marker_bytes.begin(), marker_bytes.end(), recorded.begin()))
+                throw Error("chainstate marker is corrupt or belongs to another network or consensus parameter set");
+            marker_bytes = recorded;
+            struct stat database_info{};
+            if (::lstat(file.c_str(), &database_info) != 0 || database_info.st_size == 0)
+                throw Error("required chainstate database is missing or empty; restore a complete backup or resynchronize");
+        }
+        if (!std::filesystem::exists(std::filesystem::symlink_status(file)))
+            write_file_new(file, {});
+        check_regular(file, false);
+        for (const auto* suffix : {"-wal", "-shm", "-journal"})
+            check_regular(std::filesystem::path(file.string() + suffix), true);
+        const auto flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW;
+        if (sqlite3_open_v2(file.c_str(), &database, flags, nullptr) != SQLITE_OK) {
+            const auto message = database ? sqlite3_errmsg(database) : "allocation failed";
+            const auto error = Error("open chainstate: " + std::string(message));
+            sqlite3_close(database);
+            database = nullptr;
+            throw error;
+        }
+        try {
+            sqlite3_extended_result_codes(database, 1);
+            sqlite3_busy_timeout(database, 0);
+            sqlite3_limit(database, SQLITE_LIMIT_LENGTH, static_cast<int>(MAX_SQL_BLOB));
+            sqlite3_limit(database, SQLITE_LIMIT_SQL_LENGTH, 16 * 1024);
+            if (sqlite3_db_config(database, SQLITE_DBCONFIG_DEFENSIVE, 1, nullptr) != SQLITE_OK)
+                database_error(database, "enable defensive chainstate mode");
+            execute(database, "PRAGMA trusted_schema=OFF");
+            execute(database, "PRAGMA foreign_keys=ON");
+            execute(database, "PRAGMA cache_size=-8192");
+            execute(database, "PRAGMA temp_store=MEMORY");
+            execute(database, "PRAGMA synchronous=FULL");
+            {
+                Statement wal(database, "PRAGMA journal_mode=WAL");
+                if (!wal.row() || wal.text(0) != "wal" || wal.row())
+                    throw Error("chainstate requires SQLite WAL mode");
+            }
+            if (scalar(database, "PRAGMA synchronous") != 2)
+                throw Error("chainstate requires full commit synchronization");
+            if (sqlite3_wal_autocheckpoint(database, 1000) != SQLITE_OK)
+                database_error(database, "configure chainstate checkpointing");
+            initialize();
+        } catch (...) {
+            sqlite3_close(database);
+            database = nullptr;
+            throw;
+        }
+    }
+    ~Impl() { if (database) sqlite3_close(database); }
+
+    void check_integrity() const {
+        Statement integrity(database, "PRAGMA quick_check(1)");
+        if (!integrity.row() || integrity.text(0) != "ok" || integrity.row())
+            throw Error("chainstate database integrity check failed");
+    }
+
+    Bytes metadata(const char* key, std::size_t limit = 512) const {
+        Statement query(database, "SELECT value FROM metadata WHERE key=?1");
+        query.text(1, key);
+        if (!query.row()) throw Error("chainstate metadata is missing");
+        const auto value = query.bytes(0, limit);
+        if (query.row()) throw Error("chainstate metadata is duplicated");
+        return value;
+    }
+    void metadata(const char* key, std::span<const Byte> value) {
+        Statement query(database, "INSERT INTO metadata(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+        query.text(1, key);
+        query.bytes(2, value);
+        query.done();
+    }
+    void initialize() {
+        const auto version = scalar(database, "PRAGMA user_version");
+        if (version == 0) {
+            if (scalar(database, "SELECT count(*) FROM sqlite_schema") != 0)
+                throw Error("unrecognized chainstate database schema");
+            TransactionScope transaction(database);
+            execute(database,
+                "CREATE TABLE metadata(key TEXT PRIMARY KEY NOT NULL,value BLOB NOT NULL) WITHOUT ROWID;"
+                "CREATE TABLE blocks(arrival INTEGER PRIMARY KEY NOT NULL CHECK(arrival>0),"
+                "id BLOB UNIQUE NOT NULL CHECK(length(id)=48),"
+                "body BLOB NOT NULL CHECK(length(body)>=136 AND length(body)<=4194304),"
+                "body_hash BLOB NOT NULL CHECK(length(body_hash)=48),"
+                "work BLOB NOT NULL CHECK(length(work)=64),"
+                "undo BLOB NOT NULL CHECK(length(undo)<=16777216),"
+                "state_hash BLOB NOT NULL CHECK(length(state_hash)=48));"
+                "CREATE TABLE coins(outpoint BLOB PRIMARY KEY NOT NULL CHECK(length(outpoint)=52),"
+                "value BLOB NOT NULL CHECK(length(value)=67),"
+                "checksum BLOB NOT NULL CHECK(length(checksum)=48)) WITHOUT ROWID;"
+                "CREATE TABLE transaction_ids(id BLOB PRIMARY KEY NOT NULL CHECK(length(id)=48)) WITHOUT ROWID;"
+                "PRAGMA application_id=1129664579; PRAGMA user_version=1;");
+            metadata("parameters", codec::parameters(params));
+            metadata("genesis", genesis);
+            metadata("tip", genesis);
+            metadata("ready", Bytes{0});
+            metadata("legacy_size", encode_size(0));
+            transaction.commit();
+        }
+        if (scalar(database, "PRAGMA user_version") != SCHEMA_VERSION ||
+            scalar(database, "PRAGMA application_id") != APPLICATION_ID)
+            throw Error("unsupported chainstate database version");
+        if (metadata("parameters") != codec::parameters(params) ||
+            fixed<48>(metadata("genesis", 48)) != genesis)
+            throw Error("chainstate belongs to another network or consensus parameter set");
+        if (scalar(database, "SELECT count(*) FROM metadata") != 5)
+            throw Error("chainstate metadata schema is inconsistent");
+    }
+
+    void insert_entry(const Hash& id, const ChainEntry& entry, std::size_t arrival) {
+        if (arrival == 0 || arrival > static_cast<std::uint64_t>(std::numeric_limits<sqlite3_int64>::max()))
+            throw Error("chainstate arrival index exhausted");
+        const auto body = encode_block(entry.block);
+        const auto undo = codec::delta(entry.delta);
+        Statement query(database, "INSERT INTO blocks(arrival,id,body,body_hash,work,undo,state_hash) VALUES(?1,?2,?3,?4,?5,?6,?7)");
+        query.number(1, static_cast<sqlite3_int64>(arrival));
+        query.bytes(2, id);
+        query.bytes(3, body);
+        query.bytes(4, tagged_hash("CupidCoin/chainstate-block/v1", body));
+        query.bytes(5, entry.work);
+        query.bytes(6, undo);
+        query.bytes(7, codec::state_hash(id, entry.work, undo));
+        query.done();
+    }
+    void insert_coin(const OutPoint& point, const Coin& value) {
+        const auto key = codec::outpoint(point);
+        const auto bytes = codec::coin(value);
+        Statement query(database, "INSERT INTO coins(outpoint,value,checksum) VALUES(?1,?2,?3)");
+        query.bytes(1, key);
+        query.bytes(2, bytes);
+        query.bytes(3, codec::coin_hash(key, bytes));
+        query.done();
+    }
+    void erase_coin(const OutPoint& point, const Coin& value) {
+        const auto key = codec::outpoint(point);
+        const auto bytes = codec::coin(value);
+        Statement query(database, "DELETE FROM coins WHERE outpoint=?1 AND value=?2 AND checksum=?3");
+        query.bytes(1, key);
+        query.bytes(2, bytes);
+        query.bytes(3, codec::coin_hash(key, bytes));
+        query.done();
+        if (sqlite3_changes(database) != 1) throw Error("persistent coin differs from validated ledger");
+    }
+    void transaction_id(const Hash& id, bool insert) {
+        Statement query(database, insert ? "INSERT INTO transaction_ids(id) VALUES(?1)" :
+                                          "DELETE FROM transaction_ids WHERE id=?1");
+        query.bytes(1, id);
+        query.done();
+        if (sqlite3_changes(database) != 1) throw Error("persistent transaction history is inconsistent");
+    }
+    void apply_delta(const LedgerDelta& delta, bool forward) {
+        const auto& remove = forward ? delta.spent : delta.created;
+        const auto& add = forward ? delta.created : delta.spent;
+        for (const auto& [point, coin] : remove) erase_coin(point, coin);
+        for (const auto& [point, coin] : add) insert_coin(point, coin);
+        for (const auto& id : delta.transaction_ids) transaction_id(id, forward);
+    }
+    void update(const Chain& chain, const ChainUpdate& change) {
+        if (fixed<48>(metadata("tip", 48)) != change.previous_tip)
+            throw Error("persistent tip differs from the validated chain");
+        insert_entry(change.id, change.entry, chain.arrival_order().size() + 1);
+        if (change.tip_changed) {
+            for (const auto& id : change.disconnect) apply_delta(chain.entry(id).delta, false);
+            for (const auto& id : change.connect) apply_delta(chain.entry(id).delta, true);
+            apply_delta(change.entry.delta, true);
+            metadata("tip", change.id);
+        }
+    }
+
+    std::vector<ChainEntry> entries(bool include_state) const {
+        Statement query(database, "SELECT arrival,id,body,body_hash,work,undo,state_hash FROM blocks ORDER BY arrival");
+        std::vector<ChainEntry> result;
+        sqlite3_int64 arrival = 0;
+        while (query.row()) {
+            if (arrival == std::numeric_limits<sqlite3_int64>::max() || query.number(0) != ++arrival)
+                throw Error("chainstate arrival order is incomplete");
+            const auto id = fixed<48>(query.bytes(1, 48));
+            const auto body = query.bytes(2, MAX_BLOCK_BYTES);
+            if (tagged_hash("CupidCoin/chainstate-block/v1", body) != fixed<48>(query.bytes(3, 48)))
+                throw Error("chainstate block checksum failed");
+            auto block = decode_block(body);
+            if (block_id(block.header) != id || encode_block(block) != body)
+                throw Error("chainstate block identity or encoding is inconsistent");
+            ChainEntry value{std::move(block), {}, {}};
+            if (include_state) {
+                value.work = fixed<64>(query.bytes(4, 64));
+                const auto undo = query.bytes(5, codec::MAX_DELTA_BYTES);
+                if (codec::state_hash(id, value.work, undo) != fixed<48>(query.bytes(6, 48)))
+                    throw Error("chainstate undo checksum failed");
+                value.delta = codec::delta(undo);
+            }
+            result.push_back(std::move(value));
+        }
+        return result;
+    }
+    Ledger ledger() const {
+        Ledger result;
+        Statement coins(database, "SELECT outpoint,value,checksum FROM coins ORDER BY outpoint");
+        while (coins.row()) {
+            const auto key = coins.bytes(0, 52);
+            const auto bytes = coins.bytes(1, 67);
+            if (codec::coin_hash(key, bytes) != fixed<48>(coins.bytes(2, 48)))
+                throw Error("chainstate coin checksum failed");
+            if (!result.coins.emplace(codec::outpoint(key), codec::coin(bytes)).second)
+                throw Error("chainstate coin is duplicated");
+        }
+        Statement ids(database, "SELECT id FROM transaction_ids ORDER BY id");
+        while (ids.row())
+            if (!result.transaction_ids.insert(fixed<48>(ids.bytes(0, 48))).second)
+                throw Error("chainstate transaction identifier is duplicated");
+        return result;
+    }
+    void rebuild(const Chain& chain) {
+        TransactionScope transaction(database);
+        execute(database, "DELETE FROM coins; DELETE FROM transaction_ids");
+        for (const auto& id : chain.arrival_order()) {
+            const auto& entry = chain.entry(id);
+            const auto undo = codec::delta(entry.delta);
+            Statement query(database, "UPDATE blocks SET work=?1,undo=?2,state_hash=?3 WHERE id=?4");
+            query.bytes(1, entry.work);
+            query.bytes(2, undo);
+            query.bytes(3, codec::state_hash(id, entry.work, undo));
+            query.bytes(4, id);
+            query.done();
+            if (sqlite3_changes(database) != 1) throw Error("reindex lost a stored block");
+        }
+        for (const auto& [point, coin] : chain.ledger().coins) insert_coin(point, coin);
+        for (const auto& id : chain.ledger().transaction_ids) transaction_id(id, true);
+        metadata("tip", chain.tip());
+        // Reindex may repair values that violate derived-table CHECK constraints.
+        // Check the repaired database before making any of those repairs durable.
+        check_integrity();
+        transaction.commit();
+    }
+};
+
+Chainstate::Chainstate(const std::filesystem::path& directory, const ConsensusParams& params)
+    : impl_(std::make_unique<Impl>(directory, params)) {}
+Chainstate::~Chainstate() = default;
+
+void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
+    auto& state = *impl_;
+    if (state.loaded || !chain.arrival_order().empty() || chain.tip() != state.genesis)
+        throw Error("chainstate load requires a new chain");
+    if (state.marker_present) {
+        const auto frozen_size = decode_size(std::span(state.marker_bytes).subspan(MARKER_PREFIX_BYTES));
+        if (legacy.size() != frozen_size)
+            throw Error("legacy journal changed after migration; an older binary cannot share this data directory");
+    }
+    const auto ready = state.metadata("ready", 1);
+    if (ready == Bytes{1} && legacy.size() != decode_size(state.metadata("legacy_size", 8)))
+        throw Error("legacy journal changed after migration; an older binary cannot share this data directory");
+    if (ready == Bytes{0}) {
+        state.check_integrity();
+        if (scalar(state.database, "SELECT count(*) FROM blocks") != 0 ||
+            scalar(state.database, "SELECT count(*) FROM coins") != 0 ||
+            scalar(state.database, "SELECT count(*) FROM transaction_ids") != 0 ||
+            fixed<48>(state.metadata("tip", 48)) != state.genesis)
+            throw Error("incomplete chainstate import is inconsistent");
+        TransactionScope transaction(state.database);
+        legacy.replay([&](const Block& block) {
+            chain.add_persistent(block, std::max(unix_time(), block.header.timestamp),
+                [&](const ChainUpdate& change) { state.update(chain, change); });
+            ++state.replayed;
+        });
+        state.metadata("legacy_size", encode_size(legacy.size()));
+        state.metadata("ready", Bytes{1});
+        transaction.commit();
+    } else if (ready != Bytes{1}) {
+        throw Error("chainstate import marker is invalid");
+    } else if (mode == ChainstateMode::reindex) {
+        const auto records = state.entries(false);
+        Chain rebuilt(chain.params());
+        for (const auto& entry : records) {
+            rebuilt.add(entry.block, std::max(unix_time(), entry.block.header.timestamp));
+            ++state.replayed;
+        }
+        state.rebuild(rebuilt);
+        chain = std::move(rebuilt);
+    } else {
+        state.check_integrity();
+        const auto tip = fixed<48>(state.metadata("tip", 48));
+        auto entries = state.entries(true);
+        auto ledger = state.ledger();
+        chain.restore_cached(std::move(entries), tip, std::move(ledger));
+        state.cached = true;
+    }
+    // Publish this before accepting new blocks. Once the frozen legacy source
+    // is no longer current, a missing database must never trigger silent replay
+    // of that older source. An interrupted first import still has its journal.
+    if (!state.marker_present) {
+        const auto frozen_size = state.metadata("legacy_size", 8);
+        state.marker_bytes.insert(state.marker_bytes.end(), frozen_size.begin(), frozen_size.end());
+        write_file_new(state.marker, state.marker_bytes);
+        state.marker_present = true;
+    }
+    state.loaded = true;
+}
+
+void Chainstate::commit(const Chain& chain, const ChainUpdate& update) {
+    auto& state = *impl_;
+    if (!state.loaded || state.failed) throw Error("chainstate is unavailable; reopen the node");
+    try {
+        TransactionScope transaction(state.database);
+        state.update(chain, update);
+        transaction.commit();
+    } catch (...) {
+        // Disk errors can make commit acknowledgement ambiguous. Reopening lets
+        // SQLite recover before the caller uses any further in-memory state.
+        state.failed = true;
+        throw;
+    }
+}
+
+bool Chainstate::loaded_cache() const { return impl_->cached; }
+std::size_t Chainstate::replayed_blocks() const { return impl_->replayed; }
+void Chainstate::require_usable() const {
+    if (!impl_->loaded || impl_->failed) throw Error("chainstate is unavailable; reopen the node");
+}
+} // namespace cupid

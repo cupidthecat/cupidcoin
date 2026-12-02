@@ -2,6 +2,7 @@
 #include "cupid/network.hpp"
 #include <openssl/crypto.h>
 #include <openssl/ui.h>
+#include <sqlite3.h>
 #include <cerrno>
 #include <charconv>
 #include <cstdlib>
@@ -128,7 +129,7 @@ void usage() {
         "wallet-backup FILE                Write a new encrypted backup with the same passphrase\n"
         "wallet-restore FILE               Restore an encrypted backup into an empty wallet directory\n"
         "address                           Print this wallet's regtest address\n"
-        "info                              Show the fully validated chain state\n"
+        "info                              Show the persisted accepted chain state\n"
         "balance [ADDRESS]                 Show confirmed and next-block mature funds\n"
         "mine COUNT [ADDRESS]              Mine local blocks (1..10000)\n"
         "send ADDRESS AMOUNT FEE           Sign and queue a payment; decimal coin units\n"
@@ -139,8 +140,9 @@ void usage() {
         "serve PORT                        Serve blocks/transactions on 127.0.0.1\n"
         "sync PORT                         Fetch and validate blocks from localhost\n"
         "relay PORT FILE                   Send a transaction to a localhost node\n"
-        "verify                            Replay and validate the complete block log\n"
-        "--version                         Print the core and crypto versions\n\n"
+        "verify                            Fully validate stored blocks and compare chainstate\n"
+        "reindex                           Rebuild chainstate by validating stored blocks\n"
+        "--version                         Print the core and dependency versions\n\n"
         "One coin = 100000000 units. Regtest rewards mature after 100 blocks.\n"
         "Only regtest is implemented. Use a Linux filesystem for wallet permissions.\n"
         "Wallet passphrases are read without terminal echo. --passphrase-fd reads a private\n"
@@ -196,7 +198,8 @@ int main(int argc, char** argv) {
         }
         const std::string command = argv[index++];
         if (command == "--version") {
-            std::cout << "CupidCoin Core 0.1.0\n" << crypto_version() << '\n'; return 0;
+            std::cout << "CupidCoin Core 0.1.0\n" << crypto_version()
+                      << "\nSQLite " << sqlite3_libversion() << '\n'; return 0;
         }
         require_crypto();
         auto need = [&](int minimum, int maximum) {
@@ -209,8 +212,9 @@ int main(int argc, char** argv) {
             std::cout << hex(relay_transaction(tx, port_number(argv[index]))) << '\n';
             return 0;
         }
+        if (command == "reindex") need(0,0);
         if (directory.empty()) directory = default_directory();
-        Node node(directory);
+        Node node(directory, {}, command == "reindex" ? ChainstateMode::reindex : ChainstateMode::normal);
         const auto legacy_path = directory / "wallet.pem";
         const auto wallet_path = directory / "wallet.cpw";
         const auto load_wallet = [&]() {
@@ -266,8 +270,10 @@ int main(int argc, char** argv) {
         } else if (command == "address") {
             need(0,0);
             std::cout << address(load_wallet().owner()) << '\n';
-        } else if (command == "info" || command == "verify") {
-            need(0,0); print_info(node);
+        } else if (command == "info" || command == "verify" || command == "reindex") {
+            need(0,0);
+            if (command == "verify") node.verify();
+            print_info(node);
         } else if (command == "balance") {
             need(0,1);
             const auto owner = index == argc ? load_wallet().owner() : parse_address(argv[index]);

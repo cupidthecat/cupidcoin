@@ -7,7 +7,11 @@ namespace cupid {
 // Unsigned integers are fixed width, little endian. Counts and blob lengths are u32.
 Bytes encode_transaction(const Transaction& tx, bool include_witness = true);
 Transaction decode_transaction(std::span<const Byte> bytes);
+/** Byte length of a canonical version-one block header. */
+inline constexpr std::size_t BLOCK_HEADER_BYTES = 132;
 Bytes encode_header(const BlockHeader& header);
+/** Decode one complete header; reject truncated, trailing, or unknown-version data. */
+BlockHeader decode_header(std::span<const Byte> bytes);
 Bytes encode_block(const Block& block);
 Block decode_block(std::span<const Byte> bytes);
 Hash transaction_id(const Transaction& tx);

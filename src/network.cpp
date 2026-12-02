@@ -7,6 +7,8 @@
 #include <chrono>
 #include <cstring>
 #include <fcntl.h>
+#include <initializer_list>
+#include <limits>
 #include <poll.h>
 #include <sys/socket.h>
 #include <thread>
@@ -16,9 +18,15 @@
 namespace cupid {
 namespace {
 constexpr std::array<Byte, 8> MAGIC{'C','P','R','P','2','P','0','1'};
-constexpr Byte HELLO = 1, GETBLOCKS = 2, BLOCK = 3, DONE = 4, TX = 5, ACK = 6, FAILURE = 255;
+constexpr std::uint32_t WIRE_VERSION = 2;
+constexpr Byte HELLO = 1, GETHEADERS = 2, BLOCK = 3, DONE = 4, TX = 5, ACK = 6;
+constexpr Byte HEADERS = 7, GETBLOCK = 8, FAILURE = 255;
 constexpr std::size_t MAX_STREAM_BYTES = 134'217'728;
-constexpr std::size_t MAX_SYNC_BLOCKS = 10'000;
+constexpr std::size_t MAX_LOCATORS = 80;
+// Even a full page of maximum-size block bodies fits in the stream budget.
+constexpr std::size_t PAGE_HEADERS = 16;
+constexpr std::size_t HASH_BYTES = Hash{}.size();
+constexpr std::size_t PAGE_PREFIX_BYTES = HASH_BYTES + 1 + 4;
 constexpr std::size_t FRAME_HEADER_BYTES = 29;
 using Clock = std::chrono::steady_clock;
 
@@ -108,6 +116,37 @@ std::uint32_t get32(std::span<const Byte> bytes) {
     return result;
 }
 
+void put_hash(Bytes& bytes, const Hash& hash) {
+    bytes.insert(bytes.end(), hash.begin(), hash.end());
+}
+
+Hash get_hash(std::span<const Byte> bytes) {
+    if (bytes.size() != HASH_BYTES) throw Error("invalid wire hash length");
+    Hash hash{};
+    std::copy(bytes.begin(), bytes.end(), hash.begin());
+    return hash;
+}
+
+bool valid_message_size(Byte type, std::size_t size) {
+    switch (type) {
+    case HELLO: return size == 8 + HASH_BYTES;
+    case GETHEADERS:
+        return size >= 4 + HASH_BYTES && size <= 4 + MAX_LOCATORS * HASH_BYTES &&
+               (size - 4) % HASH_BYTES == 0;
+    case HEADERS:
+        return size >= PAGE_PREFIX_BYTES &&
+               size <= PAGE_PREFIX_BYTES + PAGE_HEADERS * BLOCK_HEADER_BYTES &&
+               (size - PAGE_PREFIX_BYTES) % BLOCK_HEADER_BYTES == 0;
+    case GETBLOCK:
+    case ACK: return size == HASH_BYTES;
+    case BLOCK: return size >= BLOCK_HEADER_BYTES + 4 && size <= MAX_BLOCK_BYTES;
+    case TX: return size >= 41 && size <= MAX_TX_BYTES;
+    case DONE:
+    case FAILURE: return size == 0;
+    default: return false;
+    }
+}
+
 Hash checksum(std::uint32_t network, Byte type, std::span<const Byte> payload) {
     Bytes data;
     data.reserve(5 + payload.size());
@@ -128,7 +167,7 @@ public:
         : fd_(fd), network_(network), deadline_(Clock::now() + std::chrono::seconds(60)) {}
 
     void send(Byte type, std::span<const Byte> payload) {
-        if (payload.size() > MAX_BLOCK_BYTES) throw Error("wire payload exceeds limit");
+        if (!valid_message_size(type, payload.size())) throw Error("invalid wire message size");
         budget(FRAME_HEADER_BYTES + payload.size());
         const auto digest = checksum(network_, type, payload);
         Bytes header(MAGIC.begin(), MAGIC.end());
@@ -139,7 +178,7 @@ public:
         send_bytes(payload);
     }
 
-    Frame receive() {
+    Frame receive(std::initializer_list<Byte> allowed) {
         budget(FRAME_HEADER_BYTES);
         std::array<Byte, FRAME_HEADER_BYTES> header{};
         receive_bytes(header);
@@ -147,7 +186,9 @@ public:
         Frame frame;
         frame.type = header[8];
         const auto size = get32(std::span<const Byte>(header).subspan(9, 4));
-        if (size > MAX_BLOCK_BYTES) throw Error("wire payload exceeds limit");
+        if (!valid_message_size(frame.type, size)) throw Error("invalid wire message type or size");
+        if (frame.type != FAILURE && std::find(allowed.begin(), allowed.end(), frame.type) == allowed.end())
+            throw Error("unexpected wire message");
         budget(size);
         frame.payload.resize(size);
         receive_bytes(frame.payload);
@@ -194,7 +235,7 @@ private:
 
 Bytes greeting(std::uint32_t network, const Hash& genesis) {
     Bytes payload;
-    put32(payload, 1);
+    put32(payload, WIRE_VERSION);
     put32(payload, network);
     payload.insert(payload.end(), genesis.begin(), genesis.end());
     return payload;
@@ -207,7 +248,7 @@ void check_greeting(const Frame& frame, std::span<const Byte> expected) {
 
 void client_handshake(Channel& channel, std::span<const Byte> hello) {
     channel.send(HELLO, hello);
-    check_greeting(channel.receive(), hello);
+    check_greeting(channel.receive({HELLO}), hello);
 }
 
 Bytes node_greeting(const Node& node) {
@@ -215,16 +256,146 @@ Bytes node_greeting(const Node& node) {
                     node.chain().path(node.chain().tip()).front());
 }
 
+std::vector<Hash> make_locator(const Chain& chain) {
+    const auto path = chain.path(chain.tip());
+    std::vector<Hash> result;
+    auto add = [&](const Hash& id) {
+        if (std::find(result.begin(), result.end(), id) == result.end()) result.push_back(id);
+    };
+    add(path.back());
+    // A previous interrupted sync may have left a fully validated side branch.
+    // Offer its most recently accepted block before older active-chain ancestors.
+    if (!chain.arrival_order().empty()) add(chain.arrival_order().back());
+    std::size_t index = path.size() - 1;
+    std::size_t step = 1;
+    while (index != 0) {
+        index -= std::min(index, step);
+        add(path[index]);
+        if (result.size() >= 10 && step <= std::numeric_limits<std::size_t>::max() / 2)
+            step *= 2;
+    }
+    if (result.size() > MAX_LOCATORS) throw Error("block locator exceeds limit");
+    return result;
+}
+
+Bytes encode_locator(const std::vector<Hash>& locator) {
+    if (locator.empty() || locator.size() > MAX_LOCATORS) throw Error("invalid block locator count");
+    Bytes payload;
+    put32(payload, static_cast<std::uint32_t>(locator.size()));
+    for (const auto& id : locator) put_hash(payload, id);
+    return payload;
+}
+
+std::vector<Hash> decode_locator(std::span<const Byte> payload) {
+    if (!valid_message_size(GETHEADERS, payload.size())) throw Error("invalid block locator length");
+    const auto count = get32(payload);
+    payload = payload.subspan(4);
+    if (count != payload.size() / HASH_BYTES) throw Error("invalid block locator count");
+    std::vector<Hash> result;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto id = get_hash(payload.first(HASH_BYTES));
+        if (std::find(result.begin(), result.end(), id) != result.end())
+            throw Error("duplicate block locator");
+        result.push_back(id);
+        payload = payload.subspan(HASH_BYTES);
+    }
+    return result;
+}
+
+struct HeaderPage {
+    Hash anchor{};
+    bool more = false;
+    std::vector<BlockHeader> headers;
+};
+
+HeaderPage decode_page(std::span<const Byte> payload) {
+    if (!valid_message_size(HEADERS, payload.size())) throw Error("invalid header page length");
+    HeaderPage page;
+    page.anchor = get_hash(payload.first(HASH_BYTES));
+    const Byte flag = payload[HASH_BYTES];
+    if (flag > 1) throw Error("invalid header page continuation flag");
+    page.more = flag == 1;
+    const auto count = get32(payload.subspan(HASH_BYTES + 1));
+    payload = payload.subspan(PAGE_PREFIX_BYTES);
+    if (count != payload.size() / BLOCK_HEADER_BYTES || (page.more && count != PAGE_HEADERS))
+        throw Error("invalid header page count");
+    for (std::uint32_t i = 0; i < count; ++i) {
+        page.headers.push_back(decode_header(payload.first(BLOCK_HEADER_BYTES)));
+        payload = payload.subspan(BLOCK_HEADER_BYTES);
+    }
+    return page;
+}
+
+// Header admission is deliberately separate from the full block checks in Node.
+// Only after every header in a page passes do we request any block body.
+void check_page(const Chain& chain, const HeaderPage& page, const std::vector<Hash>& locator) {
+    if (std::find(locator.begin(), locator.end(), page.anchor) == locator.end() ||
+        !chain.contains(page.anchor))
+        throw Error("header page anchor was not offered");
+    auto ancestry = chain.validation_ancestry(page.anchor);
+    const auto& params = chain.params();
+    if (!params.no_retarget && params.retarget_interval >= 2) {
+        const auto distance = params.retarget_interval -
+                              ancestry.back().height % params.retarget_interval;
+        if (distance <= page.headers.size()) {
+            // A retarget later in this page can need older headers than the
+            // next-block window. Keep only its missing history from the anchor.
+            const auto needed = params.retarget_interval - (distance - 1);
+            if (needed > ancestry.size()) {
+                std::reverse(ancestry.begin(), ancestry.end());
+                while (ancestry.size() < needed && ancestry.back().height != 0)
+                    ancestry.push_back(chain.block(ancestry.back().previous).header);
+                std::reverse(ancestry.begin(), ancestry.end());
+            }
+        }
+    }
+    const auto now = unix_time();
+    for (const auto& header : page.headers) {
+        validate_header(header, ancestry, params, now);
+        ancestry.push_back(header);
+    }
+}
+
+void serve_page(const Chain& chain, Channel& channel, std::span<const Byte> payload) {
+    const auto locator = decode_locator(payload);
+    const auto active = chain.path(chain.tip());
+    auto anchor = active.end();
+    for (const auto& id : locator) {
+        anchor = std::find(active.begin(), active.end(), id);
+        if (anchor != active.end()) break;
+    }
+    if (anchor == active.end()) throw Error("no common active-chain locator");
+    const auto available = static_cast<std::size_t>(active.end() - anchor - 1);
+    const auto count = std::min(available, PAGE_HEADERS);
+    const auto first = anchor + 1;
+    const auto last = first + static_cast<std::ptrdiff_t>(count);
+    Bytes response;
+    put_hash(response, *anchor);
+    response.push_back(available > count ? 1 : 0);
+    put32(response, static_cast<std::uint32_t>(count));
+    std::set<Hash> offered;
+    for (auto it = first; it != last; ++it) {
+        const auto bytes = encode_header(chain.block(*it).header);
+        response.insert(response.end(), bytes.begin(), bytes.end());
+        offered.insert(*it);
+    }
+    channel.send(HEADERS, response);
+    for (;;) {
+        const auto request = channel.receive({GETBLOCK, DONE});
+        if (request.type == DONE) return;
+        const auto id = get_hash(request.payload);
+        if (offered.erase(id) != 1) throw Error("block was not offered or was already requested");
+        channel.send(BLOCK, encode_block(chain.block(id)));
+    }
+}
+
 void respond(Node& node, Channel& channel) {
     const auto hello = node_greeting(node);
-    check_greeting(channel.receive(), hello);
+    check_greeting(channel.receive({HELLO}), hello);
     channel.send(HELLO, hello);
-    const auto request = channel.receive();
-    if (request.type == GETBLOCKS && request.payload.empty()) {
-        const auto& order = node.chain().arrival_order();
-        if (order.size() > MAX_SYNC_BLOCKS) throw Error("chain exceeds development sync block limit");
-        for (const auto& id : order) channel.send(BLOCK, encode_block(node.chain().block(id)));
-        channel.send(DONE, {});
+    const auto request = channel.receive({GETHEADERS, TX});
+    if (request.type == GETHEADERS) {
+        serve_page(node.chain(), channel, request.payload);
     } else if (request.type == TX) {
         const auto id = node.submit(decode_transaction(request.payload));
         channel.send(ACK, id);
@@ -267,18 +438,29 @@ void serve(Node& node, std::uint16_t port, std::size_t max_connections) {
 }
 
 std::size_t sync_peer(Node& node, std::uint16_t port) {
-    auto socket = connect_local(port);
-    Channel channel(socket.get(), node.chain().params().network);
-    client_handshake(channel, node_greeting(node));
-    channel.send(GETBLOCKS, {});
-    std::size_t received = 0, accepted = 0;
+    auto locator = make_locator(node.chain());
+    std::size_t accepted = 0;
     for (;;) {
-        const auto frame = channel.receive();
-        if (frame.type == DONE && frame.payload.empty()) return accepted;
-        if (frame.type != BLOCK || received == MAX_SYNC_BLOCKS)
-            throw Error("invalid or excessive block sync response");
-        ++received;
-        if (node.accept_block(decode_block(frame.payload)).added) ++accepted;
+        auto socket = connect_local(port);
+        Channel channel(socket.get(), node.chain().params().network);
+        client_handshake(channel, node_greeting(node));
+        channel.send(GETHEADERS, encode_locator(locator));
+        const auto page = decode_page(channel.receive({HEADERS}).payload);
+        check_page(node.chain(), page, locator);
+        for (const auto& header : page.headers) {
+            const auto id = block_id(header);
+            if (node.chain().contains(id)) continue;
+            channel.send(GETBLOCK, id);
+            const auto block = decode_block(channel.receive({BLOCK}).payload);
+            if (block_id(block.header) != id) throw Error("peer returned an unrequested block");
+            if (node.accept_block(block).added) ++accepted;
+        }
+        channel.send(DONE, {});
+        if (!page.more) return accepted;
+        // Continue from this page even if the peer's branch has not yet become
+        // the best chain. If it changed meanwhile, a later sync finds a new fork.
+        locator.clear();
+        locator.push_back(block_id(page.headers.back()));
     }
 }
 
@@ -290,7 +472,7 @@ Hash relay_transaction(const Transaction& tx, std::uint16_t port) {
     const auto hello = greeting(tx.network, block_id(genesis_block(params).header));
     client_handshake(channel, hello);
     channel.send(TX, encode_transaction(tx));
-    const auto response = channel.receive();
+    const auto response = channel.receive({ACK});
     const auto expected = transaction_id(tx);
     if (response.type != ACK || !std::equal(response.payload.begin(), response.payload.end(), expected.begin(), expected.end()))
         throw Error("peer returned an invalid transaction acknowledgement");

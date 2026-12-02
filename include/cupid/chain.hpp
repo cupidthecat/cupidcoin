@@ -9,6 +9,7 @@ struct LedgerDelta {
     Utxos spent;
     Utxos created;
     std::set<Hash> transaction_ids;
+    bool operator==(const LedgerDelta&) const = default;
 };
 struct ChainEntry {
     Block block;
@@ -21,11 +22,23 @@ struct ChainChange {
     std::vector<Transaction> disconnected;
 };
 
+/** A validated, allocated update. Persistence runs before the Chain changes. */
+struct ChainUpdate {
+    const Hash& id;
+    const ChainEntry& entry;
+    const Hash& previous_tip;
+    bool tip_changed;
+    const std::vector<Hash>& disconnect;
+    const std::vector<Hash>& connect;
+};
+
 class Chain {
 public:
     explicit Chain(ConsensusParams params = {});
     ChainChange add(const Block& block, std::uint64_t now,
                     const std::function<void(const Block&)>& persist = {});
+    ChainChange add_persistent(const Block& block, std::uint64_t now,
+                              const std::function<void(const ChainUpdate&)>& persist);
     const Hash& tip() const { return tip_; }
     const BlockHeader& tip_header() const { return entries_.at(tip_).block.header; }
     const Work& work() const { return entries_.at(tip_).work; }
@@ -33,11 +46,17 @@ public:
     const ConsensusParams& params() const { return params_; }
     bool contains(const Hash& id) const { return entries_.contains(id); }
     const Block& block(const Hash& id) const { return entries_.at(id).block; }
+    const ChainEntry& entry(const Hash& id) const { return entries_.at(id); }
     const std::vector<Hash>& arrival_order() const { return arrival_order_; }
     std::vector<Hash> path(const Hash& tip) const;
     std::vector<BlockHeader> ancestry(const Hash& tip) const;
     /** Only the headers needed for the next block's difficulty and median time. */
     std::vector<BlockHeader> validation_ancestry(const Hash& tip) const;
+    /** Restore a checksummed local validation cache, never data received from a peer.
+     * Checks header rules, work, delta structure and the complete active ledger.
+     * Signatures are rechecked by verify/reindex, not by ordinary cache loading.
+     */
+    void restore_cached(std::vector<ChainEntry> entries, const Hash& tip, Ledger ledger);
 private:
     struct BranchPaths {
         std::vector<Hash> disconnect; // tip to common ancestor (exclusive)

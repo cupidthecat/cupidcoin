@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,12 @@ def run(directory, *arguments, success=True, environment=None, legacy=False,
     if not success and result.returncode == 0:
         raise AssertionError(f"{arguments[0]} unexpectedly succeeded")
     return result.stdout.strip()
+
+
+def chain_snapshot(directory):
+    # Logical rows ignore harmless WAL checkpoints and page-layout changes.
+    with sqlite3.connect(f"file:{directory / 'chainstate.sqlite'}?mode=ro", uri=True) as database:
+        return tuple(database.iterdump())
 
 
 with tempfile.TemporaryDirectory(prefix="cupid-cli-") as root:
@@ -89,11 +96,19 @@ with tempfile.TemporaryDirectory(prefix="cupid-cli-") as root:
     check(balance["confirmed"] == "1.25000000", "exact decimal recipient balance")
     info = json.loads(run(alice, "info"))
     verified = json.loads(run(alice, "verify"))
-    check(info == verified and info["height"] == 102 and info["mempool"] == 0, "restart replay")
-    snapshot = (alice / "blocks.log").read_bytes()
+    check(info == verified and info["height"] == 102 and info["mempool"] == 0, "cached restart and full verification agree")
+    wallet_before_reindex = (alice / "wallet.cpw").read_bytes()
+    snapshot = chain_snapshot(alice)
+    run(alice, "reindex", "unexpected", success=False)
+    check(chain_snapshot(alice) == snapshot, "invalid reindex arguments preserve database")
+    check(json.loads(run(alice, "reindex")) == info, "reindex preserves selected chain state")
+    check(chain_snapshot(alice) == snapshot, "reindex rebuilds identical authoritative rows")
+    check((alice / "wallet.cpw").read_bytes() == wallet_before_reindex, "reindex preserves encrypted wallet")
+    check(json.loads(run(alice, "verify")) == info, "rebuilt state passes full verification")
+    check(json.loads(run(alice, "balance", bob_address)) == balance, "reindex preserves recipient balance")
     for value in ("-1", "+1", "0", "1.000000001", "21000001", "21000000.00000001", "nan", "1e3", "1."):
         run(alice, "send", bob_address, value, "0", success=False)
-        check((alice / "blocks.log").read_bytes() == snapshot, f"invalid amount {value} preserves chain")
+        check(chain_snapshot(alice) == snapshot, f"invalid amount {value} preserves chain")
     run(alice, "send", bob_address, "1", "21000000", success=False)
     check(json.loads(run(alice, "info"))["mempool"] == 0, "excessive fee rejected")
     run(alice, "--network", "mainnet", success=False)

@@ -4,10 +4,25 @@ set -eu
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 dependency_dir="$project_dir/.deps"
 archive="$dependency_dir/openssl-3.5.10.tar.gz"
-source_dir="$dependency_dir/openssl-3.5.10"
 prefix="$dependency_dir/openssl"
 expected=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 mkdir -p "$dependency_dir"
+lock="$dependency_dir/openssl-build.lock"
+if ! mkdir "$lock" 2>/dev/null; then
+    printf '%s\n' 'OpenSSL build lock exists; check for an active build before removing it' >&2
+    exit 1
+fi
+build_dir=
+cleanup() {
+    case "$build_dir" in
+        "$dependency_dir"/openssl-build.*) rm -rf -- "$build_dir" ;;
+    esac
+    rmdir "$lock"
+}
+trap cleanup 0
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 if [ ! -f "$archive" ]; then
     curl --fail --location --proto '=https' --tlsv1.2 \
         https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz \
@@ -19,10 +34,11 @@ if [ "$actual" != "$expected" ]; then
     printf '%s\n' 'OpenSSL archive checksum mismatch' >&2
     exit 1
 fi
-if [ ! -d "$source_dir" ]; then
-    tar -xzf "$archive" -C "$dependency_dir"
-fi
-cd "$source_dir"
+# Build only files freshly extracted from the verified archive. Existing
+# developer source directories are neither trusted nor changed by this script.
+build_dir=$(mktemp -d "$dependency_dir/openssl-build.XXXXXXXX")
+tar -xzf "$archive" -C "$build_dir" --strip-components=1
+cd "$build_dir"
 perl Configure --prefix="$prefix" --libdir=lib no-shared no-tests
 make -j"${CUPID_BUILD_JOBS:-4}"
 make install_sw

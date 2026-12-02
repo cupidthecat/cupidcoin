@@ -29,15 +29,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Cache OpenSSL
-        id: openssl
+      - name: Cache pinned libraries
+        id: dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .deps/openssl
-          key: openssl-3.5.10-ubuntu24-x64-809c73022dfbda5d-v1
-      - name: Build pinned cryptographic dependency
-        if: steps.openssl.outputs.cache-hit != 'true'
-        run: sh contrib/build-openssl.sh
+          path: |
+            .deps/openssl
+            .deps/sqlite
+          key: cupid-deps-ubuntu24-x64-${{ hashFiles('contrib/build-openssl.sh', 'contrib/build-sqlite.sh') }}
+      - name: Build pinned dependencies
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        run: |
+          sh contrib/build-openssl.sh
+          sh contrib/build-sqlite.sh
       - name: Configure
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
@@ -46,6 +50,7 @@ jobs:
           -DCUPID_FUZZING=${{ matrix.fuzzing }}
           -DOPENSSL_ROOT_DIR="$GITHUB_WORKSPACE/.deps/openssl"
           -DOPENSSL_USE_STATIC_LIBS=TRUE
+          -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/.deps/sqlite"
       - name: Build
         run: cmake --build build -j4
       - name: Test
@@ -55,3 +60,5 @@ jobs:
         run: |
           python3 contrib/make-fuzz-corpus.py build/fuzz-corpus
           ./build/codec_fuzz build/fuzz-corpus -runs=20000 -max_len=16384
+          python3 contrib/make-chainstate-corpus.py build/chainstate-fuzz-corpus
+          ./build/chainstate_fuzz build/chainstate-fuzz-corpus -runs=20000 -max_len=16384

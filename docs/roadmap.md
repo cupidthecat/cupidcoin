@@ -1,6 +1,12 @@
 # Development work
 
-The current milestone is a usable local regtest core. A public testnet needs further protocol decisions and engineering. Mainnet is not enabled by a build flag or a hidden runtime option.
+The current milestone is a local regtest core with durable indexed state and bounded synchronization. A public testnet needs further protocol decisions and engineering. Mainnet is not enabled by a build flag or a hidden runtime option.
+
+## Launch sequence
+
+The project owner requires the main core implementation and an implementation-accurate, complete whitepaper before work on the launch genesis and first public client. Existing regtest blocks, test-wallet payments, and automated mining fixtures exercise the core; they do not establish the first public block or allocate launch funds.
+
+After that prerequisite is met, prepare the launch parameters and client for review. Permanent monetary policy, initial distribution, and genesis need the owner's explicit approval. The owner will perform the first mining and later designate the recipient of the first transfer. Public infrastructure authorization does not advance this sequence or remove the required security reviews.
 
 ## Decisions for the project owner
 
@@ -15,8 +21,8 @@ The independent questions are economic policy, cadence and distribution. Changin
 ## Public testnet engineering
 
 1. Specify and review the public proof-of-work policy, initial difficulty, genesis commitment, timestamp rules and adjustment behavior under low or changing hashrate. The current fixed easy target is only for local testing.
-2. Add inventory and headers-first synchronization, block locators, bounded orphan handling, peer scheduling, multiple peers and restartable downloads. Replace the all-history localhost transport before introducing public peers.
-3. Persist the reversible ledger changes used by the current in-memory reorganization engine. Add a disk-backed UTXO store, indexes, bounded caches and pruning; eliminate full-chain replay on ordinary startup. Benchmark adversarial workloads and long histories.
+2. Extend the current locator/header pages and requested bodies with inventory relay, bounded orphan handling, peer scheduling, multiple peers, discovery, IPv6 and public connectivity. Current synchronization resumes through accepted side branches, but remains sequential and restricted to localhost. Bound active-path construction and total retained peer work before public exposure.
+3. Extend the SQLite block, UTXO, history and undo store with bounded application caches and pruning. Normal startup restores accepted state without historical signature verification; it still reads and materializes the retained history. Measure long histories and adversarial reorganizations, compare database alternatives, and extend I/O failure and power-loss testing.
 4. Specify fee and mempool policy, eviction, unconfirmed ancestry and transaction replacement if wanted. Measure signature validation on modest hardware before changing block limits.
 5. Extend the encrypted single-key test wallet and its backup, restore and migration commands with address rotation, a defined seed/derivation scheme, isolated signing, transaction history and a usable GUI. Review side-channel exposure and key import/export behavior.
 6. Publish complete positive and negative consensus vectors, expand NIST key-generation/signature coverage, and verify signatures with a second independent implementation. Run sustained multi-node and crash-injection testing.

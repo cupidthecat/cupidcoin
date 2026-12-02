@@ -131,7 +131,10 @@ BlockLog::BlockLog(const std::filesystem::path& directory, const Hash& genesis,
     for (auto it = new_directories.rbegin(); it != new_directories.rend(); ++it)
         sync_directory(*it);
     const auto file = directory / "blocks.log";
-    fd_ = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    fd_ = ::open(file.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+    const bool created = fd_ >= 0;
+    if (fd_ < 0 && errno == EEXIST)
+        fd_ = ::open(file.c_str(), O_RDWR | O_CLOEXEC | O_NOFOLLOW);
     if (fd_ < 0) io_error("open block log");
     try {
         if (::flock(fd_, LOCK_EX | LOCK_NB) != 0)
@@ -139,24 +142,34 @@ BlockLog::BlockLog(const std::filesystem::path& directory, const Hash& genesis,
         struct stat info{};
         if (::fstat(fd_, &info) != 0) io_error("stat block log");
         if (!S_ISREG(info.st_mode)) throw Error("block log is not a regular file");
-        Bytes prologue(LOG_MAGIC.begin(), LOG_MAGIC.end());
-        append_u32(prologue, 1);
-        append_u32(prologue, network);
-        prologue.insert(prologue.end(), genesis.begin(), genesis.end());
-        if (info.st_size == 0) {
-            write_all(fd_, prologue);
+        prologue_.assign(LOG_MAGIC.begin(), LOG_MAGIC.end());
+        append_u32(prologue_, 1);
+        append_u32(prologue_, network);
+        prologue_.insert(prologue_.end(), genesis.begin(), genesis.end());
+        if (created) {
+            write_all(fd_, prologue_);
             if (::fsync(fd_) != 0) io_error("sync block log");
             sync_directory(file);
-        } else if (info.st_size < static_cast<off_t>(PROLOGUE_SIZE)
-                   || read_at(fd_, PROLOGUE_SIZE, 0) != prologue) {
-            throw Error("block log has a corrupt header or belongs to another network");
         }
     } catch (...) { ::close(fd_); fd_ = -1; throw; }
 }
 
 BlockLog::~BlockLog() { if (fd_ >= 0) ::close(fd_); }
 
+std::uint64_t BlockLog::size() const {
+    struct stat info{};
+    if (::fstat(fd_, &info) != 0) io_error("stat block log");
+    if (info.st_size < 0) throw Error("block log size is invalid");
+    return static_cast<std::uint64_t>(info.st_size);
+}
+
+void BlockLog::validate_prologue() const {
+    if (size() < PROLOGUE_SIZE || read_at(fd_, PROLOGUE_SIZE, 0) != prologue_)
+        throw Error("block log has a corrupt header or belongs to another network");
+}
+
 void BlockLog::replay(const std::function<void(const Block&)>& consume) {
+    validate_prologue();
     struct stat info{};
     if (::fstat(fd_, &info) != 0) io_error("stat block log");
     off_t position = static_cast<off_t>(PROLOGUE_SIZE);
@@ -192,6 +205,7 @@ void BlockLog::replay(const std::function<void(const Block&)>& consume) {
 }
 
 void BlockLog::append(const Block& block) {
+    validate_prologue();
     const auto payload = encode_block(block);
     Bytes record(RECORD_MAGIC.begin(), RECORD_MAGIC.end());
     append_u32(record, static_cast<std::uint32_t>(payload.size()));

@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/crypto.hpp"
+#include "data/wallet_v1_fixture.hpp"
 
 #include <openssl/bio.h>
 #include <openssl/core_names.h>
@@ -9,6 +10,7 @@
 #include <openssl/pem.h>
 #include <openssl/rand.h>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -307,6 +309,52 @@ void encrypted_wallet_tests() {
               "Temporary wallet file leaked after publication or rejection");
 }
 
+void encrypted_wallet_vector_tests() {
+    // The reference Argon2 library and Libgcrypt produced these bytes without
+    // calling CupidCoin's encryption code. A round trip alone cannot pin v1.
+    TemporaryDirectory directory;
+    const auto path = directory.path / "public-fixture.cpw";
+    const auto encoded = unhex(std::string(test_data::WALLET_V1_FILE_HEX));
+    const auto public_key = unhex(std::string(test_data::WALLET_V1_PUBLIC_KEY_HEX));
+    const Bytes passphrase(test_data::WALLET_V1_PASSPHRASE.begin(),
+                           test_data::WALLET_V1_PASSPHRASE.end());
+    const auto write_fixture = [&](const Bytes& bytes) {
+        replace_file(path, std::string_view(
+            reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+    };
+    write_fixture(encoded);
+#ifndef _WIN32
+    check(::chmod(path.c_str(), 0600) == 0, "Cannot restrict public fixture permissions");
+#endif
+    const auto loaded = KeyPair::load_encrypted(path, passphrase);
+    check(loaded.public_key() == public_key, "Independent wallet fixture changed public key");
+    check(hex(loaded.owner()) == test_data::WALLET_V1_OWNER_HEX,
+          "Independent wallet fixture changed owner commitment");
+    const Bytes message{'f','i','x','t','u','r','e',0,0xff};
+    check(verify_signature(public_key, loaded.sign(message), message),
+          "Independent wallet fixture cannot sign");
+    auto wrong_passphrase = passphrase;
+    wrong_passphrase.back() ^= 1;
+    rejects([&] { (void)KeyPair::load_encrypted(path, wrong_passphrase); },
+            "Independent wallet fixture accepted a wrong passphrase");
+    for (const auto offset : {std::size_t{8}, std::size_t{24}, std::size_t{40},
+                              encoded.size() - 1}) {
+        auto tampered = encoded;
+        tampered[offset] ^= 1;
+        write_fixture(tampered);
+        rejects([&] { (void)KeyPair::load_encrypted(path, passphrase); },
+                "Independent wallet fixture accepted tampering");
+    }
+    // A valid GCM tag for these bytes without the wallet header must fail.
+    auto unauthenticated_header = encoded;
+    const auto no_aad_tag = unhex(std::string(test_data::WALLET_V1_NO_AAD_TAG_HEX));
+    std::copy(no_aad_tag.begin(), no_aad_tag.end(),
+              unauthenticated_header.end() - static_cast<std::ptrdiff_t>(no_aad_tag.size()));
+    write_fixture(unauthenticated_header);
+    rejects([&] { (void)KeyPair::load_encrypted(path, passphrase); },
+            "Wallet fixture accepted a tag that omits authenticated header bytes");
+}
+
 void nist_vector_tests() {
     // NIST ACVP-Server, commit c719d09ba78c58c8a2083f0967c23fafb2e088bc.
     // gen-val/json-files/ML-DSA-sigVer-FIPS204/internalProjection.json, tgId 3, tcId 32.
@@ -451,6 +499,7 @@ int main() {
         signature_tests();
         wallet_tests();
         encrypted_wallet_tests();
+        encrypted_wallet_vector_tests();
         nist_vector_tests();
         std::cout << "crypto tests: " << checks << " checks passed\n";
         return 0;
