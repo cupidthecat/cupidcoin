@@ -5,26 +5,6 @@
 
 namespace cupid {
 namespace {
-LedgerDelta block_delta(const Block& block, const Ledger& parent, const Ledger& result) {
-    LedgerDelta delta;
-    for (const auto& tx : block.transactions) {
-        const auto id = transaction_id(tx);
-        delta.transaction_ids.insert(id);
-        for (const auto& input : tx.inputs) {
-            const auto coin = parent.coins.find(input.previous);
-            if (coin != parent.coins.end()) delta.spent.insert(*coin);
-        }
-        for (std::size_t i = 0; i < tx.outputs.size(); ++i) {
-            const OutPoint point{id, static_cast<std::uint32_t>(i)};
-            const auto coin = result.coins.find(point);
-            if (coin != result.coins.end()) delta.created.insert(*coin);
-        }
-    }
-    // Outputs created and spent within the same block belong to neither
-    // boundary state. Their transaction identifiers still enter history.
-    return delta;
-}
-
 void remove_coins(Ledger& ledger, const Utxos& coins) {
     for (const auto& [point, expected] : coins) {
         const auto current = ledger.coins.find(point);
@@ -52,6 +32,20 @@ void connect(Ledger& ledger, const LedgerDelta& delta) {
     restore_coins(ledger, delta.created);
     for (const auto& id : delta.transaction_ids)
         if (!ledger.transaction_ids.insert(id).second) throw Error("duplicate connected transaction identifier");
+}
+
+/** Publish a delta validated against this unchanged ledger. The additions are
+ * separately allocated copies so the retained undo delta keeps its own nodes.
+ * These containers share the default allocator and nonthrowing key comparisons;
+ * erasure and node transfer need no allocations after persistence succeeds.
+ */
+void publish_delta(Ledger& ledger, const LedgerDelta& delta, Ledger& additions) noexcept {
+    for (const auto& [point, coin] : delta.spent) {
+        (void)coin;
+        ledger.coins.erase(point);
+    }
+    ledger.coins.merge(additions.coins);
+    ledger.transaction_ids.merge(additions.transaction_ids);
 }
 } // namespace
 
@@ -163,19 +157,23 @@ ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
     // Reject invalid candidate headers before walking or copying side-chain state.
     validate_header(b.header, headers, params_, now);
     const auto paths = branch_paths(tip_, b.header.previous);
+    const bool extends_tip = b.header.previous == tip_;
     Ledger fork_state;
     const Ledger* parent_state = &ledger_;
-    if (b.header.previous != tip_) {
+    if (!extends_tip) {
         fork_state = state_at(paths);
         parent_state = &fork_state;
     }
-    auto state = validate_block(b, headers, *parent_state, params_, now);
-    auto delta = block_delta(b, *parent_state, state);
+    auto delta = validate_block_delta(b, headers, *parent_state, params_, now);
     const auto work = add_work(parent->second.work, block_work(b.header.bits));
     ChainChange change;
     change.added = true;
     change.tip_changed = work > entries_.at(tip_).work;
+    Ledger additions;
     if (change.tip_changed) {
+        additions.coins = delta.created;
+        additions.transaction_ids = delta.transaction_ids;
+        if (!extends_tip) publish_delta(fork_state, delta, additions);
         for (auto it = paths.disconnect.rbegin(); it != paths.disconnect.rend(); ++it) {
             const auto& transactions = entries_.at(*it).block.transactions;
             for (const auto& tx : transactions)
@@ -213,7 +211,7 @@ ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
     // Complete all consensus checks before any durable or visible state change.
     if (persist) persist(ChainUpdate{id, entry.mapped(), tip_, change.tip_changed,
                                     paths.disconnect, paths.connect});
-    entries_.insert(std::move(entry));
+    const auto installed = entries_.insert(std::move(entry));
     arrival_order_.push_back(id);
     if (change.tip_changed) {
         // Capacity was reserved before persistence. Only the changed suffix is
@@ -223,7 +221,8 @@ ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
                   active_.begin() + static_cast<std::ptrdiff_t>(shared_size));
         active_.back() = id;
         tip_ = id;
-        ledger_ = std::move(state);
+        if (extends_tip) publish_delta(ledger_, installed.position->second.delta, additions);
+        else ledger_ = std::move(fork_state);
     }
     return change;
 }

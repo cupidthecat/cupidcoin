@@ -3,6 +3,17 @@
 #include "cupid/codec.hpp"
 
 namespace cupid {
+/** Net changes from a block's parent to its validated ledger. All values are owned.
+ * Outputs created and consumed within the block appear in neither coin map;
+ * their transaction identifiers remain in history.
+ */
+struct LedgerDelta {
+    Utxos spent;
+    Utxos created;
+    std::set<Hash> transaction_ids;
+    bool operator==(const LedgerDelta&) const = default;
+};
+
 Amount subsidy(std::uint64_t height, const ConsensusParams& params);
 Hash target_from_bits(std::uint32_t bits);
 std::uint32_t bits_from_target(const Hash& target);
@@ -21,6 +32,13 @@ Amount check_transaction(const Transaction& tx, const Ledger& ledger, std::uint6
 /** Apply a regular transaction atomically; exceptions leave the ledger unchanged. */
 Amount apply_transaction(const Transaction& tx, Ledger& ledger, std::uint64_t height,
                          const ConsensusParams& params);
+/** Validate against an immutable parent using storage proportional to the block's
+ * changes. The parent must represent the supplied ancestry's selected state.
+ */
+LedgerDelta validate_block_delta(const Block& block, const std::vector<BlockHeader>& ancestry,
+                                const Ledger& parent, const ConsensusParams& params,
+                                std::uint64_t now);
+/** Validate a block and materialize its complete resulting ledger. */
 Ledger validate_block(const Block& block, const std::vector<BlockHeader>& ancestry,
                       const Ledger& parent, const ConsensusParams& params,
                       std::uint64_t now);
