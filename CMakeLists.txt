@@ -100,6 +100,12 @@ if(CUPID_FUZZING)
     target_include_directories(chainstate_fuzz PRIVATE src)
 endif()
 if(CUPID_BENCHMARKS)
+    add_executable(block_validation_bench benchmarks/block_validation_bench.cpp)
+    target_link_libraries(block_validation_bench PRIVATE cupid_core)
+    target_compile_options(block_validation_bench PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+    target_compile_definitions(block_validation_bench PRIVATE
+        CUPID_BENCH_BUILD_TYPE="$<CONFIG>"
+        CUPID_BENCH_SANITIZERS=$<OR:$<BOOL:${CUPID_SANITIZERS}>,$<BOOL:${CUPID_FUZZING}>>)
     add_executable(chainstate_bench benchmarks/chainstate_bench.cpp)
     target_link_libraries(chainstate_bench PRIVATE cupid_core)
     target_compile_options(chainstate_bench PRIVATE -Wall -Wextra -Wpedantic)
