@@ -2,6 +2,8 @@
 
 Recorded: December 2, 2026. [Issue #32](https://github.com/cupidthecat/cupidcoin/issues/32) replaces the synchronous inbound connection loop. This is local transport policy; wire version 2, consensus rules and the outbound synchronization budget retain their existing meaning. Public networking remains part of [#4](https://github.com/cupidthecat/cupidcoin/issues/4).
 
+This record preserves the scheduler milestone's original scope. The later [numeric-endpoint change](numeric-endpoints-2026-12-02.md) adds explicit IPv4/IPv6 bind and connect addresses while retaining this scheduler. Discovery, peer selection and public-network validation remain open.
+
 ## Problem and decision
 
 The previous server accepted one socket, completed its greeting and entire request exchange, then accepted the next socket. Its channel used nonblocking system calls internally, but waited on that same connection whenever progress stopped. A peer that completed the greeting and then sent only part of a request could therefore delay every later peer until the five-second idle timeout. Repeated byte progress could extend that delay up to the connection's lifetime limit.

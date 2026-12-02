@@ -123,7 +123,7 @@ bool wallet_exists(const std::filesystem::path& file) {
 
 void usage() {
     std::cout <<
-        "CupidCoin Core 0.1.0 (experimental local regtest)\n"
+        "CupidCoin Core 0.1.0 (experimental regtest)\n"
         "Usage: cupidcoin [--datadir DIRECTORY] [--passphrase-fd FD | --plaintext-regtest] COMMAND [ARGS]\n\n"
         "init                              Create or unlock an encrypted single-key wallet\n"
         "wallet-migrate                    Encrypt an existing wallet.pem without deleting it\n"
@@ -138,13 +138,16 @@ void usage() {
         "submit FILE                       Validate and queue a transaction file\n"
         "export-block HASH FILE            Export an accepted block to a new file\n"
         "import-block FILE                 Validate and store a block\n"
-        "serve PORT                        Serve blocks/transactions on 127.0.0.1\n"
-        "sync PORT [--max-blocks N] [--max-bytes N] [--max-time-ms N]\n"
-        "                                  Fetch a bounded batch from localhost; repeat to resume\n"
-        "relay PORT FILE                   Send a transaction to a localhost node\n"
+        "serve ENDPOINT                    Serve blocks and transactions at a numeric address\n"
+        "sync ENDPOINT [--max-blocks N] [--max-bytes N] [--max-time-ms N]\n"
+        "                                  Fetch a bounded batch from a peer; repeat to resume\n"
+        "relay ENDPOINT FILE               Send a transaction to a numeric peer\n"
         "verify                            Fully validate stored blocks and compare chainstate\n"
         "reindex                           Rebuild chainstate by validating stored blocks\n"
         "--version                         Print the core and dependency versions\n\n"
+        "ENDPOINT is PORT (127.0.0.1), IPv4:PORT, or [IPv6]:PORT. Ports are 1..65535.\n"
+        "IPv6 listeners accept IPv6 only. Wildcard addresses are for listening only.\n"
+        "Hostnames and scoped/link-local IPv6 addresses are unsupported.\n"
         "One coin = 100000000 units. Regtest rewards mature after 100 blocks.\n"
         "Only regtest is implemented. Use a Linux filesystem for wallet permissions.\n"
         "Wallet passphrases are read without terminal echo. --passphrase-fd reads a private\n"
@@ -156,6 +159,12 @@ std::uint16_t port_number(std::string_view value) {
     const auto port = integer(value);
     if (port == 0 || port > 65535) throw Error("port must be in 1..65535");
     return static_cast<std::uint16_t>(port);
+}
+
+PeerEndpoint endpoint_argument(std::string_view value) {
+    if (value.find_first_of("[:") == std::string_view::npos)
+        return PeerEndpoint::loopback(port_number(value));
+    return PeerEndpoint::parse(value);
 }
 
 SyncLimits sync_limits(int argc, char** argv, int index) {
@@ -246,8 +255,34 @@ int main(int argc, char** argv) {
         };
         if (command == "relay") {
             need(2,2);
+            const auto endpoint = endpoint_argument(argv[index]);
+            endpoint.require_peer();
             const auto tx = decode_transaction(read_file(argv[index+1], MAX_TX_BYTES));
-            std::cout << hex(relay_transaction(tx, port_number(argv[index]))) << '\n';
+            std::cout << hex(relay_transaction(tx, endpoint)) << '\n';
+            return 0;
+        }
+        if (command == "serve" || command == "sync") {
+            const bool syncing = command == "sync";
+            need(1, syncing ? 7 : 1);
+            const auto endpoint = endpoint_argument(argv[index]);
+            SyncLimits limits;
+            if (syncing) {
+                endpoint.require_peer();
+                limits = sync_limits(argc, argv, index + 1);
+                validate_sync_limits(limits);
+            }
+            // Validate all network arguments before Node can create or recover files.
+            if (directory.empty()) directory = default_directory();
+            Node node(directory);
+            if (syncing) {
+                const auto result = sync_peer(node, endpoint, limits);
+                std::cout << "{\"new_blocks\":" << result.new_blocks << ",\"height\":"
+                          << node.chain().tip_header().height << ",\"stop\":\"" << sync_stop_name(result.stop)
+                          << "\",\"charged_bytes\":" << result.charged_bytes << "}\n";
+            } else {
+                std::cout << "Starting regtest peer listener at " << endpoint.to_string() << std::endl;
+                serve(node, endpoint);
+            }
             return 0;
         }
         if (command == "reindex") need(0,0);
@@ -359,17 +394,6 @@ int main(int argc, char** argv) {
             need(1,1);
             node.accept_block(decode_block(read_file(argv[index],MAX_BLOCK_BYTES)));
             print_info(node);
-        } else if (command == "serve") {
-            need(1,1);
-            const auto port = port_number(argv[index]);
-            std::cout << "Serving local regtest peers on 127.0.0.1:" << port << std::endl;
-            serve(node,port);
-        } else if (command == "sync") {
-            need(1,7);
-            const auto result = sync_peer(node, port_number(argv[index]), sync_limits(argc, argv, index + 1));
-            std::cout << "{\"new_blocks\":" << result.new_blocks << ",\"height\":"
-                      << node.chain().tip_header().height << ",\"stop\":\"" << sync_stop_name(result.stop)
-                      << "\",\"charged_bytes\":" << result.charged_bytes << "}\n";
         } else {
             throw Error("unknown command or network option; use --help");
         }
