@@ -7,12 +7,18 @@ namespace cupid {
 inline constexpr std::size_t MAX_MEMPOOL_BYTES = 8'388'608;
 inline constexpr std::size_t MAX_MEMPOOL_TXS = 256;
 
+/** Local policy limits, including the serialized count and transaction lengths. */
+struct MempoolLimits {
+    std::size_t max_transactions = MAX_MEMPOOL_TXS;
+    std::size_t max_bytes = MAX_MEMPOOL_BYTES;
+};
+
 class Node {
 public:
     explicit Node(std::filesystem::path directory, ConsensusParams params = {},
-                  ChainstateMode mode = ChainstateMode::normal);
+                  ChainstateMode mode = ChainstateMode::normal, MempoolLimits limits = {});
     const Chain& chain() const { chainstate_.require_usable(); return chain_; }
-    const std::vector<Transaction>& pending() const { chainstate_.require_usable(); return pending_; }
+    const std::vector<Transaction>& pending() const { chainstate_.require_usable(); return pending_.transactions; }
     const std::filesystem::path& directory() const { return directory_; }
     bool recovered_tail() const { return log_.recovered_tail(); }
     bool loaded_chainstate() const { return chainstate_.loaded_cache(); }
@@ -26,14 +32,29 @@ public:
                         Amount amount, Amount fee) const;
     Amount balance(const Hash& owner, bool mature_only = false) const;
 private:
+    struct PendingScore {
+        Hash id;
+        Amount fee;
+        std::size_t bytes;
+    };
+    struct PendingState {
+        std::vector<Transaction> transactions;
+        std::vector<PendingScore> scores;
+        std::size_t bytes = 4;
+    };
+    static bool higher_fee_rate(const PendingScore& left, const PendingScore& right);
+    /** Admit a validated, nonconflicting payment only if every eviction improves fee rate. */
+    bool admit_pending(PendingState& state, const Transaction& tx, const Hash& id, Amount fee) const;
     void save_pending(const std::vector<Transaction>& transactions) const;
     void load_pending();
-    std::vector<Transaction> filter_pending(const std::vector<Transaction>& candidates) const;
+    PendingState filter_pending(const std::vector<Transaction>& candidates) const;
+    static std::set<OutPoint> reserved_inputs(const PendingState& state);
     std::set<OutPoint> reserved_inputs() const;
     std::filesystem::path directory_;
     Chain chain_;
     BlockLog log_;
     Chainstate chainstate_;
-    std::vector<Transaction> pending_;
+    MempoolLimits limits_;
+    PendingState pending_;
 };
 } // namespace cupid
