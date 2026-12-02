@@ -1,5 +1,7 @@
 # Validation record
 
+The latest integrated result is recorded under [Durable chainstate and paged synchronization](#durable-chainstate-and-paged-synchronization-december-1-2026). Earlier sections preserve the evidence for their named revisions; their suite counts do not describe the current tree.
+
 Observed on December 1, 2026, for the initial 0.1.0 local-regtest core published in [commit 47e2100681a1387948e18bd2d9d277941cd7fbf5](https://github.com/cupidthecat/cupidcoin/commit/47e2100681a1387948e18bd2d9d277941cd7fbf5). Both local builds tested the same implementation. These are development checks, not an independent security audit or public-network qualification.
 
 ## Build environment
@@ -79,3 +81,65 @@ This removes repeated historical signature checks during side-branch reconstruct
 The combined chainstate and wallet implementation (`e3013d1`) passed all six CTest suites under GCC Release (24.18 seconds) and Clang with address/undefined-behavior sanitizers (37.38 seconds). No sanitizer error was reported. The crypto suite reported 123 checks, consensus 162, and node 147. The seeded parser fuzz target completed another 20,000 executions. These are local WSL results.
 
 Wallet tests exercise encryption, wrong passphrases, modified authentication data and ciphertext, malformed lengths, file permissions, overwrite prevention, migration, backup, restore and signed payments. The wallet implementation still holds a single signing key. Passphrase rotation, deterministic recovery, memory locking and independent security review remain outstanding. The migration command does not delete the original plaintext wallet. The Linux file-publication path was tested; the non-Linux POSIX fallback was not.
+
+## Durable chainstate and paged synchronization, December 1, 2026
+
+The integrated implementation in `8c89f0af96268728e8e6d5a2997eacc258c55cbc` passed eight CTest suites with GCC 13.3.0 Release and Clang 18.1.3 Debug using AddressSanitizer and UndefinedBehaviorSanitizer. Both linked freshly built, pinned OpenSSL 3.5.10 and SQLite 3.54.1. The final incremental builds emitted no compiler diagnostics. The initial clean GCC build on the Windows-mounted source directory reported sub-second filesystem clock skew; a subsequent build completed without that warning. OpenSSL and SQLite themselves were not sanitizer-instrumented.
+
+| Configuration | CTest result | Elapsed time |
+| --- | ---: | ---: |
+| GCC Release | 8/8 passed | 40.28 s |
+| Clang ASan/UBSan | 8/8 passed | 63.99 s |
+
+| Suite | Reported checks | Added or retained coverage |
+| --- | ---: | --- |
+| Cryptography | 141 | NIST verification, application context, encrypted wallet, independent Argon2/Libgcrypt container fixture |
+| Codec | 5,705 | Canonical encoding, bounded framing, truncation and malformed messages |
+| Consensus | 162 | Monetary bounds, signatures, maturity, cumulative work, targets, timestamps and reversible state |
+| Node | 148 | Signed payments, competing branches, pending conflicts, restart and reorganization |
+| Network | 84 | Paged headers, retarget boundaries, interrupted synchronization, side-branch continuation and malformed peers |
+| Storage | 62 | Atomic migration, cached restore, full verification, reindex, corruption and injected WAL failures |
+| CLI | 41 | Encrypted wallet workflows, height-102 confirmed payment, verify/reindex equivalence and rejection without state change |
+| Dependency builders | 23 | Verified source extraction, corrupt archives, preserved developer sources, failure cleanup and build locks |
+
+These are reported assertion counts, not a measure of independent threat coverage. The dependency suite compiles synthetic fixture sources with stubs; separate real builds successfully produced both pinned libraries. A negative control against the former OpenSSL builder failed because it reused an unverified extracted directory. The current builders extract fresh sources from checked archives.
+
+The storage suite installs a forwarding SQLite VFS to inject WAL write failure, `SQLITE_FULL`, synchronization failure and abrupt child-process exits. Reopening must recover a complete old or new accepted state. An ambiguous write failure makes the live Node unavailable until reopened. Tests cover missing and empty authoritative databases, old-binary appends to the frozen journal, the import-commit/marker-publication gap, corrupted derived rows, and reindex rejection of damaged or consensus-invalid canonical block bodies. A separate internal reviewer reproduced the migration and repair defects before their correction and rechecked the fixes. This was an internal engineering review, not an independent professional security audit.
+
+Both parsers completed seeded Clang libFuzzer runs without a reported sanitizer failure:
+
+| Target | Executions | Seed | Configured maximum input | Observed run time |
+| --- | ---: | ---: | ---: | ---: |
+| `codec_fuzz` | 20,000 | 591657627 | 16,384 bytes | 15 s |
+| `chainstate_fuzz` | 20,000 | 3489511884 | 16,384 bytes | 92 s |
+
+The codec corpus begins with the three structural transaction/block seeds. The chainstate corpus begins with five independently assembled outpoint, coin and undo-delta encodings. Both targets require successful parsing to round-trip canonically. The chainstate run paused while its external symbolizer resolved a newly covered function, then completed normally. These short runs do not cover the full four-MiB block or sixteen-MiB delta range and do not establish sustained fuzzing coverage.
+
+Reproduce the integrated configuration from a fresh checkout:
+
+```sh
+sh contrib/build-openssl.sh
+sh contrib/build-sqlite.sh
+cmake -S . -B build-gcc -DCMAKE_BUILD_TYPE=Release \
+  -DOPENSSL_ROOT_DIR="$PWD/.deps/openssl" -DOPENSSL_USE_STATIC_LIBS=TRUE \
+  -DCMAKE_PREFIX_PATH="$PWD/.deps/sqlite" -DCUPID_BENCHMARKS=ON
+cmake --build build-gcc -j4
+ctest --test-dir build-gcc --output-on-failure
+
+cmake -S . -B build-clang -DCMAKE_CXX_COMPILER=clang++ \
+  -DCMAKE_BUILD_TYPE=Debug -DCUPID_SANITIZERS=ON -DCUPID_FUZZING=ON \
+  -DOPENSSL_ROOT_DIR="$PWD/.deps/openssl" -DOPENSSL_USE_STATIC_LIBS=TRUE \
+  -DCMAKE_PREFIX_PATH="$PWD/.deps/sqlite"
+cmake --build build-clang -j4
+ctest --test-dir build-clang --output-on-failure
+python3 contrib/make-fuzz-corpus.py build-clang/fuzz-corpus
+./build-clang/codec_fuzz build-clang/fuzz-corpus \
+  -runs=20000 -max_len=16384 -seed=591657627
+python3 contrib/make-chainstate-corpus.py build-clang/chainstate-fuzz-corpus
+./build-clang/chainstate_fuzz build-clang/chainstate-fuzz-corpus \
+  -runs=20000 -max_len=16384 -seed=3489511884
+```
+
+The signature measurements, raw samples and build identities are recorded in [the cryptographic benchmark report](benchmarks/crypto-2026-12-01.md). The storage measurements and their narrower timing scope are recorded in [the chainstate benchmark report](benchmarks/chainstate-2026-12-01.md). These local results do not establish public-network operation, bounded total memory, pruning, production wallet recovery, cross-platform reproducibility, or independent cryptographic and consensus review.
+
+The updated whitepaper compiled with Tectonic 0.17.0. Its 11 pages were rendered with Poppler at 110 dpi and inspected individually. The build reported no missing references or overfull/underfull boxes, and the rendered equations, tables, citations and page boundaries were readable without clipping.

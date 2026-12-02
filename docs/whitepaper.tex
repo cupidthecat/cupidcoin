@@ -32,9 +32,10 @@ and define the mining puzzle. The design follows Bitcoin's separation between
 authorization and agreement on transaction history, while specifying a new
 wire format and cryptographic rules.
 
-The implemented network is local regtest. It includes persistent blocks,
-fork validation, reorganization, a bounded mempool, a command-line test wallet,
-and manual synchronization over localhost TCP. Mainnet is disabled. Public
+The implemented network is local regtest. It includes transactional indexed
+chainstate, fork validation, reorganization, a bounded mempool, an encrypted
+command-line test wallet, and paged synchronization over localhost TCP.
+Mainnet is disabled. Public
 monetary parameters in this paper are proposals awaiting project approval.
 The implementation provides a concrete basis for compatibility tests, resource
 measurements, and independent review. Its present scope does not establish
@@ -335,6 +336,18 @@ maximum is 20,999,949.97690000 coins before any underclaiming. At regtest's
 interval, it is 14,949.99998350 coins. Maturity requires
 $h_{\rm spend}-h_{\rm creation}\geq100$ and is measured in blocks.
 
+For a fixed valid parent ledger, let $V(U)$ be the sum of its unspent amounts,
+$F_b$ the sum of the normal transaction fees in a block, and $C_b$ its claimed
+coinbase value. Unique input consumption and absence of output overwrites give
+\[
+ V(U_b)-V(U_{\rm parent})=C_b-F_b\leq S(h).
+\]
+The inequality follows from the coinbase limit $C_b\leq S(h)+F_b$.
+Summing along a valid branch bounds its unspent value by the subsidy schedule,
+starting from the empty genesis ledger. This argument assumes the stated
+input, output, and checked-arithmetic invariants; it is not a formal
+verification of the C++ implementation.
+
 \section{Resource bounds and node operation}
 
 Consensus caps a full block at 4,194,304 bytes, a transaction at
@@ -353,31 +366,64 @@ Blocks can still contain ordered normal transactions that consume outputs
 created earlier in that block. Reorganization filters pending transactions
 against the new ledger, including any rewards that have become immature.
 
-The block journal starts with a 64-byte prologue: eight magic bytes, a
+\section{Durable chainstate and recovery}
+
+SQLite stores canonical block bodies, accumulated work, reversible changes,
+active UTXOs, transaction history, and the selected tip. One transaction
+commits an accepted block and any selected-chain changes before they become
+visible in memory. WAL mode and \texttt{synchronous=FULL} provide the database
+durability policy under SQLite's operating-system and storage assumptions
+~\cite{sqlitewal,sqlitepragma}. A data-directory lock permits one node writer.
+The tested dependency is SQLite 3.54.1; supported builds require at least
+3.51.3, which includes the documented WAL-reset corruption fix.
+
+The retained legacy block journal starts with a 64-byte prologue: eight magic bytes, a
 32-bit version, a 32-bit network identifier, and the 48-byte genesis hash.
 Each record has a 76-byte header containing eight magic bytes, a 32-bit
 payload length, a 48-byte tagged payload digest, and a 16-byte truncated
 tagged header digest. The serialized block follows. These checksums detect
 corruption; consensus validation supplies the acceptance decision.
 
-A data-directory lock serializes node writers. Accepted blocks, including
-side-chain blocks, are flushed before becoming visible in memory. Restart
-replays the journal through validation. An incomplete final record can be
-truncated during recovery; a complete record with a bad checksum is an
-error. Replay accounts for a clock that has moved backwards after a
-previous admission. Pending transactions are stored separately by atomic
-file replacement and revalidated after loading.
+On first migration, the node fully validates the old journal and imports its
+accepted state in one database transaction. The journal is then retained
+unchanged; new blocks commit only to SQLite. An incomplete final legacy record
+can be truncated during import, while complete corrupt records remain errors.
+There is no cross-file commit ordering between a new journal append and a
+database update. The import records the frozen journal length, and a durable
+marker requires SQLite on subsequent opens. A missing database or later journal
+append is an error, preventing silent recovery from stale legacy history.
+Older executables must use separate data directories after migration.
+Pending transactions remain separately replaceable policy
+data and are revalidated after loading.
 
-All accepted blocks, the active ledger, and reversible block changes remain
-in memory. Each block records coins removed from its parent view, coins
-present only in its resulting view, and the transaction identifiers it adds.
-An output created and spent within the same block is absent from both coin
-sets. A competing parent is reconstructed by disconnecting changes to the
-common ancestor and connecting changes along the competing branch. Candidate
-headers are checked before this work; header validation needs at most eleven
-ancestors except at a periodic difficulty boundary. A block is still validated
-on a copied ledger. Startup still replays the journal. Disk-backed UTXO storage,
-pruning, snapshot bootstrap, and production indexing remain unimplemented.
+For a validated block, write its reversible changes as
+$D_b=(R_b,A_b,T_b)$: removed coins, added coins, and introduced transaction
+identifiers. An output created and spent within that block belongs to neither
+coin set. Connecting removes exactly the expected coins and adds entries
+without overwriting existing outputs; disconnecting applies the inverse and
+removes $T_b$. A competing parent is reconstructed by disconnecting to the
+common ancestor and connecting along the competing branch. Candidate headers
+are checked before this work.
+
+Ordinary startup checks schema and consensus-parameter binding, record
+checksums, header/work consistency, and the restored ledger against the stored
+changes. It does not repeat historical signature verification. The explicit
+\texttt{verify} command revalidates all stored bodies, including side branches,
+and compares their derived state. \texttt{reindex} rebuilds the derived database
+rows atomically from those bodies, provided the supported schema and required
+parameter and migration metadata remain intact. Stored checksums detect accidental
+corruption, but do not authenticate a database rewritten by an attacker who
+controls the node's storage. Reindex cannot recover canonical block bytes
+that are themselves unreadable or corrupt; that requires an intact backup
+or independent peers.
+
+The database persists UTXOs, but the current application still materializes
+accepted blocks, the active ledger, and reversible changes in memory. Block
+validation still copies a ledger, and startup still reads retained records.
+Bounded application caches, pruning, snapshot bootstrap, large-history
+benchmarks and database-engine comparisons remain unfinished. The choice of
+SQLite establishes a concrete atomic update boundary; it does not establish
+a performance advantage over alternatives such as LevelDB.
 
 \section{Wallet, transport, and upgrade boundaries}
 
@@ -388,24 +434,42 @@ the second recommended profile in RFC 9106~\cite{rfc9106}. A random 12-byte
 nonce and a 16-byte authentication tag accompany the ciphertext. The
 versioned 40-byte header is authenticated; the decoder bounds the payload
 and fixes the KDF parameters before deriving a key.
-Creation refuses to overwrite files, checks restrictive permissions, and
-rejects symbolic or multiply linked wallet files. Backup and restore use the
+On Linux, creation refuses to overwrite files, checks restrictive permissions,
+and rejects symbolic or multiply linked wallet files. Backup and restore use the
 same authenticated format; migration preserves the original plaintext file.
 Linux and WSL are the initial targets. Hierarchical derivation, hardware
 signer integration, address rotation, and mnemonic recovery remain absent.
 Recovery requires an intact encrypted backup and its passphrase. This format
-and its implementation still require independent security review.
+does not yet bind a network identity; only regtest is supported. Memory locking,
+passphrase rotation, and wallet-specific crash-boundary testing remain open.
+The format and implementation still require independent security review.
 
 Operators can create payments, submit transaction files, mine local blocks,
-inspect balances, import or export blocks, and replay stored history.
+inspect balances, import or export blocks, verify history, and rebuild derived state.
 Networking is manual and restricted to IPv4 localhost. Peers exchange
 protocol, network, and genesis identifiers; framed messages carry checksums,
-size limits, timeouts, and a connection budget. A sync request streams
-accepted blocks in arrival order, including validated side chains. The
-present transport limits a connection to 128 MiB and a synchronization
-response to 10,000 blocks. It has no public peer discovery, automatic
-gossip, encrypted transport, compact-block relay, or eclipse resistance
-claim.
+size limits, timeouts, and a connection budget. Wire version 2 sends a locator
+of at most 80 known hashes and receives an active-chain page of at most
+16 headers. Every header in that page must satisfy the core proof-of-work,
+difficulty, parent, height, network and timestamp rules before any body is
+requested. The validation window includes the older ancestors needed when
+a page crosses a difficulty adjustment.
+
+Unknown bodies are requested by hash and independently validated. Already
+accepted bodies are reused. Continuation follows the last accepted page even
+when its branch has not yet accumulated enough work to become active. A
+restart offers the most recently accepted side-branch block as well as active
+ancestors. If the server reorganizes away from a continuation anchor, the
+request fails while retaining accepted progress; a later synchronization
+finds the new common ancestor.
+
+Message-specific lengths are checked before payload allocation. Each
+connection permits at most 128 MiB of combined traffic and one header page;
+body downloads and connections remain sequential. Locator construction and
+serving still traverse retained active-chain paths. There is no public peer
+discovery, automatic gossip, encrypted transport, compact-block relay, or
+eclipse-resistance claim. Bounded frames do not bound total accepted history
+or supply the peer diversity required by a public network.
 
 Version 1 rejects unknown authorization schemes. A future algorithm upgrade
 needs an explicit consensus rule, activation procedure, interoperable
@@ -415,11 +479,80 @@ secure old funds. Owners must move them while the old rule remains safe,
 unless an earlier output already committed to another reviewed spending
 condition. Recovery powers or automatic reassignment are not specified.
 
+\section{Synthetic measurements}
+
+A standalone OpenSSL benchmark compares the current parameter set with
+ML-DSA-87 and SLH-DSA-SHAKE-192s. It signs 1,024-byte synthetic messages with
+the CupidCoin context, using fresh disposable keys and separately imported
+public-only verification keys. Three warmup rounds precede the measurements.
+Every signature must verify, and modified messages, signatures and contexts
+must fail. Only the EVP operation itself is timed; context setup, public-key
+import, transaction parsing and surrounding validation are excluded.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}l r r r@{}}
+\toprule
+Algorithm & Samples & Median sign, ms & Median verify, ms \\
+\midrule
+ML-DSA-65 & 100 & 0.792 & 0.160 \\
+ML-DSA-87 & 100 & 0.834 & 0.262 \\
+SLH-DSA-SHAKE-192s & 5 & 1,758.691 & 1.813 \\
+\bottomrule
+\end{tabular}
+\caption{Observed EVP timings on an Intel Core i7-13700H under WSL2,
+GCC 13.3.0 and OpenSSL 3.5.10.}
+\end{table}
+
+These are one-provider, one-host observations, without CPU pinning or isolated
+background load. Five SLH-DSA samples do not establish a reliable tail-latency
+estimate. The report under \path{docs/benchmarks/crypto-2026-12-01.md} retains
+raw samples, key-generation timings, percentiles, source identities and commands.
+This comparison neither enables another spending scheme nor substitutes for
+independent cryptographic review. Under unchanged transaction framing,
+ML-DSA-87 would increase a one-input/two-output payment from 5,482 to 7,440
+bytes; a hash-based additional spending rule would require its own specification.
+
+Two synthetic single-branch histories exercise persistent state. They retain
+regtest rules except for two-block coinbase maturity, with one one-coin
+self-payment every fourth block after height 100. Coin selection produces
+variable input counts: the 1,000-block run confirmed 225 transactions with
+280 signatures; the 5,000-block run confirmed 1,225 transactions with 3,600
+signatures. Each cached open and reindex must reproduce the exact tip, work
+and ledger. Cached opens must replay zero blocks; reindex must replay them all.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}l r r@{}}
+\toprule
+Operation & 1,000 blocks & 5,000 blocks \\
+\midrule
+Initial ingestion, ms & 9,337.872 & 63,568.896 \\
+Median of three cached opens, ms & 37.678 & 312.687 \\
+Full verification, ms & 177.594 & 3,556.618 \\
+Reindex, ms & 240.691 & 4,331.553 \\
+Closed database, bytes & 3,043,328 & 27,090,944 \\
+\bottomrule
+\end{tabular}
+\caption{Synthetic node operation costs with SQLite 3.54.1 and guest ext4
+storage on the same WSL host.}
+\end{table}
+
+Ingestion includes construction, signing, mining, validation, persistence and
+close. Cached-open timings cover construction with warm OS caches. Full
+verification runs while the current state and a comparison ledger remain
+resident; reindex includes equality checks and close. The database size
+excludes transient files and policy data. Workloads differ in both history
+length and signature count. These results do not establish cold-start cost,
+isolated database throughput, public-network capacity or bounded memory.
+The complete method, raw outputs and hashes are retained in
+\path{docs/benchmarks/chainstate-2026-12-01.md}.
+
 \section{Validation status and reproducibility}
 
 The repository contains tests for encoding, monetary and target boundaries,
 signature failure, invalid spends, fork selection, persistence, and local
-network operation, together with a parser fuzz target. The cryptographic
+network operation, together with protocol and chainstate parser fuzz targets. The cryptographic
 suite embeds public data from a pinned NIST ACVP ML-DSA-65 verification
 case and independently computed SHA3-384 commitments~\cite{acvp}.
 An external-context NIST signature is also required to fail under the
@@ -427,12 +560,25 @@ CupidCoin signing context. These checks exercise concrete failure modes;
 they do not constitute a proof of consensus correctness or a cryptographic
 audit.
 
-The December 1, 2026 local validation passed all six CTest suites with
+A fixed 184-byte wallet compatibility fixture uses the reference Argon2
+implementation and Libgcrypt for independently assembled Argon2id/AES-GCM
+encryption. Tests require its exact recovered public identity, signing ability,
+and rejection of tampering or a tag that omitted header authentication.
+The disposable ML-DSA key still comes from OpenSSL, so the fixture does not
+establish cross-implementation signature verification. Its generator and
+dependency provenance are retained under \path{tests/data/}.
+
+The December 1, 2026 integrated validation passed all eight CTest suites with
 GCC 13.3.0 in Release mode and Clang 18.1.3 in Debug mode with address and
-undefined-behavior sanitizers. Both builds used OpenSSL 3.5.10. A seeded
-Clang libFuzzer run completed 20,000 parser executions without a reported
+undefined-behavior sanitizers. Both builds used OpenSSL 3.5.10 and SQLite
+3.54.1; those dependencies were not sanitizer-instrumented. Each seeded
+Clang libFuzzer target completed 20,000 executions without a reported
 sanitizer failure. The command-line test mined 102 blocks, confirmed a
-1.25000000-coin payment, and replayed the saved chain. The repository's
+1.25000000-coin payment, and checked cached restart, full verification and
+reindex equivalence. SQLite VFS fault tests injected write, synchronization
+and process failures and required recovery to a complete old or new state.
+Those storage checks do not establish wallet publication crash safety or
+cover every filesystem and power-loss behavior. The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
 these checks. Public deployment additionally needs independent review,
 sustained multi-node testing, adversarial resource measurements, and
@@ -452,6 +598,12 @@ modern Bitcoin Core carries its contributors' MIT notices. CupidCoin's own
 source is MIT licensed. Applicable upstream notices must accompany reused
 material. Cryptographic standards and the Bitcoin whitepaper are cited as
 research sources, without implying their authors endorse this protocol.
+
+The launch sequence requires the main core and complete implementation-accurate
+whitepaper before the launch genesis and first public client. Permanent
+economic and genesis choices require explicit owner approval and the required
+reviews. The owner will perform the first mining and later identify the first
+transfer recipient. Automated regtest activity does not advance that sequence.
 
 \begin{thebibliography}{99}
 \small
@@ -546,5 +698,13 @@ test group 3, test case 32.
 A. Biryukov, D. Dinu, D. Khovratovich, and S. Josefsson.
 \emph{Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications}.
 RFC 9106, September 2021. \url{https://www.rfc-editor.org/rfc/rfc9106.html}
+
+\bibitem{sqlitewal}
+SQLite developers. \emph{Write-Ahead Logging}, including the WAL-reset bug
+and its fixed versions. \url{https://www.sqlite.org/wal.html}
+
+\bibitem{sqlitepragma}
+SQLite developers. \emph{PRAGMA statements}, synchronous policy and integrity
+checks. \url{https://www.sqlite.org/pragma.html}
 \end{thebibliography}
 \end{document}
