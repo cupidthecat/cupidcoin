@@ -12,7 +12,13 @@ Work add_work(const Work& left, const Work& right);
 std::uint32_t required_bits(const std::vector<BlockHeader>& ancestry,
                             const ConsensusParams& params);
 std::uint64_t median_time(const std::vector<BlockHeader>& ancestry);
-// Validates on a temporary view; exceptions leave the caller's ledger unchanged.
+/** Check a non-genesis header before performing any ledger work. */
+void validate_header(const BlockHeader& header, const std::vector<BlockHeader>& ancestry,
+                     const ConsensusParams& params, std::uint64_t now);
+/** Validate a regular transaction without changing the ledger; return its fee. */
+Amount check_transaction(const Transaction& tx, const Ledger& ledger, std::uint64_t height,
+                         const ConsensusParams& params);
+/** Apply a regular transaction atomically; exceptions leave the ledger unchanged. */
 Amount apply_transaction(const Transaction& tx, Ledger& ledger, std::uint64_t height,
                          const ConsensusParams& params);
 Ledger validate_block(const Block& block, const std::vector<BlockHeader>& ancestry,

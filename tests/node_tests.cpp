@@ -253,6 +253,88 @@ void node_reorg_test(const std::filesystem::path& base, const KeyPair& alice, co
             "active history records only winning spend");
 }
 
+Ledger replay_active(const Chain& chain, std::uint64_t now) {
+    Ledger result;
+    std::vector<BlockHeader> headers;
+    for (const auto& id : chain.path(chain.tip())) {
+        const auto& block = chain.block(id);
+        result = validate_block(block, headers, result, chain.params(), now);
+        headers.push_back(block.header);
+    }
+    return result;
+}
+
+void delta_reorg_test(const std::filesystem::path& base, const KeyPair& alice, const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto start = params.genesis_timestamp;
+    const auto now = start + 100'000;
+    const auto directory = base / "delta-reorg";
+    Ledger expected;
+    Hash expected_tip{};
+    {
+        Node node(directory, params);
+        for (std::uint64_t i = 1; i <= 64; ++i)
+            node.mine(alice.owner(), start + i);
+        const auto& chain = node.chain();
+        require(chain.validation_ancestry(chain.tip()).size() == 11, "fixed difficulty uses eleven headers");
+        const auto parent = chain.tip();
+        const auto payment = node.payment(alice, bob.owner(), COIN, 1000);
+        const auto paid = transaction_id(payment);
+        const OutPoint intermediate{paid, 0};
+        const Coin output{payment.outputs[0], 65, false};
+        const auto child = spend_coin(intermediate, output, bob, alice.owner());
+        const auto child_id = transaction_id(child);
+        const auto a1 = next_block(chain, parent, alice.owner(), start + 65, 100, {payment, child}, 2000);
+        node.accept_block(a1, now);
+        require(!chain.ledger().coins.contains(intermediate) && chain.ledger().transaction_ids.contains(paid),
+                "in-block spend leaves historical transaction but no intermediate coin");
+        require(chain.ledger() == replay_active(chain, now), "initial net delta agrees with full replay");
+
+        const auto b1 = next_block(chain, parent, bob.owner(), start + 66, 101, {payment}, 1000);
+        require(!node.accept_block(b1, now).tip_changed, "equal work branch with shared payment stays inactive");
+        const auto b2 = next_block(chain, block_id(b1.header), bob.owner(), start + 67, 102, {child}, 1000);
+        require(node.accept_block(b2, now).tip_changed, "side branch can spend its own intermediate output");
+        require(chain.ledger().coins.at(OutPoint{child_id, 0}).height == 66,
+                "shared transaction gets winning branch creation height");
+        require(chain.ledger() == replay_active(chain, now), "first fork switch agrees with full replay");
+
+        const auto a2 = next_block(chain, block_id(a1.header), alice.owner(), start + 68, 103);
+        require(!node.accept_block(a2, now).tip_changed, "old branch can be extended after disconnect");
+        const auto a3 = next_block(chain, block_id(a2.header), alice.owner(), start + 69, 104);
+        require(node.accept_block(a3, now).tip_changed, "old branch can win again");
+        require(chain.ledger().coins.at(OutPoint{child_id, 0}).height == 65 &&
+                !chain.ledger().coins.contains(intermediate), "switch back restores original in-block spend metadata");
+        require(chain.ledger() == replay_active(chain, now), "second fork switch agrees with full replay");
+        expected = chain.ledger();
+        expected_tip = chain.tip();
+    }
+    Node restarted(directory, params);
+    require(restarted.chain().tip() == expected_tip && restarted.chain().ledger() == expected,
+            "journal restart reconstructs fork deltas and the same active state");
+}
+
+void validation_window_test(const KeyPair& alice) {
+    ConsensusParams params;
+    params.no_retarget = false;
+    params.retarget_interval = 16;
+    params.target_spacing = 10;
+    Chain chain(params);
+    const auto start = params.genesis_timestamp;
+    const auto now = start + 100'000;
+    for (std::uint64_t i = 1; i <= 36; ++i) {
+        const auto full = chain.ancestry(chain.tip());
+        const auto window = chain.validation_ancestry(chain.tip());
+        const auto limit = i % params.retarget_interval == 0 ? 16U : 11U;
+        require(window.size() == std::min<std::size_t>(full.size(), limit), "bounded validation header window");
+        require(median_time(window) == median_time(full) &&
+                required_bits(window, params) == required_bits(full, params),
+                "bounded header window produces identical median and difficulty");
+        chain.add(next_block(chain, chain.tip(), alice.owner(), start + i * 10, i), now);
+    }
+    require(chain.ledger() == replay_active(chain, now), "retargeted chain agrees with full replay");
+}
+
 void shorter_work_test(const std::filesystem::path& base, const KeyPair& alice, const KeyPair& bob) {
     ConsensusParams params;
     params.no_retarget = false;
@@ -412,6 +494,8 @@ int main() {
         lifecycle_test(temporary.path, alice, bob);
         chain_reorg_test(alice, bob);
         node_reorg_test(temporary.path, alice, bob);
+        delta_reorg_test(temporary.path, alice, bob);
+        validation_window_test(alice);
         shorter_work_test(temporary.path, alice, bob);
         storage_test(temporary.path, alice);
         std::cout << "node: " << checks << " checks passed\n";

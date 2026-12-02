@@ -16,7 +16,7 @@ The independent questions are economic policy, cadence and distribution. Changin
 
 1. Specify and review the public proof-of-work policy, initial difficulty, genesis commitment, timestamp rules and adjustment behavior under low or changing hashrate. The current fixed easy target is only for local testing.
 2. Add inventory and headers-first synchronization, block locators, bounded orphan handling, peer scheduling, multiple peers and restartable downloads. Replace the all-history localhost transport before introducing public peers.
-3. Add a disk-backed UTXO store, indexes, bounded caches, undo records, pruning and a reorganization strategy that avoids rebuilding branches from genesis. Benchmark adversarial workloads and long histories.
+3. Persist the reversible ledger changes used by the current in-memory reorganization engine. Add a disk-backed UTXO store, indexes, bounded caches and pruning; eliminate full-chain replay on ordinary startup. Benchmark adversarial workloads and long histories.
 4. Specify fee and mempool policy, eviction, unconfirmed ancestry and transaction replacement if wanted. Measure signature validation on modest hardware before changing block limits.
 5. Build an encrypted wallet with tested backups, address rotation, a defined seed/derivation scheme and isolated signing. Review side-channel exposure and key import/export behavior.
 6. Publish complete positive and negative consensus vectors, expand NIST key-generation/signature coverage, and verify signatures with a second independent implementation. Run sustained multi-node and crash-injection testing.

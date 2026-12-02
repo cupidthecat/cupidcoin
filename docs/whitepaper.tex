@@ -249,8 +249,9 @@ height at which it is evaluated. Outputs require a positive amount, scheme
 Inputs must be distinct, present, unspent, and mature. Each public key must
 match its previous output's commitment, and every signature must verify.
 Total outputs may not exceed total inputs; the difference is the fee.
-The implementation validates against a temporary ledger and publishes its
-changes only after all checks and insertions succeed. A transaction
+The implementation checks ownership, signatures, and output collisions
+against the existing view, allocating new entries before changing that view.
+Read-only transaction admission does not copy the ledger. A transaction
 identifier may not repeat anywhere in that branch's history, including
 after its earlier outputs have all been spent.
 
@@ -367,11 +368,16 @@ error. Replay accounts for a clock that has moved backwards after a
 previous admission. Pending transactions are stored separately by atomic
 file replacement and revalidated after loading.
 
-All accepted blocks and the active ledger remain in memory. Reconstructing
-a side branch replays it from genesis, and transaction validation copies
-ledger state. These choices simplify the first implementation but impose
-substantial scaling limits. There is no disk-backed UTXO database, pruning,
-snapshot bootstrap, or production indexing layer.
+All accepted blocks, the active ledger, and reversible block changes remain
+in memory. Each block records coins removed from its parent view, coins
+present only in its resulting view, and the transaction identifiers it adds.
+An output created and spent within the same block is absent from both coin
+sets. A competing parent is reconstructed by disconnecting changes to the
+common ancestor and connecting changes along the competing branch. Candidate
+headers are checked before this work; header validation needs at most eleven
+ancestors except at a periodic difficulty boundary. A block is still validated
+on a copied ledger. Startup still replays the journal. Disk-backed UTXO storage,
+pruning, snapshot bootstrap, and production indexing remain unimplemented.
 
 \section{Wallet, transport, and upgrade boundaries}
 

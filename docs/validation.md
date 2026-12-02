@@ -65,3 +65,11 @@ The whitepaper compiles with Tectonic 0.17.0. Its PDF was rendered and each page
 ## Remaining validation
 
 Native Windows is not a supported node build. No public peer network, production wallet, long-chain performance claim, independent consensus implementation or second cryptographic implementation was tested. NIST errata were read, but a full correction-by-correction provider review remains open. [Development work](roadmap.md) lists the engineering and review needed before a public testnet or release.
+
+## Reversible chainstate development, December 1, 2026
+
+The chainstate change based on `47d5136` passed all six CTest suites using the same GCC Release and Clang address/undefined-behavior sanitizer configurations described above. The observed consensus and node counts were 162 and 147 checks respectively. Both compiler builds completed without reported diagnostics or sanitizer errors.
+
+New regressions compare the selected ledger against a complete branch replay after competing branches confirm the same signed transaction at different heights, including an output created and spent in one block. Switching in both directions checks the recovered coin metadata and transaction history. Restart reconstructs the same tip and ledger from the block journal. A 36-block retarget test compares the bounded validation header window with the complete ancestry at every height. Existing invalid transaction and injected persistence-failure cases continue to pass; read-only admission is tested against the same invalid transactions.
+
+This removes repeated historical signature checks during side-branch reconstruction and full-ledger copies during individual transaction admission. It does not establish a sustained throughput or memory-use benchmark. Accepted blocks and their deltas still reside in memory; block-level copies and startup replay remain.

@@ -110,7 +110,7 @@ ctest --test-dir build-sanitize --output-on-failure
 
 `CUPID_FUZZING=ON` adds the Clang libFuzzer parser target `codec_fuzz`. The [validation record](docs/validation.md) states which checks were actually run for this revision.
 
-The node retains accepted blocks and transaction IDs in memory and replays a branch to construct its UTXO state. This makes the first implementation inspectable, but its memory and reorganization costs need further work before a long-running public network.
+The node retains accepted blocks, transaction IDs, and reversible per-block ledger changes in memory. It reconstructs a competing branch by disconnecting and connecting changes around the common ancestor. Transaction admission checks the existing ledger without copying it. Block validation still copies a ledger, and startup still replays the block journal. A disk-backed UTXO store, bounded caches, and pruning remain necessary for a long-running public network.
 
 ## Whitepaper
 

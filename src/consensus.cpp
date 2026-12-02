@@ -56,32 +56,37 @@ void check_shape(const Transaction& tx, const ConsensusParams& params) {
     }
 }
 
-void add_outputs(const Transaction& tx, const Hash& id, Ledger& ledger,
-                 std::uint64_t height) {
-    if (!ledger.transaction_ids.insert(id).second) {
+// Allocate every new map and set node before modifying the caller's view.
+Ledger prepare_outputs(const Transaction& tx, const Hash& id, const Ledger& ledger,
+                       std::uint64_t height, const std::set<OutPoint>& spent = {}) {
+    if (ledger.transaction_ids.contains(id)) {
         throw Error("transaction identifier already exists in chain history");
     }
+    Ledger prepared;
+    prepared.transaction_ids.insert(id);
     for (std::size_t index = 0; index < tx.outputs.size(); ++index) {
         const OutPoint point{id, static_cast<std::uint32_t>(index)};
-        if (!ledger.coins.emplace(point, Coin{tx.outputs[index], height, tx.coinbase}).second) {
+        if (ledger.coins.contains(point) && !spent.contains(point)) {
             throw Error("transaction would overwrite an unspent output");
         }
+        prepared.coins.emplace(point, Coin{tx.outputs[index], height, tx.coinbase});
     }
-}
-} // namespace
-
-Amount subsidy(std::uint64_t height, const ConsensusParams& params) {
-    if (params.halving_interval == 0) throw Error("halving interval must be positive");
-    if (height == 0) return 0;
-    const auto halvings = height / params.halving_interval;
-    if (halvings >= 64) return 0;
-    const Amount reward = (50 * COIN) >> halvings;
-    if (reward > MAX_MONEY) throw Error("subsidy exceeds MAX_MONEY");
-    return reward;
+    return prepared;
 }
 
-Amount apply_transaction(const Transaction& tx, Ledger& ledger, std::uint64_t height,
-                         const ConsensusParams& params) {
+void install_outputs(Ledger& ledger, Ledger& prepared) {
+    ledger.coins.merge(prepared.coins);
+    ledger.transaction_ids.merge(prepared.transaction_ids);
+}
+
+struct PreparedTransaction {
+    Amount fee;
+    std::set<OutPoint> spent;
+    Ledger outputs;
+};
+
+PreparedTransaction prepare_transaction(const Transaction& tx, const Ledger& ledger,
+                                        std::uint64_t height, const ConsensusParams& params) {
     check_shape(tx, params);
     if (tx.coinbase) throw Error("coinbase is only valid inside a block");
     if (tx.lock_height > height) throw Error("transaction lock height has not been reached");
@@ -126,12 +131,59 @@ Amount apply_transaction(const Transaction& tx, Ledger& ledger, std::uint64_t he
         }
     }
 
-    // The caller's view changes only after every check and insertion succeeds.
-    Ledger updated = ledger;
-    for (const auto& point : spent) updated.coins.erase(point);
-    add_outputs(tx, id, updated, height);
-    ledger = std::move(updated);
-    return value_in - value_out;
+    auto outputs = prepare_outputs(tx, id, ledger, height, spent);
+    return {value_in - value_out, std::move(spent), std::move(outputs)};
+}
+} // namespace
+
+Amount subsidy(std::uint64_t height, const ConsensusParams& params) {
+    if (params.halving_interval == 0) throw Error("halving interval must be positive");
+    if (height == 0) return 0;
+    const auto halvings = height / params.halving_interval;
+    if (halvings >= 64) return 0;
+    const Amount reward = (50 * COIN) >> halvings;
+    if (reward > MAX_MONEY) throw Error("subsidy exceeds MAX_MONEY");
+    return reward;
+}
+
+Amount check_transaction(const Transaction& tx, const Ledger& ledger, std::uint64_t height,
+                         const ConsensusParams& params) {
+    return prepare_transaction(tx, ledger, height, params).fee;
+}
+
+Amount apply_transaction(const Transaction& tx, Ledger& ledger, std::uint64_t height,
+                         const ConsensusParams& params) {
+    auto prepared = prepare_transaction(tx, ledger, height, params);
+    // All validation and allocation succeeded. Erase and node transfer use
+    // the existing nonthrowing value comparisons and require no allocations.
+    for (const auto& point : prepared.spent) ledger.coins.erase(point);
+    install_outputs(ledger, prepared.outputs);
+    return prepared.fee;
+}
+
+void validate_header(const BlockHeader& header, const std::vector<BlockHeader>& ancestry,
+                     const ConsensusParams& params, std::uint64_t now) {
+    if (ancestry.empty()) throw Error("non-genesis header requires ancestry");
+    const auto& previous = ancestry.back();
+    if (previous.height == std::numeric_limits<std::uint64_t>::max()) {
+        throw Error("block height overflow");
+    }
+    const auto height = previous.height + 1;
+    if (header.version != 1 || header.network != params.network) {
+        throw Error("unsupported block version or wrong network");
+    }
+    if (header.height != height || header.previous != block_id(previous)) {
+        throw Error("block height or parent does not match ancestry");
+    }
+    if (header.bits != required_bits(ancestry, params) || !valid_proof(header, params)) {
+        throw Error("invalid block proof of work or required difficulty");
+    }
+    if (header.timestamp <= median_time(ancestry)) {
+        throw Error("block timestamp does not exceed median time");
+    }
+    if (header.timestamp > now && header.timestamp - now > params.max_future_seconds) {
+        throw Error("block timestamp is too far in the future");
+    }
 }
 
 Ledger validate_block(const Block& block, const std::vector<BlockHeader>& ancestry,
@@ -144,28 +196,8 @@ Ledger validate_block(const Block& block, const std::vector<BlockHeader>& ancest
         }
         return {};
     }
-    const auto& previous = ancestry.back();
-    if (previous.height == std::numeric_limits<std::uint64_t>::max()) {
-        throw Error("block height overflow");
-    }
-    const auto height = previous.height + 1;
-    if (block.header.version != 1 || block.header.network != params.network) {
-        throw Error("unsupported block version or wrong network");
-    }
-    if (block.header.height != height || block.header.previous != block_id(previous)) {
-        throw Error("block height or parent does not match ancestry");
-    }
-    if (block.header.bits != required_bits(ancestry, params) ||
-        !valid_proof(block.header, params)) {
-        throw Error("invalid block proof of work or required difficulty");
-    }
-    if (block.header.timestamp <= median_time(ancestry)) {
-        throw Error("block timestamp does not exceed median time");
-    }
-    if (block.header.timestamp > now &&
-        block.header.timestamp - now > params.max_future_seconds) {
-        throw Error("block timestamp is too far in the future");
-    }
+    validate_header(block.header, ancestry, params, now);
+    const auto height = block.header.height;
     if (block.transactions.empty() || block.transactions.size() > MAX_BLOCK_TXS ||
         !block.transactions.front().coinbase) {
         throw Error("block requires a first coinbase and a bounded transaction count");
@@ -210,7 +242,8 @@ Ledger validate_block(const Block& block, const std::vector<BlockHeader>& ancest
         throw Error("coinbase exceeds subsidy and transaction fees");
     }
     // Empty coinbase outputs are permitted, including after the subsidy ends.
-    add_outputs(coinbase, transaction_id(coinbase), updated, height);
+    auto outputs = prepare_outputs(coinbase, transaction_id(coinbase), updated, height);
+    install_outputs(updated, outputs);
     return updated;
 }
 } // namespace cupid
