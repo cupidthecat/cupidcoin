@@ -264,6 +264,26 @@ Read-only transaction admission does not copy the ledger. A transaction
 identifier may not repeat anywhere in that branch's history, including
 after its earlier outputs have all been spent.
 
+Historical uniqueness is retained as an explicit rule. There is a narrower
+argument for branches validated from the current empty genesis: if equal
+identifiers imply equal canonical base encodings among the transactions
+involved, no otherwise-valid branch has a first repeated identifier. A
+coinbase cannot repeat because its committed height is unique along that
+branch. A normal transaction repeats its nonempty input list, whose coins
+were consumed at its first occurrence. Recreating any such outpoint requires
+an earlier repeat of its producer's identifier, contradicting the assumed
+first repetition. This argument assumes a collision-free execution and
+valid coin provenance; it does not establish equivalence for arbitrary
+ledgers or distinct encodings with the same digest.
+
+Bitcoin's BIP30 permits fully spent duplicates, while BIP34 commits heights
+in coinbases~\cite{bip30,bip34}. CupidCoin's historical-ID check, its output
+collision guard and Bitcoin's block-entry check are different rules. The
+analysis in \path{docs/research/transaction-id-history-2026-12-02.md}
+records those distinctions, counterexamples and storage implications.
+Removing historical state would require a separately reviewed change to
+consensus, undo records and cached-state verification.
+
 \section{Block commitments, proof of work, and forks}
 
 Merkle leaves hash each witness identifier under
@@ -450,6 +470,17 @@ removes $T_b$. A competing parent is reconstructed by disconnecting to the
 common ancestor and connecting along the competing branch. Candidate headers
 are checked before this work.
 
+The validator obtains coins through an immutable \texttt{CoinView}. A lookup
+returns an owned optional value; another lookup cannot invalidate a coin
+already being checked. The interface also queries historical identifiers
+and whether both coins and history are empty. Absence must be authoritative:
+unavailable, corrupt or stale reads raise \texttt{CoinViewError}, which
+propagates separately from invalid-transaction rejection. The view and its
+backing snapshot must remain alive and unchanged throughout validation.
+Resolved spent coins are retained for undo staging rather than read again.
+The current adapter reads a resident \texttt{Ledger}; a persistent database
+adapter and its snapshot/publication integration remain unfinished.
+
 Block validation keeps the parent ledger immutable and stages only changed
 coins and introduced identifiers. For partial changes $(R,A,T)$ and outpoint
 $o$, its lookup rule is
@@ -462,7 +493,8 @@ $o$, its lookup rule is
  \end{cases}
  \qquad T_{\mathrm{view}}=T_{\mathrm{parent}}\cup T.
 \]
-Here $\bot$ denotes an unavailable coin, including one absent from the parent.
+Here $\bot$ denotes an absent or already spent coin; a failed underlying read
+raises an error instead of returning $\bot$.
 Normal transactions are validated in block order, with each accepted change
 visible to its successors. Spending a staged new coin removes it from $A$;
 spending a parent coin records its original value in $R$. The current
@@ -480,12 +512,33 @@ complete ledger applies the same validator's delta to a copy; it does not
 maintain a second set of acceptance rules. Side branches still reconstruct a
 private full ledger before validation.
 
+The chain index retains each header, canonical-body digest, accumulated work
+and reversible delta. It does not own historical transaction or witness
+vectors. Canonical bytes are encoded before the persistence callback and
+passed as a borrowed span valid for that callback. The store checks their
+size and agreement with the prepared digest before insertion. This uses the
+existing storage checksum domain and changes neither database schema nor
+protocol encoding.
+
+Callers that need a body receive an owned value read from SQLite. Reads check
+canonical encoding, header identity, and agreement with both the stored
+checksum and the digest retained in the loaded index. The unstored genesis
+is reconstructed from the configured parameters after checking store
+usability. Header serving uses metadata; block serving and export read bodies.
+Reorganization recovery collects existing pending transactions followed by
+disconnected transactions in ancestor-to-tip order before committing. A
+missing or corrupt disconnected body therefore cannot publish a partial
+chain change. This recovery list can still grow with the disconnected data.
+
 Ordinary startup checks schema and consensus-parameter binding, record
 checksums, header/work consistency, and the restored ledger against the stored
-changes. It does not repeat historical signature verification. The explicit
+changes. It streams one owned body record at a time into a temporary chain,
+then publishes that chain after the final checks. It does not repeat historical
+signature verification. The explicit
 \texttt{verify} command revalidates all stored bodies, including side branches,
-and compares their derived state. \texttt{reindex} rebuilds the derived database
-rows atomically from those bodies, provided the supported schema and required
+and compares their derived state. \texttt{reindex} also streams bodies and
+closes its read cursor before rebuilding derived database rows atomically,
+provided the supported schema and required
 parameter and migration metadata remain intact. Stored checksums detect accidental
 corruption, but do not authenticate a database rewritten by an attacker who
 controls the node's storage. Reindex cannot recover canonical block bytes
@@ -493,10 +546,13 @@ that are themselves unreadable or corrupt; that requires an intact backup
 or independent peers.
 
 The database persists UTXOs, but the current application still materializes
-accepted blocks, the active ledger, and reversible changes in memory. Ordinary
+headers, transaction identifiers, the active ledger, and reversible changes
+in memory. Ordinary
 active-tip block acceptance uses sparse changes; side-branch reconstruction,
 mining-template selection and the compatibility API returning a complete ledger
-still make separate copies. Startup still reads retained records.
+still make separate copies. Startup still reads retained body records and
+reconstructs a comparison ledger. Its SQLite integrity check also scans
+database rows~\cite{sqlitepragma}.
 Bounded application caches, pruning, snapshot bootstrap, large-history
 benchmarks and database-engine comparisons remain unfinished. The choice of
 SQLite establishes a concrete atomic update boundary; it does not establish
@@ -595,8 +651,9 @@ able to validate without a required developer service or administrative key.
 
 The signature and storage measurements below precede the indexed-request
 and recovery-preflight changes. Their source revisions accompany the raw
-results. The sparse-validation measurements use the later revision stated
-separately.
+results. The sparse-validation and body-storage measurements use their own
+later revisions. All measurements below precede the owning coin-view
+interface; their values describe the recorded source and binaries.
 
 A standalone OpenSSL benchmark compares the current parameter set with
 ML-DSA-87 and SLH-DSA-SHAKE-192s. It signs 1,024-byte synthetic messages with
@@ -706,6 +763,69 @@ report. This comparison does not measure whole-node throughput, database
 performance, or total resident memory; side-branch and mining-template copies
 remain outside its scope.
 
+A separate body-storage experiment measures the streamed implementation at
+revision \path{bd4327d0530b7484c6251b829176254a4b4020a6}. It prepares 256 or
+1,024 regular blocks, each containing eight chained ML-DSA-65 self-payments,
+after two funding/maturity blocks. Every regular body is 43,605 bytes,
+including 42,088 witness-payload bytes. Only one UTXO survives each block;
+historical identifiers and undo metadata still grow. Empty later coinbases
+leave subsidy and fees unclaimed under the existing rule. These are
+disposable synthetic regtest histories.
+
+Both an ordinary executable and a separate C++ allocation-observation
+executable run open, full verification and reindex three times each in fresh
+processes. Four deliberate body-retention controls and two preparations
+bring the total to 42 invocations. Every invocation checks fixture identity
+and state, and all exited successfully. The ordinary executable supplies
+the timing and RSS measurements; allocation observations are reported
+separately to avoid including observer overhead in those timings.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Quantity & 256 regular blocks & 1,024 regular blocks\\
+\midrule
+Input signatures & 2,048 & 8,192\\
+Stored canonical body bytes & 11,163,300 & 44,651,940\\
+C++ live requested bytes after open & 628,321 & 2,502,248\\
+C++ peak requested bytes during open & 813,490 & 3,240,377\\
+Median ordinary RSS after open, MiB & 17.867 & 20.555\\
+Median cached open, ms & 177.022 & 575.463\\
+Median full verification, ms & 595.237 & 2,393.916\\
+Median reindex constructor, ms & 646.257 & 2,442.252\\
+\bottomrule
+\end{tabular}
+\caption{Body-storage observations on the same WSL host, with GCC Release,
+OpenSSL 3.5.10, SQLite 3.54.1 and guest-ext4 fixtures. One MiB is $2^{20}$
+bytes. Each timing and RSS median uses three ordinary-process samples.}
+\end{table}
+
+For each of the 18 primary observed operations, the peak live counts for
+1,952-, 3,309- and 43,605-byte C++ requests were respectively eight, eight
+and one. All three classes returned to zero after the operation. These
+request sizes match the decoder buffers and fixture body; they are not
+guaranteed type identities. The controls detected 2,048 or 8,192 held
+public-key-sized and signature-sized requests and 256 or 1,024 held body
+buffers, then detected their release. The larger control returned total
+C++ live bytes to 2,502,248 even though process RSS remained high. These
+observations support removal of permanently retained bodies on the measured
+paths, while the growing total C++ values expose the remaining metadata cost.
+
+C++ counters exclude direct C allocations, observer headers and allocator
+overhead. SQLite's separate counters include its own allocation overhead,
+and Linux's RSS includes mappings and retained allocator pages
+~\cite{sqlitememory,linuxproc}. Cached open still scans all stored bodies;
+full verification constructs comparison state. Timers exclude subsequent
+identity checks, reporting and destruction. Caches were not evicted, and
+the host was not isolated or pinned to a CPU. The report and complete raw
+captures at \path{docs/benchmarks/block-bodies-2026-12-02.md} retain ranges,
+artifact hashes, SQLite values, physical database changes and the observed
+UTC/monotonic and Linux accounting differences. This experiment establishes
+neither a total-memory bound nor production throughput, cold-start cost or
+a historical speedup.
+
 \section{Validation status and reproducibility}
 
 The repository contains tests for encoding, monetary and target boundaries,
@@ -747,8 +867,8 @@ The disposable ML-DSA key still comes from OpenSSL, so this wallet fixture's
 independence concerns its encryption format. Its generator and
 dependency provenance are retained under \path{tests/data/}.
 
-The December 1--2, 2026 recovery, indexing, cryptographic, sparse-validation
-and synchronization-budget integrations passed
+The December 1--2, 2026 recovery, indexing, cryptographic, sparse-validation,
+synchronization-budget, streamed-body and coin-view integrations passed
 all ten CTest suites with
 GCC 13.3.0 in Release mode and Clang 18.1.3 in Debug mode with address and
 undefined-behavior sanitizers. Both builds used OpenSSL 3.5.10 and SQLite
@@ -777,6 +897,19 @@ Stalled and partially sending peers exercise the shared deadline. A negative
 control that reset the byte allowance for each page failed the intended
 cross-page assertion. These checks cover operation limits, not aggregate
 multi-peer resource use or preemption of an active validation/commit unit.
+Body-storage tests retain owning values across later reads and node destruction,
+reject missing or modified canonical data, and require failed disconnected-body
+reads to preserve the chain, mempool and database. Late streamed-restore
+failures leave the destination chain unchanged. Reindex retains its ability to
+repair derived tip, work and undo records from valid bodies. Header-only
+service remains independent of body reads.
+Coin-view regressions use an independent owning-value backend whose scratch
+storage is invalidated on every query. They compare exact expected deltas,
+inject failures at every read, distinguish missing inputs from failed reads,
+and preserve coin-only and history-only genesis rejection. The same small
+transaction makes the same number of interface queries with zero, 1,024
+or 16,384 unrelated entries; that count does not measure backend latency
+or memory. Existing publication and allocation-failure tests remain in place.
 Those storage checks do not establish wallet publication crash safety or
 cover every filesystem and power-loss behavior. The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
@@ -784,6 +917,7 @@ these checks. Public deployment additionally needs independent review,
 sustained multi-node testing, adversarial resource measurements, and
 approval of the network's economic and upgrade rules.
 
+\begin{samepage}
 Source provenance is pinned for reproducibility:
 \begin{center}
 \small
@@ -793,6 +927,7 @@ Bitcoin Core & \texttt{5c4e8374074f1c247e88c4fc12fc5b8858e6ff6f}\\
 OpenSSL 3.5.10 & \texttt{938b2b47eb2a7c2d12fd0f23aa14b560249883ca}
 \end{tabular}
 \end{center}
+\end{samepage}
 The historical source identifies Satoshi Nakamoto and its MIT/X11 license;
 modern Bitcoin Core carries its contributors' MIT notices. CupidCoin's own
 source is MIT licensed. Applicable upstream notices must accompany reused
@@ -887,6 +1022,16 @@ Eric Lombrozo, Johnson Lau, and Pieter Wuille.
 \emph{BIP 141: Segregated Witness (Consensus Layer)}.
 \url{https://github.com/bitcoin/bips/blob/master/bip-0141.mediawiki}
 
+\bibitem{bip30}
+Pieter Wuille. \emph{BIP 30: Duplicate transactions}. 2012.
+BIPs revision \path{8455d73ddfd763c1057e176d4919b0b061c786f6}.
+\url{https://github.com/bitcoin/bips/blob/8455d73ddfd763c1057e176d4919b0b061c786f6/bip-0030.mediawiki}
+
+\bibitem{bip34}
+Gavin Andresen. \emph{BIP 34: Block v2, Height in Coinbase}. 2012,
+version 1.0.4, November 2026. Same BIPs revision as BIP30 above.
+\url{https://github.com/bitcoin/bips/blob/8455d73ddfd763c1057e176d4919b0b061c786f6/bip-0034.mediawiki}
+
 \bibitem{acvp}
 NIST. ACVP-Server ML-DSA key-generation, signature-generation and verification vectors.
 Revision \path{c719d09ba78c58c8a2083f0967c23fafb2e088bc},
@@ -924,5 +1069,14 @@ checks. \url{https://www.sqlite.org/pragma.html}
 SQLite developers. \emph{Database Connection Configuration Options},
 \texttt{SQLITE\_DBCONFIG\_NO\_CKPT\_ON\_CLOSE}.
 \url{https://www.sqlite.org/c3ref/c_dbconfig_defensive.html}
+
+\bibitem{sqlitememory}
+SQLite developers. \emph{Memory Allocator Statistics}.
+\url{https://www.sqlite.org/c3ref/memory_highwater.html}
+
+\bibitem{linuxproc}
+The Linux kernel contributors. \emph{The /proc Filesystem},
+process status and memory accounting.
+\url{https://docs.kernel.org/filesystems/proc.html}
 \end{thebibliography}
 \end{document}

@@ -8,7 +8,7 @@ Let `B(T) = encode_transaction(T, false)` and `I(T) = tagged_hash("CupidCoin/txi
 
 Under that premise, historical-ID membership checks reject no additional otherwise-valid branch extension. A coherent implementation that omitted only those checks while preserving every other rule would accept the same valid histories within this scope.
 
-The premises are enforced by the inspected implementation:
+The relevant rules in the inspected implementation are:
 
 - `genesis_block` creates no transactions or outputs; the genesis validator requires the exact configured block and an empty parent ledger.
 - `check_shape` requires nonempty inputs and outputs for normal transactions. `prepare_transaction` requires every input to exist and rejects repeated inputs within one transaction.
