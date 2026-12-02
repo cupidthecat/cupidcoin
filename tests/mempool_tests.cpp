@@ -17,13 +17,48 @@
 namespace allocation_fault {
 thread_local bool enabled = false;
 thread_local std::size_t remaining = 0;
+// During one reorg, count live ordinary allocations the size of a witness
+// signature. Other C++ buffers of exactly that size also count toward the peak.
+class SignatureAllocations {
+public:
+    SignatureAllocations() { active = this; }
+    ~SignatureAllocations() { active = nullptr; }
+    static thread_local SignatureAllocations* active;
+    void record(void* pointer) noexcept {
+        if (live == pointers.size()) std::abort();
+        pointers[live++] = pointer;
+        peak = std::max(peak, live);
+    }
+    void forget(void* pointer) noexcept {
+        for (std::size_t i = 0; i < live; ++i) {
+            if (pointers[i] == pointer) {
+                pointers[i] = pointers[--live];
+                break;
+            }
+        }
+    }
+    std::size_t peak = 0;
+private:
+    std::array<void*, 64> pointers{};
+    std::size_t live = 0;
+};
+thread_local SignatureAllocations* SignatureAllocations::active = nullptr;
+
 void* allocate(std::size_t size) {
     if (enabled) {
         if (remaining == 0) throw std::bad_alloc();
         --remaining;
     }
-    if (auto* memory = std::malloc(size == 0 ? 1 : size)) return memory;
+    if (auto* memory = std::malloc(size == 0 ? 1 : size)) {
+        if (SignatureAllocations::active && size == cupid::SIGNATURE_BYTES)
+            SignatureAllocations::active->record(memory);
+        return memory;
+    }
     throw std::bad_alloc();
+}
+void release(void* memory) noexcept {
+    if (SignatureAllocations::active) SignatureAllocations::active->forget(memory);
+    std::free(memory);
 }
 class Scope {
 public:
@@ -48,12 +83,12 @@ void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
     try { return allocation_fault::allocate(size); }
     catch (...) { return nullptr; }
 }
-void operator delete(void* memory) noexcept { std::free(memory); }
-void operator delete[](void* memory) noexcept { std::free(memory); }
-void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
-void operator delete[](void* memory, std::size_t) noexcept { std::free(memory); }
-void operator delete(void* memory, const std::nothrow_t&) noexcept { std::free(memory); }
-void operator delete[](void* memory, const std::nothrow_t&) noexcept { std::free(memory); }
+void operator delete(void* memory) noexcept { allocation_fault::release(memory); }
+void operator delete[](void* memory) noexcept { allocation_fault::release(memory); }
+void operator delete(void* memory, std::size_t) noexcept { allocation_fault::release(memory); }
+void operator delete[](void* memory, std::size_t) noexcept { allocation_fault::release(memory); }
+void operator delete(void* memory, const std::nothrow_t&) noexcept { allocation_fault::release(memory); }
+void operator delete[](void* memory, const std::nothrow_t&) noexcept { allocation_fault::release(memory); }
 
 namespace directory_fault {
 bool enabled = false;
@@ -464,6 +499,40 @@ void reorg_allocation_boundary(const std::filesystem::path& directory,
     reopened.verify();
 }
 
+void disconnected_witness_residency(const std::filesystem::path& path,
+                                    const KeyPair& alice, const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    Node node(path, params, ChainstateMode::normal, {2, MAX_MEMPOOL_BYTES});
+    std::vector<Transaction> payments;
+    for (std::size_t i = 0; i < 16; ++i) {
+        const auto funding = node.mine(alice.owner(), now + i);
+        payments.push_back(payment(funding, alice, bob.owner(), 1000 + i));
+    }
+    auto alternate = node.chain().tip();
+    for (std::size_t i = 0; i < payments.size(); ++i) {
+        node.accept_block(candidate(node.chain(), node.chain().tip(), alice.owner(), i,
+                                    {payments[i]}, 1000 + i), now + 1000);
+    }
+    for (std::size_t i = 0; i < payments.size(); ++i) {
+        const auto block = candidate(node.chain(), alternate, bob.owner(), i);
+        require(!node.accept_block(block, now + 1000).tip_changed, "equal or lower work side branch");
+        alternate = block_id(block.header);
+    }
+    const auto winner = candidate(node.chain(), alternate, bob.owner(), 0);
+    std::size_t peak;
+    {
+        allocation_fault::SignatureAllocations measured;
+        require(node.accept_block(winner, now + 1000).tip_changed, "long fork wins");
+        peak = measured.peak;
+    }
+    require_pending(node.pending(), {transaction_id(payments[14]), transaction_id(payments[15])},
+                    "last two disconnected payments displace earlier lower fee rates");
+    std::cout << "peak live signature-sized allocations during 16-block recovery: " << peak << '\n';
+    require(peak > 0 && peak <= 6, "disconnected witnesses outlive their source blocks");
+}
+
 void mempool_file_errors(const std::filesystem::path& base, const KeyPair& alice, const KeyPair& bob) {
     ConsensusParams params;
     params.coinbase_maturity = 1;
@@ -539,6 +608,7 @@ int main() {
         reorg_allocation_boundary(temporary.path / "reorg-in-process", alice, bob, false);
         reorg_allocation_boundary(temporary.path / "reorg-restart", alice, bob, true);
         mempool_file_errors(temporary.path / "file-errors", alice, bob);
+        disconnected_witness_residency(temporary.path / "witness-residency", alice, bob);
         std::cout << "mempool: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

@@ -42,6 +42,7 @@ private:
     struct PendingState {
         std::vector<Transaction> transactions;
         std::vector<PendingScore> scores;
+        std::set<OutPoint> reserved;
         std::size_t bytes = 4;
     };
     static bool higher_fee_rate(const PendingScore& left, const PendingScore& right);
@@ -52,10 +53,8 @@ private:
     /** Prepare policy state against the prospective selected ledger. At the final
      * representable height no next-block payment is eligible.
      */
-    PendingState filter_pending(const std::vector<Transaction>& candidates, const CoinView& view,
-                                std::uint64_t selected_height) const;
-    static std::set<OutPoint> reserved_inputs(const PendingState& state);
-    std::set<OutPoint> reserved_inputs() const;
+    void reconsider_pending(PendingState& result, std::span<const Transaction> candidates,
+                            const CoinView& view, std::uint64_t selected_height) const;
     std::filesystem::path directory_;
     Chain chain_;
     BlockLog log_;
