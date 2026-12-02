@@ -274,6 +274,12 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
 }
 
 void Chain::restore_cached(const CachedBlockSource& source, const Hash& tip, Ledger ledger) {
+    auto restored = reconstruct_cached(source, tip);
+    if (ledger != restored.ledger_) throw Error("cached UTXO or transaction history is inconsistent");
+    *this = std::move(restored);
+}
+
+Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip) const {
     Chain restored(params_);
     source([&](CachedBlock value) {
         const auto& block = value.block;
@@ -328,13 +334,10 @@ void Chain::restore_cached(const CachedBlockSource& source, const Hash& tip, Led
     });
     if (restored.tip_ != tip) throw Error("cached selected tip disagrees with cumulative work");
     restored.active_ = restored.path(tip);
-    Ledger expected;
     for (const auto& id : restored.active_) {
         if (restored.entry(id).header.height != 0)
-            connect(expected, restored.entry(id).delta);
+            connect(restored.ledger_, restored.entry(id).delta);
     }
-    if (ledger != expected) throw Error("cached UTXO or transaction history is inconsistent");
-    restored.ledger_ = std::move(ledger);
-    *this = std::move(restored);
+    return restored;
 }
 } // namespace cupid

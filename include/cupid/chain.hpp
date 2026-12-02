@@ -83,6 +83,10 @@ public:
     void restore_cached(const CachedBlockSource& source, const Hash& tip, Ledger ledger);
 private:
     friend class Chainstate;
+    /** Derive one candidate ledger from cached active deltas. The caller must
+     * verify the independently stored selected state before publication.
+     */
+    Chain reconstruct_cached(const CachedBlockSource& source, const Hash& tip) const;
     /** Chainstate supplies the selected tip's view in its owned write transaction.
      * Competing parents are reconstructed over that same view.
      */

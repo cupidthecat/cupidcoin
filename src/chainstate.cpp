@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -744,18 +745,27 @@ struct Chainstate::Impl {
             consume(std::move(value));
         }
     }
-    Ledger ledger() const {
-        Ledger result;
+    void check_ledger(const Ledger& expected) const {
+        // Outpoint keys end in a four-byte little-endian index. For valid
+        // indexes below 256, byte order agrees with the map's numeric order.
+        static_assert(MAX_OUTPUTS <= 256, "revisit the chainstate outpoint scan order for wider indexes");
+        auto coin = expected.coins.begin();
         Statement coins(database, "SELECT outpoint,value,checksum FROM coins ORDER BY outpoint");
         while (coins.row()) {
-            if (!result.coins.insert(checked_coin_row(coins)).second)
-                throw Error("chainstate coin is duplicated");
+            const auto [point, value] = checked_coin_row(coins);
+            if (coin == expected.coins.end() || coin->first != point || coin->second != value)
+                throw Error("cached UTXO is inconsistent");
+            ++coin;
         }
+        if (coin != expected.coins.end()) throw Error("cached UTXO set is incomplete");
+        auto next = expected.transaction_ids.begin();
         Statement ids(database, "SELECT id FROM transaction_ids ORDER BY id");
-        while (ids.row())
-            if (!result.transaction_ids.insert(fixed<48>(ids.bytes(0, 48))).second)
-                throw Error("chainstate transaction identifier is duplicated");
-        return result;
+        while (ids.row()) {
+            if (next == expected.transaction_ids.end() || *next != fixed<48>(ids.bytes(0, 48)))
+                throw Error("cached transaction history is inconsistent");
+            ++next;
+        }
+        if (next != expected.transaction_ids.end()) throw Error("cached transaction history is incomplete");
     }
     void rebuild(const Chain& chain) {
         TransactionScope transaction(database);
@@ -792,13 +802,17 @@ Chainstate::~Chainstate() = default;
 void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
     auto& state = *impl_;
     if (state.operation_active) throw CoinViewError("cannot load chainstate while an operation is active");
+    if (state.failed) throw CoinViewError("chainstate is unavailable; reopen the node");
     if (state.loaded || !chain.arrival_order().empty() || chain.tip() != state.genesis)
         throw Error("chainstate load requires a new chain");
+    if (codec::parameters(chain.params()) != codec::parameters(state.params))
+        throw Error("chain consensus parameters differ from the persistent store");
     if (state.marker_present) {
         const auto frozen_size = decode_size(std::span(state.marker_bytes).subspan(MARKER_PREFIX_BYTES));
         if (legacy.size() != frozen_size)
             throw Error("legacy journal changed after migration; an older binary cannot share this data directory");
     }
+    std::optional<Chain> restored;
     const auto ready = state.metadata("ready", 1);
     if (ready == Bytes{1} && legacy.size() != decode_size(state.metadata("legacy_size", 8)))
         throw Error("legacy journal changed after migration; an older binary cannot share this data directory");
@@ -813,6 +827,8 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
         });
         state.metadata("legacy_size", encode_size(legacy.size()));
         state.metadata("ready", Bytes{1});
+        if (scalar(state.database, "PRAGMA user_version") == 1) state.install_owner_index();
+        state.check_owner_index();
         transaction.commit();
     } else if (ready != Bytes{1}) {
         throw Error("chainstate import marker is invalid");
@@ -825,22 +841,26 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
         state.rebuild(rebuilt);
         chain = std::move(rebuilt);
     } else {
-        state.check_integrity();
-        const auto tip = fixed<48>(state.metadata("tip", 48));
-        auto ledger = state.ledger();
-        chain.restore_cached([&](const CachedBlockConsumer& consume) { state.entries(true, consume); },
-                             tip, std::move(ledger));
-        state.cached = true;
-    }
-    if (scalar(state.database, "PRAGMA user_version") == 1) {
-        // Build only after validating the legacy journal and cached ledger.
-        // Both the populated index and its version become visible at commit.
-        TransactionScope upgrade(state.database);
-        state.install_owner_index();
-        state.check_owner_index();
-        upgrade.commit();
-    } else if (ready == Bytes{0} || mode != ChainstateMode::reindex) {
-        state.check_owner_index();
+        const auto restore = [&](const Hash& tip) {
+            state.check_integrity();
+            restored.emplace(chain.reconstruct_cached([&](const CachedBlockConsumer& consume) {
+                state.entries(true, consume);
+            }, tip));
+            state.check_ledger(restored->ledger());
+        };
+        if (scalar(state.database, "PRAGMA user_version") == 1) {
+            TransactionScope upgrade(state.database);
+            restore(fixed<48>(state.metadata("tip", 48)));
+            state.install_owner_index();
+            state.check_owner_index();
+            upgrade.commit();
+        } else {
+            const auto tip = fixed<48>(state.metadata("tip", 48));
+            state.read_snapshot(tip, [&](const ReadTransactionScope&) {
+                restore(tip);
+                state.check_owner_index();
+            });
+        }
     }
     // Publish this before accepting new blocks. Once the frozen legacy source
     // is no longer current, a missing database must never trigger silent replay
@@ -850,6 +870,10 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
         state.marker_bytes.insert(state.marker_bytes.end(), frozen_size.begin(), frozen_size.end());
         write_file_new(state.marker, state.marker_bytes);
         state.marker_present = true;
+    }
+    if (restored) {
+        chain = std::move(*restored);
+        state.cached = true;
     }
     state.loaded = true;
 }

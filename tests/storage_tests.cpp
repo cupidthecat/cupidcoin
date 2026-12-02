@@ -1268,6 +1268,87 @@ void require_closed(sqlite3* database) {
             "read scope leaves neither an explicit transaction nor an active schema snapshot");
 }
 
+void cached_ledger_snapshot(const std::filesystem::path& directory, const KeyPair& key) {
+    ConsensusParams params;
+    Ledger expected;
+    Hash tip;
+    {
+        StoredChain initial(directory, params);
+        const auto block = candidate(initial.chain, initial.chain.tip(), key.owner(), 0, MAX_OUTPUTS);
+        initial.add(block, block.header.timestamp);
+        expected = initial.chain.ledger();
+        tip = initial.chain.tip();
+    }
+    Database writer(directory);
+    {
+        ConnectionCapture capture;
+        Chain chain(params);
+        BlockLog log(directory, chain.tip(), params.network);
+        Chainstate store(directory, params);
+        struct Observation {
+            sqlite3* writer;
+            int write_result = SQLITE_ERROR;
+            bool pinned = false;
+        } observation{writer.handle};
+        const auto observe = [](unsigned, void* context, void* statement, void*) noexcept -> int {
+            const auto* sql = sqlite3_sql(static_cast<sqlite3_stmt*>(statement));
+            if (sql && std::string_view(sql) == "SELECT id FROM transaction_ids ORDER BY id") {
+                auto& observation = *static_cast<Observation*>(context);
+                auto* reader = sqlite3_db_handle(static_cast<sqlite3_stmt*>(statement));
+                observation.pinned = sqlite3_get_autocommit(reader) == 0 &&
+                                     sqlite3_txn_state(reader, "main") == SQLITE_TXN_READ;
+                observation.write_result = sqlite3_exec(observation.writer, "DELETE FROM transaction_ids",
+                                                        nullptr, nullptr, nullptr);
+            }
+            return 0;
+        };
+        require(sqlite3_trace_v2(capture.get(), SQLITE_TRACE_STMT, observe, &observation) == SQLITE_OK,
+                "observe the transition from cached coins to history");
+        store.load(chain, log, ChainstateMode::normal);
+        sqlite3_trace_v2(capture.get(), 0, nullptr, nullptr);
+        require(observation.pinned && observation.write_result == SQLITE_OK && chain.tip() == tip &&
+                    chain.ledger() == expected && expected.coins.size() == MAX_OUTPUTS && store.loaded_cache(),
+                "cached open reads every valid output index and the original history in one WAL snapshot");
+        require_closed(capture.get());
+    }
+    Chain checking(params);
+    BlockLog log(directory, checking.tip(), params.network);
+    Chainstate store(directory, params);
+    auto mismatched_params = params;
+    ++mismatched_params.coinbase_maturity;
+    Chain mismatched(mismatched_params);
+    rejects("a different maturity rule cannot load the same cached genesis", [&] {
+        store.load(mismatched, log, ChainstateMode::normal);
+    }, "consensus parameters");
+    const auto require_rejection = [&](std::string_view reason) {
+        rejects("damaged cache rejects ordinary startup", [&] { store.load(checking, log, ChainstateMode::normal); },
+                reason);
+        require(checking.arrival_order().empty() && checking.ledger() == Ledger{} && !store.loaded_cache(),
+                "no candidate state is published after a failed comparison");
+    };
+    require_rejection("transaction history");
+    writer.execute("INSERT INTO transaction_ids VALUES(zeroblob(48))");
+    require_rejection("transaction history");
+    writer.execute("DELETE FROM transaction_ids");
+    writer.execute(("INSERT INTO transaction_ids VALUES(X'" + hex(*expected.transaction_ids.begin()) + "')").c_str());
+    const auto& [last_point, last_value] = *expected.coins.rbegin();
+    auto different = last_value;
+    --different.output.amount;
+    writer.put_coin(last_point, different);
+    require_rejection("UTXO");
+    writer.put_coin(last_point, last_value);
+    const OutPoint extra{Hash{}, 0};
+    writer.put_coin(extra, last_value);
+    require_rejection("UTXO");
+    writer.execute(("DELETE FROM coins WHERE outpoint=X'" + hex(stored_point(extra)) + "'").c_str());
+    writer.execute("DROP INDEX coins_by_owner");
+    require_rejection("owner index");
+    writer.execute("CREATE INDEX coins_by_owner ON coins(substr(value,11,48))");
+    store.load(checking, log, ChainstateMode::normal);
+    require(checking.ledger() == expected && checking.tip() == tip && store.replayed_blocks() == 0,
+            "retry publishes the independently checked ledger after repair");
+}
+
 void view_read_errors(const std::filesystem::path& directory, const KeyPair& alice) {
     ConsensusParams params;
     const auto now = params.genesis_timestamp + 100'000;
@@ -1671,6 +1752,7 @@ int main() {
         const auto bob = KeyPair::generate();
         persistent_consensus_view(temporary.path / "persistent-consensus", alice, bob);
         history_only_view(temporary.path / "history-only", alice);
+        cached_ledger_snapshot(temporary.path / "cached-ledger", alice);
         snapshot_view(temporary.path / "snapshot", alice);
         corrupt_coin_view(temporary.path / "corrupt-coins", alice);
         submission_view_failure(temporary.path / "submission-failure", alice, bob);
