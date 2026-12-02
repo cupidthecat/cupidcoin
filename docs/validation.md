@@ -545,3 +545,13 @@ Revision `b1c20e2856aa28fdbc2f856d1a68102d3df15e48` combines the ledger changes,
 Run `cmake --build build --target chainstate_bench` in a Release build configured with `-DCUPID_BENCHMARKS=ON`, then run `./build/chainstate_bench 10000`. The recorded run used GCC 13.3.0, OpenSSL 3.5.10 and SQLite 3.54.1 on an i7-13700H under x86-64 WSL2, with the temporary database on guest ext4. The benchmark generates a fresh key and makes signed self-payments in disposable regtest state. Host load and OS page caches were uncontrolled. The three cached opens and the full reindex each reproduced the expected tip, work and ledger. All 2,475 payments confirmed. This workload concentrates outputs under one owner and exercises a single branch. It does not measure public synchronization or an upper bound on startup time. [Raw samples](benchmarks/chainstate-10000-2026-12-02.json).
 
 The resulting 27-page paper reproduced byte for byte across two cached Tectonic runs at `SOURCE_DATE_EPOCH=1796169600`. Its SHA-256 is `d84274827c21ae2bf607945c4c4d9e81b78374c4ea3419770418042dd82f0320`.
+
+## Persistent validation of competing branches
+
+Revision `6b81582dd20b6e4eb61687d1cde6caef00aae742` ran on Ubuntu under WSL x86-64. GCC 13.3 Release passed all 28 CTest suites in 86.09 seconds. Clang 18.1.3 Debug with ASan and UBSan passed all 28 in 138.27 seconds. Both builds required and exercised IPv4 and IPv6 network namespaces. The two Clang parser fuzzers each completed 20,000 executions.
+
+The branch suite checked rollback before commit, recovery after commit, and visibility from a second SQLite connection while a winning fork was still provisional. It exercised 175 prepublication allocation failures in the standalone chain and 819 precommit allocation failures in the node. As a control, the new test object was linked against the older core at `4de22b1`. That build failed both the persistent-read check and the check requiring a fork to reject a disagreement on a stored coin.
+
+The `branch_tests --fork-reads` fixture counts indexed lookups at two fork depths and two sizes of unrelated UTXO sets. Its results expose the cost of rebuilding successive competing parents from the same selected tip. [Fixture, counts and limits](research/persistent-forks.md).
+
+Two cached Tectonic runs using `SOURCE_DATE_EPOCH=1796169600` produced identical 27-page PDFs with SHA-256 `47267f9b9181851040de93f2ff9bcb63e87763c80893cb882c1c0f7748d136d9`.
