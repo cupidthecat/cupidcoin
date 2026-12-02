@@ -94,6 +94,8 @@ The JSON result includes `new_blocks`, `height`, `charged_bytes` and `stop`. A s
 
 Use `create-payment ADDRESS AMOUNT FEE FILE` to save a signed transaction and `relay PORT FILE` to submit it to a running local server. A recipient node must first synchronize the blocks containing its funds. The mempool accepts spends of confirmed outputs; unconfirmed transaction chains and replacements of conflicting payments are rejected by policy. When the pool reaches its 256-transaction or 8 MiB serialized limit, a payment may displace lower fee-rate payments. Mining selects higher fee rates first, including the full size of each signature and transaction length prefix in the calculation. Equal rates retain arrival order.
 
+Block acceptance prepares the replacement pending set before committing the selected chain. If the later mempool-file write fails, the block remains accepted and the live pending set already reflects it. Restart filters the older file; a payment recovered from a disconnected branch but never saved may need rebroadcast. Retrying an already known block does not repeat the file write. The [publication record](docs/research/mempool-publication-2026-12-02.md) describes the tested boundaries.
+
 ## Protocol choices
 
 | Component | Implemented rule |
@@ -119,6 +121,8 @@ ML-DSA addresses the signature attacks associated with quantum computers. It doe
 Tests cover 70 pinned NIST ML-DSA-65 key-generation, signing and verification cases, all 210 cases in a pinned Wycheproof ML-DSA-65 verification set, an independently encrypted wallet compatibility fixture, hash/serialization vectors, malformed encodings, real signatures, monetary rules, maturity, proof of work, reorganizations and paged localhost exchange. Storage tests exercise cached restart, migration, reindex, corrupt records and injected write, synchronization and process failures.
 
 Linux wallet tests cover failed writes, synchronization, close, publication and readback; six process-interruption boundaries; concurrent wallet commands; and recovery with damaged node files or a running node. A restored wallet must sign a payment accepted by the regtest validator. These tests preserve the v1 compatibility fixture and distinguish process interruption from power loss.
+
+Mempool regressions inject allocation failures before and after the durable block commit, veto a SQLite commit, and fail pending-file publication. They check confirmations, conflicts, reorganizations, restart, rebroadcast and subsequent mining. The previous implementation fails the same postcommit membership assertion used by the repaired code.
 
 To include the independent ML-DSA implementation used by both CI configurations:
 

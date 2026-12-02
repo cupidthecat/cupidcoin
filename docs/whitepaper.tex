@@ -410,10 +410,11 @@ the independent block size and signature limits. The fee ordering draws
 on Bitcoin Core's mempool policy~\cite{bitcoincore}, but the current
 confirmed-input pool does not require dependency-cluster ordering.
 Blocks can still contain ordered normal transactions that consume outputs
-created earlier in that block. Reorganization filters pending transactions
-against the new ledger, including any rewards that have become immature.
-The same bounded admission policy applies during recovery. The node has
-no dynamic relay fee floor, fee estimator, or transaction replacement rule.
+created earlier in that block. Before a selected-chain commit, the node filters
+pending transactions against the prospective ledger, including any rewards
+that will become immature. The same bounded admission policy applies during
+recovery. The node has no dynamic relay fee floor, fee estimator, or transaction
+replacement rule.
 
 \section{Durable chainstate and recovery}
 
@@ -539,6 +540,23 @@ Reorganization recovery collects existing pending transactions followed by
 disconnected transactions in ancestor-to-tip order before committing. A
 missing or corrupt disconnected body therefore cannot publish a partial
 chain change. This recovery list can still grow with the disconnected data.
+
+The callback also receives the prospective selected height and an immutable
+coin view: the active ledger plus its validated sparse delta for an extension,
+the already reconstructed state for a winning fork, or the unchanged selected
+state for a losing branch. Borrowed references expire with the callback.
+The node validates and allocates its complete replacement pending state before
+the database commit. After successful chain publication, a nonthrowing move
+installs that state. A compile-time check enforces this property for the whole
+policy-state type; its vector members use equal ordinary allocators
+~\cite{cppcontainers}.
+
+Writing the pending file follows that live-state publication. A file error or
+allocation failure can still occur after the block is saved, but cannot leave
+the old pending set paired with the new chain. Known-block retry does not repeat
+the file write. Restart filters an older file against the committed ledger;
+an unsaved payment recovered from a disconnected branch may need rebroadcast.
+The database transaction therefore does not establish pending-file durability.
 
 Ordinary startup checks schema and consensus-parameter binding, record
 checksums, header/work consistency, and the restored ledger against the stored
@@ -958,8 +976,18 @@ recover with damaged node data, operate while a node runs, serialize concurrent
 initialization and migration, and sign a payment with a restored wallet that
 the node accepts. The production binary contains no wallet test-hook symbols.
 The combined wallet and persistent-view source passed all twelve CTest suites
-under GCC Release and Clang with address/undefined-behavior sanitizers. These
-checks do not cover every filesystem or simulate power loss. The repository's
+under GCC Release and Clang with address/undefined-behavior sanitizers.
+Pending-publication tests add 2,388 checks, including 385 injected allocations
+before commit. A SQLite commit hook arms the first later C++ allocation without
+reentering the database~\cite{sqlitecommithook}. The previous library fails the
+same pending-membership assertion that the repaired implementation passes.
+Tests cover confirmation, conflicts, losing branches, winning reorganizations,
+commit veto, file publication, retry, restart, rebroadcast and subsequent mining.
+Prospective-view checks specify coins, history and owning-value lifetime, and
+retain the 8,192-coin allocation budget. These checks do not cover every
+filesystem or simulate power loss. The combined source including this repair
+passed all thirteen CTest suites under GCC Release and Clang with
+address/undefined-behavior sanitizers. The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
 these checks. Public deployment additionally needs independent review,
 sustained multi-node testing, adversarial resource measurements, and
@@ -1151,5 +1179,14 @@ Linux man-pages project. \emph{rename(2)}, exclusive publication with
 \bibitem{linuxclose}
 Linux man-pages project. \emph{close(2)}, error reporting and descriptor reuse.
 \url{https://man7.org/linux/man-pages/man2/close.2.html}
+
+\bibitem{cppcontainers}
+C++ working draft. \emph{Vector overview and allocator-aware container requirements}.
+\url{https://eel.is/c++draft/vector.overview}
+\url{https://eel.is/c++draft/container.alloc.reqmts}
+
+\bibitem{sqlitecommithook}
+SQLite developers. \emph{Commit and Rollback Notification Callbacks}.
+\url{https://www.sqlite.org/c3ref/commit_hook.html}
 \end{thebibliography}
 \end{document}
