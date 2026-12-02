@@ -4,7 +4,7 @@ CupidCoin is an experimental C++20 cryptocurrency core with ML-DSA-65 transactio
 
 The executable runs a local regression-test network. It can create and recover an encrypted single-key wallet, mine rewards, sign payments, validate competing branches, persist indexed chainstate, and synchronize through bounded header and block pages over localhost TCP. A public network and a production wallet are not implemented. Regtest coins are test data.
 
-The whitepaper is available as [PDF](docs/whitepaper.pdf) and [LaTeX source](docs/whitepaper.tex). It specifies the protocol and its assumptions. The [research notes](docs/research.md) record sources and decisions. [Development work](docs/roadmap.md) lists the remaining work for a public launch.
+The whitepaper is available as [PDF](docs/whitepaper.pdf) and [LaTeX source](docs/whitepaper.tex). It specifies the protocol and its assumptions. The [research notes](docs/research.md) record sources and decisions; the [threat model](docs/threat-model.md) identifies trust boundaries and remaining risks. [Development work](docs/roadmap.md) lists the remaining work for a public launch, and the [protocol change process](docs/protocol-changes.md) defines how proposals are reviewed.
 
 ## Build
 
@@ -74,7 +74,7 @@ In another terminal:
 "$NODE" --datadir "$BOB" verify
 ```
 
-The server binds only to `127.0.0.1`. Wire version 2 exchanges a locator of at most 80 known hashes and pages of at most 16 active-chain headers. The client checks every header before requesting unknown block bodies, and every body passes independent consensus validation. Accepted side-branch progress survives disconnects and restarts, and known bodies are reused. Per-message bounds, checksums and socket deadlines limit individual exchanges. Downloads remain sequential; public peer discovery, gossip and encrypted transport are unfinished. Version 1 peers must upgrade to synchronize. Stop the server before opening the same data directory with another command.
+The server binds only to `127.0.0.1`. Wire version 2 exchanges a locator of at most 80 known hashes and pages of at most 16 active-chain headers. The client checks every header before requesting unknown block bodies, and every body passes independent consensus validation. Accepted side-branch progress survives disconnects and restarts, and known bodies are reused. An active-height index lets greetings, locators and page assembly avoid temporary copies of the full chain. Per-message bounds, checksums and socket deadlines limit individual exchanges. Downloads remain sequential; public peer discovery, gossip and encrypted transport are unfinished. Version 1 peers must upgrade to synchronize. Stop the server before opening the same data directory with another command.
 
 Use `create-payment ADDRESS AMOUNT FEE FILE` to save a signed transaction and `relay PORT FILE` to submit it to a running local server. A recipient node must first synchronize the blocks containing its funds. The mempool accepts spends of confirmed outputs; unconfirmed transaction chains and replacements of conflicting payments are rejected by policy. When the pool reaches its 256-transaction or 8 MiB serialized limit, a payment may displace lower fee-rate payments. Mining selects higher fee rates first, including the full size of each signature and transaction length prefix in the calculation. Equal rates retain arrival order.
 
@@ -100,7 +100,21 @@ ML-DSA addresses the signature attacks associated with quantum computers. It doe
 
 ## Validation and development
 
-Tests cover a pinned NIST ACVP ML-DSA verification vector, an independently encrypted wallet compatibility fixture, hash/serialization vectors, malformed encodings, real signatures, monetary rules, maturity, proof of work, reorganizations and paged localhost exchange. Storage tests exercise cached restart, migration, reindex, corrupt records and injected write, synchronization and process failures.
+Tests cover 70 pinned NIST ML-DSA-65 key-generation, signing and verification cases, all 210 cases in a pinned Wycheproof ML-DSA-65 verification set, an independently encrypted wallet compatibility fixture, hash/serialization vectors, malformed encodings, real signatures, monetary rules, maturity, proof of work, reorganizations and paged localhost exchange. Storage tests exercise cached restart, migration, reindex, corrupt records and injected write, synchronization and process failures.
+
+To include the independent ML-DSA implementation used by both CI configurations:
+
+```sh
+python3 contrib/prepare-mldsa-test.py
+cmake -S . -B build-interop -DCMAKE_BUILD_TYPE=Release \
+  -DCUPID_CRYPTO_INTEROP=ON \
+  -DOPENSSL_ROOT_DIR="$PWD/.deps/openssl" -DOPENSSL_USE_STATIC_LIBS=TRUE \
+  -DCMAKE_PREFIX_PATH="$PWD/.deps/sqlite"
+cmake --build build-interop -j4
+ctest --test-dir build-interop --output-on-failure
+```
+
+This optional test dependency uses a pinned mldsa-native source archive and its own portable polynomial arithmetic and SHAKE implementation. It is not linked into the node. Tests exchange actual CupidCoin signatures in both directions, check context separation and independently signed transactions, and require the exact finite fixture. Source bytes are verified at configuration and before building the independent test library. [Fixture provenance and regeneration](tests/data/mldsa65_vectors.md) identify the public test keys and original data.
 
 For a Clang sanitizer build:
 
@@ -119,7 +133,7 @@ The database persists accepted blocks, UTXOs, transaction IDs, reversible change
 
 ## Storage and recovery
 
-`chainstate.sqlite` is authoritative after the first successful import of an existing `blocks.log`. The old journal is retained as migration evidence and no longer receives new blocks. `chainstate.required` records that the database is required; a missing or empty database must not silently fall back to stale journal history. Preserve the whole data directory for recovery. Stop the node before copying it, and keep SQLite sidecar files with their database if they are present.
+`chainstate.sqlite` is authoritative after the first successful import of an existing `blocks.log`. The old journal is retained as migration evidence and no longer receives new blocks. `chainstate.required` records that the database is required; a missing, empty or unrecognized database, or an incomplete authoritative import, is rejected. Format and required migration metadata are checked before persistent initialization, and a preflight failure preserves an existing WAL rather than checkpointing it during cleanup. Preserve the whole data directory for recovery. Stop the node before copying it, and keep SQLite sidecar files with their database if they are present.
 
 Earlier binaries cannot read the database and must not open a migrated directory. If an old binary appends to the frozen journal, the new node refuses to ignore that conflicting history. Use a separate directory when testing an earlier version. Damage to obsolete journal contents does not invalidate sound SQLite state once migration is recorded, but its recorded length must still match.
 

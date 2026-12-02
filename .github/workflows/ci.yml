@@ -19,10 +19,12 @@ jobs:
         include:
           - name: GCC
             compiler: g++
+            c_compiler: gcc
             sanitizers: "OFF"
             fuzzing: "OFF"
           - name: Clang sanitizers
             compiler: clang++
+            c_compiler: clang
             sanitizers: "ON"
             fuzzing: "ON"
     steps:
@@ -36,18 +38,24 @@ jobs:
           path: |
             .deps/openssl
             .deps/sqlite
-          key: cupid-deps-ubuntu24-x64-${{ hashFiles('contrib/build-openssl.sh', 'contrib/build-sqlite.sh') }}
+            .deps/mldsa-native
+            .deps/mldsa-native-c9999d77599a9f0f0281ad745ad59a83f177b22c.tar.gz
+          key: cupid-deps-ubuntu24-x64-${{ hashFiles('contrib/build-openssl.sh', 'contrib/build-sqlite.sh', 'contrib/prepare-mldsa-test.py') }}
       - name: Build pinned dependencies
         if: steps.dependencies.outputs.cache-hit != 'true'
         run: |
           sh contrib/build-openssl.sh
           sh contrib/build-sqlite.sh
+      - name: Verify independent ML-DSA test source
+        run: python3 contrib/prepare-mldsa-test.py
       - name: Configure
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
           -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
           -DCUPID_SANITIZERS=${{ matrix.sanitizers }}
           -DCUPID_FUZZING=${{ matrix.fuzzing }}
+          -DCUPID_CRYPTO_INTEROP=ON
           -DOPENSSL_ROOT_DIR="$GITHUB_WORKSPACE/.deps/openssl"
           -DOPENSSL_USE_STATIC_LIBS=TRUE
           -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/.deps/sqlite"

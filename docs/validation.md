@@ -1,6 +1,6 @@
 # Validation record
 
-The latest integrated result is recorded under [Durable chainstate and paged synchronization](#durable-chainstate-and-paged-synchronization-december-1-2026). Earlier sections preserve the evidence for their named revisions; their suite counts do not describe the current tree.
+The latest integrated result is recorded under [Authoritative recovery, indexed synchronization and ML-DSA interoperability](#authoritative-recovery-indexed-synchronization-and-ml-dsa-interoperability-december-1-2026). Earlier sections preserve the evidence for their named revisions; their suite counts do not describe the current tree.
 
 Observed on December 1, 2026, for the initial 0.1.0 local-regtest core published in [commit 47e2100681a1387948e18bd2d9d277941cd7fbf5](https://github.com/cupidthecat/cupidcoin/commit/47e2100681a1387948e18bd2d9d277941cd7fbf5). Both local builds tested the same implementation. These are development checks, not an independent security audit or public-network qualification.
 
@@ -66,7 +66,7 @@ The whitepaper compiles with Tectonic 0.17.0. Its PDF was rendered and each page
 
 ## Remaining validation
 
-Native Windows is not a supported node build. No public peer network, production wallet, long-chain performance claim, independent consensus implementation or second cryptographic implementation was tested. NIST errata were read, but a full correction-by-correction provider review remains open. [Development work](roadmap.md) lists the engineering and review needed before a public testnet or release.
+For this initial revision, native Windows was not a supported node build. No public peer network, production wallet, long-chain performance claim, independent consensus implementation or second cryptographic implementation had been tested. Later sections record subsequent measurements and interoperability coverage. NIST errata were read, but a full correction-by-correction provider review remains open. [Development work](roadmap.md) lists the engineering and review needed before a public testnet or release.
 
 ## Reversible chainstate development, December 1, 2026
 
@@ -149,3 +149,60 @@ The updated whitepaper compiled with Tectonic 0.17.0. Its 11 pages were rendered
 The GCC 13.3 Release build passed all eight CTest suites in 21.28 seconds. The Clang 18.1 Debug build with AddressSanitizer and UndefinedBehaviorSanitizer passed all eight in 36.10 seconds. Both used the existing pinned OpenSSL 3.5.10 and SQLite 3.54.1 libraries under WSL. The node suite reported 164 checks in each build. New cases exercise count and byte limits, equal-rate rejection, invalid signatures, conflicting spends, atomic rejection when only some needed evictions are permissible, multiple evictions, persisted restart, fee ordering and exact miner fee collection. These checks use small local policy limits and disposable regtest funds; they do not measure public-network relay capacity or bound the cost of a deep reorganization.
 
 Tectonic 0.17.0 rebuilt the 11-page whitepaper without box or citation warnings. Poppler renders of pages 1 through 5 were unchanged; the six changed pages were inspected for clipping, readability and page breaks.
+
+## Authoritative recovery, indexed synchronization and ML-DSA interoperability, December 1, 2026
+
+The combined source in [774eb2a95f0afb04f0b293944f30ec5da902f968](https://github.com/cupidthecat/cupidcoin/commit/774eb2a95f0afb04f0b293944f30ec5da902f968) passed all ten CTest suites under WSL on x86-64. Both builds enabled `CUPID_CRYPTO_INTEROP`, used the pinned OpenSSL 3.5.10 and SQLite 3.54.1 installations, and compiled the pinned mldsa-native v2.1.0 test implementation. OpenSSL and SQLite were not sanitizer-instrumented. The final builds emitted no C/C++ compiler diagnostics; Make reported sub-second timestamp skew on the Windows-mounted source tree.
+
+| Configuration | Result | Elapsed time |
+| --- | ---: | ---: |
+| GCC 13.3.0 Release | 10/10 suites passed | 40.31 s |
+| Clang 18.1.3 Debug, ASan/UBSan | 10/10 suites passed; no sanitizer report | 63.75 s |
+
+| Suite | Reported checks |
+| --- | ---: |
+| Cryptography | 141 |
+| Codec | 5,705 |
+| Consensus | 1,786 |
+| Node | 164 |
+| Network | 246 |
+| Storage | 180 |
+| ML-DSA known answers | 1,313 |
+| ML-DSA independent implementation | 973 |
+| CLI integration | 41 |
+| Dependency builders | 23 |
+
+These are assertion counts. They do not count independent attack classes or establish exhaustive coverage. The CLI suite uses temporary wallets and disposable regtest blocks; it does not perform the owner's launch mining or first transfer.
+
+The storage regressions reproduce a loss of accepted progress in the former implementation: a nonempty, schema-free SQLite file could replace the authoritative database and cause startup to import the obsolete journal. The corrected startup rejects unsupported or incomplete authoritative schemas before changing the journal mode or creating tables. A second negative control reproduced a subtler effect: rejecting invalid metadata could still checkpoint and remove its uncheckpointed WAL during connection close. The corrected close policy preserves the exact database and WAL bytes after rejection. Legitimate interruption before import, committed import before marker publication, full verification and reindex repair continue to pass. These are selected crash boundaries, not every possible filesystem or power-loss ordering.
+
+The active-height index regressions cover a 56-block fork in both directions, an equal-work tie, a shorter branch with greater cumulative work, invalid-block rejection, a persistence callback failure across vector growth, and restoration failure that leaves the existing index intact. Network tests use unknown and losing-branch locator entries and restart the node before checking active membership. The index removes full-path construction from greetings, locators and header-page assembly. It remains proportional to chain height, and a complete synchronization still needs a global work budget.
+
+The cryptographic fixture contains 25 NIST ML-DSA-65 key-generation cases, 30 signing cases, 15 verification cases, and all 210 cases in the pinned Wycheproof verification file. The generator reproduced the committed fixture exactly. Both implementations pass the official data and exchange signatures at eleven message lengths, including the empty message. Tests also exercise incorrect context, tampering, selected noncanonical encodings, and a complete independently signed consensus transaction. The data includes only the selected external pure ML-DSA-65 modes; it does not cover every ACVP mode or parameter set.
+
+Separate negative controls confirmed rejection of changed extracted source, an oversized archive, malformed fixture bytes and missing fixture contents. An incremental-build check modified a disposable source copy and observed failure before the independent oracle's object file changed. CMake verifies the source during configuration and before each oracle build. The test dependency is not linked into the node. These checks establish finite interoperability evidence, not FIPS certification, side-channel resistance or independent professional review.
+
+To reproduce from a checkout with the pinned OpenSSL and SQLite installations built as above:
+
+```sh
+python3 contrib/prepare-mldsa-test.py
+cmake -S . -B build-gcc -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+  -DCUPID_CRYPTO_INTEROP=ON \
+  -DOPENSSL_ROOT_DIR="$PWD/.deps/openssl" -DOPENSSL_USE_STATIC_LIBS=TRUE \
+  -DCMAKE_PREFIX_PATH="$PWD/.deps/sqlite"
+cmake --build build-gcc -j4
+ctest --test-dir build-gcc --output-on-failure
+
+cmake -S . -B build-clang -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+  -DCUPID_CRYPTO_INTEROP=ON -DCUPID_SANITIZERS=ON -DCUPID_FUZZING=ON \
+  -DOPENSSL_ROOT_DIR="$PWD/.deps/openssl" -DOPENSSL_USE_STATIC_LIBS=TRUE \
+  -DCMAKE_PREFIX_PATH="$PWD/.deps/sqlite"
+cmake --build build-clang -j4
+ctest --test-dir build-clang --output-on-failure
+```
+
+The CI matrix enables the independent implementation for both compilers and retains the seeded parser fuzz jobs. The local results above do not include a new fuzz campaign. The [fixture provenance](../tests/data/mldsa65_vectors.md), [threat model](threat-model.md) and [protocol change process](protocol-changes.md) define the evidence, assumptions and review requirements that remain.
+
+Tectonic 0.17.0 rebuilt the 12-page whitepaper without box or citation warnings. Every page was rendered with Poppler at 100 dpi and visually inspected. The final bibliography-spacing adjustment changed only the last two pages; those pages were rendered and checked again.
