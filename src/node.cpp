@@ -132,6 +132,9 @@ Node::PendingState Node::filter_pending(const std::vector<Transaction>& candidat
             // Only confirmed inputs are eligible for this policy.
             const auto fee = check_transaction(tx, chain_.ledger(), next_height(chain_), chain_.params());
             (void)admit_pending(result, tx, id, fee);
+        } catch (const CoinViewError&) {
+            // A failed lookup does not establish that a pending payment is invalid.
+            throw;
         } catch (const Error&) {
             // A new tip can spend an input or make a reward immature again.
         }

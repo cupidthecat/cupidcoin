@@ -8,6 +8,8 @@
 #include <limits>
 #include <new>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 
 // Inject ordinary C++ allocation failures in this executable only. OpenSSL and
 // SQLite use separate C allocators, which this harness does not intercept.
@@ -48,6 +50,10 @@ void operator delete[](void* memory, std::size_t) noexcept { std::free(memory); 
 
 namespace {
 using namespace cupid;
+static_assert(std::is_constructible_v<LedgerCoinView, Ledger&>);
+static_assert(std::is_constructible_v<LedgerCoinView, const Ledger&>);
+static_assert(!std::is_constructible_v<LedgerCoinView, Ledger&&>);
+static_assert(!std::is_constructible_v<LedgerCoinView, const Ledger&&>);
 std::size_t checks = 0;
 
 void require(bool condition, std::string_view label) {
@@ -59,6 +65,8 @@ template<class Function>
 void rejects(std::string_view label, Function function, std::string_view reason = {}) {
     try {
         function();
+    } catch (const CoinViewError& error) {
+        throw Error("lookup failure mistaken for invalidity in " + std::string(label) + ": " + error.what());
     } catch (const Error& error) {
         if (!reason.empty() && std::string_view(error.what()).find(reason) == std::string_view::npos) {
             throw Error("wrong rejection for " + std::string(label) + ": " + error.what());
@@ -103,6 +111,226 @@ Transaction spend(const OutPoint& previous, const Coin& coin, const KeyPair& key
     tx.outputs.push_back(TxOutput{coin.output.amount - fee, ML_DSA_65, owner});
     tx.inputs[0].signature = key.sign(signing_message(tx, 0, {coin.output}));
     return tx;
+}
+
+// An independent backing store with one reused read buffer. Every query can
+// fail, and the caller can count point reads without exposing iteration to consensus.
+class FixtureCoinView final : public CoinView {
+public:
+    std::vector<std::pair<OutPoint, Coin>> records;
+    std::vector<Hash> history;
+    mutable std::array<std::size_t, 3> reads{}; // Coins, history, complete emptiness.
+    mutable std::vector<OutPoint> coin_queries;
+
+    std::optional<Coin> coin(const OutPoint& point) const override {
+        query(0);
+        coin_queries.push_back(point);
+        const auto found = std::find_if(records.begin(), records.end(),
+            [&](const auto& record) { return record.first == point; });
+        if (found != records.end()) scratch_ = found->second;
+        return scratch_;
+    }
+    bool contains_transaction(const Hash& id) const override {
+        query(1);
+        return std::find(history.begin(), history.end(), id) != history.end();
+    }
+    bool empty() const override {
+        query(2);
+        return records.empty() && history.empty();
+    }
+    std::size_t query_count() const { return reads[0] + reads[1] + reads[2]; }
+    void reset(std::size_t fail_at = 0) {
+        reads = {};
+        coin_queries.clear();
+        scratch_.reset();
+        fail_at_ = fail_at;
+    }
+private:
+    void query(std::size_t kind) const {
+        ++reads[kind];
+        scratch_.reset();
+        if (fail_at_ != 0 && query_count() == fail_at_)
+            throw CoinViewError("injected coin-view read failure");
+    }
+    mutable std::optional<Coin> scratch_;
+    std::size_t fail_at_ = 0;
+};
+
+void coin_view_tests() {
+    const auto alice = KeyPair::generate();
+    const auto bob = KeyPair::generate();
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    const auto genesis = genesis_block(params);
+    std::vector<BlockHeader> ancestry{genesis.header};
+    const auto first = candidate(ancestry, params, alice.owner());
+    ancestry.push_back(first.header);
+    const auto second = candidate(ancestry, params, alice.owner());
+    ancestry.push_back(second.header);
+    const OutPoint source_a{transaction_id(first.transactions.front()), 0};
+    const OutPoint source_b{transaction_id(second.transactions.front()), 0};
+    const Coin coin_a{first.transactions.front().outputs.front(), 1, true};
+    const Coin coin_b{second.transactions.front().outputs.front(), 2, true};
+
+    // Build the parent and expected changes directly from the fixture's outputs,
+    // independently of both the sparse validator and its Ledger wrapper.
+    Ledger parent;
+    parent.coins = {{source_a, coin_a}, {source_b, coin_b}};
+    parent.transaction_ids = {source_a.txid, source_b.txid};
+    const auto parent_before = parent;
+    FixtureCoinView view;
+    view.records = {{source_a, coin_a}, {source_b, coin_b}};
+    view.history = {source_a.txid, source_b.txid};
+    const auto records_before = view.records;
+    const auto history_before = view.history;
+    const LedgerCoinView ledger_view(parent);
+    require(!ledger_view.empty() && ledger_view.coin(source_a) == coin_a &&
+            ledger_view.contains_transaction(source_b.txid) && !ledger_view.coin(OutPoint{}),
+            "Ledger adapter reports owned coins, history, and absence");
+    const auto held_coin = view.coin(source_a);
+    require(view.coin(source_b) == coin_b && view.contains_transaction(source_b.txid) &&
+            held_coin == coin_a, "owned coin survives reuse and clearing of a backing read buffer");
+
+    Transaction payment;
+    payment.inputs = {{source_a, 0xffffffffU, alice.public_key(), {}},
+                      {source_b, 0xffffffffU, alice.public_key(), {}}};
+    payment.outputs.push_back({coin_a.output.amount + coin_b.output.amount - 3, ML_DSA_65, bob.owner()});
+    const std::vector<TxOutput> prevouts{coin_a.output, coin_b.output};
+    for (std::size_t index = 0; index < payment.inputs.size(); ++index)
+        payment.inputs[index].signature = alice.sign(signing_message(payment, index, prevouts));
+    const OutPoint intermediate{transaction_id(payment), 0};
+    const auto child = spend(intermediate, Coin{payment.outputs.front(), 3, false}, bob, alice.owner(), 2);
+    const auto block = candidate(ancestry, params, alice.owner(), {payment, child}, 5);
+    const OutPoint reward{transaction_id(block.transactions.front()), 0};
+    const OutPoint final{transaction_id(child), 0};
+    LedgerDelta expected;
+    expected.spent = {{source_a, coin_a}, {source_b, coin_b}};
+    expected.created = {{reward, Coin{block.transactions.front().outputs.front(), 3, true}},
+                        {final, Coin{child.outputs.front(), 3, false}}};
+    expected.transaction_ids = {reward.txid, intermediate.txid, final.txid};
+
+    view.reset();
+    require(check_transaction(payment, view, 3, params) == 3, "custom view verifies a multiple-input payment");
+    const auto transaction_reads = view.query_count();
+    require(check_transaction(payment, parent, 3, params) == 3 &&
+            check_transaction(payment, ledger_view, 3, params) == 3,
+            "Ledger and CoinView entry points use the same transaction rules");
+    view.reset();
+    require(validate_block_delta(block, ancestry, view, params, now) == expected,
+            "custom view preserves exact parent undo coins and same-block spend cancellation");
+    const auto block_reads = view.query_count();
+    const auto bounded_reads = view.reads;
+    require(view.reads[0] <= 6 && view.reads[1] <= 3 * block.transactions.size() && view.reads[2] == 0,
+            "block validation uses point lookups bounded by its inputs, outputs, and transaction count");
+    require(std::count(view.coin_queries.begin(), view.coin_queries.end(), source_a) == 1 &&
+            std::count(view.coin_queries.begin(), view.coin_queries.end(), source_b) == 1,
+            "staging retains validated input values without rereading the parent");
+    require(validate_block_delta(block, ancestry, parent, params, now) == expected &&
+            validate_block_delta(block, ancestry, ledger_view, params, now) == expected,
+            "Ledger and CoinView block entry points agree with fixture-derived changes");
+    require(parent == parent_before && view.records == records_before && view.history == history_before,
+            "successful view validation leaves both backing states unchanged");
+
+    const auto fail_each_read = [&](auto operation, std::size_t count) {
+        require(count != 0, "read-failure sweep has lookup sites");
+        for (std::size_t index = 1; index <= count; ++index) {
+            view.reset(index);
+            bool caught = false;
+            try {
+                operation();
+            } catch (const CoinViewError& error) {
+                caught = std::string_view(error.what()) == "injected coin-view read failure";
+            }
+            require(caught && view.query_count() == index,
+                    "every backing read failure propagates with its operational type and message");
+            require(parent == parent_before && view.records == records_before && view.history == history_before,
+                    "failed view validation leaves backing state unchanged");
+        }
+        view.reset();
+    };
+    std::optional<Amount> fee_result;
+    fail_each_read([&] { fee_result = check_transaction(payment, view, 3, params); }, transaction_reads);
+    require(!fee_result, "lookup failure exposes no transaction result");
+    std::optional<LedgerDelta> delta_result;
+    fail_each_read([&] { delta_result = validate_block_delta(block, ancestry, view, params, now); }, block_reads);
+    require(!delta_result, "even a late lookup failure exposes no partial block delta");
+
+    view.records.pop_back();
+    rejects("authoritatively missing custom-view input", [&] {
+        (void)check_transaction(payment, view, 3, params);
+    }, "missing or spent");
+    view.records.push_back(records_before.back());
+    view.history.push_back(intermediate.txid);
+    rejects("custom-view transaction replay", [&] {
+        (void)validate_block_delta(block, ancestry, view, params, now);
+    }, "chain history");
+    view.history.pop_back();
+    auto invalid = block;
+    invalid.transactions.back().inputs.front().signature.front() ^= 1;
+    remine(invalid, params);
+    rejects("late signature failure through custom view", [&] {
+        (void)validate_block_delta(invalid, ancestry, view, params, now);
+    }, "signature");
+    require(view.records == records_before && view.history == history_before,
+            "consensus-invalid custom-view candidates leave backing state unchanged");
+
+    FixtureCoinView empty_view;
+    const Ledger empty_ledger;
+    require(validate_block_delta(genesis, {}, empty_view, params, now) == LedgerDelta{} &&
+            validate_block_delta(genesis, {}, empty_ledger, params, now) == LedgerDelta{},
+            "both APIs accept exact genesis against a completely empty ledger");
+    for (const bool has_coin : {false, true}) {
+        Ledger nonempty;
+        FixtureCoinView nonempty_view;
+        if (has_coin) {
+            nonempty.coins.emplace(source_a, coin_a);
+            nonempty_view.records.emplace_back(source_a, coin_a);
+        } else {
+            nonempty.transaction_ids.insert(source_a.txid);
+            nonempty_view.history.push_back(source_a.txid);
+        }
+        const LedgerCoinView adapter(nonempty);
+        require(!adapter.empty() && !nonempty_view.empty(),
+                "either UTXOs or historical identifiers make a genesis parent nonempty");
+        rejects("nonempty Ledger genesis parent", [&] {
+            (void)validate_block_delta(genesis, {}, nonempty, params, now);
+        }, "configured genesis");
+        rejects("nonempty custom-view genesis parent", [&] {
+            (void)validate_block_delta(genesis, {}, nonempty_view, params, now);
+        }, "configured genesis");
+    }
+    empty_view.reset(1);
+    bool empty_failed = false;
+    try {
+        (void)validate_block_delta(genesis, {}, empty_view, params, now);
+    } catch (const CoinViewError& error) {
+        empty_failed = std::string_view(error.what()) == "injected coin-view read failure";
+    }
+    require(empty_failed && empty_view.reads[2] == 1,
+            "genesis emptiness read failure propagates instead of accepting or rejecting consensus");
+
+    // This store uses linear searches. Count consensus queries here, without
+    // making a claim about lookup latency or the backing store's total memory.
+    FixtureCoinView growing = view;
+    const auto unrelated_owner = alice.owner();
+    std::size_t populated = 0;
+    for (const std::size_t unrelated : {0U, 1024U, 16'384U}) {
+        for (; populated < unrelated; ++populated) {
+            Hash id{};
+            id.front() = 0xa5;
+            const auto value = static_cast<std::uint32_t>(populated + 1);
+            for (unsigned byte = 0; byte < 4; ++byte)
+                id[id.size() - 1 - byte] = static_cast<Byte>(value >> (8 * byte));
+            growing.records.emplace_back(OutPoint{id, 0}, Coin{{1, ML_DSA_65, unrelated_owner}, 1, false});
+            growing.history.push_back(id);
+        }
+        growing.reset();
+        require(validate_block_delta(block, ancestry, growing, params, now) == expected,
+                "unrelated coins and history leave the validated delta unchanged");
+        require(growing.reads == bounded_reads,
+                "lookup counts do not grow with unrelated parent coins or transaction history");
+    }
 }
 
 void target_tests() {
@@ -835,6 +1063,7 @@ int main() {
         target_tests();
         difficulty_tests();
         transaction_and_block_tests();
+        coin_view_tests();
         sparse_validation_tests();
         active_tip_allocation_bound_test();
         active_index_tests();
