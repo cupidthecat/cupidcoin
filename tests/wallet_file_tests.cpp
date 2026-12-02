@@ -245,6 +245,102 @@ void process_interruption(const std::filesystem::path& base, const Bytes& encode
     }
 }
 
+void restored_publication(const std::filesystem::path& base, const Bytes& encoded,
+                          const Bytes& password, const Bytes& public_key) {
+    create_directories_durable(base);
+    const auto backup = base / "preserved-source.cpw";
+    wallet_file::write_private(backup, encoded);
+    const auto source = KeyPair::load_encrypted(backup, password);
+    const auto seed = source.recovery_seed();
+    check(seed && seed->valid(), "Public wallet fixture did not retain its seed");
+    const auto owner = key_commitment(public_key);
+    const auto restored = KeyPair::from_seed(*seed, owner);
+    check(restored.public_key() == public_key, "Seed restore changed the public fixture identity");
+
+    auto wrong_owner = owner;
+    wrong_owner[0] ^= 1;
+    const auto rejected = base / "wrong-owner.cpw";
+    rejects([&] { KeyPair::from_seed(*seed, wrong_owner).save_encrypted(rejected, password); });
+    check(!std::filesystem::exists(rejected), "Wrong seed identity published a wallet");
+    check(read_bytes(backup) == encoded, "Rejected seed identity changed the backup");
+
+    std::size_t number = 0;
+    for (const auto fault : {Fault::write, Fault::file_sync, Fault::close_io, Fault::close_interrupt,
+                             Fault::publish, Fault::directory_sync, Fault::readback, Fault::damaged_write}) {
+        const auto directory = base / ("restored-failure-" + std::to_string(number++));
+        create_directories_durable(directory);
+        const auto path = directory / "wallet.cpw";
+        std::string error;
+        {
+            ActiveHooks hooks(fault);
+            error = rejects([&] { restored.save_encrypted(path, password); });
+            check(injection.reached, "Restored-key publication did not reach the requested failure");
+            if (injection.reused >= 0) {
+                check(::fcntl(injection.reused, F_GETFD) >= 0, "Restored-key close was retried");
+                check(::close(injection.reused) == 0, "Cannot close restored-key test descriptor");
+            }
+        }
+        const bool published = fault == Fault::directory_sync || fault == Fault::readback ||
+                               fault == Fault::damaged_write;
+        check(std::filesystem::exists(path) == published, "Restored-key failure changed publication state");
+        if (published) {
+            check(error.find(fault == Fault::directory_sync ? "directory could not be flushed" :
+                             "published but verification failed") != std::string::npos,
+                  "Restored-key error omitted publication uncertainty");
+            if (fault == Fault::damaged_write)
+                rejects([&] { (void)KeyPair::load_encrypted(path, password); });
+            else
+                require_key(path, password, public_key);
+        }
+        check(temporaries(directory) == 0, "Restored-key ordinary failure left a temporary file");
+        check(read_bytes(backup) == encoded, "Restored-key failure changed its source backup");
+    }
+
+    const auto completed = base / "restored-complete.cpw";
+    {
+        ActiveHooks hooks(Fault::short_interrupt);
+        restored.save_encrypted(completed, password);
+        check(injection.reached && injection.writes > 2, "Restored-key short-write control was not reached");
+    }
+    require_key(completed, password, public_key);
+    const auto complete_bytes = read_bytes(completed);
+    rejects([&] { restored.save_encrypted(completed, password); });
+    check(read_bytes(completed) == complete_bytes, "Restored key replaced an existing encrypted wallet");
+
+    for (const auto point : {Event::temporary_created, Event::write_progress, Event::file_synced,
+                             Event::file_closed, Event::published, Event::directory_synced}) {
+        const auto directory = base / ("restored-interruption-" + std::to_string(number++));
+        create_directories_durable(directory);
+        const auto path = directory / "wallet.cpw";
+        const auto child = ::fork();
+        check(child >= 0, "Cannot fork restored-key publication test");
+        if (child == 0) {
+            try {
+                const auto child_key = KeyPair::from_seed(*seed, owner);
+                ActiveHooks hooks(Fault::none);
+                injection.crash = true;
+                injection.stop = point;
+                child_key.save_encrypted(path, password);
+            } catch (...) { ::_exit(96); }
+            ::_exit(99);
+        }
+        int status = 0;
+        check(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 88,
+              "Restored-key child missed the requested publication boundary");
+        const bool published = point == Event::published || point == Event::directory_synced;
+        check(std::filesystem::exists(path) == published, "Interrupted seed restore has an unexpected final name");
+        check(temporaries(directory) == (published ? 0U : 1U), "Interrupted seed restore has unexpected temporary files");
+        if (published) {
+            require_key(path, password, public_key);
+            const auto reloaded = KeyPair::load_encrypted(path, password);
+            const auto retained = reloaded.recovery_seed();
+            check(retained && std::equal(retained->bytes().begin(), retained->bytes().end(), seed->bytes().begin()),
+                  "Interrupted published seed restore lost its retained seed");
+        }
+        check(read_bytes(backup) == encoded, "Interrupted seed restore changed its source backup");
+    }
+}
+
 void lock_tests(const std::filesystem::path& base) {
     const auto directory = base / "nested" / "wallet";
     ino_t inode = 0;
@@ -304,8 +400,10 @@ int main() {
         const Bytes password(test_data::WALLET_V1_PASSPHRASE.begin(), test_data::WALLET_V1_PASSPHRASE.end());
         file_failures(directory.path, encoded, password, public_key);
         process_interruption(directory.path, encoded, password, public_key);
+        restored_publication(directory.path / "seed-recovery", encoded, password, public_key);
         lock_tests(directory.path);
-        std::cout << "wallet_file: " << checks << " checks passed; six process-interruption boundaries\n";
+        std::cout << "wallet_file: " << checks
+                  << " checks passed; six raw and six seed-restored process-interruption boundaries\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "wallet_file: " << error.what() << '\n';

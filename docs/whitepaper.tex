@@ -34,8 +34,8 @@ wire format and cryptographic rules.
 
 The implemented network is regtest. It includes transactional indexed
 chainstate, fork validation, reorganization, a bounded mempool, an encrypted
-command-line test wallet, and paged synchronization over manually selected
-numeric IPv4 and IPv6 TCP endpoints.
+command-line test wallet, and coordinated listeners with paged synchronization
+over manually selected numeric IPv4 and IPv6 TCP endpoints.
 Mainnet is disabled. Public
 monetary parameters in this paper are proposals awaiting project approval.
 The implementation provides a concrete basis for compatibility tests, resource
@@ -684,7 +684,7 @@ benchmarks and database-engine comparisons remain unfinished. The choice of
 SQLite establishes a concrete atomic update boundary; it does not establish
 a performance advantage over alternatives such as LevelDB.
 
-\section{Wallet, transport, and upgrade boundaries}
+\section{Wallet and key-management boundaries}
 
 The command-line wallet encrypts its single ML-DSA private key (PKCS8 PEM)
 using AES-256-GCM. Argon2id derives a 32-byte encryption key from a passphrase
@@ -713,13 +713,25 @@ or interruption may leave it. Failures after publication preserve
 the final file and report uncertainty. Readback through the operating-system
 cache and a process-exit test do not establish survival of power loss.
 
-Linux and WSL are the initial targets. Other platforms need native publication
-and recovery tests. Hierarchical derivation, hardware signer integration,
-address rotation, and mnemonic recovery remain absent. Recovery requires an
-intact encrypted backup and its passphrase. This format does not yet bind a
-network identity; only regtest is supported. Memory locking and passphrase
-rotation remain open. The format and implementation still require independent
-security review.
+FIPS 204 key generation deterministically expands the 32-byte seed
+$\xi$ into an ML-DSA key pair. The C++ API imports $\xi$ through
+OpenSSL, checks the private key and key pair, and requires the
+public-key commitment to match the caller's expected owner. Seed export
+regenerates and compares the complete public key. An expanded key may
+have no retained seed and can still be preserved as a full encrypted
+backup~\cite{fips204,opensslapi,rfc9881}. The seed buffer is erased on
+transfer and destruction. The caller remains responsible for its copies
+and for authenticating the expected owner.
+
+The command-line recovery workflow uses an intact encrypted backup and
+its passphrase. It provides no seed import or export commands. Wallet
+v1 has no network field, and the executable serves regtest. A recovery
+profile must specify private derivation, network separation, address
+issuance, discovery and rescanning. Linux and WSL are the initial
+targets. Native publication tests, passphrase rotation, hardware
+signers and independent review remain open.
+
+\section{Peer transport and owner scheduling}
 
 Operators can create payments, submit transaction files, mine local blocks,
 inspect balances, import or export blocks, verify history, and rebuild derived state.
@@ -733,8 +745,9 @@ policy or socket creation; other embedded-address forms remain IPv6
 whitespace, embedded NULs, trailing data and invalid port ranges.
 
 Explicit non-loopback addresses and wildcard listeners are supported. A
-wildcard is a bind address and cannot be a remote peer. Each invocation owns
-one address-family listener. IPv6 sockets require \texttt{IPV6\_V6ONLY=1}
+wildcard is a bind address and cannot be a remote peer. The finite
+\texttt{serve} command owns one listener; the coordinated \texttt{run} command
+can own one per address family. IPv6 sockets require \texttt{IPV6\_V6ONLY=1}
 before binding, because platform defaults differ~\cite{ipv6only}; failure is
 reported without a dual-stack fallback. Multicast, IPv4 limited broadcast,
 IPv6 link-local addresses and zone identifiers are rejected. Scoped-address
@@ -743,14 +756,17 @@ support would need a distinct local-interface model~\cite{ipv6zone}.
 Accepted sockets first acquire RAII ownership. Native addresses must have the
 exact family-specific length, zero IPv6 scope, and both native and normalized
 families matching the listener. A loopback listener accepts only loopback
-peers. Rejected accepted sockets still consume the finite connection count.
+peers. In finite service, rejected accepted sockets still consume the
+connection count.
 Documented retryable Linux accept errors consume an attempt within the
 scheduler's existing accept quantum; resource and listener failures escape
 ~\cite{linuxaccept}. CLI endpoint and synchronization-limit validation precedes
 Node construction, and relay validates its endpoint before reading the input
-file. Transport diagnostics identify the normalized endpoint. The startup
-banner names the requested listener before binding; it does not attest that
-binding succeeded. These rules permit manual reachability without supplying
+file. Transport diagnostics identify the normalized endpoint. The legacy
+\texttt{serve} banner names its requested listener before binding. In contrast,
+\texttt{run} emits readiness only after every requested listener binds, before
+accepts or outbound dials; a later bind failure releases earlier listeners.
+These rules permit manual reachability without supplying
 peer discovery or address-manager diversity.
 
 Peers exchange protocol, network, and genesis identifiers; framed messages carry checksums,
@@ -764,31 +780,52 @@ a page crosses a difficulty adjustment.
 Unknown bodies are requested by hash and independently validated. Already
 accepted bodies are reused. Continuation follows the last accepted page even
 when its branch has not yet accumulated enough work to become active. A
-restart offers the most recently accepted side-branch block as well as active
-ancestors. If the server reorganizes away from a continuation anchor, the
+one-shot restart offers the most recently accepted side-branch block as well as
+active ancestors. The coordinated runtime retains a separate accepted-or-known
+cursor for each configured peer, with active-chain and genesis fallbacks.
+Unrelated arrivals cannot overwrite another peer's cursor, and unvalidated
+headers never become accepted progress. These cursors are process-local; no
+persistent peer database is introduced. If the server reorganizes away from a continuation anchor, the
 request fails while retaining accepted progress; a later synchronization
 finds the new common ancestor.
 
 Message-specific lengths are checked before payload allocation. Each
-connection permits at most 128 MiB of combined traffic and one header page;
-body downloads and connections remain sequential. Greetings use the indexed
+connection permits at most 128 MiB of combined traffic and one header page.
+Body downloads within a pass remain sequential; separate runtime passes
+interleave their socket work. An outstanding body still goes through Node if
+another peer accepted its header meanwhile, preserving different-body rejection.
+Greetings use the indexed
 genesis identifier. Locator construction reads selected heights directly, and
 page serving checks at most 80 candidates against active membership before
 copying at most 16 headers. These operations do not allocate a temporary path
 proportional to chain height. The accepted-block map still incurs lookup costs,
 and retained history still grows.
 
-Inbound service uses one nonblocking \texttt{poll} owner loop. It admits at most
+Inbound service and coordinated outbound passes use one nonblocking
+\texttt{poll} owner loop. It admits at most
 16 peers by default and gives each peer a bounded turn: 65,536 combined I/O
 bytes, 16 native I/O attempts and one complete request dispatch. At most four
-new sockets are accepted per round, and the starting peer rotates. The listener
-is omitted while peer slots or minimum frame credit are unavailable. Node
+new sockets are accepted per round across the listeners, at most one outbound
+dial begins, and the starting peer rotates. A listener
+is omitted while inbound slots or minimum frame credit are unavailable. Node
 validation and database operations remain serial on the owner thread. SQLite's
 threading modes alone would not make the node's compound state transitions
 safe for concurrent callers~\cite{sqlitethreading}.
 
-A default 16-MiB allowance covers two 29-byte headers per peer and reserved
-payload bytes. Retained payloads use exact-sized arrays. Metadata, kernel socket
+A default 16-MiB aggregate allowance covers frame headers and reserved payload
+bytes. In \texttt{run}, each effective outbound slot first receives
+\[
+S=2(29)+4{,}194{,}304+4+80(48)=4{,}198{,}206\text{ bytes}.
+\]
+For $k$ slots, inbound sessions share the remaining $M-kS$ bytes; a configured
+listener requires at least 58 bytes after this checked subtraction. The
+default two slots leave 8,380,804 bytes for inbound frames. Slots do not borrow
+each other's entitlements. A raw header-page frame is released after validation
+into bounded metadata; a slot reserves its maximum body reply before the
+request. Inbound saturation therefore cannot consume another admitted
+outbound slot's frame entitlement.
+
+Retained payloads use exact-sized arrays. Metadata, kernel socket
 buffers and one synchronous dispatch's temporary decoding, encoding and checksum
 data are separate costs. Known reply obligations are admitted before node work:
 the transaction acknowledgement is fully prepared before submission, and a block
@@ -805,7 +842,8 @@ Only successful byte transfers renew the five-second idle deadline. A separate
 determines whether a complete request remains. Peer descriptors are released
 only after all events in the current poll result have been consumed; replacements
 are accepted afterward. Finite connection counts stop new accepts and drain
-existing peers through completion or deadline. Timer rounding and scheduling
+existing peers through completion or deadline. The coordinated runtime instead
+continues until stop or a fatal owner error. Timer rounding and scheduling
 can delay a poll wakeup~\cite{linuxpoll}, and a synchronous validation or storage
 operation can run past its deadline. A request quantum therefore does not
 establish a hard processing-time bound. No database view crosses a scheduling
@@ -821,8 +859,10 @@ reservations, not a measurement of actual traffic. Invalid frame types and
 lengths remain protocol errors.
 
 Connection attempts and nonblocking socket polls share the operation's checked
-deadline, with a five-second cap per connection. Only loopback connection refusal
-is retried; a non-loopback endpoint receives one connection attempt. The client
+deadline, with a five-second cap per connection. The one-shot client retries
+only loopback connection refusal; a non-loopback endpoint receives one attempt.
+The coordinated runtime reports each failed connect to its peer retry policy.
+The client
 also checks between validation units and before and
 after block acceptance. Cryptography and durable storage are not preempted:
 an acceptance unit already in progress may finish after the deadline. Normal
@@ -830,13 +870,58 @@ exhaustion returns the number of newly accepted blocks, charged bytes and a
 block, byte or time stop reason. Accepted progress survives restart and can
 be resumed by another call. Completion means the peer advertised no
 continuation and the final exchange fit the allowances. Other transport,
-consensus and storage failures remain errors. There is no public peer
-discovery, automatic gossip, encrypted transport, compact-block relay, or
-eclipse-resistance claim. Per-call synchronization budgets and inbound frame
-limits do not bound repeated operations or total accepted history, and do not
-supply the peer diversity required by a public network. Coordinated listeners,
-public discovery, independent outbound selection, bandwidth policy and sustained
-multi-host tests remain unfinished.
+consensus and storage failures remain errors.
+
+The runtime accepts at most 64 distinct numeric destinations and defaults to
+two concurrent outbound passes. Completed peer-tip passes wait 30 seconds;
+limit stops wait 250 milliseconds. Recoverable errors use checked exponential
+backoff from one second to a 60-second cap. Eligible peers rotate. Each pass
+closes before its owned result or original exception reaches the callback.
+An unavailable Node, allocation failure or callback exception stops the owner;
+local storage failures are not assigned a peer misconduct score. A later
+pending-file error can follow an already durable and coherently published block.
+
+Stop notification uses an owned nonblocking pipe with one consumer. A prior
+notification prevents socket work; an observed byte sets a sticky owner flag
+without draining a pipe that writers might continually replenish. The CLI
+blocks the relevant signals while publishing or clearing the handler's borrowed
+writer and restores previous handlers before destroying it. The handler
+preserves \texttt{errno} and performs only the wake write and its interrupted-call
+retry~\cite{linuxsignalsafety}. A full pipe already carries notification.
+An executing Node unit finishes before shutdown. An unreported retained Node
+error propagates; other completed outcomes can be reported without scheduling
+retries. Partial passes close without a fabricated successful result.
+
+Callbacks execute on the owner without a live SQL scope and must return
+promptly. The CLI retains one 4,096-byte record per stream and makes at most
+eight write attempts per emission. Further whole records may be omitted and
+counted while a previous record remains pending. Socket writes use per-call
+nonblocking and no-SIGPIPE flags; inherited open-file-description status flags
+are not changed~\cite{linuxsend}. FIFOs and direct devpts slaves use a checked,
+separate nonblocking description. Reopening through \texttt{/proc/self/fd} has
+its own permission requirements~\cite{linuxopenfd}; the terminal-allocating
+\texttt{ptmx} device is rejected~\cite{linuxdevpts}. Closed or broken streams
+are disabled. Shutdown does not drain output indefinitely and can leave a
+partial status record. Regular files and other devices retain operating-system
+stall limits. Reporting is therefore best-effort telemetry, not a durable log
+or a universal shutdown-latency guarantee.
+
+Manual scheduling is distinct from address discovery and independent selection.
+Bitcoin Core's address manager and outbound roles illustrate the separate
+source, netgroup and connection-history concerns~\cite{corepeers}. BIPs 31,
+130 and 155 provide comparisons for liveness, header announcements and typed
+address records; none is implemented by this change~\cite{peerbips}. BIP 324's
+specified ephemeral secp256k1 ECDH handshake is not a post-quantum transport
+~\cite{bip324}. Eclipse research shows why simultaneous sockets and independent
+consensus checks alone do not ensure honest information sources~\cite{eclipse}.
+There is no public discovery, automatic gossip, encrypted transport,
+compact-block relay or eclipse-resistance claim. Per-pass and frame limits do
+not bound repeated bandwidth or total accepted history. Persistent peer
+selection, sustained work policy, portable socket backends and multi-host
+testing remain unfinished. The decision record in
+\path{docs/research/peer-runtime-2026-12-02.md} states the source pins and limits.
+
+\section{Protocol upgrades and governance}
 
 Version 1 rejects unknown authorization schemes. A future algorithm upgrade
 needs an explicit consensus rule, activation procedure, interoperable
@@ -1250,6 +1335,38 @@ hashes remain unchanged; named test-control symbols are absent from the
 production executable. The external OpenSSL and SQLite libraries remain
 uninstrumented, and this local gate does not run a new fuzz campaign.
 
+The coordinated runtime's first frozen focused gates pass nine of eleven
+suites in each configuration. Both encounter a fixture I/O deadline in the
+new runtime suite and an undrained-output progress predicate in its CLI suite;
+the original binaries and logs are retained before diagnostic changes. Both
+required isolated namespace suites pass. A previous CLI control rejects the
+new command, which establishes only missing capability. A separate serialized
+driver binds a real listener, waits for an admitted ingress connection and then
+fails the intended independent-progress assertion while blocked on another
+peer. That is sensitivity evidence, not a positive runtime result. Corrected
+runtime code and fixtures passed all 23 suites under both compilers.
+The saved result collector itself failed because it expected the
+namespace test's check-count line to use the CTest suite name. The raw
+logs show the child executable reporting 101 checks and the namespace
+harness confirming both address families.
+
+The seed tests restore all 25 pinned NIST ML-DSA-65 key-generation
+cases through the public C++ API and compare the full public key,
+owner, seed and serialized expanded private key. The independent
+mldsa-native implementation verifies a signature from each restored
+key~\cite{acvp,mldsanative}. Tests also cover wrong seed lengths, wrong
+owners, expanded-only backup, member-buffer erasure and interrupted
+wallet publication. These are fixture and API checks. Recovery from
+hardware power loss, provider internals and end-user backup usability
+remain outside this evidence.
+
+The combined peer and recovery source passes 24 CTest suites in both
+GCC Release and Clang Debug with address and undefined-behavior
+sanitizers and leak detection. Both isolated network namespace suites
+execute on each build. They cover the two IP address families on one
+host. Public discovery, multi-host uptime and operator independence
+remain outside the tested conditions.
+
 The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
 these checks. Public deployment additionally needs independent review,
@@ -1396,6 +1513,12 @@ A. Biryukov, D. Dinu, D. Khovratovich, and S. Josefsson.
 \emph{Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications}.
 RFC 9106, September 2021. \url{https://www.rfc-editor.org/rfc/rfc9106.html}
 
+\bibitem{rfc9881}
+J. Massimo, P. Kampanakis, S. Turner, and B. E. Westerbaan.
+\emph{Internet X.509 Public Key Infrastructure: Algorithm Identifiers for
+the Module-Lattice-Based Digital Signature Algorithm (ML-DSA)}.
+RFC 9881, October 2025. \url{https://www.rfc-editor.org/rfc/rfc9881.html}
+
 \bibitem{sqlitewal}
 SQLite developers. \emph{Write-Ahead Logging}, including the WAL-reset bug
 and its fixed versions. \url{https://www.sqlite.org/wal.html}
@@ -1511,6 +1634,47 @@ C++ working draft. \emph{Associative-container requirements and node-handle
 overview}. Allocator compatibility, ownership transfer and exception contracts.
 \url{https://eel.is/c++draft/associative.reqmts}
 \url{https://eel.is/c++draft/container.node.overview}
+
+\bibitem{corepeers}
+Bitcoin Core contributors.
+\emph{Peer connections and address management}, release 32.1,
+revision \path{f0de87f040621468b956f01f526a43a010310501}.
+\url{https://github.com/bitcoin/bitcoin/tree/f0de87f040621468b956f01f526a43a010310501/src}.
+
+\bibitem{peerbips}
+Bitcoin Improvement Proposals 31, 130 and 155.
+\emph{Pong message; sendheaders message; addrv2 message}.
+Repository revision \texttt{8455d73ddfd763c1057e176d4919b0b061c786f6}.
+\url{https://github.com/bitcoin/bips/tree/8455d73ddfd763c1057e176d4919b0b061c786f6}.
+
+\bibitem{bip324}
+Dhruv Mehta, Tim Ruffing, Jonas Schnelli and Pieter Wuille.
+\emph{BIP 324: Version 2 P2P Encrypted Transport Protocol}.
+\url{https://github.com/bitcoin/bips/blob/8455d73ddfd763c1057e176d4919b0b061c786f6/bip-0324.mediawiki}.
+
+\bibitem{eclipse}
+Ethan Heilman, Alison Kendler, Aviv Zohar and Sharon Goldberg.
+\emph{Eclipse Attacks on Bitcoin's Peer-to-Peer Network}.
+24th USENIX Security Symposium, 2015.
+\url{https://www.usenix.org/conference/usenixsecurity15/technical-sessions/presentation/heilman}.
+
+\bibitem{linuxsignalsafety}
+Linux man-pages project.
+\emph{signal-safety(7): async-signal-safe functions}.
+\url{https://man7.org/linux/man-pages/man7/signal-safety.7.html}.
+
+\bibitem{linuxsend}
+Linux man-pages project. \emph{send(2): per-call nonblocking socket output}.
+\url{https://man7.org/linux/man-pages/man2/send.2.html}.
+
+\bibitem{linuxopenfd}
+Linux man-pages project. \emph{open(2); proc\_pid\_fd(5)}.
+\url{https://man7.org/linux/man-pages/man2/open.2.html};
+\url{https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html}.
+
+\bibitem{linuxdevpts}
+Linux kernel documentation. \emph{The devpts filesystem}.
+\url{https://docs.kernel.org/filesystems/devpts.html}.
 
 \end{thebibliography}
 \end{document}

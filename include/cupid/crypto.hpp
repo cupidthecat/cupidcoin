@@ -3,6 +3,7 @@
 #include "cupid/types.hpp"
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string_view>
 
 namespace cupid {
@@ -13,9 +14,42 @@ Hash key_commitment(std::span<const Byte> public_key);
 void require_crypto();
 std::string crypto_version();
 
+inline constexpr std::size_t MLDSA_SEED_BYTES = 32;
+
+/** Owns one ML-DSA key-generation seed. A transfer erases and invalidates the source.
+ * The caller remains responsible for erasing the input buffer and any copies it
+ * makes. This type does not test entropy quality or define a recovery phrase.
+ */
+class MldsaSeed {
+public:
+    explicit MldsaSeed(std::span<const Byte> bytes);
+    ~MldsaSeed();
+    MldsaSeed(const MldsaSeed&) = delete;
+    MldsaSeed& operator=(const MldsaSeed&) = delete;
+    MldsaSeed(MldsaSeed&& other) noexcept;
+    MldsaSeed& operator=(MldsaSeed&& other) noexcept;
+    bool valid() const noexcept { return valid_; }
+    /** Borrowed secret bytes; the view expires when this seed moves or dies. */
+    std::span<const Byte, MLDSA_SEED_BYTES> bytes() const &;
+    std::span<const Byte, MLDSA_SEED_BYTES> bytes() const && = delete;
+private:
+    friend class KeyPair;
+    MldsaSeed() noexcept = default;
+    void clear() noexcept;
+    std::array<Byte, MLDSA_SEED_BYTES> bytes_{};
+    bool valid_ = false;
+};
+
 class KeyPair {
 public:
     static KeyPair generate();
+    /** Restore the existing owner; a different identity is an error. */
+    static KeyPair from_seed(const MldsaSeed& seed, const Hash& expected_owner);
+    /** Return a retained seed only after reproducing the complete public key.
+     * An expanded-only key can return nullopt. Unsupported provider operations
+     * and failed or inconsistent exports throw; they never generate a new key.
+     */
+    std::optional<MldsaSeed> recovery_seed() const;
     static KeyPair load(const std::filesystem::path& file);
     void save(const std::filesystem::path& file) const;
     // Versioned, authenticated single-key wallet. Passphrases are never stored.

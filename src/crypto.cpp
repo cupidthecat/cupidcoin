@@ -433,6 +433,39 @@ Hash key_commitment(std::span<const Byte> public_key) {
     return tagged_hash("CupidCoin/key/v1", encoded);
 }
 
+MldsaSeed::MldsaSeed(std::span<const Byte> bytes) {
+    if (bytes.size() != MLDSA_SEED_BYTES) throw Error("ML-DSA seed must contain exactly 32 bytes");
+    std::copy(bytes.begin(), bytes.end(), bytes_.begin());
+    valid_ = true;
+}
+
+MldsaSeed::~MldsaSeed() { clear(); }
+
+MldsaSeed::MldsaSeed(MldsaSeed&& other) noexcept
+    : bytes_(other.bytes_), valid_(other.valid_) {
+    other.clear();
+}
+
+MldsaSeed& MldsaSeed::operator=(MldsaSeed&& other) noexcept {
+    if (this != &other) {
+        clear();
+        bytes_ = other.bytes_;
+        valid_ = other.valid_;
+        other.clear();
+    }
+    return *this;
+}
+
+void MldsaSeed::clear() noexcept {
+    OPENSSL_cleanse(bytes_.data(), bytes_.size());
+    valid_ = false;
+}
+
+std::span<const Byte, MLDSA_SEED_BYTES> MldsaSeed::bytes() const & {
+    if (!valid_) throw Error("ML-DSA seed has been moved from");
+    return bytes_;
+}
+
 KeyPair::KeyPair(std::shared_ptr<void> key) : key_(std::move(key)) {
     if (!key_) throw Error("Missing ML-DSA-65 private key");
 }
@@ -447,6 +480,56 @@ KeyPair KeyPair::generate() {
     if (result != 1 || !key) crypto_error("Cannot generate ML-DSA-65 key pair");
     validate_private(key.get());
     return KeyPair(std::shared_ptr<void>(key.release(), [](void* value) { EVP_PKEY_free(static_cast<EVP_PKEY*>(value)); }));
+}
+
+KeyPair KeyPair::from_seed(const MldsaSeed& seed, const Hash& expected_owner) {
+    // The owning type checks length before any provider call and rejects a
+    // moved-from source. Supplying no seed must never select random keygen.
+    const auto bytes = seed.bytes();
+    require_crypto();
+    PkeyContext context(EVP_PKEY_CTX_new_from_name(nullptr, KEY_NAME, nullptr), EVP_PKEY_CTX_free);
+    if (!context || EVP_PKEY_fromdata_init(context.get()) != 1)
+        crypto_error("Cannot initialize ML-DSA-65 seed import");
+    OSSL_PARAM parameters[] = {
+        OSSL_PARAM_construct_octet_string(OSSL_PKEY_PARAM_ML_DSA_SEED,
+                                         const_cast<Byte*>(bytes.data()), bytes.size()),
+        OSSL_PARAM_construct_end()
+    };
+    EVP_PKEY* raw = nullptr;
+    const auto result = EVP_PKEY_fromdata(context.get(), &raw, EVP_PKEY_KEYPAIR, parameters);
+    Pkey key(raw, EVP_PKEY_free);
+    if (result != 1 || !key) crypto_error("Cannot restore ML-DSA-65 key from seed");
+    validate_private(key.get());
+    if (key_commitment(export_public(key.get())) != expected_owner)
+        throw Error("ML-DSA seed does not recover the expected owner");
+    return KeyPair(std::shared_ptr<void>(key.release(), [](void* value) { EVP_PKEY_free(static_cast<EVP_PKEY*>(value)); }));
+}
+
+std::optional<MldsaSeed> KeyPair::recovery_seed() const {
+    const auto public_bytes = public_key();
+    auto* key = native_key(key_);
+    const auto* gettable = EVP_PKEY_gettable_params(key);
+    const auto* available = gettable ? OSSL_PARAM_locate_const(gettable, OSSL_PKEY_PARAM_ML_DSA_SEED) : nullptr;
+    if (!available || available->data_type != OSSL_PARAM_OCTET_STRING)
+        crypto_error("ML-DSA-65 provider does not expose recovery seed availability");
+    MldsaSeed seed;
+    OSSL_PARAM parameters[] = {
+        OSSL_PARAM_construct_octet_string(OSSL_PKEY_PARAM_ML_DSA_SEED,
+                                         seed.bytes_.data(), seed.bytes_.size()),
+        OSSL_PARAM_construct_end()
+    };
+    if (EVP_PKEY_get_params(key, parameters) != 1)
+        crypto_error("Cannot read retained ML-DSA-65 recovery seed");
+    // OpenSSL leaves this advertised parameter unmodified when the key has no
+    // retained seed. A failed getter is a separate error, handled above.
+    if (OSSL_PARAM_modified(&parameters[0]) == 0) return std::nullopt;
+    if (parameters[0].return_size != MLDSA_SEED_BYTES)
+        crypto_error("Invalid retained ML-DSA-65 recovery seed length");
+    seed.valid_ = true;
+    const auto regenerated = from_seed(seed, key_commitment(public_bytes));
+    if (regenerated.public_key() != public_bytes)
+        throw Error("Retained ML-DSA seed does not reproduce the complete public key");
+    return std::optional<MldsaSeed>{std::move(seed)};
 }
 
 KeyPair KeyPair::load(const std::filesystem::path& file) {

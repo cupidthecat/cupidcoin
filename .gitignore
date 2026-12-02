@@ -2,6 +2,7 @@
 /.research/
 /build*/
 /data*/
+__pycache__/
 *.pem
 *.wallet
 *.aux
