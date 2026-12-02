@@ -478,8 +478,18 @@ unavailable, corrupt or stale reads raise \texttt{CoinViewError}, which
 propagates separately from invalid-transaction rejection. The view and its
 backing snapshot must remain alive and unchanged throughout validation.
 Resolved spent coins are retained for undo staging rather than read again.
-The current adapter reads a resident \texttt{Ledger}; a persistent database
-adapter and its snapshot/publication integration remain unfinished.
+The resident \texttt{Ledger} adapter remains in block acceptance. Transaction
+submission instead uses indexed SQLite queries within a synchronous read
+transaction. Reading the persisted selected tip establishes the WAL snapshot
+before the callback and rejects a mismatch with the node's tip. SQLite permits
+other connections to commit while that snapshot remains fixed~\cite{sqliteisolation}.
+The view rejects nested use and same-store loads or commits. Every lookup and
+normal callback return require that the original snapshot is still active:
+some SQLite errors can automatically end a transaction~\cite{sqlitetransaction}.
+Statements and the read transaction close before pending transactions or
+their file can change. Unresolved cleanup makes the store unusable until
+reopen while preserving an existing caller exception. These point reads
+retain the full startup comparison and do not remove the resident ledger.
 
 Block validation keeps the parent ledger immutable and stages only changed
 coins and introduced identifiers. For partial changes $(R,A,T)$ and outpoint
@@ -802,6 +812,7 @@ OpenSSL 3.5.10, SQLite 3.54.1 and guest-ext4 fixtures. One MiB is $2^{20}$
 bytes. Each timing and RSS median uses three ordinary-process samples.}
 \end{table}
 
+\begin{samepage}
 For each of the 18 primary observed operations, the peak live counts for
 1,952-, 3,309- and 43,605-byte C++ requests were respectively eight, eight
 and one. All three classes returned to zero after the operation. These
@@ -812,6 +823,7 @@ buffers, then detected their release. The larger control returned total
 C++ live bytes to 2,502,248 even though process RSS remained high. These
 observations support removal of permanently retained bodies on the measured
 paths, while the growing total C++ values expose the remaining metadata cost.
+\end{samepage}
 
 C++ counters exclude direct C allocations, observer headers and allocator
 overhead. SQLite's separate counters include its own allocation overhead,
@@ -910,6 +922,14 @@ and preserve coin-only and history-only genesis rejection. The same small
 transaction makes the same number of interface queries with zero, 1,024
 or 16,384 unrelated entries; that count does not measure backend latency
 or memory. Existing publication and allocation-failure tests remain in place.
+Persistent-view tests validate real signed spends and independently specified
+block deltas. A second connection commits changed coins, history and tip while
+the callback retains its original snapshot; a later scope sees the new state.
+Checkpoint probes test release after normal and exceptional exits. Actual
+SQLite pager read failures, malformed rows, lost snapshots, nested mutations
+and denied transaction cleanup must retain their error classifications and
+prevent pending-state publication. A recoverable failure permits a later
+valid submission; unresolved cleanup requires reopening the store.
 Those storage checks do not establish wallet publication crash safety or
 cover every filesystem and power-loss behavior. The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
@@ -1064,6 +1084,14 @@ and its fixed versions. \url{https://www.sqlite.org/wal.html}
 \bibitem{sqlitepragma}
 SQLite developers. \emph{PRAGMA statements}, synchronous policy and integrity
 checks. \url{https://www.sqlite.org/pragma.html}
+
+\bibitem{sqliteisolation}
+SQLite developers. \emph{Isolation in SQLite}.
+\url{https://www.sqlite.org/isolation.html}
+
+\bibitem{sqlitetransaction}
+SQLite developers. \emph{Transaction}, read snapshots and automatic rollback.
+\url{https://www.sqlite.org/lang_transaction.html}
 
 \bibitem{sqlitedbconfig}
 SQLite developers. \emph{Database Connection Configuration Options},

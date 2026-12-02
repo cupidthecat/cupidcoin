@@ -119,6 +119,74 @@ private:
     sqlite3* database_;
     bool committed_ = false;
 };
+
+// Translate only storage work. The consumer's consensus errors and allocation
+// failures must keep their original types.
+template<class Read> decltype(auto) coin_view_read(Read&& read) {
+    try {
+        return read();
+    } catch (const CoinViewError&) {
+        throw;
+    } catch (const Error& error) {
+        throw CoinViewError(error.what());
+    }
+}
+
+/** Own the connection's read transaction for one synchronous callback. No write
+ * is allowed on this connection until every lookup statement has finished.
+ */
+class ReadTransactionScope {
+public:
+    ReadTransactionScope(sqlite3* database, bool& active, bool& failed)
+        : database_(database), active_(active), failed_(failed) {
+        if (active_) throw CoinViewError("a chainstate coin view is already active");
+        if (!idle()) {
+            failed_ = true;
+            throw CoinViewError("chainstate has an unexpected transaction; reopen the node");
+        }
+        active_ = true;
+        try {
+            coin_view_read([&] { execute(database_, "BEGIN"); });
+        } catch (...) {
+            close();
+            throw;
+        }
+    }
+    ~ReadTransactionScope() { close(); }
+    ReadTransactionScope(const ReadTransactionScope&) = delete;
+    ReadTransactionScope& operator=(const ReadTransactionScope&) = delete;
+
+    bool pinned() const noexcept {
+        return !closed_ && sqlite3_get_autocommit(database_) == 0 &&
+               sqlite3_txn_state(database_, "main") == SQLITE_TXN_READ;
+    }
+    void require_pinned() const {
+        if (!pinned()) throw CoinViewError("chainstate coin snapshot is no longer active");
+    }
+    bool close() noexcept {
+        if (closed_) return cleanup_ok_;
+        int result = SQLITE_OK;
+        if (sqlite3_get_autocommit(database_) == 0)
+            result = sqlite3_exec(database_, "ROLLBACK", nullptr, nullptr, nullptr);
+        const bool ended = idle();
+        if (!ended) failed_ = true;
+        cleanup_ok_ = result == SQLITE_OK && ended;
+        active_ = false;
+        closed_ = true;
+        return cleanup_ok_;
+    }
+private:
+    bool idle() const noexcept {
+        return sqlite3_get_autocommit(database_) != 0 &&
+               sqlite3_txn_state(database_, nullptr) == SQLITE_TXN_NONE;
+    }
+    sqlite3* database_;
+    bool& active_;
+    bool& failed_;
+    bool closed_ = false;
+    bool cleanup_ok_ = false;
+};
+
 template<std::size_t Size> std::array<Byte, Size> fixed(const Bytes& value) {
     if (value.size() != Size) throw Error("chainstate fixed-width field has wrong length");
     std::array<Byte, Size> result{};
@@ -139,6 +207,55 @@ sqlite3_int64 scalar(sqlite3* database, const char* sql) {
     if (query.row()) throw Error("duplicate chainstate query result");
     return value;
 }
+
+/** Indexed, owning lookups within an already pinned snapshot. Statements are
+ * local to each lookup so no SQLite column pointer or cursor escapes a query.
+ */
+class SqliteCoinView final : public CoinView {
+public:
+    SqliteCoinView(sqlite3* database, const ReadTransactionScope& transaction)
+        : database_(database), transaction_(transaction) {}
+    std::optional<Coin> coin(const OutPoint& point) const override {
+        transaction_.require_pinned();
+        return coin_view_read([&]() -> std::optional<Coin> {
+            Statement query(database_, "SELECT outpoint,value,checksum FROM coins WHERE outpoint=?1");
+            query.bytes(1, codec::outpoint(point));
+            if (!query.row()) return std::nullopt;
+            const auto key = query.bytes(0, 52);
+            const auto bytes = query.bytes(1, 67);
+            const auto checksum = fixed<48>(query.bytes(2, 48));
+            if (query.row()) throw Error("chainstate coin is duplicated");
+            if (codec::outpoint(key) != point || codec::coin_hash(key, bytes) != checksum)
+                throw Error("chainstate coin identity or checksum failed");
+            return codec::coin(bytes);
+        });
+    }
+    bool contains_transaction(const Hash& id) const override {
+        transaction_.require_pinned();
+        return coin_view_read([&] {
+            Statement query(database_, "SELECT id FROM transaction_ids WHERE id=?1");
+            query.bytes(1, id);
+            if (!query.row()) return false;
+            const auto stored = fixed<48>(query.bytes(0, 48));
+            if (query.row() || stored != id)
+                throw Error("chainstate transaction identifier is inconsistent");
+            return true;
+        });
+    }
+    bool empty() const override {
+        transaction_.require_pinned();
+        return coin_view_read([&] {
+            const auto present = scalar(database_,
+                "SELECT EXISTS(SELECT 1 FROM coins) OR EXISTS(SELECT 1 FROM transaction_ids)");
+            if (present != 0 && present != 1) throw Error("invalid chainstate emptiness result");
+            return present == 0;
+        });
+    }
+private:
+    sqlite3* database_;
+    const ReadTransactionScope& transaction_;
+};
+
 void check_regular(const std::filesystem::path& path, bool optional) {
     struct stat info{};
     if (::lstat(path.c_str(), &info) != 0) {
@@ -161,6 +278,7 @@ struct Chainstate::Impl {
     bool loaded = false;
     bool cached = false;
     bool failed = false;
+    bool view_active = false;
     std::size_t replayed = 0;
 
     Impl(const std::filesystem::path& directory, const ConsensusParams& parameters)
@@ -476,6 +594,7 @@ Chainstate::~Chainstate() = default;
 
 void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
     auto& state = *impl_;
+    if (state.view_active) throw CoinViewError("cannot load chainstate while a coin view is active");
     if (state.loaded || !chain.arrival_order().empty() || chain.tip() != state.genesis)
         throw Error("chainstate load requires a new chain");
     if (state.marker_present) {
@@ -530,6 +649,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
 
 void Chainstate::commit(const Chain& chain, const ChainUpdate& update) {
     auto& state = *impl_;
+    if (state.view_active) throw CoinViewError("cannot commit chainstate while a coin view is active");
     if (!state.loaded || state.failed) throw Error("chainstate is unavailable; reopen the node");
     try {
         TransactionScope transaction(state.database);
@@ -539,6 +659,34 @@ void Chainstate::commit(const Chain& chain, const ChainUpdate& update) {
         // Disk errors can make commit acknowledgement ambiguous. Reopening lets
         // SQLite recover before the caller uses any further in-memory state.
         state.failed = true;
+        throw;
+    }
+}
+
+void Chainstate::with_coin_view(const Hash& expected_tip,
+                               const std::function<void(const CoinView&)>& consume) const {
+    coin_view_read([&] { require_usable(); });
+    auto& state = *impl_;
+    ReadTransactionScope transaction(state.database, state.view_active, state.failed);
+    try {
+        // BEGIN alone does not pin a deferred transaction. This first database
+        // read fixes the snapshot and binds every later lookup to its selected tip.
+        coin_view_read([&] {
+            if (fixed<48>(state.metadata("tip", 48)) != expected_tip)
+                throw Error("persistent tip differs from the requested coin snapshot");
+        });
+        transaction.require_pinned();
+        {
+            const SqliteCoinView view(state.database, transaction);
+            consume(view);
+        }
+        const bool intact = transaction.pinned();
+        if (!transaction.close()) throw CoinViewError("chainstate coin snapshot cleanup failed");
+        if (!intact) throw CoinViewError("chainstate coin snapshot ended during the callback");
+    } catch (...) {
+        // Preserve caller exceptions, including bad_alloc. Cleanup records any
+        // unresolved transaction so later APIs cannot reuse an uncertain store.
+        transaction.close();
         throw;
     }
 }
