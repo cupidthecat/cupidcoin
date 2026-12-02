@@ -1121,6 +1121,7 @@ struct FaultState {
     std::size_t calls = 0;
     bool active = false;
     bool fired = false;
+    sqlite3_int64 read_offset = -1;
 } injection;
 sqlite3_vfs* base_vfs = nullptr;
 struct WrappedFile {
@@ -1132,6 +1133,7 @@ WrappedFile* wrap(sqlite3_file* file) { return reinterpret_cast<WrappedFile*>(fi
 int close_file(sqlite3_file* file) { return wrap(file)->real->pMethods->xClose(wrap(file)->real); }
 int read_file(sqlite3_file* file, void* bytes, int size, sqlite3_int64 offset) {
     if (injection.active && injection.fault == Fault::read_error &&
+        (injection.read_offset < 0 || (!wrap(file)->wal && offset == injection.read_offset)) &&
         ++injection.calls == injection.target) {
         injection.fired = true;
         return SQLITE_IOERR_READ;
@@ -1414,6 +1416,183 @@ void submission_cleanup_error(const std::filesystem::path& directory, const KeyP
     reopened.verify();
 }
 
+void mining_view_failures(const std::filesystem::path& base, const KeyPair& alice, const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    for (const bool has_pending : {false, true}) {
+        const auto directory = base / (has_pending ? "payment" : "empty-pool");
+        Hash accepted{};
+        {
+            Node node(directory, params);
+            const auto funding = node.mine(alice.owner(), now);
+            const OutPoint point{transaction_id(funding.transactions.front()), 0};
+            const Coin coin{funding.transactions.front().outputs.front(), 1, true};
+            const auto payment = signed_spend(point, coin, alice, bob.owner(), 1000);
+            if (has_pending) node.submit(payment);
+            const auto pending = node.pending();
+            const auto saved = cupid::read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES);
+            const auto tip = node.chain().tip();
+            const auto ledger = node.chain().ledger();
+            const auto arrivals = node.chain().arrival_order();
+            Database writer(directory);
+            const auto blocks = writer.scalar("SELECT count(*) FROM blocks");
+            const auto unchanged = [&] {
+                require(node.chain().tip() == tip && node.chain().ledger() == ledger &&
+                            node.chain().arrival_order() == arrivals && node.pending().size() == pending.size() &&
+                            (!has_pending || encode_transaction(node.pending().front()) == encode_transaction(payment)) &&
+                            cupid::read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES) == saved &&
+                            writer.scalar("SELECT count(*) FROM blocks") == blocks,
+                        "failed persistent mining view preserves selected, pending, file and stored block state");
+            };
+            if (has_pending) {
+                writer.execute("UPDATE coins SET checksum=zeroblob(48)");
+                operational_rejection("mining rechecks the persistent coin after admission", [&] {
+                    (void)node.mine(alice.owner(), now + 1);
+                });
+                unchanged();
+                writer.put_coin(point, coin);
+                writer.checkpoint(false);
+            }
+            writer.set_tip(Hash{});
+            operational_rejection("mining requires its exact persisted tip even for an empty pool", [&] {
+                (void)node.mine(alice.owner(), now + 1);
+            });
+            unchanged();
+            writer.set_tip(tip);
+            writer.execute("UPDATE metadata SET value=printf('%048d',0) WHERE key='tip'");
+            operational_rejection("mining refuses a malformed persisted tip", [&] {
+                (void)node.mine(alice.owner(), now + 1);
+            });
+            unchanged();
+            writer.set_tip(tip);
+            writer.checkpoint(false);
+            const auto mined = node.mine(alice.owner(), now + 1);
+            require(mined.transactions.size() == (has_pending ? 2U : 1U) &&
+                        (!has_pending || transaction_id(mined.transactions[1]) == transaction_id(payment)) &&
+                        node.pending().empty(),
+                    "corrected persistent rows permit an ordinary mining retry");
+            accepted = node.chain().tip();
+        }
+        Node reopened(directory, params);
+        require(reopened.chain().tip() == accepted && reopened.pending().empty(),
+                "mining retry after persistent-view failure survives restart");
+        reopened.verify();
+    }
+}
+
+void mining_read_error(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    Hash accepted{};
+    {
+        FaultVfs faults;
+        ConnectionCapture capture;
+        Node node(directory, params);
+        const auto funding = node.mine(alice.owner(), now);
+        const OutPoint point{transaction_id(funding.transactions.front()), 0};
+        const Coin coin{funding.transactions.front().outputs.front(), 1, true};
+        const auto payment = signed_spend(point, coin, alice, bob.owner(), 1000);
+        node.submit(payment);
+        const auto tip = node.chain().tip();
+        const auto ledger = node.chain().ledger();
+        const auto arrivals = node.chain().arrival_order();
+        const auto saved = cupid::read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES);
+        Database writer(directory);
+        const auto blocks = writer.scalar("SELECT count(*) FROM blocks");
+        const auto root = writer.scalar("SELECT rootpage FROM sqlite_schema WHERE name='coins'");
+        const auto page_size = writer.scalar("PRAGMA page_size");
+        require(root > 1 && page_size > 0, "read-fault fixture locates the persisted coins page");
+        writer.checkpoint(false);
+        require(sqlite3_db_release_memory(capture.get()) == SQLITE_OK,
+                "mining read-fault fixture releases cached database pages");
+        {
+            // Checkpointing places the selected coin in this main-database page;
+            // the fault cannot be consumed by the earlier metadata-tip lookup.
+            injection = {Fault::read_error, 1, 0, true, false, (root - 1) * page_size};
+            DisableInjection reset;
+            operational_rejection("mining propagates a real coin-page read failure", [&] {
+                (void)node.mine(alice.owner(), now + 1);
+            });
+        }
+        require(injection.fired, "mining reaches the selected SQLite xRead fault");
+        require_closed(capture.get());
+        require(node.chain().tip() == tip && node.chain().ledger() == ledger &&
+                    node.chain().arrival_order() == arrivals && node.pending().size() == 1 &&
+                    encode_transaction(node.pending().front()) == encode_transaction(payment) &&
+                    cupid::read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES) == saved &&
+                    writer.scalar("SELECT count(*) FROM blocks") == blocks,
+                "coin-page failure leaves no selected, stored-block or pending publication");
+        writer.checkpoint(false);
+        const auto mined = node.mine(alice.owner(), now + 1);
+        require(mined.transactions.size() == 2 && transaction_id(mined.transactions[1]) == transaction_id(payment),
+                "mining retries after the recoverable pager failure");
+        accepted = node.chain().tip();
+    }
+    Node reopened(directory, params);
+    require(reopened.chain().tip() == accepted && reopened.pending().empty(),
+            "successful mining after pager failure persists across reopen");
+    reopened.verify();
+}
+
+void mining_cleanup_error(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    Hash tip{};
+    Hash payment_id{};
+    {
+        ConnectionCapture capture;
+        CleanupDenial denial;
+        Node node(directory, params);
+        const auto funding = node.mine(alice.owner(), now);
+        const Coin coin{funding.transactions.front().outputs.front(), 1, true};
+        const auto payment = signed_spend({transaction_id(funding.transactions.front()), 0}, coin,
+                                          alice, bob.owner(), 1000);
+        payment_id = node.submit(payment);
+        const auto& held_chain = node.chain();
+        const auto& held_pending = node.pending();
+        tip = held_chain.tip();
+        const auto ledger = held_chain.ledger();
+        const auto arrivals = held_chain.arrival_order();
+        const auto saved = cupid::read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES);
+        Database writer(directory);
+        const auto blocks = writer.scalar("SELECT count(*) FROM blocks");
+        require(sqlite3_set_authorizer(capture.get(), deny_transaction_end, &denial) == SQLITE_OK,
+                "mining fixture installs the snapshot cleanup denial");
+        denial.active = true;
+        operational_rejection("validated mining candidates require successful snapshot cleanup", [&] {
+            (void)node.mine(alice.owner(), now + 1);
+        });
+        require(denial.attempts > 0 && sqlite3_get_autocommit(capture.get()) == 0 &&
+                    sqlite3_txn_state(capture.get(), "main") == SQLITE_TXN_READ,
+                "mining cleanup denial leaves a reached unresolved read snapshot");
+        require(held_chain.tip() == tip && held_chain.ledger() == ledger && held_chain.arrival_order() == arrivals &&
+                    held_pending.size() == 1 && encode_transaction(held_pending.front()) == encode_transaction(payment) &&
+                    cupid::read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES) == saved &&
+                    writer.scalar("SELECT count(*) FROM blocks") == blocks,
+                "failed snapshot cleanup precedes chain acceptance and pending publication");
+        rejects("unresolved mining snapshot requires reopen", [&] { (void)node.chain(); }, "reopen");
+        require(sqlite3_set_authorizer(capture.get(), nullptr, nullptr) == SQLITE_OK &&
+                    sqlite3_exec(capture.get(), "ROLLBACK", nullptr, nullptr, nullptr) == SQLITE_OK,
+                "mining fixture releases its denied snapshot");
+        require_closed(capture.get());
+        writer.checkpoint(false);
+        rejects("manual rollback does not unpoison the mining node", [&] {
+            (void)node.mine(alice.owner(), now + 1);
+        }, "reopen");
+    }
+    Node reopened(directory, params);
+    require(reopened.chain().tip() == tip && reopened.pending().size() == 1 &&
+                transaction_id(reopened.pending().front()) == payment_id,
+            "reopen restores the unchanged selected chain and pending payment");
+    const auto mined = reopened.mine(alice.owner(), now + 1);
+    require(mined.transactions.size() == 2 && transaction_id(mined.transactions[1]) == payment_id,
+            "mining succeeds after reopening a store with failed snapshot cleanup");
+    reopened.verify();
+}
+
 void storage_faults(const std::filesystem::path& base, const KeyPair& alice) {
     ConsensusParams params;
     const auto now = params.genesis_timestamp + 100'000;
@@ -1495,6 +1674,9 @@ int main() {
         view_read_errors(temporary.path / "read-faults", alice);
         view_cleanup_errors(temporary.path / "cleanup-faults");
         submission_cleanup_error(temporary.path / "submission-cleanup", alice, bob);
+        mining_view_failures(temporary.path / "mining-view", alice, bob);
+        mining_read_error(temporary.path / "mining-read", alice, bob);
+        mining_cleanup_error(temporary.path / "mining-cleanup", alice, bob);
         restart_and_reorg(temporary.path / "restart", alice, bob);
         owned_body_reads(temporary.path / "owned-bodies", alice, bob);
         live_body_corruption(temporary.path / "live-corruption", alice);

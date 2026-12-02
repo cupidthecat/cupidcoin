@@ -1,6 +1,6 @@
 # Validation record
 
-The latest integrated result is recorded under [Pending-state publication](#pending-state-publication-december-2-2026). Earlier sections preserve the evidence for their named revisions; their suite counts do not describe the current tree.
+The latest integrated result is recorded under [Mining from persistent coins](#mining-from-persistent-coins-december-2-2026). Earlier sections preserve the evidence for their named revisions; their suite counts do not describe the current tree.
 
 Observed on December 1, 2026, for the initial 0.1.0 local-regtest core published in [commit 47e2100681a1387948e18bd2d9d277941cd7fbf5](https://github.com/cupidthecat/cupidcoin/commit/47e2100681a1387948e18bd2d9d277941cd7fbf5). Both local builds tested the same implementation. These are development checks, not an independent security audit or public-network qualification.
 
@@ -310,3 +310,45 @@ The first Clang run caught an allocator mismatch in the new test harness: `stabl
 The [publication decision](research/mempool-publication-2026-12-02.md) states the synchronous lifetime and allocator assumptions. The repair neither makes the pending file part of SQLite's transaction nor bounds deep-reorganization candidates, startup state or total memory. Existing performance measurements retain their original source revisions. Internal source reviews remain distinct from an independent security audit.
 
 Tectonic 0.17.0 compiled the updated 18-page whitepaper without box or citation warnings. Poppler rendered every page at 90 dpi. The first six images match the previously inspected paper; all twelve changed pages were inspected, including the prospective-view description, publication limits, validation counts, tables and added references.
+
+## Mining from persistent coins, December 2, 2026
+
+Source [dc3c508c6a38cb52f4280fd6804a6a1584c46bd7](https://github.com/cupidthecat/cupidcoin/commit/dc3c508c6a38cb52f4280fd6804a6a1584c46bd7) replaces mining's full-ledger copy with a scoped persistent coin view. The tested integration revision [f7769e00711993ac5672e8568369e62a381e667b](https://github.com/cupidthecat/cupidcoin/commit/f7769e00711993ac5672e8568369e62a381e667b) adds the preceding publication documentation without changing this source or its tests. Focused consensus, node, storage, mining and mempool gates passed all five suites: GCC 13.3.0 Release in 9.56 seconds and Clang 18.1.3 Debug with ASan/UBSan in 22.82 seconds.
+
+The full integration passed all fourteen suites with independent ML-DSA interoperability and benchmarks enabled. Both configurations linked the pinned static OpenSSL 3.5.10 and SQLite 3.54.1 dependencies, which were not themselves sanitizer-instrumented.
+
+| Configuration | Full CTest result | Elapsed time |
+| --- | ---: | ---: |
+| GCC 13.3.0, Release | 14/14 passed | 71.05 s |
+| Clang 18.1.3, Debug, ASan/UBSan and leak detection | 14/14 passed | 109.90 s |
+
+| Suite | Reported checks |
+| --- | ---: |
+| Cryptography | 141 |
+| Codec | 5,705 |
+| Consensus | 4,040 |
+| Node | 168 |
+| Network | 298 |
+| Storage | 368 |
+| ML-DSA vectors | 1,313 |
+| ML-DSA interoperability | 973 |
+| CLI | 53 |
+| Mining | 549 |
+| Mempool | 2,388 |
+| Wallet file operations | 124 |
+| Wallet CLI | 79 |
+| Dependency builders | 23 |
+
+Both builds passed the six-case block-validation smoke (`--sizes 16,32 --samples 1 --warmup 1`) and the body smoke's ten fresh processes covering preparation, opening, verification, reindex and retained-body controls across both executables. Clang built both fuzz targets; this local gate did not run a new fuzz campaign. All 63 frozen source and fixture hashes remained unchanged. Build and test logs contain no compiler or sanitizer diagnostics. Symbol inspection found none of the named wallet-file, allocation or directory test controls in the production executable. Evidence is retained under `build/integration-f7769e0/`, including verbose CTest logs, build/configuration logs, smoke outputs, the manifest and final checks. Earlier focused evidence is preserved in the same directory.
+
+The allocation fixture constructs a valid 8,192-UTXO parent and submits one signed payment before enabling a loose 2,048 ordinary-C++-allocation guard around the complete `Node::mine` operation. An independently prepared nonce-zero candidate removes nonce-search variability. Both compilers observed 469 allocations. The test compares exact block bytes, selected and durable state, pending membership and restart behavior. Setup and its independently assembled reference ledger are outside the guard. The count excludes SQLite/OpenSSL C allocations, allocator overhead and RSS; it does not establish constant total node memory.
+
+The actual prior-code control compiles the final mining test against the preserved GCC Release library from `e34d85ba28da644461206e51f236ccedf4251b17`, with the corresponding headers and pinned dependencies. Test-source SHA-256: `48691371db053520229efed0f22a83b79c8ca8f46d97f1e17e690ca07ab59eef`. Previous core-library SHA-256: `12020b4415fb4c4b37e8576fccc558bdc721beb3164691405a03747e08854d02`. Running `--allocation-only` exits 1 with `test failed: mining does not allocate a copy of the untouched ledger`; the wrapper exits 0 only after checking that exact result. The old library is not rebuilt or altered by the control.
+
+Real ML-DSA payments test fee rate rather than absolute fee, stable ties, checked reward accounting and fresh scores after a controlled replacement of pending bodies leaves admission metadata stale. Selected-ID and input-conflict fixtures must fail without changing state. One capacity fixture selects 511 signatures, skips a two-input payment and then fits a one-input payment, reaching 512. A separate fixture produces a 4,191,156-byte block with 463 signatures, skips the next large transaction and fits a smaller one. Tests verify selected identities, exact rewards and remaining pending transactions. These are correctness boundaries, not throughput claims.
+
+Storage cases alter a persisted coin after admission, corrupt or replace the selected-tip metadata, inject an actual SQLite coin-page read error and deny read-transaction cleanup. An allocation fault armed at a coin-read boundary must preserve its type and release the snapshot. Failed assembly preserves the selected ledger/tip, pending transactions, file bytes and stored block count. Recoverable cases permit repair and retry; unresolved cleanup poisons the store until reopen, including if a test manually rolls back afterward. The full suite retains 385 precommit allocation checks for pending-state publication.
+
+The [mining decision](research/mining-coin-view-2026-12-02.md) records the confirmed-input assumption and the deliberate revalidation of every bounded-pool candidate, including entries later omitted by capacity. The snapshot closes before reward construction and nonce search. The change neither alters consensus nor removes the resident ledger, historical metadata, startup work or side-branch reconstruction. Internal reviews and these local checks remain distinct from independent security review and public-network testing.
+
+Tectonic 0.17.0 compiled the updated 18-page whitepaper without box or citation warnings. Poppler rendered all pages at 90 dpi. The first six match the previously inspected paper; every changed page was inspected, including mining policy, snapshot lifetime, historical measurement qualifications, validation claims and references. The final PDF is 137,824 bytes.
