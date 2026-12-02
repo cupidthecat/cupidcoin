@@ -87,9 +87,17 @@ repeatable verification~\cite{opensslapi,opensslrelease}. Using a standardized
 algorithm does not make the node or its build a FIPS-validated product.
 
 The research reviewed NIST's July 31, 2026 list of potential FIPS 204
-corrections~\cite{fips204}. Matching every correction to the provider's
-implementation remains a release requirement; the research notes record
-the reviewed attachment and its checksum.
+corrections~\cite{fips204}. A source-only mapping traces all twelve workbook
+entries against the pinned pure ML-DSA-65 path and records artifact hashes and
+source locations in \path{docs/research/fips204-openssl-2026-12-01.md}.
+The inspected message encoding, challenge-hash order and hint range agree
+with the intended operations. OpenSSL uses an unsigned Montgomery
+representation, so the signed-reference wording requires separate arithmetic
+analysis. Its signing loop has no explicit retry cap; the potential change
+from 814 to 821 applies to the minimum allowed if a cap is imposed. These
+potential corrections are not an issued standard revision. The mapping is
+not runtime fault testing, a proof of all coefficient bounds, or complete
+provider validation; broader release review remains necessary.
 
 SLH-DSA is a standardized stateless hash-based alternative~\cite{fips205}.
 For comparison, SLH-DSA-SHAKE-192s has a 48-byte public key and a 16,224-byte
@@ -539,11 +547,30 @@ genesis identifier. Locator construction reads selected heights directly, and
 page serving checks at most 80 candidates against active membership before
 copying at most 16 headers. These operations do not allocate a temporary path
 proportional to chain height. The accepted-block map still incurs lookup costs,
-and connection budgets restart for each page; a complete synchronization has
-no overall time, byte or accepted-work budget. There is no public peer
+and retained history still grows.
+
+Each outbound synchronization shares an additional operation budget across all
+pages and connections. Defaults are 256 unknown block-body requests, 128 MiB
+of charged frame data in both directions, and a 30-second monotonic deadline.
+Framing and handshakes count toward the byte allowance. A valid advertised
+payload must fit before allocation; once admitted, its full reservation
+remains charged even if transfer later stops. Charged bytes are therefore
+reservations, not a measurement of actual traffic. Invalid frame types and
+lengths remain protocol errors.
+
+Connection retries and nonblocking socket polls share the operation's checked
+deadline. The client also checks between validation units and before and
+after block acceptance. Cryptography and durable storage are not preempted:
+an acceptance unit already in progress may finish after the deadline. Normal
+exhaustion returns the number of newly accepted blocks, charged bytes and a
+block, byte or time stop reason. Accepted progress survives restart and can
+be resumed by another call. Completion means the peer advertised no
+continuation and the final exchange fit the allowances. Other transport,
+consensus and storage failures remain errors. There is no public peer
 discovery, automatic gossip, encrypted transport, compact-block relay, or
-eclipse-resistance claim. Bounded frames do not bound total accepted history
-or supply the peer diversity required by a public network.
+eclipse-resistance claim. Per-call budgets do not bound repeated operations,
+inbound service or total accepted history, and do not supply the peer
+diversity required by a public network.
 
 Version 1 rejects unknown authorization schemes. A future algorithm upgrade
 needs an explicit consensus rule, activation procedure, interoperable
@@ -720,7 +747,8 @@ The disposable ML-DSA key still comes from OpenSSL, so this wallet fixture's
 independence concerns its encryption format. Its generator and
 dependency provenance are retained under \path{tests/data/}.
 
-The December 1, 2026 recovery, indexing, cryptographic and sparse-validation integration passed
+The December 1--2, 2026 recovery, indexing, cryptographic, sparse-validation
+and synchronization-budget integrations passed
 all ten CTest suites with
 GCC 13.3.0 in Release mode and Clang 18.1.3 in Debug mode with address and
 undefined-behavior sanitizers. Both builds used OpenSSL 3.5.10 and SQLite
@@ -742,6 +770,13 @@ unchanged accepted state. Publication tests forbid further allocation after
 the persistence callback returns. A small block over 8,192 untouched UTXOs
 must remain within a loose allocation budget that excludes copying every
 coin. These tests do not inject failures into OpenSSL or SQLite's C allocators.
+Synchronization regressions enforce one byte allowance across multiple
+connections, reject unaffordable payloads before allocation, and resume
+partial active or losing-branch progress after a block limit or restart.
+Stalled and partially sending peers exercise the shared deadline. A negative
+control that reset the byte allowance for each page failed the intended
+cross-page assertion. These checks cover operation limits, not aggregate
+multi-peer resource use or preemption of an active validation/commit unit.
 Those storage checks do not establish wallet publication crash safety or
 cover every filesystem and power-loss behavior. The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
