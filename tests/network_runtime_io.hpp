@@ -29,6 +29,7 @@ struct Probe {
     std::size_t largest_allocation = 0, maximum_body_allocations = 0;
     bool inject_errors = false, inject_hangup = false, fail_v6only = false, v6only_failed = false;
     bool overflow = false, stop_before_poll = false, stop_on_connect = false;
+    int stopped_connect_result = -2, stopped_connect_errno = 0;
     RunControl* control = nullptr;
     const std::size_t* completed_sql_failures = nullptr;
     std::size_t stop_after_error_reads = 0;
@@ -160,10 +161,14 @@ extern "C" int __wrap_connect(int fd, const sockaddr* address, socklen_t size) {
         if (auto* record = probe->find(fd)) { record->outbound = true; record->port = runtime_io::port(address, size); }
     }
     const auto result = __real_connect(fd, address, size);
+    const int saved_errno = errno;
     if (auto* probe = runtime_io::active; probe && probe->stop_on_connect && probe->control) {
+        probe->stopped_connect_result = result;
+        probe->stopped_connect_errno = result < 0 ? saved_errno : 0;
         probe->stop_on_connect = false;
         probe->control->request_stop();
     }
+    errno = saved_errno;
     return result;
 }
 extern "C" int __wrap_accept4(int fd, sockaddr* address, socklen_t* size, int flags) {

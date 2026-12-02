@@ -7,6 +7,7 @@ import os
 import pty
 import signal
 import socket
+import stat
 import struct
 import subprocess
 import termios
@@ -121,14 +122,14 @@ def reporting_checks(binary, root, run, check):
         return [binary, "--datadir", str(directory), "run", "--connect", peer.endpoint,
                 "--refresh-ms", "1", "--retry-initial-ms", "1", "--retry-max-ms", "1"]
 
-    def progress(process, peer, predicate, reason):
+    def progress(process, peer, predicate, reason, diagnostic=lambda: ""):
         deadline = time.monotonic() + 15
         while not predicate():
             peer.count()
             if process.poll() is not None:
-                raise AssertionError(f"{reason}: runtime exited {process.returncode}")
+                raise AssertionError(f"{reason}: runtime exited {process.returncode}; {diagnostic()}")
             if time.monotonic() >= deadline:
-                raise AssertionError(reason)
+                raise AssertionError(f"{reason}; {diagnostic()}")
             time.sleep(0.002)
 
     def stop_without_drain(process, peer):
@@ -144,7 +145,9 @@ def reporting_checks(binary, root, run, check):
         name = f"reporting-{stream}-{kind}-{'closed' if close_reader else 'full'}"
         peer = ReportingPeer(genesis, failing=stream == "stderr")
         process = None
-        reader = writer = duplicate = -1
+        reader = writer = duplicate = pressure_probe = -1
+        probe_writes = probe_bytes = 0
+        probe_again = False
         pair = None
         try:
             if kind == "socket":
@@ -155,6 +158,10 @@ def reporting_checks(binary, root, run, check):
             elif kind == "pty":
                 reader, writer = pty.openpty()
                 capacity = 0
+                pressure_probe = os.open(os.ttyname(writer), os.O_WRONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC)
+                original, probed = os.fstat(writer), os.fstat(pressure_probe)
+                identity = lambda value: (value.st_dev, value.st_ino, value.st_rdev, stat.S_IFMT(value.st_mode))
+                check(identity(original) == identity(probed), "pressure probe refers to this fixture's exact PTY slave")
             else:
                 reader, writer = os.pipe()
                 capacity = fcntl.fcntl(writer, fcntl.F_SETPIPE_SZ, 4096)
@@ -163,7 +170,12 @@ def reporting_checks(binary, root, run, check):
             outputs = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
             outputs[stream] = writer
             process = subprocess.Popen(arguments(root / name, peer), stdin=subprocess.DEVNULL, **outputs)
-            progress(process, peer, lambda: peer.count() >= 10, "reporting fixture never reaches actual repeated peer work")
+            diagnostic = lambda: (f"case={name} reader={reader} writer={writer} duplicate={duplicate} "
+                                  f"passes={peer.count()} queued={queued(reader) if reader >= 0 else 'closed'} "
+                                  f"capacity={capacity} returncode={process.poll()} "
+                                  f"flags={fcntl.fcntl(duplicate, fcntl.F_GETFL)} initial_flags={inherited_flags} "
+                                  f"probe_writes={probe_writes} probe_bytes={probe_bytes} probe_again={probe_again}")
+            progress(process, peer, lambda: peer.count() >= 10, "reporting fixture never reaches actual repeated peer work", diagnostic)
             check(fcntl.fcntl(duplicate, fcntl.F_GETFL) == inherited_flags,
                   "active runtime reporting preserves its parent's shared open-file-description flags")
             if close_reader:
@@ -171,20 +183,40 @@ def reporting_checks(binary, root, run, check):
                 reader = -1
                 target = peer.count() + 30
                 progress(process, peer, lambda: peer.count() >= target,
-                         "closed output reader terminates or blocks the owner instead of disabling reporting")
+                         "closed output reader terminates or blocks the owner instead of disabling reporting", diagnostic)
                 check(True, "EPIPE on an active output stream leaves peer scheduling operational")
             else:
                 # Socket packet overhead and terminal buffering make their
                 # readable byte counts different from a pipe's capacity. The
                 # receiver remains unread throughout all completed passes.
                 minimum = capacity - 256 if kind == "pipe" else 1
-                target = 600 if kind == "pty" else max(150, capacity // 50 + 30)
-                progress(process, peer, lambda: peer.count() >= target and queued(reader) >= minimum,
-                         "output queue did not fill while completed passes continued without a reader")
+                if kind == "pty":
+                    check(queued(reader) > 0, "real readiness and pass records enter the PTY before the pressure probe writes")
+
+                    def pressure_reached():
+                        nonlocal probe_writes, probe_bytes, probe_again
+                        if probe_again:
+                            return True
+                        if probe_writes == 128:
+                            raise AssertionError(f"PTY did not reach EAGAIN within 128 bounded writes; {diagnostic()}")
+                        probe_writes += 1
+                        try:
+                            probe_bytes += os.write(pressure_probe, b"." * 512)
+                        except BlockingIOError:
+                            probe_again = True
+                        return probe_again
+
+                    progress(process, peer, pressure_reached, "PTY did not reach observed nonblocking write pressure", diagnostic)
+                    check(probe_again and probe_writes <= 128 and probe_bytes <= 65_536,
+                          "bounded independent PTY probe reaches actual EAGAIN and stops writing")
+                else:
+                    target = max(150, capacity // 50 + 30)
+                    progress(process, peer, lambda: peer.count() >= target and queued(reader) >= minimum,
+                             f"output queue did not fill while completed passes continued without a reader (target={target}, minimum={minimum})", diagnostic)
                 check(queued(reader) > 0, "real kernel output queue contains undrained runtime records")
                 target = peer.count() + 30
                 progress(process, peer, lambda: peer.count() >= target,
-                         "full output queue prevents further completed peer passes")
+                         "full output queue prevents further completed peer passes", diagnostic)
                 check(True, "peer work continues while the pipe, socket or direct PTY slave retains unread output")
             check(fcntl.fcntl(duplicate, fcntl.F_GETFL) == inherited_flags,
                   "backpressure and reporting retries never change parent descriptor flags")
@@ -200,6 +232,8 @@ def reporting_checks(binary, root, run, check):
                 process.wait(timeout=5)
             if duplicate >= 0:
                 os.close(duplicate)
+            if pressure_probe >= 0:
+                os.close(pressure_probe)
             if pair is not None:
                 for descriptor in pair:
                     descriptor.close()

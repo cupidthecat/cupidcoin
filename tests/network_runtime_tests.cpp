@@ -1,23 +1,25 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "network_runtime_io.hpp"
 #include "network_runtime_storage.hpp"
+#include <cstdio>
 
 // Only explicitly armed owner-thread scopes fail ordinary C++ allocations.
 // SQLite/OpenSSL C allocation and aligned allocation forms are not instrumented.
-void* operator new(std::size_t size) { runtime_io::allocation(size); return allocation_fault::allocate(size); }
-void* operator new[](std::size_t size) { runtime_io::allocation(size); return allocation_fault::allocate(size); }
-void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
+// Keep replacement boundaries visible to the optimizer; pairing remains malloc/free.
+[[gnu::noinline]] void* operator new(std::size_t size) { runtime_io::allocation(size); return allocation_fault::allocate(size); }
+[[gnu::noinline]] void* operator new[](std::size_t size) { runtime_io::allocation(size); return allocation_fault::allocate(size); }
+[[gnu::noinline]] void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
     try { runtime_io::allocation(size); return allocation_fault::allocate(size); } catch (...) { return nullptr; }
 }
-void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
+[[gnu::noinline]] void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
     try { runtime_io::allocation(size); return allocation_fault::allocate(size); } catch (...) { return nullptr; }
 }
-void operator delete(void* memory) noexcept { std::free(memory); }
-void operator delete[](void* memory) noexcept { std::free(memory); }
-void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
-void operator delete[](void* memory, std::size_t) noexcept { std::free(memory); }
-void operator delete(void* memory, const std::nothrow_t&) noexcept { std::free(memory); }
-void operator delete[](void* memory, const std::nothrow_t&) noexcept { std::free(memory); }
+[[gnu::noinline]] void operator delete(void* memory) noexcept { std::free(memory); }
+[[gnu::noinline]] void operator delete[](void* memory) noexcept { std::free(memory); }
+[[gnu::noinline]] void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
+[[gnu::noinline]] void operator delete[](void* memory, std::size_t) noexcept { std::free(memory); }
+[[gnu::noinline]] void operator delete(void* memory, const std::nothrow_t&) noexcept { std::free(memory); }
+[[gnu::noinline]] void operator delete[](void* memory, const std::nothrow_t&) noexcept { std::free(memory); }
 
 namespace {
 using namespace runtime_test;
@@ -35,9 +37,23 @@ void drive(Node& node, RunOptions configuration, RunControl& control, RunCallbac
     }
     control.request_stop();
     threads.cancel();
-    threads.finish();
+    std::exception_ptr peer_failure;
+    try { threads.finish(); }
+    catch (...) { peer_failure = std::current_exception(); }
     probe.check_closed();
-    if (failure) std::rethrow_exception(failure);
+    if (failure) {
+        if (peer_failure) {
+            try { std::rethrow_exception(peer_failure); }
+            catch (const std::exception& error) { std::fprintf(stderr, "secondary peer failure: %s\n", error.what()); }
+            catch (...) { std::fputs("secondary peer failure: nonstandard exception\n", stderr); }
+        }
+        std::rethrow_exception(failure);
+    }
+    if (peer_failure) std::rethrow_exception(peer_failure);
+}
+template<class Action> void run_case(const char* name, Action action) {
+    try { action(); }
+    catch (...) { std::fprintf(stderr, "runtime case failed: %s\n", name); throw; }
 }
 void verify(Node& node, const Ledger& expected, const Hash& tip) {
     require(node.chain().tip() == tip && node.chain().ledger() == expected,
@@ -1138,9 +1154,16 @@ void shutdown_boundaries(const std::filesystem::path& directory, const KeyPair& 
         RunControl control;
         Probe probe; probe.control = &control; probe.stop_on_connect = true;
         Threads threads([&] { control.request_stop(); });
-        threads.add([&] { auto socket = peer.accept(); require(!receive_or_close(socket.get()), "stop during connect prevents a later greeting send"); });
-        drive(node, configuration, control, {}, threads, probe);
-        require(probe.connect_calls == 1 && node.chain().arrival_order().empty(), "connecting socket closes without a later dial or Node unit");
+        std::size_t outcomes = 0;
+        drive(node, configuration, control, {{}, [&](PeerSyncOutcome) { ++outcomes; }}, threads, probe);
+        require(probe.connect_calls == 1 && (probe.stopped_connect_result == 0 ||
+                    (probe.stopped_connect_result == -1 && probe.stopped_connect_errno == EINPROGRESS)),
+                "stop is reached immediately after one real nonblocking connection attempt to a bound listener");
+        // Cancellation can remove the connection before the remote accept queue
+        // receives it. Observe the owner rather than requiring remote admission.
+        require(probe.used == 1 && probe.records[0].outbound && probe.records[0].closed &&
+                    probe.records[0].sent == 0 && outcomes == 0 && node.chain().arrival_order().empty(),
+                "connecting socket closes without a greeting, another dial, a completed pass or a Node unit");
     }
     {
         Node node(directory / "partial", params);
@@ -1151,12 +1174,14 @@ void shutdown_boundaries(const std::filesystem::path& directory, const KeyPair& 
         Probe probe;
         Threads threads([&] { control.request_stop(); });
         threads.add([&] {
-            auto socket = peer.accept(); server_hello(socket.get(), params); (void)request_locator(socket.get());
-            const auto bytes = frame(HEADERS, page(id(genesis), std::span<const Block>(&next, 1)));
-            send_all(socket.get(), std::span<const Byte>(bytes).first(FRAME_BYTES + 1));
-            require(until([&] { return probe.admitted_partial_pages.load() != 0; }), "shutdown waits for a genuinely admitted partial frame");
-            control.request_stop();
-            require(!receive_or_close(socket.get()), "partial frame is discarded promptly after explicit stop");
+            run_case("shutdown partial peer", [&] {
+                auto socket = peer.accept(); server_hello(socket.get(), params); (void)request_locator(socket.get());
+                const auto bytes = frame(HEADERS, page(id(genesis), std::span<const Block>(&next, 1)));
+                send_all(socket.get(), std::span<const Byte>(bytes).first(FRAME_BYTES + 1));
+                require(until([&] { return probe.admitted_partial_pages.load() != 0; }), "shutdown waits for a genuinely admitted partial frame");
+                control.request_stop();
+                require(!receive_or_close(socket.get()), "partial frame is discarded promptly after explicit stop");
+            });
         });
         std::size_t outcomes = 0;
         drive(node, configuration, control, {{}, [&](PeerSyncOutcome) { ++outcomes; }}, threads, probe);
@@ -1191,40 +1216,40 @@ int main(int argc, char** argv) {
         persistent_test::TemporaryDirectory temporary;
         const auto alice = KeyPair::generate();
         const auto bob = KeyPair::generate();
-        if (serialized) stalled_outbound(temporary.path / "serialized", alice, bob, false, true);
+        if (serialized) run_case("serialized", [&] { stalled_outbound(temporary.path / "serialized", alice, bob, false, true); });
         else if (nonloopback) {
-            two_listeners(temporary.path / "nonloopback", alice, "192.0.2.1", "2001:db8::1");
-            stalled_outbound(temporary.path / "nonloopback-progress", alice, bob, false, false, "192.0.2.1", "2001:db8::1");
-            stalled_outbound(temporary.path / "nonloopback-reversed", alice, bob, true, false, "192.0.2.1", "2001:db8::1");
+            run_case("nonloopback-listeners", [&] { two_listeners(temporary.path / "nonloopback", alice, "192.0.2.1", "2001:db8::1"); });
+            run_case("nonloopback-progress", [&] { stalled_outbound(temporary.path / "nonloopback-progress", alice, bob, false, false, "192.0.2.1", "2001:db8::1"); });
+            run_case("nonloopback-reversed", [&] { stalled_outbound(temporary.path / "nonloopback-reversed", alice, bob, true, false, "192.0.2.1", "2001:db8::1"); });
         } else {
-            option_boundaries(temporary.path / "options");
-            coordinated_binding(temporary.path / "binding");
-            two_listeners(temporary.path / "listeners", alice);
-            stalled_outbound(temporary.path / "progress", alice, bob);
-            stalled_outbound(temporary.path / "reverse-progress", alice, bob, true);
-            saturated_inbound(temporary.path / "saturation", alice);
-            outstanding_identity(temporary.path / "duplicate", alice, false);
-            outstanding_identity(temporary.path / "changed-body", alice, true);
-            offered_page_snapshot(temporary.path / "snapshot", alice, bob);
-            independent_body_credit(temporary.path / "body-credit", alice);
-            oversized_body_header(temporary.path / "oversized", alice);
-            continuous_catchup(temporary.path / "catchup", alice, bob);
-            per_peer_cursor_and_remote_reorg(temporary.path / "cursors", alice, bob);
-            recoverable_sql_failure(temporary.path / "read-retry", alice, bob, SqlFailure::read_once);
-            recoverable_sql_failure(temporary.path / "write-retry", alice, bob, SqlFailure::insert_once);
-            fatal_sql_failure(temporary.path / "commit-veto", alice, bob, FatalCase::commit_veto);
-            fatal_sql_failure(temporary.path / "wal-error", alice, bob, FatalCase::wal_error);
-            fatal_sql_failure(temporary.path / "cleanup", alice, bob, FatalCase::cleanup);
-            fatal_sql_failure(temporary.path / "read-stop", alice, bob, FatalCase::read_stop);
-            fatal_sql_failure(temporary.path / "completed-error-stop", alice, bob, FatalCase::completed_error_stop);
-            fatal_sql_failure(temporary.path / "allocation", alice, bob, FatalCase::allocation);
-            fatal_sql_failure(temporary.path / "ack-allocation", alice, bob, FatalCase::acknowledged_allocation);
-            pending_file_failure(temporary.path / "pending-file", alice, bob);
-            coherent_stop_after_commit(temporary.path / "stop-commit", alice, bob);
-            runtime_limit_results(temporary.path / "limits", alice);
-            fair_retry_timers(temporary.path / "backoff", alice);
-            io_deadlines(temporary.path / "deadlines", alice);
-            shutdown_boundaries(temporary.path / "shutdown", alice);
+            run_case("options", [&] { option_boundaries(temporary.path / "options"); });
+            run_case("binding", [&] { coordinated_binding(temporary.path / "binding"); });
+            run_case("listeners", [&] { two_listeners(temporary.path / "listeners", alice); });
+            run_case("progress", [&] { stalled_outbound(temporary.path / "progress", alice, bob); });
+            run_case("reverse-progress", [&] { stalled_outbound(temporary.path / "reverse-progress", alice, bob, true); });
+            run_case("saturation", [&] { saturated_inbound(temporary.path / "saturation", alice); });
+            run_case("duplicate", [&] { outstanding_identity(temporary.path / "duplicate", alice, false); });
+            run_case("changed-body", [&] { outstanding_identity(temporary.path / "changed-body", alice, true); });
+            run_case("snapshot", [&] { offered_page_snapshot(temporary.path / "snapshot", alice, bob); });
+            run_case("body-credit", [&] { independent_body_credit(temporary.path / "body-credit", alice); });
+            run_case("oversized", [&] { oversized_body_header(temporary.path / "oversized", alice); });
+            run_case("catchup", [&] { continuous_catchup(temporary.path / "catchup", alice, bob); });
+            run_case("cursors", [&] { per_peer_cursor_and_remote_reorg(temporary.path / "cursors", alice, bob); });
+            run_case("read-retry", [&] { recoverable_sql_failure(temporary.path / "read-retry", alice, bob, SqlFailure::read_once); });
+            run_case("write-retry", [&] { recoverable_sql_failure(temporary.path / "write-retry", alice, bob, SqlFailure::insert_once); });
+            run_case("commit-veto", [&] { fatal_sql_failure(temporary.path / "commit-veto", alice, bob, FatalCase::commit_veto); });
+            run_case("wal-error", [&] { fatal_sql_failure(temporary.path / "wal-error", alice, bob, FatalCase::wal_error); });
+            run_case("cleanup", [&] { fatal_sql_failure(temporary.path / "cleanup", alice, bob, FatalCase::cleanup); });
+            run_case("read-stop", [&] { fatal_sql_failure(temporary.path / "read-stop", alice, bob, FatalCase::read_stop); });
+            run_case("completed-error-stop", [&] { fatal_sql_failure(temporary.path / "completed-error-stop", alice, bob, FatalCase::completed_error_stop); });
+            run_case("allocation", [&] { fatal_sql_failure(temporary.path / "allocation", alice, bob, FatalCase::allocation); });
+            run_case("ack-allocation", [&] { fatal_sql_failure(temporary.path / "ack-allocation", alice, bob, FatalCase::acknowledged_allocation); });
+            run_case("pending-file", [&] { pending_file_failure(temporary.path / "pending-file", alice, bob); });
+            run_case("stop-commit", [&] { coherent_stop_after_commit(temporary.path / "stop-commit", alice, bob); });
+            run_case("limits", [&] { runtime_limit_results(temporary.path / "limits", alice); });
+            run_case("backoff", [&] { fair_retry_timers(temporary.path / "backoff", alice); });
+            run_case("deadlines", [&] { io_deadlines(temporary.path / "deadlines", alice); });
+            run_case("shutdown", [&] { shutdown_boundaries(temporary.path / "shutdown", alice); });
         }
         std::cout << "network_runtime: " << checks.load() << " checks passed\n";
         return 0;
