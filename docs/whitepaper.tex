@@ -665,6 +665,39 @@ copying at most 16 headers. These operations do not allocate a temporary path
 proportional to chain height. The accepted-block map still incurs lookup costs,
 and retained history still grows.
 
+Inbound service uses one nonblocking \texttt{poll} owner loop. It admits at most
+16 peers by default and gives each peer a bounded turn: 65,536 combined I/O
+bytes, 16 native I/O attempts and one complete request dispatch. At most four
+new sockets are accepted per round, and the starting peer rotates. The listener
+is omitted while peer slots or minimum frame credit are unavailable. Node
+validation and database operations remain serial on the owner thread. SQLite's
+threading modes alone would not make the node's compound state transitions
+safe for concurrent callers~\cite{sqlitethreading}.
+
+A default 16-MiB allowance covers two 29-byte headers per peer and reserved
+payload bytes. Retained payloads use exact-sized arrays. Metadata, kernel socket
+buffers and one synchronous dispatch's temporary decoding, encoding and checksum
+data are separate costs. Known reply obligations are admitted before node work:
+the transaction acknowledgement is fully prepared before submission, and a block
+reply reserves the maximum payload before disk reads, then releases unused credit.
+Insufficient credit closes the connection. Pending output pauses input; no
+secondary response queue accumulates behind it. Historical receive-buffer and
+response-queue failures motivate accounting for both directions
+~\cite{corereceiveoom,coresendqueue}. This allowance does not bound total process
+memory or retained chain history.
+
+Only successful byte transfers renew the five-second idle deadline. A separate
+60-second lifetime limits trickling. Readiness, interrupted calls and
+\texttt{EAGAIN} do not renew it. Buffered data can accompany a hangup, so a read
+determines whether a complete request remains. Peer descriptors are released
+only after all events in the current poll result have been consumed; replacements
+are accepted afterward. Finite connection counts stop new accepts and drain
+existing peers through completion or deadline. Timer rounding and scheduling
+can delay a poll wakeup~\cite{linuxpoll}, and a synchronous validation or storage
+operation can run past its deadline. A request quantum therefore does not
+establish a hard processing-time bound. No database view crosses a scheduling
+wait.
+
 Each outbound synchronization shares an additional operation budget across all
 pages and connections. Defaults are 256 unknown block-body requests, 128 MiB
 of charged frame data in both directions, and a 30-second monotonic deadline.
@@ -684,9 +717,11 @@ be resumed by another call. Completion means the peer advertised no
 continuation and the final exchange fit the allowances. Other transport,
 consensus and storage failures remain errors. There is no public peer
 discovery, automatic gossip, encrypted transport, compact-block relay, or
-eclipse-resistance claim. Per-call budgets do not bound repeated operations,
-inbound service or total accepted history, and do not supply the peer
-diversity required by a public network.
+eclipse-resistance claim. Per-call synchronization budgets and inbound frame
+limits do not bound repeated operations or total accepted history, and do not
+supply the peer diversity required by a public network. Public addressing,
+independent outbound selection, bandwidth policy and sustained multi-host
+tests remain unfinished.
 
 Version 1 rejects unknown authorization schemes. A future algorithm upgrade
 needs an explicit consensus rule, activation procedure, interoperable
@@ -1018,6 +1053,22 @@ inconsistent stored tips, actual database-page read errors, allocation failure
 and refused snapshot cleanup must prevent mining publication. Repair or reopen
 permits the appropriate retry. The combined source passed all fourteen CTest
 suites under GCC Release and Clang with address/undefined-behavior sanitizers.
+
+The inbound scheduler adds 369 checks. An admitted peer first completes its
+greeting and then leaves a request incomplete; another peer must finish
+synchronizing while the first remains connected. The actual previous core
+library fails this same isolation case. Fragmented and coalesced frames,
+partial transfers, forced would-block results, exact buffer-credit boundaries,
+descriptor reuse and independent idle/lifetime rules exercise the scheduler.
+A separate transfer with small real socket buffers delivers a signed block
+larger than 512 KiB while another peer relays a payment. The full source passes
+all fifteen CTest suites under GCC Release and Clang with
+address/undefined-behavior sanitizers, plus both benchmark smokes. These are
+finite loopback tests. Server children construct and destroy their own nodes;
+their immediate process exit omits a separate child leak-at-exit report.
+Parent leak checking remains enabled. No public-network, sustained-load or
+cross-platform qualification follows from these results.
+
 The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
 these checks. Public deployment additionally needs independent review,
@@ -1219,5 +1270,23 @@ C++ working draft. \emph{Vector overview and allocator-aware container requireme
 \bibitem{sqlitecommithook}
 SQLite developers. \emph{Commit and Rollback Notification Callbacks}.
 \url{https://www.sqlite.org/c3ref/commit_hook.html}
+
+\bibitem{sqlitethreading}
+SQLite developers. \emph{Using SQLite In Multi-Threaded Applications}.
+\url{https://www.sqlite.org/threadsafe.html}
+
+\bibitem{linuxpoll}
+Linux man-pages project. \emph{poll(2)}, readiness, hangups and timer behavior.
+\url{https://man7.org/linux/man-pages/man2/poll.2.html}
+
+\bibitem{corereceiveoom}
+Bitcoin Core developers. \emph{Disclosure of CVE-2015-3641}.
+July 3, 2024; receive-buffer allocation issue fixed in 2015.
+\url{https://bitcoincore.org/en/2024/07/03/disclose_receive_buffer_oom/}
+
+\bibitem{coresendqueue}
+Bitcoin Core developers. \emph{CVE-2024-52915: Memory DoS using huge INV messages}.
+July 3, 2024; response-queue issue fixed in 2020.
+\url{https://bitcoincore.org/en/2024/07/03/disclose-inv-buffer-blowup/}
 \end{thebibliography}
 \end{document}
