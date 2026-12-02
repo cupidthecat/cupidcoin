@@ -784,6 +784,12 @@ absence. Filtering can replace the file only after snapshot cleanup succeeds.
 In a 16-payment restart with two slots, peak simultaneous 3,309-byte C++
 allocations fell from 18 to three. Both versions retained the same pair.
 An unsaved payment from a disconnected branch may still need rebroadcast.
+Pending revalidation discards a payment on a checked consensus violation.
+A negative EVP verification result or a fresh fatal OpenSSL diagnostic aborts
+the operation. This distinction matters because the pinned ML-DSA provider
+can return zero on workspace allocation failure. A zero with no distinguishing
+diagnostic remains indistinguishable from an invalid signature at this API
+~\cite{opensslapi}.
 
 Ordinary startup checks the schema, consensus parameters, record checksums
 and cumulative work. It streams body records into a temporary chain and
@@ -1642,10 +1648,11 @@ Extendable-Output Functions}. FIPS 202, August 2015.
 \url{https://doi.org/10.6028/NIST.FIPS.202}
 
 \bibitem{opensslapi}
-OpenSSL Project. \emph{EVP\_SIGNATURE-ML-DSA} and
-\emph{EVP\_PKEY-ML-DSA}, OpenSSL 3.5 documentation.
-\url{https://docs.openssl.org/3.5/man7/EVP_SIGNATURE-ML-DSA/}
-\url{https://docs.openssl.org/3.5/man7/EVP_PKEY-ML-DSA/}
+OpenSSL Project. OpenSSL 3.5 documentation for
+\href{https://docs.openssl.org/3.5/man7/EVP_SIGNATURE-ML-DSA/}{\emph{EVP\_SIGNATURE-ML-DSA}},
+\href{https://docs.openssl.org/3.5/man7/EVP_PKEY-ML-DSA/}{\emph{EVP\_PKEY-ML-DSA}} and
+\href{https://docs.openssl.org/3.5/man3/EVP_PKEY_verify/}{\emph{EVP\_PKEY\_verify}}.
+\href{https://github.com/openssl/openssl/blob/openssl-3.5.10/crypto/ml_dsa/ml_dsa_sign.c}{ML-DSA verifier source, OpenSSL 3.5.10}.
 
 \bibitem{opensslrelease}
 OpenSSL Project. \emph{Release and Advisory Timeline}.

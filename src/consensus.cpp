@@ -9,7 +9,7 @@ namespace cupid {
 namespace {
 void add_amount(Amount& total, Amount value) {
     if (value > MAX_MONEY || total > MAX_MONEY - value) {
-        throw Error("monetary value exceeds MAX_MONEY");
+        throw ConsensusViolation("monetary value exceeds MAX_MONEY");
     }
     total += value;
 }
@@ -18,7 +18,7 @@ Amount output_total(const std::vector<TxOutput>& outputs) {
     Amount total = 0;
     for (const auto& output : outputs) {
         if (output.amount == 0 || output.scheme != ML_DSA_65 || is_zero(output.owner)) {
-            throw Error("invalid output amount, signature scheme, or owner");
+            throw ConsensusViolation("invalid output amount, signature scheme, or owner");
         }
         add_amount(total, output.amount);
     }
@@ -27,31 +27,31 @@ Amount output_total(const std::vector<TxOutput>& outputs) {
 
 void check_shape(const Transaction& tx, const ConsensusParams& params) {
     if (tx.version != 1 || tx.network != params.network) {
-        throw Error("unsupported transaction version or wrong network");
+        throw ConsensusViolation("unsupported transaction version or wrong network");
     }
     if (tx.inputs.size() > MAX_INPUTS || tx.outputs.size() > MAX_OUTPUTS) {
-        throw Error("transaction input or output limit exceeded");
+        throw ConsensusViolation("transaction input or output limit exceeded");
     }
     if (tx.coinbase) {
         if (!tx.inputs.empty() || tx.lock_height != 0) {
-            throw Error("coinbase has inputs or a lock height");
+            throw ConsensusViolation("coinbase has inputs or a lock height");
         }
     } else {
         if (tx.inputs.empty() || tx.outputs.empty()) {
-            throw Error("regular transaction requires inputs and outputs");
+            throw ConsensusViolation("regular transaction requires inputs and outputs");
         }
         if (tx.coinbase_height != 0 || tx.coinbase_nonce != 0) {
-            throw Error("regular transaction has coinbase fields");
+            throw ConsensusViolation("regular transaction has coinbase fields");
         }
     }
     output_total(tx.outputs);
     for (const auto& input : tx.inputs) {
         if (input.sequence != 0xffffffffU) {
-            throw Error("sequence semantics are unsupported in version 1");
+            throw ConsensusViolation("sequence semantics are unsupported in version 1");
         }
         if (input.public_key.size() != PUBLIC_KEY_BYTES ||
             input.signature.size() != SIGNATURE_BYTES) {
-            throw Error("invalid ML-DSA-65 public key or signature length");
+            throw ConsensusViolation("invalid ML-DSA-65 public key or signature length");
         }
     }
 }
@@ -83,14 +83,14 @@ private:
 Ledger prepare_outputs(const Transaction& tx, const Hash& id, const CoinOverlay& ledger,
                        std::uint64_t height, const Utxos& spent = {}) {
     if (ledger.contains_transaction(id)) {
-        throw Error("transaction identifier already exists in chain history");
+        throw ConsensusViolation("transaction identifier already exists in chain history");
     }
     Ledger prepared;
     prepared.transaction_ids.insert(id);
     for (std::size_t index = 0; index < tx.outputs.size(); ++index) {
         const OutPoint point{id, static_cast<std::uint32_t>(index)};
         if (ledger.coin(point) && !spent.contains(point)) {
-            throw Error("transaction would overwrite an unspent output");
+            throw ConsensusViolation("transaction would overwrite an unspent output");
         }
         prepared.coins.emplace(point, Coin{tx.outputs[index], height, tx.coinbase});
     }
@@ -111,12 +111,12 @@ struct PreparedTransaction {
 PreparedTransaction prepare_transaction(const Transaction& tx, const CoinOverlay& ledger,
                                         std::uint64_t height, const ConsensusParams& params) {
     check_shape(tx, params);
-    if (tx.coinbase) throw Error("coinbase is only valid inside a block");
-    if (tx.lock_height > height) throw Error("transaction lock height has not been reached");
-    if (encode_transaction(tx).size() > MAX_TX_BYTES) throw Error("transaction is too large");
+    if (tx.coinbase) throw ConsensusViolation("coinbase is only valid inside a block");
+    if (tx.lock_height > height) throw ConsensusViolation("transaction lock height has not been reached");
+    if (encode_transaction(tx).size() > MAX_TX_BYTES) throw ConsensusViolation("transaction is too large");
     const auto id = transaction_id(tx);
     if (ledger.contains_transaction(id)) {
-        throw Error("transaction identifier already exists in chain history");
+        throw ConsensusViolation("transaction identifier already exists in chain history");
     }
 
     Utxos spent;
@@ -124,13 +124,13 @@ PreparedTransaction prepare_transaction(const Transaction& tx, const CoinOverlay
     prevouts.reserve(tx.inputs.size());
     Amount value_in = 0;
     for (const auto& input : tx.inputs) {
-        if (spent.contains(input.previous)) throw Error("duplicate transaction input");
+        if (spent.contains(input.previous)) throw ConsensusViolation("duplicate transaction input");
         const auto coin = ledger.coin(input.previous);
-        if (!coin) throw Error("transaction input is missing or spent");
-        if (coin->height > height) throw Error("input comes from a future block");
+        if (!coin) throw ConsensusViolation("transaction input is missing or spent");
+        if (coin->height > height) throw ConsensusViolation("input comes from a future block");
         if (coin->coinbase &&
             height - coin->height < params.coinbase_maturity) {
-            throw Error("coinbase output has not matured");
+            throw ConsensusViolation("coinbase output has not matured");
         }
         const auto& output = coin->output;
         if (output.amount == 0 || output.scheme != ML_DSA_65 || is_zero(output.owner)) {
@@ -141,16 +141,16 @@ PreparedTransaction prepare_transaction(const Transaction& tx, const CoinOverlay
         spent.emplace(input.previous, *coin);
     }
     const auto value_out = output_total(tx.outputs);
-    if (value_out > value_in) throw Error("transaction spends more than its inputs");
+    if (value_out > value_in) throw ConsensusViolation("transaction spends more than its inputs");
 
     // All referenced values and owners are committed by every input signature.
     for_each_signing_message(tx, prevouts, [&](std::size_t index, std::span<const Byte> message) {
         const auto& input = tx.inputs[index];
         if (key_commitment(input.public_key) != prevouts[index].owner) {
-            throw Error("public key does not own the previous output");
+            throw ConsensusViolation("public key does not own the previous output");
         }
         if (!verify_signature(input.public_key, input.signature, message)) {
-            throw Error("invalid transaction signature");
+            throw ConsensusViolation("invalid transaction signature");
         }
     });
 
