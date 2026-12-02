@@ -555,3 +555,11 @@ The branch suite checked rollback before commit, recovery after commit, and visi
 The `branch_tests --fork-reads` fixture counts indexed lookups at two fork depths and two sizes of unrelated UTXO sets. Its results expose the cost of rebuilding successive competing parents from the same selected tip. [Fixture, counts and limits](research/persistent-forks.md).
 
 Two cached Tectonic runs using `SOURCE_DATE_EPOCH=1796169600` produced identical 27-page PDFs with SHA-256 `47267f9b9181851040de93f2ff9bcb63e87763c80893cb882c1c0f7748d136d9`.
+
+## Streaming comparison on cached open
+
+The core and tests at `6bc0bbf99e5617d5b957d602098aa5fdf361d1c0` passed all 28 CTest suites in both local WSL builds. GCC 13.3 Release took 77.58 seconds. Clang 18.1.3 Debug with ASan, UBSan and leak detection took 123.53 seconds. Both runs exercised the required IPv4 and IPv6 namespace suites. The codec and chainstate fuzzers each completed 20,000 executions.
+
+The storage suite passed 386 checks. Its new fixture committed a change from a separate SQLite connection between verification of stored coins and historical IDs. The open reader saw the original state, and a subsequent open detected the missing history. The test also checked a substituted history entry, a coin with a valid checksum and incorrect amount, an extra coin, rejection of a mismatched maturity rule, recovery after index repair and publication only after all comparisons succeeded. Linking the new test object against the old core at `d9e9cac` made the concurrent-commit case fail with inconsistent transaction history. Earlier intermediate CTest runs overlapped a relink and reported executable-launch failures. The results above were obtained after both builds finished.
+
+The [same-database comparison](research/cached-ledger.md) records allocation peaks for six fresh-process opens. Two cached Tectonic builds at `SOURCE_DATE_EPOCH=1796169600` produced identical 27-page PDFs with SHA-256 `059c6dcd3cc2cc4912c2422ba13262b1e522e2f07d3c4d1825ccd79e6cad5302`.

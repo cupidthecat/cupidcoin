@@ -757,10 +757,12 @@ the file write. Restart filters an older file against the committed ledger;
 an unsaved payment recovered from a disconnected branch may need rebroadcast.
 The database transaction therefore does not establish pending-file durability.
 
-Ordinary startup checks schema and consensus-parameter binding, record
-checksums, header/work consistency, and the restored ledger against the stored
-changes. It streams one owned body record at a time into a temporary chain,
-then publishes that chain after the final checks. It does not repeat historical
+Ordinary startup checks the schema, consensus parameters, record checksums
+and cumulative work. It streams body records into a temporary chain and
+derives the selected ledger from the active deltas. In the same database
+snapshot it compares every stored coin and historical identifier with that
+ledger. Each table scan must exhaust its matching ledger iterator. The node publishes the checked
+chain after the snapshot closes. It does not repeat historical
 signature verification. The explicit
 \texttt{verify} command revalidates all stored bodies, including side branches,
 and compares their derived state. \texttt{reindex} also streams bodies and
@@ -778,8 +780,8 @@ in memory. Ordinary
 active-tip block acceptance and side-branch reconstruction use sparse changes;
 the compatibility API returning a complete ledger still makes a separate copy.
 Mining assembly reads persistent coins without making that copy.
-Startup still reads retained body records and
-reconstructs a comparison ledger. Its SQLite integrity check also scans
+Startup still reads retained body records and keeps one complete selected
+ledger. Its SQLite integrity check also scans
 database rows~\cite{sqlitepragma}.
 Bounded application caches, pruning, snapshot bootstrap, large-history
 benchmarks and database-engine comparisons remain unfinished. The choice of
@@ -1236,6 +1238,16 @@ artifact hashes, SQLite values, physical database changes and the observed
 UTC/monotonic and Linux accounting differences. This experiment establishes
 neither a total-memory bound nor production throughput, cold-start cost or
 a historical speedup.
+
+We compared cached startup before and after replacing the second ledger with
+an ordered comparison against SQLite. Both binaries opened the same 514-block
+fixture with one live UTXO and 1,538 historical identifiers. Across three
+fresh processes per binary, peak live C++ requests fell from 884,899 to
+762,029 bytes. The constructor returned with 761,170 bytes live in both
+builds. These counters exclude SQLite and OpenSSL allocations. The fixture
+primarily measures transaction history. We have yet to measure the peak
+on a chain with a large unspent set. The samples and fixture commitment are
+in \path{docs/benchmarks/cached-ledger-2026-12-02.json}.
 
 \section{Validation status and reproducibility}
 

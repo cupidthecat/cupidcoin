@@ -1,0 +1,134 @@
+{
+  "benchmark": "block_body_residency_v1",
+  "phase": "cached_constructor",
+  "source_sha256": "98c49f80542fc3a310194999da9438a9d41645d8965badc7560fc51311c000f5",
+  "core_revisions": {
+    "before": "d9e9cacec717d50c76d27657adf8755f766e5db4",
+    "after": "6bc0bbf99e5617d5b957d602098aa5fdf361d1c0"
+  },
+  "compiler": "13.3.0",
+  "build_type": "Release",
+  "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+  "sqlite": "3.54.1",
+  "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+  "fixture": {
+    "regular_blocks": 512,
+    "initial_blocks": 2,
+    "spends_per_regular_block": 2,
+    "signatures": 1024,
+    "regular_body_bytes": 11037,
+    "regular_witness_payload_bytes": 10522,
+    "all_non_genesis_encoded_bytes": 5651364,
+    "live_utxos": 1,
+    "transaction_history_entries": 1538,
+    "regular_delta_spent_coins": 1,
+    "regular_delta_created_coins": 1,
+    "manifest_sha3_commitment": "136ee13c2b3ef7207d5509cb8282352c94e8e85c905023e4969a60ba8f8684ac006b629b387a0e26e6f74c7703c09d63",
+    "tip": "0799b13962ab400f4506355436b45da5aced5445bd5de5069e251932f3fd8b31df71a0283dd79c02e297b2623b1cb3e6",
+    "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002030"
+  },
+  "samples": [
+    {
+      "core": "before",
+      "run": 1,
+      "state_checks_passed": true,
+      "cpp_all_sizes": {
+        "requested_size_filter": null,
+        "live_calls_before": 3,
+        "live_calls_after": 4632,
+        "peak_live_calls": 6174,
+        "live_bytes_before": 269,
+        "live_bytes_after": 761170,
+        "peak_live_bytes": 884899,
+        "allocated_calls": 127040,
+        "requested_bytes": 73734164
+      },
+      "sqlite_peak_bytes": 6986440
+    },
+    {
+      "core": "before",
+      "run": 2,
+      "state_checks_passed": true,
+      "cpp_all_sizes": {
+        "requested_size_filter": null,
+        "live_calls_before": 3,
+        "live_calls_after": 4632,
+        "peak_live_calls": 6174,
+        "live_bytes_before": 269,
+        "live_bytes_after": 761170,
+        "peak_live_bytes": 884899,
+        "allocated_calls": 127040,
+        "requested_bytes": 73734164
+      },
+      "sqlite_peak_bytes": 6986440
+    },
+    {
+      "core": "before",
+      "run": 3,
+      "state_checks_passed": true,
+      "cpp_all_sizes": {
+        "requested_size_filter": null,
+        "live_calls_before": 3,
+        "live_calls_after": 4632,
+        "peak_live_calls": 6174,
+        "live_bytes_before": 269,
+        "live_bytes_after": 761170,
+        "peak_live_bytes": 884899,
+        "allocated_calls": 127040,
+        "requested_bytes": 73734164
+      },
+      "sqlite_peak_bytes": 6986440
+    },
+    {
+      "core": "after",
+      "run": 1,
+      "state_checks_passed": true,
+      "cpp_all_sizes": {
+        "requested_size_filter": null,
+        "live_calls_before": 3,
+        "live_calls_after": 4632,
+        "peak_live_calls": 4640,
+        "live_bytes_before": 269,
+        "live_bytes_after": 761170,
+        "peak_live_bytes": 762029,
+        "allocated_calls": 125519,
+        "requested_bytes": 73612025
+      },
+      "sqlite_peak_bytes": 6986440
+    },
+    {
+      "core": "after",
+      "run": 2,
+      "state_checks_passed": true,
+      "cpp_all_sizes": {
+        "requested_size_filter": null,
+        "live_calls_before": 3,
+        "live_calls_after": 4632,
+        "peak_live_calls": 4640,
+        "live_bytes_before": 269,
+        "live_bytes_after": 761170,
+        "peak_live_bytes": 762029,
+        "allocated_calls": 125519,
+        "requested_bytes": 73612025
+      },
+      "sqlite_peak_bytes": 6986440
+    },
+    {
+      "core": "after",
+      "run": 3,
+      "state_checks_passed": true,
+      "cpp_all_sizes": {
+        "requested_size_filter": null,
+        "live_calls_before": 3,
+        "live_calls_after": 4632,
+        "peak_live_calls": 4640,
+        "live_bytes_before": 269,
+        "live_bytes_after": 761170,
+        "peak_live_bytes": 762029,
+        "allocated_calls": 125519,
+        "requested_bytes": 73612025
+      },
+      "sqlite_peak_bytes": 6986440
+    }
+  ]
+}
