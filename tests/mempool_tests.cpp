@@ -17,7 +17,7 @@
 namespace allocation_fault {
 thread_local bool enabled = false;
 thread_local std::size_t remaining = 0;
-// During one reorg, count live ordinary allocations the size of a witness
+// During one operation, count live ordinary allocations the size of a witness
 // signature. Other C++ buffers of exactly that size also count toward the peak.
 class SignatureAllocations {
 public:
@@ -533,6 +533,44 @@ void disconnected_witness_residency(const std::filesystem::path& path,
     require(peak > 0 && peak <= 6, "disconnected witnesses outlive their source blocks");
 }
 
+void restart_witness_residency(const std::filesystem::path& path,
+                              const KeyPair& alice, const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    std::vector<Transaction> payments;
+    {
+        Node node(path, params);
+        for (unsigned i = 0; i < 16; ++i)
+            payments.push_back(payment(node.mine(alice.owner(), now + i), alice, bob.owner(), 1000 + i));
+        for (const auto& tx : payments) node.submit(tx);
+    }
+    const auto file = path / "mempool.dat";
+    const auto original = read_file(file, MAX_MEMPOOL_BYTES);
+    const MempoolLimits limits{2, MAX_MEMPOOL_BYTES};
+    auto damaged = original;
+    damaged[damaged.size() - encode_transaction(payments.back()).size()] = 2; // Version of last record.
+    write_file_atomic(file, damaged);
+    rejects("late decode failure", [&] { Node node(path, params, ChainstateMode::normal, limits); },
+            "unsupported transaction version");
+    require(read_file(file, MAX_MEMPOOL_BYTES) == damaged, "late decode failure preserves the whole input");
+    write_file_atomic(file, original);
+    const auto first = transaction_id(payments[14]);
+    const auto second = transaction_id(payments[15]);
+    {
+        allocation_fault::SignatureAllocations measured;
+        Node node(path, params, ChainstateMode::normal, limits);
+        const auto peak = measured.peak;
+        require_pending(node.pending(), {first, second}, "restart keeps the two highest fee rates");
+        std::cout << "peak live signature-sized allocations during 16-payment restart: " << peak << '\n';
+        require(peak > 0 && peak <= 3, "restart retains witnesses beyond the admitted set and current record");
+    }
+    Node retry(path, params);
+    require_pending(retry.pending(), {first, second}, "a second restart reads only the retained payments");
+    const auto block = retry.mine(alice.owner(), now + 20);
+    require(includes(block, first) && includes(block, second), "recovered payments can both confirm");
+}
+
 void mempool_file_errors(const std::filesystem::path& base, const KeyPair& alice, const KeyPair& bob) {
     ConsensusParams params;
     params.coinbase_maturity = 1;
@@ -609,6 +647,7 @@ int main() {
         reorg_allocation_boundary(temporary.path / "reorg-restart", alice, bob, true);
         mempool_file_errors(temporary.path / "file-errors", alice, bob);
         disconnected_witness_residency(temporary.path / "witness-residency", alice, bob);
+        restart_witness_residency(temporary.path / "restart-witnesses", alice, bob);
         std::cout << "mempool: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

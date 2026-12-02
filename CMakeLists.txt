@@ -164,6 +164,11 @@ if(BUILD_TESTING)
         target_link_options(mempool_tests PRIVATE -Wl,--wrap=fsync)
         add_test(NAME mempool COMMAND mempool_tests)
         set_tests_properties(mempool PROPERTIES TIMEOUT 90)
+        add_executable(pending_recovery_tests tests/pending_recovery_tests.cpp)
+        target_link_libraries(pending_recovery_tests PRIVATE cupid_core)
+        target_compile_options(pending_recovery_tests PRIVATE -Wall -Wextra -Wpedantic)
+        add_test(NAME pending_recovery COMMAND pending_recovery_tests)
+        set_tests_properties(pending_recovery PROPERTIES TIMEOUT 90)
         # This object replaces only wallet-file I/O in its dedicated executable.
         # The production library is compiled without the test hook interface.
         add_library(wallet_file_test_boundary OBJECT src/wallet_file.cpp)

@@ -648,8 +648,8 @@ prepared Chain publication and a nonthrowing pending-state move remain;
 the separate pending-file write retains its later failure boundary.
 
 Known bodies keep their identity check and no-op path. The resident ledger
-supplies an independent comparison for requested SQL rows and still serves
-startup policy recovery. An individual point comparison covers only the
+supplies an independent comparison for requested SQL rows, including those
+read during pending-file recovery. An individual point comparison covers only the
 requested key. The private storage mutation path accepts only validated updates.
 
 Block validation keeps the parent ledger immutable and stages only changed
@@ -777,9 +777,13 @@ policy-state type; its vector members use equal ordinary allocators
 Writing the pending file follows that live-state publication. A file error or
 allocation failure can still occur after the block is saved, but cannot leave
 the old pending set paired with the new chain. Known-block retry does not repeat
-the file write. Restart filters an older file against the committed ledger;
-an unsaved payment recovered from a disconnected branch may need rebroadcast.
-The database transaction therefore does not establish pending-file durability.
+the file write. Restart checks the framing of the entire file (at most 8 MiB),
+then decodes one payment at a time. One snapshot binds all lookups to the
+selected tip. Each lookup must agree with the restored ledger, including on
+absence. Filtering can replace the file only after snapshot cleanup succeeds.
+In a 16-payment restart with two slots, peak simultaneous 3,309-byte C++
+allocations fell from 18 to three. Both versions retained the same pair.
+An unsaved payment from a disconnected branch may still need rebroadcast.
 
 Ordinary startup checks the schema, consensus parameters, record checksums
 and cumulative work. It streams body records into a temporary chain and
