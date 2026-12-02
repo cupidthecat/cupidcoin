@@ -1,12 +1,11 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/network.hpp"
+#include "network_endpoint.hpp"
 #include "network_wire.hpp"
 
 #include <algorithm>
-#include <arpa/inet.h>
 #include <cerrno>
 #include <chrono>
-#include <cstring>
 #include <fcntl.h>
 #include <initializer_list>
 #include <limits>
@@ -25,18 +24,20 @@ struct LimitReached {
     SyncStop reason;
 };
 
+Clock::time_point sync_deadline(const SyncLimits& limits) {
+    if (limits.max_duration < std::chrono::milliseconds::zero() ||
+        limits.max_duration > std::chrono::duration_cast<std::chrono::milliseconds>(Clock::duration::max()))
+        throw Error("sync duration is outside the supported range");
+    const auto duration = std::chrono::duration_cast<Clock::duration>(limits.max_duration);
+    const auto started = Clock::now();
+    if (started > Clock::time_point::max() - duration)
+        throw Error("sync deadline is outside the supported range");
+    return started + duration;
+}
+
 class SyncBudget {
 public:
-    explicit SyncBudget(SyncLimits limits) : limits_(limits) {
-        if (limits.max_duration < std::chrono::milliseconds::zero() ||
-            limits.max_duration > std::chrono::duration_cast<std::chrono::milliseconds>(Clock::duration::max()))
-            throw Error("sync duration is outside the supported range");
-        const auto duration = std::chrono::duration_cast<Clock::duration>(limits.max_duration);
-        const auto started = Clock::now();
-        if (started > Clock::time_point::max() - duration)
-            throw Error("sync deadline is outside the supported range");
-        deadline_ = started + duration;
-    }
+    explicit SyncBudget(SyncLimits limits) : limits_(limits), deadline_(sync_deadline(limits)) {}
 
     void check_time() const {
         if (Clock::now() >= deadline_) throw LimitReached{SyncStop::time_limit};
@@ -65,10 +66,6 @@ private:
     Clock::time_point deadline_;
 };
 
-[[noreturn]] void socket_error(const char* operation) {
-    throw Error(std::string(operation) + ": " + std::strerror(errno));
-}
-
 class Socket {
 public:
     explicit Socket(int fd = -1) : fd_(fd) {}
@@ -81,28 +78,20 @@ private:
     int fd_;
 };
 
-sockaddr_in endpoint(std::uint16_t port) {
-    sockaddr_in result{};
-    result.sin_family = AF_INET;
-    result.sin_port = htons(port);
-    result.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    return result;
-}
-
-Socket connect_local(std::uint16_t port, const SyncBudget* budget = nullptr) {
-    if (port == 0) throw Error("peer port must be nonzero");
-    const auto target = endpoint(port);
+Socket connect_peer(const PeerEndpoint& endpoint, const SyncBudget* budget = nullptr) {
+    endpoint.require_peer();
+    const auto target = transport::native_endpoint(endpoint);
     const auto local_deadline = Clock::now() + std::chrono::seconds(5);
     const auto deadline = budget ? std::min(local_deadline, budget->deadline()) : local_deadline;
     do {
         if (budget) budget->check_time();
-        Socket socket(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
-        if (socket.get() < 0) socket_error("create client socket");
+        Socket socket(::socket(transport::socket_family(endpoint), SOCK_STREAM | SOCK_CLOEXEC, 0));
+        if (socket.get() < 0) transport::endpoint_error("create client socket for", endpoint, errno);
         const auto flags = ::fcntl(socket.get(), F_GETFL, 0);
         if (flags < 0 || ::fcntl(socket.get(), F_SETFL, flags | O_NONBLOCK) != 0)
-            socket_error("set nonblocking connect");
+            transport::endpoint_error("set nonblocking connect for", endpoint, errno);
         int failure = 0;
-        if (::connect(socket.get(), reinterpret_cast<const sockaddr*>(&target), sizeof(target)) != 0) {
+        if (::connect(socket.get(), reinterpret_cast<const sockaddr*>(&target.address), target.size) != 0) {
             failure = errno;
             if (failure == EINPROGRESS) {
                 for (;;) {
@@ -110,31 +99,34 @@ Socket connect_local(std::uint16_t port, const SyncBudget* budget = nullptr) {
                     const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now()).count();
                     if (left <= 0) {
                         if (budget) budget->check_time();
-                        throw Error("peer connection timed out");
+                        throw Error("peer connection timed out: " + endpoint.to_string());
                     }
                     pollfd event{socket.get(), POLLOUT, 0};
                     const int ready = ::poll(&event, 1, static_cast<int>(std::min<std::int64_t>(left, 5000)));
                     if (ready < 0 && errno == EINTR) continue;
-                    if (ready < 0) socket_error("poll peer connection");
+                    if (ready < 0) transport::endpoint_error("poll peer connection to", endpoint, errno);
                     if (ready == 0) continue;
                     socklen_t size = sizeof(failure);
                     if (::getsockopt(socket.get(), SOL_SOCKET, SO_ERROR, &failure, &size) != 0)
-                        socket_error("check peer connection");
+                        transport::endpoint_error("check peer connection to", endpoint, errno);
                     break;
                 }
             }
         }
         if (failure == 0) {
             if (budget) budget->check_time();
-            if (::fcntl(socket.get(), F_SETFL, flags) != 0) socket_error("restore blocking socket");
+            if (::fcntl(socket.get(), F_SETFL, flags) != 0)
+                transport::endpoint_error("restore blocking socket for", endpoint, errno);
             return socket;
         }
-        // A short-lived local server can be starting concurrently with its client.
-        if (failure != ECONNREFUSED) { errno = failure; socket_error("connect peer"); }
+        // Loopback tests and local commands may start their server concurrently.
+        // Remote retry scheduling belongs to the future peer manager.
+        if (failure != ECONNREFUSED || !endpoint.is_loopback())
+            transport::endpoint_error("connect peer", endpoint, failure);
         std::this_thread::sleep_until(std::min(deadline, Clock::now() + std::chrono::milliseconds(10)));
     } while (Clock::now() < deadline);
     if (budget) budget->check_time();
-    throw Error("no CupidCoin peer is listening on the requested localhost port");
+    throw Error("no CupidCoin peer is listening at " + endpoint.to_string());
 }
 
 struct Frame {
@@ -144,11 +136,12 @@ struct Frame {
 
 class Channel {
 public:
-    Channel(int fd, std::uint32_t network, SyncBudget* sync = nullptr)
-        : fd_(fd), network_(network), deadline_(Clock::now() + std::chrono::seconds(60)), sync_(sync) {}
+    Channel(int fd, const PeerEndpoint& endpoint, std::uint32_t network, SyncBudget* sync = nullptr)
+        : fd_(fd), endpoint_(endpoint), network_(network),
+          deadline_(Clock::now() + std::chrono::seconds(60)), sync_(sync) {}
 
     void send(Byte type, std::span<const Byte> payload) {
-        if (!valid_message_size(type, payload.size())) throw Error("invalid wire message size");
+        if (!valid_message_size(type, payload.size())) connection_error("invalid wire message size");
         budget(FRAME_HEADER_BYTES + payload.size());
         const auto header = encode_frame_header(network_, type, payload);
         send_bytes(header);
@@ -168,14 +161,17 @@ public:
     }
 
 private:
+    [[noreturn]] void connection_error(const char* message) const {
+        throw Error(std::string(message) + ": " + endpoint_.to_string());
+    }
     void budget(std::size_t bytes) {
-        if (bytes > MAX_STREAM_BYTES - bytes_) throw Error("peer stream byte limit exceeded");
+        if (bytes > MAX_STREAM_BYTES - bytes_) connection_error("peer stream byte limit exceeded");
         if (sync_) sync_->charge(bytes);
         bytes_ += bytes;
     }
     void check_deadline() const {
         if (sync_) sync_->check_time();
-        if (Clock::now() >= deadline_) throw Error("peer connection lifetime exceeded");
+        if (Clock::now() >= deadline_) connection_error("peer connection lifetime exceeded");
     }
     void wait_ready(short events, Clock::time_point idle_deadline) const {
         auto deadline = std::min(deadline_, idle_deadline);
@@ -185,12 +181,12 @@ private:
             const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now()).count();
             if (left <= 0) {
                 check_deadline();
-                throw Error("peer transfer timed out");
+                connection_error("peer transfer timed out");
             }
             pollfd event{fd_, events, 0};
             const auto ready = ::poll(&event, 1, static_cast<int>(std::min<std::int64_t>(left, 5000)));
             if (ready < 0 && errno == EINTR) continue;
-            if (ready < 0) socket_error("poll peer data");
+            if (ready < 0) transport::endpoint_error("poll peer data from", endpoint_, errno);
             if (ready == 0) continue;
             check_deadline();
             return;
@@ -202,8 +198,8 @@ private:
             wait_ready(POLLOUT, idle_deadline);
             const auto count = ::send(fd_, bytes.data(), bytes.size(), MSG_NOSIGNAL | MSG_DONTWAIT);
             if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
-            if (count < 0) socket_error("send peer data");
-            if (count == 0) throw Error("peer closed while sending");
+            if (count < 0) transport::endpoint_error("send peer data to", endpoint_, errno);
+            if (count == 0) connection_error("peer closed while sending");
             bytes = bytes.subspan(static_cast<std::size_t>(count));
             idle_deadline = Clock::now() + std::chrono::seconds(5);
         }
@@ -214,13 +210,14 @@ private:
             wait_ready(POLLIN, idle_deadline);
             const auto count = ::recv(fd_, bytes.data(), bytes.size(), MSG_DONTWAIT);
             if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
-            if (count < 0) socket_error("receive peer data");
-            if (count == 0) throw Error("truncated peer frame");
+            if (count < 0) transport::endpoint_error("receive peer data from", endpoint_, errno);
+            if (count == 0) connection_error("truncated peer frame");
             bytes = bytes.subspan(static_cast<std::size_t>(count));
             idle_deadline = Clock::now() + std::chrono::seconds(5);
         }
     }
     int fd_;
+    const PeerEndpoint& endpoint_;
     std::uint32_t network_;
     std::size_t bytes_ = 0;
     Clock::time_point deadline_;
@@ -314,16 +311,20 @@ void check_page(const Chain& chain, const HeaderPage& page, const std::vector<Ha
 
 } // namespace
 
-SyncResult sync_peer(Node& node, std::uint16_t port, SyncLimits limits) {
-    if (port == 0) throw Error("peer port must be nonzero");
+void validate_sync_limits(const SyncLimits& limits) {
+    (void)sync_deadline(limits);
+}
+
+SyncResult sync_peer(Node& node, const PeerEndpoint& endpoint, SyncLimits limits) {
+    endpoint.require_peer();
     SyncBudget budget(limits);
     SyncResult result;
     try {
         budget.begin_page();
         auto locator = make_locator(node.chain());
         for (;;) {
-            auto socket = connect_local(port, &budget);
-            Channel channel(socket.get(), node.chain().params().network, &budget);
+            auto socket = connect_peer(endpoint, &budget);
+            Channel channel(socket.get(), endpoint, node.chain().params().network, &budget);
             client_handshake(channel, node_greeting(node));
             channel.send(GETHEADERS, encode_locator(locator));
             const auto page = decode_page(channel.receive({HEADERS}).payload);
@@ -356,9 +357,13 @@ SyncResult sync_peer(Node& node, std::uint16_t port, SyncLimits limits) {
     return result;
 }
 
-Hash relay_transaction(const Transaction& tx, std::uint16_t port) {
-    auto socket = connect_local(port);
-    Channel channel(socket.get(), tx.network);
+SyncResult sync_peer(Node& node, std::uint16_t port, SyncLimits limits) {
+    return sync_peer(node, PeerEndpoint::loopback(port), limits);
+}
+
+Hash relay_transaction(const Transaction& tx, const PeerEndpoint& endpoint) {
+    auto socket = connect_peer(endpoint);
+    Channel channel(socket.get(), endpoint, tx.network);
     ConsensusParams params;
     params.network = tx.network;
     const auto hello = greeting(tx.network, block_id(genesis_block(params).header));
@@ -369,5 +374,9 @@ Hash relay_transaction(const Transaction& tx, std::uint16_t port) {
     if (response.type != ACK || !std::equal(response.payload.begin(), response.payload.end(), expected.begin(), expected.end()))
         throw Error("peer returned an invalid transaction acknowledgement");
     return expected;
+}
+
+Hash relay_transaction(const Transaction& tx, std::uint16_t port) {
+    return relay_transaction(tx, PeerEndpoint::loopback(port));
 }
 } // namespace cupid

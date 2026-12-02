@@ -171,7 +171,8 @@ with tempfile.TemporaryDirectory(prefix="cupid-wallet-cli-") as temporary:
                               text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         ready, _, _ = select.select([server.stdout], [], [], 10)
-        check(bool(ready) and server.stdout.readline().startswith("Serving local regtest peers"),
+        check(bool(ready) and server.stdout.readline().strip()
+              == f"Starting regtest peer listener at 127.0.0.1:{port}",
               "Live node did not start")
         names = [item.name for item in live.iterdir() if item.name not in ("wallet.cpw", ".wallet.lock")]
         live_snapshot = hashes(live, names)

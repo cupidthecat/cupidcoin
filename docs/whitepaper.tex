@@ -32,9 +32,10 @@ and define the mining puzzle. The design follows Bitcoin's separation between
 authorization and agreement on transaction history, while specifying a new
 wire format and cryptographic rules.
 
-The implemented network is local regtest. It includes transactional indexed
+The implemented network is regtest. It includes transactional indexed
 chainstate, fork validation, reorganization, a bounded mempool, an encrypted
-command-line test wallet, and paged synchronization over localhost TCP.
+command-line test wallet, and paged synchronization over manually selected
+numeric IPv4 and IPv6 TCP endpoints.
 Mainnet is disabled. Public
 monetary parameters in this paper are proposals awaiting project approval.
 The implementation provides a concrete basis for compatibility tests, resource
@@ -675,8 +676,37 @@ security review.
 
 Operators can create payments, submit transaction files, mine local blocks,
 inspect balances, import or export blocks, verify history, and rebuild derived state.
-Networking is manual and restricted to IPv4 localhost. Peers exchange
-protocol, network, and genesis identifiers; framed messages carry checksums,
+Networking accepts manually selected numeric IPv4 and IPv6 endpoints. An owned
+endpoint contains a normalized binary address, its family and a nonzero 16-bit
+port. Bare ports retain IPv4 loopback behavior. Explicit endpoints use
+\texttt{IPv4:port} or \texttt{[IPv6]:port}; IPv4 octets use strict decimal
+notation. IPv4-mapped IPv6 addresses normalize to IPv4 before comparison,
+policy or socket creation; other embedded-address forms remain IPv6
+~\cite{ipv6address,ipv6text}. Parsing performs no DNS lookup and rejects
+whitespace, embedded NULs, trailing data and invalid port ranges.
+
+Explicit non-loopback addresses and wildcard listeners are supported. A
+wildcard is a bind address and cannot be a remote peer. Each invocation owns
+one address-family listener. IPv6 sockets require \texttt{IPV6\_V6ONLY=1}
+before binding, because platform defaults differ~\cite{ipv6only}; failure is
+reported without a dual-stack fallback. Multicast, IPv4 limited broadcast,
+IPv6 link-local addresses and zone identifiers are rejected. Scoped-address
+support would need a distinct local-interface model~\cite{ipv6zone}.
+
+Accepted sockets first acquire RAII ownership. Native addresses must have the
+exact family-specific length, zero IPv6 scope, and both native and normalized
+families matching the listener. A loopback listener accepts only loopback
+peers. Rejected accepted sockets still consume the finite connection count.
+Documented retryable Linux accept errors consume an attempt within the
+scheduler's existing accept quantum; resource and listener failures escape
+~\cite{linuxaccept}. CLI endpoint and synchronization-limit validation precedes
+Node construction, and relay validates its endpoint before reading the input
+file. Transport diagnostics identify the normalized endpoint. The startup
+banner names the requested listener before binding; it does not attest that
+binding succeeded. These rules permit manual reachability without supplying
+peer discovery or address-manager diversity.
+
+Peers exchange protocol, network, and genesis identifiers; framed messages carry checksums,
 size limits, timeouts, and a connection budget. Wire version 2 sends a locator
 of at most 80 known hashes and receives an active-chain page of at most
 16 headers. Every header in that page must satisfy the core proof-of-work,
@@ -743,8 +773,10 @@ remains charged even if transfer later stops. Charged bytes are therefore
 reservations, not a measurement of actual traffic. Invalid frame types and
 lengths remain protocol errors.
 
-Connection retries and nonblocking socket polls share the operation's checked
-deadline. The client also checks between validation units and before and
+Connection attempts and nonblocking socket polls share the operation's checked
+deadline, with a five-second cap per connection. Only loopback connection refusal
+is retried; a non-loopback endpoint receives one connection attempt. The client
+also checks between validation units and before and
 after block acceptance. Cryptography and durable storage are not preempted:
 an acceptance unit already in progress may finish after the deadline. Normal
 exhaustion returns the number of newly accepted blocks, charged bytes and a
@@ -755,9 +787,9 @@ consensus and storage failures remain errors. There is no public peer
 discovery, automatic gossip, encrypted transport, compact-block relay, or
 eclipse-resistance claim. Per-call synchronization budgets and inbound frame
 limits do not bound repeated operations or total accepted history, and do not
-supply the peer diversity required by a public network. Public addressing,
-independent outbound selection, bandwidth policy and sustained multi-host
-tests remain unfinished.
+supply the peer diversity required by a public network. Coordinated listeners,
+public discovery, independent outbound selection, bandwidth policy and sustained
+multi-host tests remain unfinished.
 
 Version 1 rejects unknown authorization schemes. A future algorithm upgrade
 needs an explicit consensus rule, activation procedure, interoperable
@@ -1123,6 +1155,22 @@ At this revision the unchanged mining allowance observes 510 ordinary
 allocations, and the mempool sweep reaches 435 precommit failures and reports
 2,688 checks. Earlier counts above describe their recorded revisions.
 
+Numeric-endpoint tests add 271 C++ checks and 137 CLI checks. Three coinbase-only
+blocks synchronize through IPv6, including partial progress, restart and known
+history; a separately signed payment is relayed afterward. Native-address
+fault cases exercise exact family lengths, scope rejection, socket closure and
+finite accept counts. Greeting mismatches and malformed endpoints preserve the
+node state. A required isolated Linux network namespace adds 44 checks using
+real non-loopback IPv4 and IPv6 addresses, wildcard listeners, family isolation
+and single-attempt connection refusal. All eight focused suites passed under
+GCC Release and Clang with address/undefined-behavior sanitizers. The unchanged
+CLI fixture fails against the preserved pre-endpoint executable at explicit
+IPv6 parsing. The first complete gate found a stale wallet CLI banner assertion;
+both configurations passed all nineteen suites and both benchmark smokes after
+that exact fixture correction. The failed and corrected runs remain separately
+recorded. This is one-host namespace coverage, without a routing, NAT,
+multi-host, native Windows or macOS claim.
+
 The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
 these checks. Public deployment additionally needs independent review,
@@ -1352,6 +1400,32 @@ SQLite developers. \emph{Determine the transaction state of a database} and
 SQLite developers. \emph{Write-Ahead Log Commit Hook}.
 Callback timing, error propagation and automatic-checkpoint replacement.
 \url{https://www.sqlite.org/c3ref/wal_hook.html}
+
+\bibitem{ipv6address}
+Robert Hinden and Stephen Deering. \emph{IP Version 6 Addressing Architecture}.
+RFC 4291, February 2006. IPv4-mapped addresses and address classes.
+\url{https://www.rfc-editor.org/rfc/rfc4291.html}
+
+\bibitem{ipv6text}
+Seiichi Kawamura and Masanobu Kawashima. \emph{A Recommendation for IPv6
+Address Text Representation}. RFC 5952, August 2010.
+\url{https://www.rfc-editor.org/rfc/rfc5952.html}
+
+\bibitem{ipv6only}
+Linux man-pages project. \emph{IPV6\_V6ONLY(2const)}.
+\url{https://man7.org/linux/man-pages/man2/IPV6_V6ONLY.2const.html}
+Microsoft. \emph{Dual-Stack Sockets}.
+\url{https://learn.microsoft.com/en-us/windows/win32/winsock/dual-stack-sockets}
+
+\bibitem{ipv6zone}
+Brian Carpenter and Robert Hinden. \emph{Entering IPv6 Zone Identifiers in
+User Interfaces}. RFC 9844, August 2025; obsoletes RFC 6874.
+\url{https://www.rfc-editor.org/rfc/rfc9844.html}
+
+\bibitem{linuxaccept}
+Linux man-pages project. \emph{accept(2)}, address lengths and Linux pending
+network-error handling.
+\url{https://man7.org/linux/man-pages/man2/accept.2.html}
 
 \end{thebibliography}
 \end{document}
