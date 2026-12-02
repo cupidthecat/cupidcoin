@@ -132,10 +132,16 @@ template<class Read> decltype(auto) coin_view_read(Read&& read) {
     }
 }
 
+class CoinViewScope {
+public:
+    virtual ~CoinViewScope() = default;
+    virtual void require_pinned() const = 0;
+};
+
 /** Own the connection's read transaction for one synchronous callback. No write
  * is allowed on this connection until every lookup statement has finished.
  */
-class ReadTransactionScope {
+class ReadTransactionScope final : public CoinViewScope {
 public:
     ReadTransactionScope(sqlite3* database, bool& active, bool& failed)
         : database_(database), active_(active), failed_(failed) {
@@ -152,7 +158,7 @@ public:
             throw;
         }
     }
-    ~ReadTransactionScope() { close(); }
+    ~ReadTransactionScope() override { close(); }
     ReadTransactionScope(const ReadTransactionScope&) = delete;
     ReadTransactionScope& operator=(const ReadTransactionScope&) = delete;
 
@@ -160,7 +166,7 @@ public:
         return !closed_ && sqlite3_get_autocommit(database_) == 0 &&
                sqlite3_txn_state(database_, "main") == SQLITE_TXN_READ;
     }
-    void require_pinned() const {
+    void require_pinned() const override {
         if (!pinned()) throw CoinViewError("chainstate coin snapshot is no longer active");
     }
     bool close() noexcept {
@@ -185,6 +191,113 @@ private:
     bool& failed_;
     bool closed_ = false;
     bool cleanup_ok_ = false;
+};
+
+enum class WritePhase { parent, applying, selected, committing, closed };
+
+/** Own a direct extension from parent reads through commit acknowledgement.
+ * A failed COMMIT can describe either durable outcome. Cleanup may end the SQL
+ * transaction, but cannot make the corresponding in-memory state usable again.
+ */
+class WriteTransactionScope {
+public:
+    WriteTransactionScope(sqlite3* database, bool& active, bool& failed)
+        : database_(database), active_(active), failed_(failed) {
+        if (active_) throw CoinViewError("a chainstate operation is already active");
+        if (!idle()) {
+            failed_ = true;
+            throw CoinViewError("chainstate has an unexpected transaction; reopen the node");
+        }
+        active_ = true;
+        try {
+            coin_view_read([&] { execute(database_, "BEGIN IMMEDIATE"); });
+            require_phase(WritePhase::parent);
+        } catch (...) {
+            close();
+            throw;
+        }
+    }
+    ~WriteTransactionScope() { close(); }
+    WriteTransactionScope(const WriteTransactionScope&) = delete;
+    WriteTransactionScope& operator=(const WriteTransactionScope&) = delete;
+
+    void require_phase(WritePhase expected) const {
+        if (closed_ || phase_ != expected)
+            throw CoinViewError("chainstate write view is no longer active in its phase");
+        if (failed_) throw CoinViewError("chainstate write operation is unavailable; reopen the node");
+        if (sqlite3_get_autocommit(database_) != 0 ||
+            sqlite3_txn_state(database_, "main") != SQLITE_TXN_WRITE) {
+            // A callback cannot swallow lost ownership and continue under a new
+            // implicit transaction. Errors propagated straight to cleanup may retry.
+            failed_ = true;
+            throw CoinViewError("chainstate lost its owned write transaction; reopen the node");
+        }
+    }
+    void begin_apply() {
+        require_phase(WritePhase::parent);
+        phase_ = WritePhase::applying;
+    }
+    void begin_selected() {
+        require_phase(WritePhase::applying);
+        phase_ = WritePhase::selected;
+    }
+    void commit() {
+        require_phase(WritePhase::selected);
+        phase_ = WritePhase::committing;
+        commit_attempted_ = true;
+        if (sqlite3_exec(database_, "COMMIT", nullptr, nullptr, nullptr) != SQLITE_OK) {
+            failed_ = true;
+            database_error(database_, "commit chainstate");
+        }
+        if (!idle()) {
+            failed_ = true;
+            throw CoinViewError("chainstate commit did not close its transaction; reopen the node");
+        }
+        // The successful acknowledgement path must not allocate or run more SQL.
+        committed_ = true;
+        cleanup_ok_ = true;
+        closed_ = true;
+        phase_ = WritePhase::closed;
+        active_ = false;
+    }
+    bool committed() const noexcept { return committed_; }
+    bool close() noexcept {
+        if (closed_) return cleanup_ok_;
+        if (commit_attempted_) failed_ = true;
+        int result = SQLITE_OK;
+        if (sqlite3_get_autocommit(database_) == 0)
+            result = sqlite3_exec(database_, "ROLLBACK", nullptr, nullptr, nullptr);
+        cleanup_ok_ = result == SQLITE_OK && idle();
+        if (!cleanup_ok_) failed_ = true;
+        active_ = false;
+        phase_ = WritePhase::closed;
+        closed_ = true;
+        return cleanup_ok_;
+    }
+private:
+    bool idle() const noexcept {
+        return sqlite3_get_autocommit(database_) != 0 &&
+               sqlite3_txn_state(database_, nullptr) == SQLITE_TXN_NONE;
+    }
+    sqlite3* database_;
+    bool& active_;
+    bool& failed_;
+    WritePhase phase_ = WritePhase::parent;
+    bool commit_attempted_ = false;
+    bool committed_ = false;
+    bool closed_ = false;
+    bool cleanup_ok_ = false;
+};
+
+/** Each phase has its own guard even though it shares the outer SQL transaction. */
+class WriteViewScope final : public CoinViewScope {
+public:
+    WriteViewScope(const WriteTransactionScope& transaction, WritePhase phase) noexcept
+        : transaction_(transaction), phase_(phase) {}
+    void require_pinned() const override { transaction_.require_phase(phase_); }
+private:
+    const WriteTransactionScope& transaction_;
+    WritePhase phase_;
 };
 
 template<std::size_t Size> std::array<Byte, Size> fixed(const Bytes& value) {
@@ -213,7 +326,7 @@ sqlite3_int64 scalar(sqlite3* database, const char* sql) {
  */
 class SqliteCoinView final : public CoinView {
 public:
-    SqliteCoinView(sqlite3* database, const ReadTransactionScope& transaction)
+    SqliteCoinView(sqlite3* database, const CoinViewScope& transaction)
         : database_(database), transaction_(transaction) {}
     std::optional<Coin> coin(const OutPoint& point) const override {
         transaction_.require_pinned();
@@ -253,8 +366,57 @@ public:
     }
 private:
     sqlite3* database_;
-    const ReadTransactionScope& transaction_;
+    const CoinViewScope& transaction_;
 };
+
+[[noreturn]] void mirror_disagreement(bool& failed) {
+    failed = true;
+    throw CoinViewError("persistent coin view differs from the resident ledger; reopen the node");
+}
+
+/** Return SQL results and compare every requested value with the retained mirror.
+ * Absence must agree too; the mirror never repairs or substitutes a stored value.
+ */
+class MirroredCoinView final : public CoinView {
+public:
+    MirroredCoinView(const CoinView& stored, const CoinView& mirror, bool& failed) noexcept
+        : stored_(stored), mirror_(mirror), failed_(failed) {}
+    std::optional<Coin> coin(const OutPoint& point) const override {
+        auto value = stored_.coin(point);
+        if (value != mirror_.coin(point)) mirror_disagreement(failed_);
+        return value;
+    }
+    bool contains_transaction(const Hash& id) const override {
+        const auto value = stored_.contains_transaction(id);
+        if (value != mirror_.contains_transaction(id)) mirror_disagreement(failed_);
+        return value;
+    }
+    bool empty() const override {
+        const auto value = stored_.empty();
+        if (value != mirror_.empty()) mirror_disagreement(failed_);
+        return value;
+    }
+private:
+    const CoinView& stored_;
+    const CoinView& mirror_;
+    bool& failed_;
+};
+
+/** Establish the exact preconditions for Chain's later erase and node transfer. */
+void check_mirror_delta(const Ledger& ledger, const LedgerDelta& delta, bool& failed) {
+    for (const auto& [point, expected] : delta.spent) {
+        const auto current = ledger.coins.find(point);
+        if (current == ledger.coins.end() || current->second != expected)
+            mirror_disagreement(failed);
+    }
+    for (const auto& [point, coin] : delta.created) {
+        (void)coin;
+        if (ledger.coins.contains(point) && !delta.spent.contains(point))
+            mirror_disagreement(failed);
+    }
+    for (const auto& id : delta.transaction_ids)
+        if (ledger.transaction_ids.contains(id)) mirror_disagreement(failed);
+}
 
 void check_regular(const std::filesystem::path& path, bool optional) {
     struct stat info{};
@@ -278,7 +440,7 @@ struct Chainstate::Impl {
     bool loaded = false;
     bool cached = false;
     bool failed = false;
-    bool view_active = false;
+    bool operation_active = false;
     std::size_t replayed = 0;
 
     Impl(const std::filesystem::path& directory, const ConsensusParams& parameters)
@@ -377,6 +539,14 @@ struct Chainstate::Impl {
         query.text(1, key);
         query.bytes(2, value);
         query.done();
+    }
+    void require_tip(const Hash& expected) {
+        coin_view_read([&] {
+            if (fixed<48>(metadata("tip", 48)) != expected) {
+                failed = true;
+                throw CoinViewError("persistent tip differs from the selected chain; reopen the node");
+            }
+        });
     }
     void require_empty_import() const {
         if (scalar(database, "SELECT count(*) FROM blocks") != 0 ||
@@ -594,7 +764,7 @@ Chainstate::~Chainstate() = default;
 
 void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
     auto& state = *impl_;
-    if (state.view_active) throw CoinViewError("cannot load chainstate while a coin view is active");
+    if (state.operation_active) throw CoinViewError("cannot load chainstate while an operation is active");
     if (state.loaded || !chain.arrival_order().empty() || chain.tip() != state.genesis)
         throw Error("chainstate load requires a new chain");
     if (state.marker_present) {
@@ -647,9 +817,76 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
     state.loaded = true;
 }
 
+ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint64_t now,
+                                    const std::function<void(const ChainUpdate&)>& prepare_policy) {
+    auto& state = *impl_;
+    if (state.operation_active)
+        throw CoinViewError("cannot accept a block while a chainstate operation is active");
+    require_usable();
+    if (codec::parameters(chain.params()) != codec::parameters(state.params))
+        throw Error("chain consensus parameters differ from the persistent store");
+
+    const auto id = block_id(block.header);
+    if (chain.contains(id) || block.header.previous != chain.tip()) {
+        // Known bodies keep their existing no-callback path. Side branches still
+        // validate the materialized parent and prepare policy before persistence.
+        return chain.add_persistent(block, now, [&](const ChainUpdate& update) {
+            if (prepare_policy) prepare_policy(update);
+            commit(chain, update);
+        });
+    }
+
+    const auto expected_tip = chain.tip();
+    WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
+    try {
+        state.require_tip(expected_tip);
+        const LedgerCoinView resident_parent(chain.ledger());
+        const WriteViewScope parent_scope(transaction, WritePhase::parent);
+        const SqliteCoinView stored_parent(state.database, parent_scope);
+        const MirroredCoinView parent(stored_parent, resident_parent, state.failed);
+        const auto change = chain.add_persistent_tip(block, now, expected_tip, parent,
+            [&](const ChainUpdate& update) {
+                transaction.require_phase(WritePhase::parent);
+                if (!update.tip_changed || update.previous_tip != expected_tip ||
+                    !update.disconnect.empty() || !update.connect.empty()) {
+                    state.failed = true;
+                    throw CoinViewError("active-tip chain update is inconsistent; reopen the node");
+                }
+                check_mirror_delta(chain.ledger(), update.entry.delta, state.failed);
+                transaction.begin_apply();
+                state.update(chain, update);
+                transaction.begin_selected();
+                state.require_tip(update.id);
+                {
+                    const WriteViewScope selected_scope(transaction, WritePhase::selected);
+                    const SqliteCoinView stored_selected(state.database, selected_scope);
+                    const MirroredCoinView selected(stored_selected, update.selected_view, state.failed);
+                    if (prepare_policy) {
+                        prepare_policy(ChainUpdate{update.id, update.entry, update.body,
+                            update.previous_tip, update.tip_changed, update.disconnect,
+                            update.connect, selected, update.selected_height});
+                    }
+                }
+                transaction.require_phase(WritePhase::selected);
+                state.require_tip(update.id);
+                transaction.commit();
+            });
+        // A defensive known-block return cannot leave an outer transaction open.
+        if (!transaction.committed() && !transaction.close())
+            throw CoinViewError("chainstate write transaction cleanup failed; reopen the node");
+        return change;
+    } catch (...) {
+        // No supported publication operation can throw after acknowledgement.
+        // If that invariant is ever broken, the durable state still wins on reopen.
+        if (transaction.committed()) state.failed = true;
+        transaction.close();
+        throw;
+    }
+}
+
 void Chainstate::commit(const Chain& chain, const ChainUpdate& update) {
     auto& state = *impl_;
-    if (state.view_active) throw CoinViewError("cannot commit chainstate while a coin view is active");
+    if (state.operation_active) throw CoinViewError("cannot commit chainstate while an operation is active");
     if (!state.loaded || state.failed) throw Error("chainstate is unavailable; reopen the node");
     try {
         TransactionScope transaction(state.database);
@@ -667,7 +904,7 @@ void Chainstate::with_coin_view(const Hash& expected_tip,
                                const std::function<void(const CoinView&)>& consume) const {
     coin_view_read([&] { require_usable(); });
     auto& state = *impl_;
-    ReadTransactionScope transaction(state.database, state.view_active, state.failed);
+    ReadTransactionScope transaction(state.database, state.operation_active, state.failed);
     try {
         // BEGIN alone does not pin a deferred transaction. This first database
         // read fixes the snapshot and binds every later lookup to its selected tip.

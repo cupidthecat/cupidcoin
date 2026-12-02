@@ -42,7 +42,7 @@ Timings vary with host load, allocation behavior and lookup/cache effects; the s
 
 Sparse allocation counts and requested bytes were identical across all measured parent sizes for each fixed block. In this build, materialization added exactly one C++ allocation per parent coin and history identifier. The observed additional requested bytes were 168 per coin and 80 per history identifier. Those sizes are properties of the measured implementation and standard library, not protocol constants.
 
-The result supports removing full-ledger copies from ordinary block validation and active-tip acceptance. It does not measure the complete `Node::accept_block` path, database commits, network relay or mining throughput. Side-branch reconstruction and `Node::mine` template selection still copy ledgers. Accepted history, the active ledger and undo records remain resident, so these results do not establish bounded total node memory.
+The result supports removing full-ledger copies from ordinary block validation and active-tip acceptance. It does not measure the complete `Node::accept_block` path, database commits, network relay or mining throughput. At the measured revision, side-branch reconstruction and `Node::mine` template selection still copied ledgers. Accepted history, the active ledger and undo records remained resident, so these results do not establish bounded total node memory. Later mining and persistent-validation changes have their own revision-specific evidence.
 
 ## Reproduction and integrity
 

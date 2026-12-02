@@ -188,7 +188,7 @@ public:
         storage.load(chain, legacy, ChainstateMode::normal);
     }
     void add(const Block& block, std::uint64_t now) {
-        chain.add_persistent(block, now, [&](const ChainUpdate& update) { storage.commit(chain, update); });
+        storage.accept_block(chain, block, now);
     }
     Chain chain;
     BlockLog legacy;
@@ -724,7 +724,7 @@ void reorg_body_failure(const std::filesystem::path& directory, const KeyPair& a
     node.verify();
 }
 
-void mismatched_prepared_body(const std::filesystem::path& directory, const KeyPair& alice) {
+void coordinated_body_validation(const std::filesystem::path& directory, const KeyPair& alice) {
     ConsensusParams params;
     const auto now = params.genesis_timestamp + 100'000;
     const auto genesis = block_id(genesis_block(params).header);
@@ -735,26 +735,29 @@ void mismatched_prepared_body(const std::filesystem::path& directory, const KeyP
         Chainstate storage(directory, params);
         storage.load(chain, legacy, ChainstateMode::normal);
         next = candidate(chain, chain.tip(), alice.owner(), 1);
-        rejects("prepared bytes must match their index digest", [&] {
-            chain.add_persistent(next, now, [&](const ChainUpdate& update) {
-                Bytes changed(update.body.begin(), update.body.end());
-                changed.back() ^= 1;
-                ChainUpdate mismatch{update.id, update.entry, changed, update.previous_tip,
-                                     update.tip_changed, update.disconnect, update.connect,
-                                     update.selected_view, update.selected_height};
-                storage.commit(chain, mismatch);
-            });
-        }, "body checksum");
+        auto changed = next;
+        --changed.transactions.front().outputs.front().amount;
+        rejects("public acceptance validates the body before persistence", [&] {
+            storage.accept_block(chain, changed, now);
+        }, "commitment");
         require(chain.tip() == genesis && chain.arrival_order().empty() && chain.ledger().coins.empty(),
-                "mismatched prepared bytes never publish in-memory state");
+                "invalid body never publishes in-memory state");
         Database database(directory);
         require(database.scalar("SELECT count(*) FROM blocks") == 0 &&
                 database.scalar("SELECT count(*) FROM coins") == 0,
-                "mismatched prepared bytes never become durable");
+                "invalid body never becomes durable");
+        require(storage.accept_block(chain, next, now).added, "valid body remains retryable after rejection");
+        const auto ledger = chain.ledger();
+        rejects("known header cannot accept changed canonical bytes", [&] {
+            storage.accept_block(chain, changed, now);
+        });
+        require(chain.tip() == block_id(next.header) && chain.ledger() == ledger &&
+                    chain.arrival_order().size() == 1 && database.scalar("SELECT count(*) FROM blocks") == 1,
+                "altered known body preserves complete live and durable state");
     }
     Node reopened(directory, params);
-    require(reopened.chain().tip() == genesis && reopened.accept_block(next, now).added,
-            "reopening after a rejected prepared body permits the valid block");
+    require(reopened.chain().tip() == block_id(next.header) && !reopened.accept_block(next, now).added,
+            "reopening retains the valid body and recognizes its idempotent retry");
     reopened.verify();
 }
 
@@ -1681,7 +1684,7 @@ int main() {
         owned_body_reads(temporary.path / "owned-bodies", alice, bob);
         live_body_corruption(temporary.path / "live-corruption", alice);
         reorg_body_failure(temporary.path / "reorg-read-failure", alice, bob);
-        mismatched_prepared_body(temporary.path / "prepared-mismatch", alice);
+        coordinated_body_validation(temporary.path / "coordinated-body", alice);
         corruption_and_reindex(temporary.path / "corruption", alice);
         atomic_legacy_import(temporary.path / "legacy", alice);
         missing_authoritative_store(temporary.path / "missing", alice);

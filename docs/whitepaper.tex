@@ -490,8 +490,7 @@ unavailable, corrupt or stale reads raise \texttt{CoinViewError}, which
 propagates separately from invalid-transaction rejection. The view and its
 backing snapshot must remain alive and unchanged throughout validation.
 Resolved spent coins are retained for undo staging rather than read again.
-The resident \texttt{Ledger} adapter remains in block acceptance. Transaction
-submission and mining assembly instead use indexed SQLite queries within a
+Transaction submission and mining assembly use indexed SQLite queries within a
 synchronous read transaction. Reading the persisted selected tip establishes
 the WAL snapshot
 before the callback and rejects a mismatch with the node's tip. SQLite permits
@@ -504,6 +503,43 @@ their file can change, or mining can construct its reward and begin nonce search
 Unresolved cleanup makes the store unusable until
 reopen while preserving an existing caller exception. These point reads
 retain the full startup comparison and do not remove the resident ledger.
+
+For a new direct extension, the high-level acceptance coordinator compares
+the complete canonical parameter encodings of the Chain and store before acquiring
+one \texttt{BEGIN IMMEDIATE} transaction. Matching genesis and selected-tip
+hashes alone would not bind maturity and other rules. The persisted tip must
+match the selected chain inside that transaction. Parent lookups require
+autocommit to be disabled and the main database to remain in
+\texttt{SQLITE\_TXN\_WRITE}~\cite{sqlitetxnstate}. Each requested SQL result,
+including absence and transaction history, is compared with the resident
+ledger; the ledger never replaces a failed or different stored result.
+
+The shared validator produces the same net change $D_b$. After preparing
+Chain's publication state and checking the touched mirror entries, the
+coordinator ends the parent-view phase and applies $D_b$ once. A distinct
+selected-view phase reads the updated SQL state and compares requested
+values with Chain's prospective state. Node prepares its pending replacement
+through that view before COMMIT. Every query is finalized before control
+returns, so no running SELECT crosses a mutation on the same connection
+~\cite{sqliteisolation}. Holding the writer through signature and policy
+validation excludes another writer; it does not introduce parallel execution
+or establish a performance improvement.
+
+An ordinary precommit error with confirmed rollback remains retryable.
+Observed loss of WRITE ownership on later continuation, a proven SQL/mirror
+disagreement or unresolved cleanup requires reopening. The owner records a
+COMMIT attempt separately from its acknowledgement. Every acknowledgement
+error withholds live publication and requires recovery: SQLite's WAL callback
+runs after commit and may return an error even though the transaction is
+durable~\cite{sqlitewalhook}. Following successful acknowledgement, only
+prepared Chain publication and a nonthrowing pending-state move remain;
+the separate pending-file write retains its later failure boundary.
+
+Known bodies keep their identity check and no-op path. The resident
+\texttt{Ledger} adapter remains for side-branch validation and startup policy
+recovery. Point comparisons do not check every unrelated row, remove those
+resident structures or replace full startup consistency checks. The private
+storage mutation path cannot accept an arbitrary caller-supplied delta.
 
 Block validation keeps the parent ledger immutable and stages only changed
 coins and introduced identifiers. For partial changes $(R,A,T)$ and outpoint
@@ -1069,6 +1105,24 @@ their immediate process exit omits a separate child leak-at-exit report.
 Parent leak checking remains enabled. No public-network, sustained-load or
 cross-platform qualification follows from these results.
 
+Persistent active-tip acceptance adds 516 checks. A block with two chained
+signed payments is compared with independently specified coins, history, net
+undo and durable bytes. Traced queries and a competing writer check one owned
+WRITE transaction across validation and policy preparation. Actual pager
+read and precommit WAL-spill failures, targeted allocation failures, refused
+rollback and lost ownership test cleanup. A commit veto leaves the old durable
+state; an error from the postcommit WAL hook leaves the new state. Both make
+the live node unavailable until reopening recovers the observed outcome.
+Ordinary C++ allocation denial armed by the postcommit WAL hook checks complete
+Chain and pending publication before later file serialization; C allocators and
+aligned allocation forms are outside that guard. Private guards excluded by
+the public API are reviewed in source without exposing a test bypass.
+The combined source passes all sixteen suites under GCC Release and Clang
+with address/undefined-behavior sanitizers, plus both benchmark smokes.
+At this revision the unchanged mining allowance observes 510 ordinary
+allocations, and the mempool sweep reaches 435 precommit failures and reports
+2,688 checks. Earlier counts above describe their recorded revisions.
+
 The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
 these checks. Public deployment additionally needs independent review,
@@ -1288,5 +1342,16 @@ July 3, 2024; receive-buffer allocation issue fixed in 2015.
 Bitcoin Core developers. \emph{CVE-2024-52915: Memory DoS using huge INV messages}.
 July 3, 2024; response-queue issue fixed in 2020.
 \url{https://bitcoincore.org/en/2024/07/03/disclose-inv-buffer-blowup/}
+\bibitem{sqlitetxnstate}
+SQLite developers. \emph{Determine the transaction state of a database} and
+\emph{Test for auto-commit mode}.
+\url{https://www.sqlite.org/c3ref/txn_state.html}
+\url{https://www.sqlite.org/c3ref/get_autocommit.html}
+
+\bibitem{sqlitewalhook}
+SQLite developers. \emph{Write-Ahead Log Commit Hook}.
+Callback timing, error propagation and automatic-checkpoint replacement.
+\url{https://www.sqlite.org/c3ref/wal_hook.html}
+
 \end{thebibliography}
 \end{document}
