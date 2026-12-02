@@ -298,6 +298,26 @@ void atomic_legacy_import(const std::filesystem::path& directory, const KeyPair&
             [&] { Node bad(directory, params); }, "exceeds subsidy");
 }
 
+void rejects_unchanged_store(const std::filesystem::path& directory, const ConsensusParams& params,
+                            std::string_view label, std::string_view reason) {
+    const auto file = directory / "chainstate.sqlite";
+    const auto original = read_file(file, MAX_BLOCK_BYTES);
+    const auto legacy = read_file(directory / "blocks.log", MAX_BLOCK_BYTES);
+    const auto marker = directory / "chainstate.required";
+    const bool marked = std::filesystem::exists(marker);
+    const auto marker_bytes = marked ? read_file(marker, 1024) : Bytes{};
+    for (const auto mode : {ChainstateMode::normal, ChainstateMode::reindex}) {
+        rejects(label, [&] { Node rejected(directory, params, mode); }, reason);
+        require(read_file(file, MAX_BLOCK_BYTES) == original,
+                "rejected format leaves closed database bytes unchanged");
+        require(read_file(directory / "blocks.log", MAX_BLOCK_BYTES) == legacy,
+                "rejected format leaves the legacy journal unchanged");
+        require(std::filesystem::exists(marker) == marked &&
+                    (!marked || read_file(marker, 1024) == marker_bytes),
+                "rejected format preserves marker state");
+    }
+}
+
 void missing_authoritative_store(const std::filesystem::path& directory, const KeyPair& alice) {
     ConsensusParams params;
     Hash tip{};
@@ -318,11 +338,113 @@ void missing_authoritative_store(const std::filesystem::path& directory, const K
         Node empty(directory, params, ChainstateMode::reindex);
     }, "missing or empty");
     require(std::filesystem::file_size(database) == 0, "invalid authoritative file stays available for investigation");
+    {
+        Database empty(directory);
+        empty.execute("VACUUM");
+    }
+    require(std::filesystem::file_size(database) != 0, "empty SQLite fixture contains a valid database header");
+    rejects_unchanged_store(directory, params, "empty SQLite schema cannot reset authoritative history", "schema");
+    {
+        Database malformed(directory);
+        malformed.execute("CREATE TABLE unrelated(value INTEGER)");
+    }
+    rejects_unchanged_store(directory, params, "unrecognized schema cannot replace authoritative history", "schema");
+    std::filesystem::remove(database);
+    std::filesystem::copy_file(backup, database);
+    {
+        Database malformed(directory);
+        malformed.execute("PRAGMA journal_mode=DELETE; DROP TABLE blocks; CREATE TABLE blocks(unrelated INTEGER)");
+    }
+    rejects_unchanged_store(directory, params, "recognized version still requires the complete block schema", "arrival");
+    std::filesystem::remove(database);
+    for (const auto* sql : {
+            "PRAGMA journal_mode=DELETE; UPDATE metadata SET value=X'00' WHERE key='legacy_size'",
+            "PRAGMA journal_mode=DELETE; UPDATE metadata SET value=zeroblob(8) WHERE key='legacy_size'"}) {
+        std::filesystem::copy_file(backup, database);
+        { Database malformed(directory); malformed.execute(sql); }
+        rejects_unchanged_store(directory, params, "frozen journal metadata is required before opening the store", "legacy journal length");
+        std::filesystem::remove(database);
+    }
+    std::filesystem::copy_file(backup, database);
+    {
+        Database unfinished(directory);
+        unfinished.execute("PRAGMA journal_mode=DELETE; DELETE FROM blocks; DELETE FROM coins;"
+                           "DELETE FROM transaction_ids;"
+                           "UPDATE metadata SET value=(SELECT value FROM metadata WHERE key='genesis') WHERE key='tip';"
+                           "UPDATE metadata SET value=X'00' WHERE key='ready';"
+                           "UPDATE metadata SET value=zeroblob(8) WHERE key='legacy_size'");
+    }
+    rejects_unchanged_store(directory, params, "authoritative marker cannot return to an unfinished import", "completed import");
     std::filesystem::remove(database);
     std::filesystem::rename(backup, database);
     Node restored(directory, params);
     require(restored.chain().tip() == tip, "restoring complete closed database recovers accepted history");
     restored.verify();
+}
+
+void migration_boundary_recovery(const std::filesystem::path& base, const KeyPair& alice) {
+    ConsensusParams params;
+    Chain fixture(params);
+    const auto first = candidate(fixture, fixture.tip(), alice.owner(), 1);
+    const auto tip = block_id(first.header);
+    unsigned index = 0;
+    for (const auto mode : {ChainstateMode::normal, ChainstateMode::reindex}) {
+        const auto directory = base / ("migration-boundary-" + std::to_string(index++));
+        {
+            BlockLog legacy(directory, block_id(genesis_block(params).header), params.network);
+            legacy.append(first);
+        }
+        const auto child = ::fork();
+        if (child < 0) throw Error("cannot fork migration boundary test");
+        if (child == 0) {
+            try {
+                BlockLog lock(directory, block_id(genesis_block(params).header), params.network);
+                Chainstate initialized(directory, params);
+                ::_exit(88); // Leave the schema commit in WAL without a closing checkpoint.
+            } catch (...) { ::_exit(90); }
+        }
+        int status = 0;
+        if (::waitpid(child, &status, 0) != child) throw Error("cannot wait for migration boundary test");
+        require(WIFEXITED(status) && WEXITSTATUS(status) == 88,
+                "process exits after schema commit before beginning legacy import");
+        require(std::filesystem::file_size(directory / "chainstate.sqlite-wal") != 0,
+                "schema recovery fixture retains an uncheckpointed WAL");
+        require(!std::filesystem::exists(directory / "chainstate.required"),
+                "schema-only fixture has no completed migration marker");
+        {
+            Node resumed(directory, params, mode);
+            require(resumed.chain().tip() == tip && resumed.replayed_blocks() == 1,
+                    "schema-only interrupted import replays its intact source");
+            resumed.verify();
+        }
+        const auto legacy = read_file(directory / "blocks.log", MAX_BLOCK_BYTES);
+        std::filesystem::remove(directory / "chainstate.required");
+        {
+            Node committed(directory, params, mode);
+            require(committed.chain().tip() == tip && committed.chain().arrival_order().size() == 1,
+                    "committed import survives interruption before marker publication");
+            require(committed.replayed_blocks() == (mode == ChainstateMode::reindex ? 1U : 0U),
+                    "committed import follows the requested validation mode");
+            committed.verify();
+        }
+        require(std::filesystem::exists(directory / "chainstate.required") &&
+                    read_file(directory / "blocks.log", MAX_BLOCK_BYTES) == legacy,
+                "completed import republishes its marker and preserves its source");
+        std::filesystem::remove(directory / "chainstate.required");
+        {
+            Database inconsistent(directory);
+            inconsistent.execute("PRAGMA journal_mode=DELETE; UPDATE metadata SET value=X'00' WHERE key='ready'");
+        }
+        rejects_unchanged_store(directory, params, "unfinished import cannot contain committed rows", "incomplete chainstate import");
+    }
+    const auto unknown = base / "unknown-unmarked-schema";
+    {
+        BlockLog legacy(unknown, block_id(genesis_block(params).header), params.network);
+        write_file_new(unknown / "chainstate.sqlite", {});
+        Database malformed(unknown);
+        malformed.execute("CREATE TABLE unrelated(value INTEGER)");
+    }
+    rejects_unchanged_store(unknown, params, "unmarked foreign schema is not initialized", "schema");
 }
 
 void frozen_legacy_source(const std::filesystem::path& base, const KeyPair& alice) {
@@ -547,6 +669,7 @@ int main() {
         corruption_and_reindex(temporary.path / "corruption", alice);
         atomic_legacy_import(temporary.path / "legacy", alice);
         missing_authoritative_store(temporary.path / "missing", alice);
+        migration_boundary_recovery(temporary.path, alice);
         frozen_legacy_source(temporary.path, alice);
         storage_faults(temporary.path, alice);
         std::cout << "storage: " << checks << " checks passed\n";
