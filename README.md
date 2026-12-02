@@ -166,6 +166,10 @@ Mempool regressions inject allocation failures before and after the durable bloc
 
 Linux CI builds with GCC on native x86-64 and ARM64 hosts. The x86-64 Clang job also runs the sanitizers and parser fuzzers. All three configurations run the same fixed serialization and ML-DSA vectors, build the pinned dependencies for their architecture, and exercise the block validation and residency benchmarks.
 
+The hosted jobs provision a temporary network namespace with isolated IPv4 and IPv6 addresses. They drop privileges before running the endpoint and coordinated-runtime tests there. Both programs must complete for a passing job. The local CTest harness still uses an unprivileged user namespace when available.
+
+On each Linux architecture the GCC job also builds the Release executable from two copies of the same Git archive in different directories. Run `python3 contrib/check-node-rebuild.py` to repeat the comparison with the local pinned libraries. It checks the executable bytes and prints the hashes of both static libraries. The host toolchain and the compiled dependency archives are shared inputs. Independent builds of those libraries and signed release packaging still need separate verification.
+
 To run the independent ML-DSA checks locally, use the following commands.
 
 ```sh

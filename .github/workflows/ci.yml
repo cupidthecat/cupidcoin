@@ -81,11 +81,30 @@ jobs:
       - name: Build
         run: cmake --build build -j4
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure -E '^(endpoint|runtime)_namespace$'
+      - name: Test native IPv4 and IPv6 sessions
+        run: |
+          sudo -n unshare --net -- /bin/sh -ec '
+            test "$(readlink /proc/self/ns/net)" != "$1"
+            test "$2" -ne 0
+            ip link set lo up
+            ip link add cupidtest0 type dummy
+            ip link set cupidtest0 up
+            ip address add 192.0.2.1/32 dev cupidtest0
+            ip -6 address add 2001:db8::1/128 dev cupidtest0 nodad
+            exec setpriv --reuid "$2" --regid "$3" --clear-groups --bounding-set=-all --no-new-privs \
+              /bin/sh -ec "timeout 90 ./build/endpoint_tests --nonloopback
+                           timeout 120 ./build/network_runtime_tests --nonloopback"
+          ' sh "$(readlink /proc/self/ns/net)" "$(id -u)" "$(id -g)"
       - name: Block validation benchmark checks
         run: ./build/block_validation_bench --sizes 16,32 --samples 1 --warmup 1 > build/block-validation-smoke.json
       - name: Block body residency checks
         run: python3 contrib/check-block-body-bench.py ./build/block_body_bench ./build/block_body_alloc_bench
+      - name: Compare relocated Release builds
+        if: matrix.compiler == 'g++'
+        env:
+          CXX: ${{ matrix.compiler }}
+        run: python3 contrib/check-node-rebuild.py
       - name: Parser fuzz smoke
         if: matrix.fuzzing == 'ON'
         run: |
