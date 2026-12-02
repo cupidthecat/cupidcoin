@@ -5,20 +5,30 @@
 
 namespace cupid {
 struct ChainEntry {
+    BlockHeader header;
+    Hash body_hash{};
+    Work work{};
+    LedgerDelta delta;
+};
+/** One owned record for synchronous cache restoration; its body is not retained. */
+struct CachedBlock {
     Block block;
     Work work{};
     LedgerDelta delta;
 };
+using CachedBlockConsumer = std::function<void(CachedBlock)>;
+using CachedBlockSource = std::function<void(const CachedBlockConsumer&)>;
+
 struct ChainChange {
     bool added = false;
     bool tip_changed = false;
-    std::vector<Transaction> disconnected;
 };
 
 /** A validated, allocated update. Persistence runs before the Chain changes. */
 struct ChainUpdate {
     const Hash& id;
     const ChainEntry& entry;
+    std::span<const Byte> body; // Canonical bytes, valid only during the callback.
     const Hash& previous_tip;
     bool tip_changed;
     const std::vector<Hash>& disconnect;
@@ -37,7 +47,7 @@ public:
     ChainChange add_persistent(const Block& block, std::uint64_t now,
                               const std::function<void(const ChainUpdate&)>& persist);
     const Hash& tip() const { return tip_; }
-    const BlockHeader& tip_header() const { return entries_.at(tip_).block.header; }
+    const BlockHeader& tip_header() const { return entries_.at(tip_).header; }
     const Work& work() const { return entries_.at(tip_).work; }
     const Ledger& ledger() const { return ledger_; }
     const ConsensusParams& params() const { return params_; }
@@ -50,7 +60,8 @@ public:
     Hash active_id(std::uint64_t height) const;
     /** Check active membership using the entry's height, without walking ancestors. */
     bool is_active(const Hash& id) const;
-    const Block& block(const Hash& id) const { return entries_.at(id).block; }
+    /** Metadata references remain valid across additions and reorganizations. */
+    const BlockHeader& header(const Hash& id) const { return entries_.at(id).header; }
     const ChainEntry& entry(const Hash& id) const { return entries_.at(id); }
     const std::vector<Hash>& arrival_order() const { return arrival_order_; }
     std::vector<Hash> path(const Hash& tip) const;
@@ -60,8 +71,10 @@ public:
     /** Restore a checksummed local validation cache, never data received from a peer.
      * Checks header rules, work, delta structure and the complete active ledger.
      * Signatures are rechecked by verify/reindex, not by ordinary cache loading.
+     * The source must enumerate synchronously without retaining the consumer or
+     * mutating this Chain. Failure leaves this Chain unchanged.
      */
-    void restore_cached(std::vector<ChainEntry> entries, const Hash& tip, Ledger ledger);
+    void restore_cached(const CachedBlockSource& source, const Hash& tip, Ledger ledger);
 private:
     struct BranchPaths {
         std::vector<Hash> disconnect; // tip to common ancestor (exclusive)

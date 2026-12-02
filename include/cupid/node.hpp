@@ -23,6 +23,8 @@ public:
     bool recovered_tail() const { return log_.recovered_tail(); }
     bool loaded_chainstate() const { return chainstate_.loaded_cache(); }
     std::size_t replayed_blocks() const { return chainstate_.replayed_blocks(); }
+    /** Read a verified, independently owned body; genesis is reconstructed from the parameters. */
+    Block block(const Hash& id) const;
     /** Fully revalidate all stored branches and compare every cached ledger delta. */
     void verify() const;
     ChainChange accept_block(const Block& block, std::uint64_t now = unix_time());

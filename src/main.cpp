@@ -338,7 +338,7 @@ int main(int argc, char** argv) {
             need(2,2);
             const auto id = hash_from_hex(argv[index]);
             if (!node.chain().contains(id)) throw Error("unknown block hash");
-            write_file_new(argv[index+1], encode_block(node.chain().block(id)));
+            write_file_new(argv[index+1], encode_block(node.block(id)));
         } else if (command == "import-block") {
             need(1,1);
             node.accept_block(decode_block(read_file(argv[index],MAX_BLOCK_BYTES)));

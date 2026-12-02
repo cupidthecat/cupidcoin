@@ -14,6 +14,8 @@ Bytes encode_header(const BlockHeader& header);
 BlockHeader decode_header(std::span<const Byte> bytes);
 Bytes encode_block(const Block& block);
 Block decode_block(std::span<const Byte> bytes);
+/** Checksum of canonical stored block bytes, distinct from the consensus block identifier. */
+Hash block_body_checksum(std::span<const Byte> body);
 Hash transaction_id(const Transaction& tx);
 Hash witness_id(const Transaction& tx);
 Hash block_id(const BlockHeader& header);

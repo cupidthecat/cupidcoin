@@ -56,34 +56,32 @@ void check_shape(const Transaction& tx, const ConsensusParams& params) {
     }
 }
 
-/** Borrow coin values only while validating one transaction. The optional delta
- * contains preceding transactions; future outputs and the current coinbase are
- * unavailable until they have been validated and staged.
+/** The optional delta contains preceding transactions. Future outputs and the
+ * current coinbase are unavailable until they have been validated and staged.
  */
-class LedgerView {
+class CoinOverlay {
 public:
-    explicit LedgerView(const Ledger& parent, const LedgerDelta* delta = nullptr)
+    explicit CoinOverlay(const CoinView& parent, const LedgerDelta* delta = nullptr)
         : parent_(parent), delta_(delta) {}
-    const Coin* coin(const OutPoint& point) const {
+    std::optional<Coin> coin(const OutPoint& point) const {
         if (delta_) {
             const auto created = delta_->created.find(point);
-            if (created != delta_->created.end()) return &created->second;
-            if (delta_->spent.contains(point)) return nullptr;
+            if (created != delta_->created.end()) return created->second;
+            if (delta_->spent.contains(point)) return std::nullopt;
         }
-        const auto existing = parent_.coins.find(point);
-        return existing == parent_.coins.end() ? nullptr : &existing->second;
+        return parent_.coin(point);
     }
     bool contains_transaction(const Hash& id) const {
-        return (delta_ && delta_->transaction_ids.contains(id)) || parent_.transaction_ids.contains(id);
+        return (delta_ && delta_->transaction_ids.contains(id)) || parent_.contains_transaction(id);
     }
 private:
-    const Ledger& parent_;
+    const CoinView& parent_;
     const LedgerDelta* delta_;
 };
 
 // Allocate every new map and set node before modifying the caller's view.
-Ledger prepare_outputs(const Transaction& tx, const Hash& id, const LedgerView& ledger,
-                       std::uint64_t height, const std::set<OutPoint>& spent = {}) {
+Ledger prepare_outputs(const Transaction& tx, const Hash& id, const CoinOverlay& ledger,
+                       std::uint64_t height, const Utxos& spent = {}) {
     if (ledger.contains_transaction(id)) {
         throw Error("transaction identifier already exists in chain history");
     }
@@ -106,11 +104,11 @@ void install_outputs(Ledger& ledger, Ledger& prepared) {
 
 struct PreparedTransaction {
     Amount fee;
-    std::set<OutPoint> spent;
+    Utxos spent;
     Ledger outputs;
 };
 
-PreparedTransaction prepare_transaction(const Transaction& tx, const LedgerView& ledger,
+PreparedTransaction prepare_transaction(const Transaction& tx, const CoinOverlay& ledger,
                                         std::uint64_t height, const ConsensusParams& params) {
     check_shape(tx, params);
     if (tx.coinbase) throw Error("coinbase is only valid inside a block");
@@ -121,13 +119,13 @@ PreparedTransaction prepare_transaction(const Transaction& tx, const LedgerView&
         throw Error("transaction identifier already exists in chain history");
     }
 
-    std::set<OutPoint> spent;
+    Utxos spent;
     std::vector<TxOutput> prevouts;
     prevouts.reserve(tx.inputs.size());
     Amount value_in = 0;
     for (const auto& input : tx.inputs) {
-        if (!spent.insert(input.previous).second) throw Error("duplicate transaction input");
-        const auto* coin = ledger.coin(input.previous);
+        if (spent.contains(input.previous)) throw Error("duplicate transaction input");
+        const auto coin = ledger.coin(input.previous);
         if (!coin) throw Error("transaction input is missing or spent");
         if (coin->height > height) throw Error("input comes from a future block");
         if (coin->coinbase &&
@@ -140,6 +138,7 @@ PreparedTransaction prepare_transaction(const Transaction& tx, const LedgerView&
         }
         add_amount(value_in, output.amount);
         prevouts.push_back(output);
+        spent.emplace(input.previous, *coin);
     }
     const auto value_out = output_total(tx.outputs);
     if (value_out > value_in) throw Error("transaction spends more than its inputs");
@@ -167,16 +166,32 @@ void stage_outputs(LedgerDelta& delta, Ledger& outputs) {
         throw Error("validated block outputs conflict with staged state");
 }
 
-void stage_transaction(LedgerDelta& delta, const Ledger& parent, PreparedTransaction& prepared) {
-    for (const auto& point : prepared.spent) {
-        if (delta.created.erase(point) != 0) continue;
-        const auto original = parent.coins.find(point);
-        if (original == parent.coins.end() || !delta.spent.insert(*original).second)
-            throw Error("validated block input conflicts with staged state");
+void stage_transaction(LedgerDelta& delta, PreparedTransaction& prepared) {
+    // Retain the exact input values used for signature verification. Same-block
+    // creations cancel here; remaining map nodes become owned parent undo coins.
+    for (auto it = prepared.spent.begin(); it != prepared.spent.end();) {
+        if (delta.created.erase(it->first) != 0) it = prepared.spent.erase(it);
+        else ++it;
     }
+    delta.spent.merge(prepared.spent);
+    if (!prepared.spent.empty()) throw Error("validated block input conflicts with staged state");
     stage_outputs(delta, prepared.outputs);
 }
 } // namespace
+
+std::optional<Coin> LedgerCoinView::coin(const OutPoint& point) const {
+    const auto existing = ledger_.coins.find(point);
+    if (existing == ledger_.coins.end()) return std::nullopt;
+    return existing->second;
+}
+
+bool LedgerCoinView::contains_transaction(const Hash& id) const {
+    return ledger_.transaction_ids.contains(id);
+}
+
+bool LedgerCoinView::empty() const {
+    return ledger_.coins.empty() && ledger_.transaction_ids.empty();
+}
 
 Amount subsidy(std::uint64_t height, const ConsensusParams& params) {
     if (params.halving_interval == 0) throw Error("halving interval must be positive");
@@ -188,17 +203,27 @@ Amount subsidy(std::uint64_t height, const ConsensusParams& params) {
     return reward;
 }
 
+Amount check_transaction(const Transaction& tx, const CoinView& view, std::uint64_t height,
+                         const ConsensusParams& params) {
+    return prepare_transaction(tx, CoinOverlay{view}, height, params).fee;
+}
+
 Amount check_transaction(const Transaction& tx, const Ledger& ledger, std::uint64_t height,
                          const ConsensusParams& params) {
-    return prepare_transaction(tx, LedgerView{ledger}, height, params).fee;
+    const LedgerCoinView view(ledger);
+    return check_transaction(tx, view, height, params);
 }
 
 Amount apply_transaction(const Transaction& tx, Ledger& ledger, std::uint64_t height,
                          const ConsensusParams& params) {
-    auto prepared = prepare_transaction(tx, LedgerView{ledger}, height, params);
+    const LedgerCoinView view(ledger);
+    auto prepared = prepare_transaction(tx, CoinOverlay{view}, height, params);
     // All validation and allocation succeeded. Erase and node transfer use
     // the existing nonthrowing value comparisons and require no allocations.
-    for (const auto& point : prepared.spent) ledger.coins.erase(point);
+    for (const auto& [point, coin] : prepared.spent) {
+        (void)coin;
+        ledger.coins.erase(point);
+    }
     install_outputs(ledger, prepared.outputs);
     return prepared.fee;
 }
@@ -229,10 +254,10 @@ void validate_header(const BlockHeader& header, const std::vector<BlockHeader>& 
 }
 
 LedgerDelta validate_block_delta(const Block& block, const std::vector<BlockHeader>& ancestry,
-                                const Ledger& parent, const ConsensusParams& params,
+                                const CoinView& parent, const ConsensusParams& params,
                                 std::uint64_t now) {
     if (ancestry.empty()) {
-        if (!parent.coins.empty() || !parent.transaction_ids.empty() ||
+        if (!parent.empty() ||
             encode_block(block) != encode_block(genesis_block(params))) {
             throw Error("block is not the configured genesis");
         }
@@ -263,7 +288,7 @@ LedgerDelta validate_block_delta(const Block& block, const std::vector<BlockHead
         }
         bytes += transaction_bytes + 4;
         const auto id = transaction_id(tx);
-        if (!identifiers.insert(id).second || parent.transaction_ids.contains(id)) {
+        if (!identifiers.insert(id).second || parent.contains_transaction(id)) {
             throw Error("duplicate transaction identifier in block or chain history");
         }
     }
@@ -274,12 +299,12 @@ LedgerDelta validate_block_delta(const Block& block, const std::vector<BlockHead
     if (coinbase.coinbase_height != height) throw Error("coinbase height mismatch");
 
     LedgerDelta delta;
-    const LedgerView updated(parent, &delta);
+    const CoinOverlay updated(parent, &delta);
     Amount fees = 0;
     for (std::size_t index = 1; index < block.transactions.size(); ++index) {
         auto prepared = prepare_transaction(block.transactions[index], updated, height, params);
         add_amount(fees, prepared.fee);
-        stage_transaction(delta, parent, prepared);
+        stage_transaction(delta, prepared);
     }
     Amount maximum_reward = subsidy(height, params);
     add_amount(maximum_reward, fees);
@@ -290,6 +315,13 @@ LedgerDelta validate_block_delta(const Block& block, const std::vector<BlockHead
     auto outputs = prepare_outputs(coinbase, transaction_id(coinbase), updated, height);
     stage_outputs(delta, outputs);
     return delta;
+}
+
+LedgerDelta validate_block_delta(const Block& block, const std::vector<BlockHeader>& ancestry,
+                                const Ledger& parent, const ConsensusParams& params,
+                                std::uint64_t now) {
+    const LedgerCoinView view(parent);
+    return validate_block_delta(block, ancestry, view, params, now);
 }
 
 Ledger validate_block(const Block& block, const std::vector<BlockHeader>& ancestry,

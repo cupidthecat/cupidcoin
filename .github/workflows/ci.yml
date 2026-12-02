@@ -66,6 +66,8 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: Block validation benchmark checks
         run: ./build/block_validation_bench --sizes 16,32 --samples 1 --warmup 1 > build/block-validation-smoke.json
+      - name: Block body residency checks
+        run: python3 contrib/check-block-body-bench.py ./build/block_body_bench ./build/block_body_alloc_bench
       - name: Parser fuzz smoke
         if: matrix.fuzzing == 'ON'
         run: |

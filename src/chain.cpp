@@ -52,7 +52,8 @@ void publish_delta(Ledger& ledger, const LedgerDelta& delta, Ledger& additions) 
 Chain::Chain(ConsensusParams params) : params_(params) {
     const auto genesis = genesis_block(params_);
     tip_ = block_id(genesis.header);
-    entries_.emplace(tip_, ChainEntry{genesis, block_work(genesis.header.bits), {}});
+    entries_.emplace(tip_, ChainEntry{genesis.header, block_body_checksum(encode_block(genesis)),
+                                     block_work(genesis.header.bits), {}});
     active_.push_back(tip_);
 }
 
@@ -64,7 +65,7 @@ Hash Chain::active_id(std::uint64_t height) const {
 bool Chain::is_active(const Hash& id) const {
     const auto entry = entries_.find(id);
     if (entry == entries_.end()) return false;
-    const auto height = entry->second.block.header.height;
+    const auto height = entry->second.header.height;
     return height < active_.size() && active_[static_cast<std::size_t>(height)] == id;
 }
 
@@ -75,8 +76,8 @@ std::vector<Hash> Chain::path(const Hash& tip) const {
         const auto it = entries_.find(current);
         if (it == entries_.end()) throw Error("unknown block ancestry");
         result.push_back(current);
-        if (it->second.block.header.height == 0) break;
-        current = it->second.block.header.previous;
+        if (it->second.header.height == 0) break;
+        current = it->second.header.previous;
         if (result.size() > entries_.size()) throw Error("cyclic block ancestry");
     }
     std::reverse(result.begin(), result.end());
@@ -85,12 +86,12 @@ std::vector<Hash> Chain::path(const Hash& tip) const {
 
 std::vector<BlockHeader> Chain::ancestry(const Hash& tip) const {
     std::vector<BlockHeader> result;
-    for (const auto& id : path(tip)) result.push_back(entries_.at(id).block.header);
+    for (const auto& id : path(tip)) result.push_back(entries_.at(id).header);
     return result;
 }
 
 std::vector<BlockHeader> Chain::validation_ancestry(const Hash& tip) const {
-    const auto& last = entries_.at(tip).block.header;
+    const auto& last = entries_.at(tip).header;
     std::uint64_t count = 11;
     if (!params_.no_retarget && params_.retarget_interval >= 2 &&
         last.height != std::numeric_limits<std::uint64_t>::max() &&
@@ -100,7 +101,7 @@ std::vector<BlockHeader> Chain::validation_ancestry(const Hash& tip) const {
     std::vector<BlockHeader> result;
     auto current = tip;
     while (count-- != 0) {
-        const auto& header = entries_.at(current).block.header;
+        const auto& header = entries_.at(current).header;
         result.push_back(header);
         if (header.height == 0) break;
         current = header.previous;
@@ -114,8 +115,8 @@ Chain::BranchPaths Chain::branch_paths(const Hash& from, const Hash& to) const {
     auto left = from;
     auto right = to;
     while (left != right) {
-        const auto& a = entries_.at(left).block.header;
-        const auto& b = entries_.at(right).block.header;
+        const auto& a = entries_.at(left).header;
+        const auto& b = entries_.at(right).header;
         if (a.height >= b.height) {
             result.disconnect.push_back(left);
             left = a.previous;
@@ -138,8 +139,8 @@ Ledger Chain::state_at(const BranchPaths& paths) const {
 
 ChainChange Chain::add(const Block& b, std::uint64_t now,
                        const std::function<void(const Block&)>& persist) {
-    return add_persistent(b, now, [&](const ChainUpdate& update) {
-        if (persist) persist(update.entry.block);
+    return add_persistent(b, now, [&](const ChainUpdate&) {
+        if (persist) persist(b);
     });
 }
 
@@ -147,7 +148,7 @@ ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
                                   const std::function<void(const ChainUpdate&)>& persist) {
     const auto id = block_id(b.header);
     if (const auto known = entries_.find(id); known != entries_.end()) {
-        if (encode_block(known->second.block) != encode_block(b))
+        if (known->second.body_hash != block_body_checksum(encode_block(b)))
             throw Error("known block header has a different body");
         return {};
     }
@@ -174,16 +175,13 @@ ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
         additions.coins = delta.created;
         additions.transaction_ids = delta.transaction_ids;
         if (!extends_tip) publish_delta(fork_state, delta, additions);
-        for (auto it = paths.disconnect.rbegin(); it != paths.disconnect.rend(); ++it) {
-            const auto& transactions = entries_.at(*it).block.transactions;
-            for (const auto& tx : transactions)
-                if (!tx.coinbase) change.disconnected.push_back(tx);
-        }
     }
     // Allocate before the durability boundary. Moving a prepared map node and
     // appending an array to reserved capacity cannot fail from allocation.
+    const auto body = encode_block(b);
+    const auto body_hash = block_body_checksum(body);
     std::map<Hash, ChainEntry> prepared;
-    prepared.emplace(id, ChainEntry{b, work, std::move(delta)});
+    prepared.emplace(id, ChainEntry{b.header, body_hash, work, std::move(delta)});
     auto entry = prepared.extract(id);
     if (arrival_order_.size() == arrival_order_.capacity()) {
         const auto size = arrival_order_.size();
@@ -209,7 +207,7 @@ ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
         }
     }
     // Complete all consensus checks before any durable or visible state change.
-    if (persist) persist(ChainUpdate{id, entry.mapped(), tip_, change.tip_changed,
+    if (persist) persist(ChainUpdate{id, entry.mapped(), body, tip_, change.tip_changed,
                                     paths.disconnect, paths.connect});
     const auto installed = entries_.insert(std::move(entry));
     arrival_order_.push_back(id);
@@ -227,10 +225,9 @@ ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
     return change;
 }
 
-void Chain::restore_cached(std::vector<ChainEntry> entries, const Hash& tip, Ledger ledger) {
+void Chain::restore_cached(const CachedBlockSource& source, const Hash& tip, Ledger ledger) {
     Chain restored(params_);
-    restored.arrival_order_.reserve(entries.size());
-    for (auto& value : entries) {
+    source([&](CachedBlock value) {
         const auto& block = value.block;
         const auto id = block_id(block.header);
         if (restored.contains(id) || !restored.contains(block.header.previous))
@@ -277,14 +274,15 @@ void Chain::restore_cached(std::vector<ChainEntry> entries, const Hash& tip, Led
                 throw Error("cached spent output is invalid");
         }
         if (value.work > restored.work()) restored.tip_ = id;
-        restored.entries_.emplace(id, std::move(value));
+        const auto body_hash = block_body_checksum(encode_block(block));
+        restored.entries_.emplace(id, ChainEntry{block.header, body_hash, value.work, std::move(value.delta)});
         restored.arrival_order_.push_back(id);
-    }
+    });
     if (restored.tip_ != tip) throw Error("cached selected tip disagrees with cumulative work");
     restored.active_ = restored.path(tip);
     Ledger expected;
     for (const auto& id : restored.active_) {
-        if (restored.entry(id).block.header.height != 0)
+        if (restored.entry(id).header.height != 0)
             connect(expected, restored.entry(id).delta);
     }
     if (ledger != expected) throw Error("cached UTXO or transaction history is inconsistent");

@@ -411,7 +411,7 @@ void check_page(const Chain& chain, const HeaderPage& page, const std::vector<Ha
             if (needed > ancestry.size()) {
                 std::reverse(ancestry.begin(), ancestry.end());
                 while (ancestry.size() < needed && ancestry.back().height != 0)
-                    ancestry.push_back(chain.block(ancestry.back().previous).header);
+                    ancestry.push_back(chain.header(ancestry.back().previous));
                 std::reverse(ancestry.begin(), ancestry.end());
             }
         }
@@ -423,12 +423,13 @@ void check_page(const Chain& chain, const HeaderPage& page, const std::vector<Ha
     }
 }
 
-void serve_page(const Chain& chain, Channel& channel, std::span<const Byte> payload) {
+void serve_page(const Node& node, Channel& channel, std::span<const Byte> payload) {
+    const auto& chain = node.chain();
     const auto locator = decode_locator(payload);
     const auto anchor = std::find_if(locator.begin(), locator.end(),
                                     [&](const Hash& id) { return chain.is_active(id); });
     if (anchor == locator.end()) throw Error("no common active-chain locator");
-    const auto height = chain.block(*anchor).header.height;
+    const auto height = chain.header(*anchor).height;
     const auto available = chain.tip_header().height - height;
     const auto count = std::min<std::uint64_t>(available, PAGE_HEADERS);
     Bytes response;
@@ -438,7 +439,7 @@ void serve_page(const Chain& chain, Channel& channel, std::span<const Byte> payl
     std::set<Hash> offered;
     for (std::uint64_t i = 1; i <= count; ++i) {
         const auto id = chain.active_id(height + i);
-        const auto bytes = encode_header(chain.block(id).header);
+        const auto bytes = encode_header(chain.header(id));
         response.insert(response.end(), bytes.begin(), bytes.end());
         offered.insert(id);
     }
@@ -448,7 +449,7 @@ void serve_page(const Chain& chain, Channel& channel, std::span<const Byte> payl
         if (request.type == DONE) return;
         const auto id = get_hash(request.payload);
         if (offered.erase(id) != 1) throw Error("block was not offered or was already requested");
-        channel.send(BLOCK, encode_block(chain.block(id)));
+        channel.send(BLOCK, encode_block(node.block(id)));
     }
 }
 
@@ -458,7 +459,7 @@ void respond(Node& node, Channel& channel) {
     channel.send(HELLO, hello);
     const auto request = channel.receive({GETHEADERS, TX});
     if (request.type == GETHEADERS) {
-        serve_page(node.chain(), channel, request.payload);
+        serve_page(node, channel, request.payload);
     } else if (request.type == TX) {
         const auto id = node.submit(decode_transaction(request.payload));
         channel.send(ACK, id);

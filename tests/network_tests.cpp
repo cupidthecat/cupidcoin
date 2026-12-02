@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/network.hpp"
+#include <sqlite3.h>
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -947,6 +948,47 @@ void budget_options() {
     check(std::chrono::steady_clock::now() - start < std::chrono::seconds(3),
           "connection retries used their full independent timeout");
 }
+
+void headers_do_not_load_bodies() {
+    Directory directory;
+    ConsensusParams params;
+    Hash owner{};
+    owner.back() = 1;
+    std::vector<Block> blocks;
+    const auto source_path = directory.path / "source";
+    {
+        Node source(source_path, params);
+        for (std::size_t i = 0; i < 2; ++i) blocks.push_back(source.mine(owner));
+    }
+    const auto port = free_port();
+    const auto genesis = block_id(genesis_block(params).header);
+    Child server([&] {
+        Node source(source_path, params);
+        sqlite3* database = nullptr;
+        if (sqlite3_open_v2((source_path / "chainstate.sqlite").c_str(), &database,
+                            SQLITE_OPEN_READWRITE, nullptr) != SQLITE_OK) {
+            sqlite3_close(database);
+            throw Error("cannot open body-corruption fixture");
+        }
+        const auto result = sqlite3_exec(database, "UPDATE blocks SET body_hash=zeroblob(48)", nullptr, nullptr, nullptr);
+        sqlite3_close(database);
+        if (result != SQLITE_OK) throw Error("cannot corrupt body checksum fixture");
+        serve(source, port, 2);
+    });
+    {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        send_all(socket.get(), frame(GETHEADERS, locator_payload({genesis})));
+        check(expect_frame(socket.get(), HEADERS) == page_payload(genesis, false, headers_of(blocks)),
+              "header serving unnecessarily read a stored block body");
+        send_all(socket.get(), frame(DONE, {}));
+    }
+    Node client(directory.path / "client", params);
+    rejects([&] { (void)sync_peer(client, port); }, "body serving ignored a stored checksum mismatch");
+    check(client.chain().tip() == genesis && client.chain().arrival_order().empty(),
+          "invalid on-demand body changed the receiving chain");
+    server.finish();
+}
 } // namespace
 
 int main() {
@@ -958,6 +1000,7 @@ int main() {
         byte_limits_and_deadlines();
         budget_frame_boundaries();
         budget_options();
+        headers_do_not_load_bodies();
         std::cout << "network checks passed: " << checks << '\n';
         return 0;
     } catch (const std::exception& error) {
