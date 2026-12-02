@@ -60,15 +60,6 @@ void Node::verify() const {
         throw Error("cached chainstate differs from full validation");
 }
 
-std::set<OutPoint> Node::reserved_inputs(const PendingState& state) {
-    std::set<OutPoint> result;
-    for (const auto& tx : state.transactions)
-        for (const auto& input : tx.inputs) result.insert(input.previous);
-    return result;
-}
-
-std::set<OutPoint> Node::reserved_inputs() const { return reserved_inputs(pending_); }
-
 bool Node::higher_fee_rate(const PendingScore& left, const PendingScore& right) {
     // Compare exact rational rates without overflowing Amount when multiplying a fee by a size.
     // The remainder products are bounded by (MAX_TX_BYTES + 4)^2.
@@ -108,31 +99,32 @@ bool Node::admit_pending(PendingState& state, const Transaction& tx, const Hash&
         if (!fits()) return false;
         for (std::size_t i = evict.size(); i-- > 0;) {
             if (!evict[i]) continue;
+            for (const auto& input : state.transactions[i].inputs)
+                state.reserved.erase(input.previous);
             state.transactions.erase(state.transactions.begin() + static_cast<std::ptrdiff_t>(i));
             state.scores.erase(state.scores.begin() + static_cast<std::ptrdiff_t>(i));
         }
     }
     state.transactions.push_back(tx);
     state.scores.push_back(incoming);
+    for (const auto& input : tx.inputs) state.reserved.insert(input.previous);
     state.bytes = bytes + incoming.bytes;
     return true;
 }
 
-Node::PendingState Node::filter_pending(const std::vector<Transaction>& candidates, const CoinView& view,
-                                       std::uint64_t selected_height) const {
-    PendingState result;
-    if (selected_height == std::numeric_limits<std::uint64_t>::max()) return result;
+void Node::reconsider_pending(PendingState& result, std::span<const Transaction> candidates,
+                              const CoinView& view, std::uint64_t selected_height) const {
+    if (selected_height == std::numeric_limits<std::uint64_t>::max()) return;
     const auto height = selected_height + 1;
     for (const auto& tx : candidates) {
+        if (tx.coinbase) continue;
         try {
             const auto id = transaction_id(tx);
             if (std::any_of(result.scores.begin(), result.scores.end(),
                             [&](const auto& score) { return score.id == id; })) continue;
-            const auto reserved = reserved_inputs(result);
-            bool conflict = false;
-            for (const auto& input : tx.inputs)
-                if (reserved.contains(input.previous)) conflict = true;
-            if (conflict) continue;
+            if (std::any_of(tx.inputs.begin(), tx.inputs.end(), [&](const TxInput& input) {
+                    return result.reserved.contains(input.previous);
+                })) continue;
             // Only confirmed inputs are eligible for this policy.
             const auto fee = check_transaction(tx, view, height, chain_.params());
             (void)admit_pending(result, tx, id, fee);
@@ -143,7 +135,6 @@ Node::PendingState Node::filter_pending(const std::vector<Transaction>& candidat
             // A new tip can spend an input or make a reward immature again.
         }
     }
-    return result;
 }
 
 void Node::save_pending(const std::vector<Transaction>& transactions) const {
@@ -174,7 +165,9 @@ void Node::load_pending() {
         cursor=cursor.subspan(length);
     }
     if (!cursor.empty()) throw Error("trailing mempool bytes");
-    pending_ = filter_pending(candidates, LedgerCoinView(chain_.ledger()), chain_.tip_header().height);
+    PendingState restored;
+    reconsider_pending(restored, candidates, LedgerCoinView(chain_.ledger()), chain_.tip_header().height);
+    pending_ = std::move(restored);
     if (pending_.transactions.size() != candidates.size()) save_pending(pending_.transactions);
 }
 
@@ -185,16 +178,15 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
     auto change = chainstate_.accept_block(chain_, block, now,
         [this, &prepared_pending](const ChainUpdate& update) {
             if (update.tip_changed) {
-                // Preserve pending priority, then recover the old branch in
-                // ancestor-to-tip order. Reads and allocations precede commit.
-                // This temporary list can still grow with a deep reorganization.
-                auto candidates = pending_.transactions;
+                reconsider_pending(prepared_pending, pending_.transactions,
+                                   update.selected_view, update.selected_height);
+                // Preserve ancestor-to-tip priority. Only admitted transactions
+                // need to survive the lifetime of their disconnected body.
                 for (auto it = update.disconnect.rbegin(); it != update.disconnect.rend(); ++it) {
-                    auto disconnected = this->block(*it);
-                    for (auto& tx : disconnected.transactions)
-                        if (!tx.coinbase) candidates.push_back(std::move(tx));
+                    const auto disconnected = this->block(*it);
+                    reconsider_pending(prepared_pending, disconnected.transactions,
+                                       update.selected_view, update.selected_height);
                 }
-                prepared_pending = filter_pending(candidates, update.selected_view, update.selected_height);
             }
         });
     if (change.tip_changed) {
@@ -219,9 +211,8 @@ Hash Node::submit(const Transaction& tx) {
     // A failed read or snapshot cleanup must precede every pending-state change.
     for (const auto& score : pending_.scores)
         if (score.id == id) return id;
-    const auto reserved = reserved_inputs();
     for (const auto& input : tx.inputs)
-        if (reserved.contains(input.previous)) throw Error("input already reserved by a pending transaction");
+        if (pending_.reserved.contains(input.previous)) throw Error("input already reserved by a pending transaction");
     auto candidate = pending_;
     if (!admit_pending(candidate, tx, id, fee)) throw Error("mempool limit or insufficient fee rate");
     save_pending(candidate.transactions);
@@ -298,17 +289,21 @@ Block Node::mine(const Hash& reward_owner, std::uint64_t now) {
 }
 
 Amount Node::balance(const Hash& owner, bool mature_only) const {
+    const auto funds = balances(owner);
+    return mature_only ? funds.mature_next_block : funds.confirmed;
+}
+
+WalletBalance Node::balances(const Hash& owner) const {
     chainstate_.require_usable();
-    Amount result = 0;
+    WalletBalance result;
     const auto height = next_height(chain_);
-    for (const auto& [outpoint, coin] : chain_.ledger().coins) {
-        (void)outpoint;
-        if (coin.output.owner != owner) continue;
-        if (mature_only && coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)
-            continue;
-        if (coin.output.amount > MAX_MONEY - result) throw Error("balance exceeds money range");
-        result += coin.output.amount;
-    }
+    chainstate_.for_owner_coins(chain_, owner, [&](const OutPoint&, const Coin& coin) {
+        if (coin.height >= height) throw CoinViewError("owner coin height exceeds selected tip");
+        if (coin.output.amount > MAX_MONEY - result.confirmed) throw Error("balance exceeds money range");
+        result.confirmed += coin.output.amount;
+        if (!coin.coinbase || height - coin.height >= chain_.params().coinbase_maturity)
+            result.mature_next_block += coin.output.amount;
+    });
     return result;
 }
 
@@ -319,27 +314,49 @@ Transaction Node::payment(const KeyPair& wallet, const Hash& recipient, Amount a
     Transaction tx;
     tx.network = chain_.params().network;
     const auto owner = wallet.owner();
-    const auto public_key = wallet.public_key();
-    const auto reserved = reserved_inputs();
     const auto height = next_height(chain_);
+    const Amount target = amount + fee;
+    struct Candidate { OutPoint point; TxOutput output; };
+    const auto preferred = [target](const Candidate& left, const Candidate& right) {
+        if (left.output.amount == right.output.amount) return left.point < right.point;
+        if (left.output.amount >= target && right.output.amount >= target)
+            return left.output.amount < right.output.amount;
+        return left.output.amount > right.output.amount;
+    };
+    // A single sufficient coin wins. Otherwise the k largest values cover
+    // at least as much as any other k inputs for the same explicit fee.
+    std::vector<Candidate> candidates;
+    chainstate_.for_owner_coins(chain_, owner, [&](const OutPoint& point, const Coin& coin) {
+        if (pending_.reserved.contains(point) ||
+            (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)) return;
+        Candidate candidate{point, coin.output};
+        if (candidates.size() == MAX_INPUTS) {
+            if (!preferred(candidate, candidates.front())) return;
+            std::pop_heap(candidates.begin(), candidates.end(), preferred);
+            candidates.pop_back();
+        }
+        candidates.push_back(candidate);
+        std::push_heap(candidates.begin(), candidates.end(), preferred);
+    });
+    std::sort_heap(candidates.begin(), candidates.end(), preferred);
+    const auto public_key = wallet.public_key();
     std::vector<TxOutput> prevouts;
     Amount total = 0;
-    for (const auto& [outpoint, coin] : chain_.ledger().coins) {
-        if (coin.output.owner != owner || reserved.contains(outpoint)) continue;
-        if (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity) continue;
-        if (tx.inputs.size() == MAX_INPUTS) break;
-        if (coin.output.amount > MAX_MONEY - total) throw Error("selected inputs exceed money range");
-        total += coin.output.amount;
+    for (const auto& [outpoint, output] : candidates) {
+        if (output.amount > MAX_MONEY - total) throw Error("selected inputs exceed money range");
+        total += output.amount;
         tx.inputs.push_back({outpoint, 0xffffffffU, public_key, {}});
-        prevouts.push_back(coin.output);
-        if (total >= amount + fee) break;
+        prevouts.push_back(output);
+        if (total >= target) break;
     }
-    if (total < amount + fee) throw Error("insufficient mature, unreserved funds");
+    if (total < target) throw Error("insufficient mature, unreserved funds");
     tx.outputs.push_back({amount, ML_DSA_65, recipient});
-    if (total > amount + fee) tx.outputs.push_back({total - amount - fee, ML_DSA_65, owner});
+    if (total > target) tx.outputs.push_back({total - target, ML_DSA_65, owner});
     for (std::size_t i = 0; i < tx.inputs.size(); ++i)
         tx.inputs[i].signature = wallet.sign(signing_message(tx, i, prevouts));
-    check_transaction(tx, chain_.ledger(), height, chain_.params());
+    chainstate_.with_coin_view(chain_.tip(), [&](const CoinView& view) {
+        check_transaction(tx, view, height, chain_.params());
+    });
     return tx;
 }
 } // namespace cupid

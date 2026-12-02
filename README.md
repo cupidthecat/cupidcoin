@@ -62,7 +62,9 @@ Every encrypted save reopens the published file and verifies its public key befo
 
 The C++ key API can restore an ML-DSA-65 key from its original 32-byte seed and a trusted expected owner. It exports a retained seed only after reproducing the complete public key. Expanded-only keys still need their full encrypted backup. The CLI recovery workflow uses encrypted backups, and a wallet hierarchy and recovery phrase remain under design. [Seed recovery design and tests](docs/research/mldsa-seed-recovery-2026-12-02.md).
 
-`balance` reports confirmed funds and funds mature for the next block. The latter can include inputs already reserved by pending payments; coin selection excludes those reservations. Coinbase outputs mature after 100 blocks. Regtest halves its 50-coin initial subsidy every 150 heights, and uses an easy fixed target. These values support tests and do not define a public launch.
+`balance` reports confirmed funds and funds mature for the next block. The node computes both totals from one indexed read at the selected tip. Both totals include confirmed inputs reserved by pending payments. For a payment and its explicit fee, the wallet excludes reserved and immature coins. It chooses the smallest single coin that covers the total, or the fewest inputs needed by taking the largest eligible coins first. Coinbase outputs mature after 100 blocks. Regtest halves its 50-coin initial subsidy every 150 heights and uses an easy fixed target. These parameters apply to regtest. [Wallet input-selection measurements](docs/research/wallet-input-selection.md).
+
+The first open of a version 1 SQLite chainstate builds the owner index and advances the local schema to version 2. Stop the node and back up the complete data directory before upgrading if you need to run the older binary again. A version 1 binary requires its own pre-upgrade copy. The [storage research record](docs/research.md#indexing-owner-balances) covers the migration and its disk cost.
 
 ## Synchronize two local nodes
 
@@ -164,7 +166,13 @@ Linux wallet tests cover failed writes, synchronization, close, publication and 
 
 Mempool regressions inject allocation failures before and after the durable block commit, veto a SQLite commit, and fail pending-file publication. They check confirmations, conflicts, reorganizations, restart, rebroadcast and subsequent mining. The previous implementation fails the same postcommit membership assertion used by the repaired code.
 
-To include the independent ML-DSA implementation used by both CI configurations:
+Linux CI builds with GCC on native x86-64 and ARM64 hosts. The x86-64 Clang job also runs the sanitizers and parser fuzzers. All three configurations run the same fixed serialization and ML-DSA vectors, build the pinned dependencies for their architecture, and exercise the block validation and residency benchmarks.
+
+The hosted jobs provision a temporary network namespace with isolated IPv4 and IPv6 addresses. They drop privileges before running the endpoint and coordinated-runtime tests there. Both programs must complete for a passing job. The local CTest harness still uses an unprivileged user namespace when available.
+
+On each Linux architecture the GCC job also builds the Release executable from two copies of the same Git archive in different directories. Run `python3 contrib/check-node-rebuild.py` to repeat the comparison with the local pinned libraries. It checks the executable bytes and prints the hashes of both static libraries. The host toolchain and the compiled dependency archives are shared inputs. Independent builds of those libraries and signed release packaging still need separate verification.
+
+To run the independent ML-DSA checks locally, use the following commands.
 
 ```sh
 python3 contrib/prepare-mldsa-test.py
@@ -195,11 +203,11 @@ The database persists accepted blocks, UTXOs, transaction IDs, reversible change
 
 Consensus accepts an immutable `CoinView` that returns owned coins, retains historical-ID queries, and distinguishes failed reads from absent entries. Transaction submission and mining assembly read scoped SQLite snapshots pinned to the selected tip. Submission closes its snapshot before publishing pending state; mining closes it before reward construction and proof-of-work search.
 
-Normal active-tip acceptance validates inside one owned SQLite write transaction. Parent lookups and the updated SQL state used for pending preparation are compared with the retained ledger and its prospective changes. Chain and pending state are prepared before commit and published without allocation after acknowledgement. The [persistent-validation decision](docs/research/persistent-tip-2026-12-02.md) explains ownership, cleanup, parameter binding and reopening after uncertain commits.
+New blocks with a known parent validate inside one owned SQLite write transaction. Direct extensions read the selected state. Competing branches reconstruct their parent from selected coins and transaction identifiers read through the same transaction. Each base lookup is checked against the resident ledger. [Transaction ownership and recovery](docs/research/persistent-tip-2026-12-02.md).
 
-Side branches reconstruct their parent through an overlay of touched resident coins and transaction identifiers. Exact original/final values preserve history removal, cancellation and replacement at the same outpoint when creation height changes. Losing or tied branches keep the selected view unchanged; winning branches prepare affected map nodes before persistence and publish them after acknowledgement. The [branch decision](docs/research/sparse-branches-2026-12-02.md) describes the transition invariants and allocation checks. Side-branch reads still use the resident ledger, and a deep fork can touch most of it.
+The node stores a losing or tied candidate's body and undo. A winning candidate also changes the selected UTXOs and tip. Pending preparation reads that prospective SQL state before commit. The node publishes its prepared chain and pending state after acknowledgement. Deep competing segments can revisit the same fork repeatedly. [Fork lookup measurements and rollback tests](docs/research/persistent-forks.md).
 
-The compatibility `validate_block` API still materializes a complete ledger. Headers, transaction IDs, undo records and the active ledger remain resident; startup reconstructs a comparison ledger, and deep reorganization recovery can collect a large temporary transaction list. Removing permanent body retention and branch copies does not bound total memory. The [block-body measurements](docs/benchmarks/block-bodies-2026-12-02.md) record their own source revision and distinguish allocation observations from process memory. Bounded application caches, pruning and long-history performance work remain necessary for a public network.
+The compatibility `validate_block` API still materializes a complete ledger. Headers, transaction IDs, undo records and the active ledger remain resident. Cached startup builds the selected ledger once and compares its entries with ordered SQLite scans in the same snapshot. Mempool recovery reads one disconnected body at a time and retains admitted payments within the policy limits. Removing permanent body retention and branch copies does not bound total memory. The [block-body measurements](docs/benchmarks/block-bodies-2026-12-02.md) record their own source revision and distinguish allocation observations from process memory. Bounded application caches, pruning and long-history performance work remain necessary for a public network.
 
 ## Storage and recovery
 

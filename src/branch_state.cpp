@@ -18,20 +18,19 @@ void decrease(std::size_t& count) {
 }
 } // namespace
 
-BranchState::BranchState(Ledger& base) noexcept
-    : base_(base), coin_count_(base.coins.size()), history_count_(base.transaction_ids.size()) {}
+BranchState::BranchState(Ledger& base, const CoinView& selected) noexcept
+    : base_(base), resident_(base), read_base_(&selected),
+      coin_count_(base.coins.size()), history_count_(base.transaction_ids.size()) {}
 
 std::optional<Coin> BranchState::coin(const OutPoint& point) const {
     const auto changed = coins_.find(point);
     if (changed != coins_.end()) return changed->second.after;
-    const auto original = base_.coins.find(point);
-    if (original == base_.coins.end()) return std::nullopt;
-    return original->second;
+    return read_base_->coin(point);
 }
 
 bool BranchState::contains_transaction(const Hash& id) const {
     const auto changed = history_.find(id);
-    return changed != history_.end() ? changed->second.after : base_.transaction_ids.contains(id);
+    return changed != history_.end() ? changed->second.after : read_base_->contains_transaction(id);
 }
 
 bool BranchState::empty() const noexcept {
@@ -45,15 +44,14 @@ void BranchState::require_composing() const {
 BranchState::CoinChange& BranchState::touch_coin(const OutPoint& point) {
     const auto changed = coins_.find(point);
     if (changed != coins_.end()) return changed->second;
-    const auto original = base_.coins.find(point);
-    const auto before = original == base_.coins.end() ? std::nullopt : std::optional<Coin>(original->second);
+    const auto before = read_base_->coin(point);
     return coins_.emplace(point, CoinChange{before, before}).first->second;
 }
 
 BranchState::HistoryChange& BranchState::touch_transaction(const Hash& id) {
     const auto changed = history_.find(id);
     if (changed != history_.end()) return changed->second;
-    const bool before = base_.transaction_ids.contains(id);
+    const bool before = read_base_->contains_transaction(id);
     return history_.emplace(id, HistoryChange{before, before}).first->second;
 }
 
@@ -120,6 +118,9 @@ void BranchState::prepare_publication() {
         if (change.after && !additions_.transaction_ids.insert(id).second)
             throw Error("duplicate prepared branch transaction identifier");
     }
+    // SQL now advances to the prospective tip. Its independent comparison
+    // must still use the unmodified resident base plus our prepared changes.
+    read_base_ = &resident_;
     phase_ = Phase::prepared;
 }
 

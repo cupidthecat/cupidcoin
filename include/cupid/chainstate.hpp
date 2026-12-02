@@ -21,7 +21,8 @@ public:
     Chainstate& operator=(const Chainstate&) = delete;
     void load(Chain& chain, BlockLog& legacy, ChainstateMode mode);
     /** Validate, persist and publish one block using the store's parameter set.
-     * A direct extension reads one owned SQLite write transaction. The synchronous
+     * Direct extensions and forks read the selected base in one owned SQLite
+     * write transaction before updating the store and preparing policy. The synchronous
      * callback prepares policy state before commit; it must not mutate the Chain,
      * start another state-changing or coin-view operation, or retain update
      * references. Reading owned blocks is allowed. Its selected view is immutable
@@ -40,6 +41,12 @@ public:
      */
     void with_coin_view(const Hash& expected_tip,
                         const std::function<void(const CoinView&)>& consume) const;
+    /** Visit the owner's selected unspent outputs within one tip-bound read.
+     * Rows are checksum-checked. Callback references expire at return and the
+     * same snapshot lifetime and cleanup rules as with_coin_view apply.
+     */
+    void for_owner_coins(const Chain& selected, const Hash& owner,
+                         const std::function<void(const OutPoint&, const Coin&)>& consume) const;
     /** Read one canonical block as an owning value. Its checksum must match both
      * the stored checksum and the digest retained in the caller's loaded index.
      * Genesis has no stored row and is supplied by Node from its parameters.
@@ -50,7 +57,6 @@ public:
     bool loaded_cache() const;
     std::size_t replayed_blocks() const;
 private:
-    void commit(const Chain& chain, const ChainUpdate& update);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

@@ -295,6 +295,27 @@ and remaining node under \texttt{CupidCoin/merkle-root/v1}. For an empty
 tree, only the zero count is supplied. Domain separation and the count
 binding give the tree an explicit structure without duplicating a final leaf.
 
+Core can construct and verify a single-position inclusion proof for this
+commitment. Let $n$ be the transaction count and $i$ the zero-based position,
+with $0\le i<n\le4096$. The verifier starts at the tagged leaf of the
+supplied witness identifier. At each level, an odd $i$ consumes a left
+sibling. An even $i$ consumes a right sibling if $i+1<n$, and otherwise
+carries its node upward. Then $(i,n)$ becomes
+$(\lfloor i/2\rfloor,\lceil n/2\rceil)$. By induction, the computed node
+covers the same ordered subtree as the node at that position in the full
+tree. At width one, the verifier binds the original count and compares the
+result with the root from the caller's header. This establishes inclusion
+under the collision-resistance assumption. Establishing that the header
+belongs to the selected valid chain requires separate evidence.
+
+The offline encoding consists of three little-endian 32-bit integers
+(version 1, original count, original index), then the 48-byte siblings in
+consumption order. The shape determines the exact length, from 12 bytes for
+one leaf to 588 bytes for a full-depth path. An empty block has no inclusion
+proof. Like the single-leaf paths in RFC~9162~\cite{rfc9162}, verification
+uses the position and tree size to recover the branch directions.
+CupidCoin uses its own hash domains, count commitment and proof encoding.
+
 The block identifier is
 $\Htag(\texttt{CupidCoin/block/v1},\text{132-byte header})$.
 For proof of work, digest and target bytes are interpreted as unsigned
@@ -332,6 +353,25 @@ limit before rounding down to compact form. Active retargeting requires an
 interval of at least two blocks and an expected span of at least four seconds.
 That routine does not establish a final public-network mining policy.
 
+An offline study compares the interval rule with the fixed-anchor ASERT
+candidate~\cite{asert}. Both models start at 600 seconds per block and apply
+an eightfold hash-rate drop at height 256. With solve times set to their
+expectations rounded up to whole seconds, the first post-drop solve takes
+4,800 seconds under every rule. Measured from the start of the drop, the
+first solve in the 540--660 second band occurs after 10,869,816 seconds under
+the interval rule and after 21,812 seconds under one-hour ASERT. This metric
+records a first entry into the band. It does not establish convergence.
+The study compares three half-lives, checks the ASERT model against 14,000
+published compact targets and compares 12,285 interval decisions with Core.
+The model omits random arrivals, competing branches and miner switching.
+The study in \path{docs/research/difficulty-response-2026-12-02.md} lists
+the inputs and reproduction commands. A second model draws exponential
+interarrival times on two branches with 60\% and 40\% of the hash rate
+and compares accumulated integer work after seven simulated days. With
+one-hour ASERT the taller branch had less work in four of 64 seeded trials.
+The 60\% branch had more work in all 64. The experiment stops at reunion
+and does not model subsequent block delivery or settlement.
+
 A non-genesis block must extend a known parent at the next height. Its
 timestamp must exceed the median of up to eleven ancestors and may be at
 most 7,200 seconds ahead of the node's admission clock. These checks do not
@@ -346,7 +386,7 @@ also rejected.
 
 \section{Issuance and proposed public parameters}
 
-The proposed public profile uses a 50-coin initial subsidy, a halving every
+The capped public proposal uses a 50-coin initial subsidy, a halving every
 210,000 blocks, a 600-second target spacing, 100-block coinbase maturity,
 and no premine. These economic choices await project approval. They are
 not an announcement of a launched currency.
@@ -386,6 +426,32 @@ Summing along a valid branch bounds its unspent value by the subsidy schedule,
 starting from the empty genesis ledger. This argument assumes the stated
 input, output, and checked-arithmetic invariants; it is not a formal
 verification of the C++ implementation.
+
+\subsection*{Who pays for the long-run security budget?}
+The fixed supply and a permanent subsidy remain open candidates.
+For comparison, suppose the latter pays $\max(S(h),r)$ at positive heights,
+with $r=0.10$ coins. With full claims and $I=210{,}000$, the floor first
+applies at height 1,890,000. Issuance first exceeds 21 million coins at
+height 2,300,656. At a 600-second cadence, 365 days of floor payments
+add 5,256 coins. The capped candidate first pays zero at height 6,930,000.
+Monero provides an operating example of a perpetual subsidy~\cite{monero};
+the value used here is a sensitivity input.
+
+For $m>0$ identical payments in a block, a chosen gross miner reward $G$
+requires an equal fee of at least
+$\lceil\max(0,G-S)/m\rceil$ atomic units per payment given subsidy $S$.
+For $G=1$ coin and $m=128$, the fee is 0.00781250 coins with zero subsidy
+and 0.00703125 coins with the illustrative floor. These payments occupy
+702,447 bytes with a one-output coinbase. The calculation assumes demand
+for all 128 payments at the stated fee. It gives no estimate of the work
+that the revenue could buy.
+
+Congestion can produce fees when users pay for priority~\cite{huberman}.
+Variation in those fees can also make replacing a fee-rich block attractive
+in a mining model~\cite{carlsten}. A permanent subsidy adds a predictable
+component to coin-denominated revenue and dilutes existing balances as a
+share of supply. Choosing either schedule requires evidence on mining costs,
+fee demand and miner participation, as well as explicit approval.
 
 \section{Resource bounds and node operation}
 
@@ -505,7 +571,26 @@ Unresolved cleanup makes the store unusable until
 reopen while preserving an existing caller exception. These point reads
 retain the full startup comparison and do not remove the resident ledger.
 
-For a new direct extension, the high-level acceptance coordinator compares
+The balance query reads an owner's unspent outputs once at the selected tip.
+For each output it adds the amount to the confirmed balance. It also adds the
+amount to the next-block balance if the output meets the coinbase maturity
+rule or comes from an ordinary transaction. Pending input reservations affect
+coin selection separately. Schema version 2 indexes the 48 owner bytes at
+offset 10 in each encoded coin. SQLite maintains this expression index as
+outputs enter or leave the active chain~\cite{sqliteexpression}. Core verifies
+each returned row's checksum and compares its decoded value with the selected
+ledger. On opening a version 1 cache, Core builds and checks the index in
+the transaction that advances the schema version. On a normal version 2 open
+it checks the index definition and its agreement with the coin table.
+
+With SQLite 3.54.1 the query for one matching output used 16 virtual-machine
+instructions. Adding 4,096 unrelated outputs gave 16 or 17 instructions
+depending on key order, with zero full-scan steps in either case. A control
+that scanned the same table took 4,096 full-scan steps~\cite{sqlitestmtstatus}.
+These counts cover the coin query. They exclude startup, B-tree page reads,
+row decoding, and the comparison against the in-memory ledger.
+
+For a new block with a known parent, the acceptance coordinator compares
 the complete canonical parameter encodings of the Chain and store before acquiring
 one \texttt{BEGIN IMMEDIATE} transaction. Matching genesis and selected-tip
 hashes alone would not bind maturity and other rules. The persisted tip must
@@ -517,7 +602,9 @@ ledger; the ledger never replaces a failed or different stored result.
 
 The shared validator produces the same net change $D_b$. After preparing
 Chain's publication state and checking the touched mirror entries, the
-coordinator ends the parent-view phase and applies $D_b$ once. A distinct
+coordinator ends the parent-view phase. For a winning fork it applies the
+ordered disconnections and connections before applying $D_b$. A tied or
+losing candidate adds its body and undo while preserving the selected tip. A distinct
 selected-view phase reads the updated SQL state and compares requested
 values with Chain's prospective state. Node prepares its pending replacement
 through that view before COMMIT. Every query is finalized before control
@@ -536,11 +623,10 @@ durable~\cite{sqlitewalhook}. Following successful acknowledgement, only
 prepared Chain publication and a nonthrowing pending-state move remain;
 the separate pending-file write retains its later failure boundary.
 
-Known bodies keep their identity check and no-op path. The resident
-ledger remains the base for side-branch reconstruction and startup policy
-recovery. Point comparisons do not check every unrelated row, remove those
-resident structures or replace full startup consistency checks. The private
-storage mutation path cannot accept an arbitrary caller-supplied delta.
+Known bodies keep their identity check and no-op path. The resident ledger
+supplies an independent comparison for requested SQL rows and still serves
+startup policy recovery. An individual point comparison covers only the
+requested key. The private storage mutation path accepts only validated updates.
 
 Block validation keeps the parent ledger immutable and stages only changed
 coins and introduced identifiers. For partial changes $(R,A,T)$ and outpoint
@@ -576,7 +662,10 @@ Competing branches use a separate private overlay over the unchanged selected
 ledger. Write that ledger as $(U_0,H_0)$, where $H_0$ is historical transaction-ID
 membership. For each touched outpoint the overlay owns its original and current
 optional Coin; for each touched identifier it records original and current
-membership. Untouched queries consult the resident base. A retained delta
+membership. The first access to a touched key and subsequent queries for
+untouched keys read the selected SQLite base and check the resident mirror.
+The standalone in-memory Chain uses the same overlay with its own ledger as
+the base. A retained delta
 $(R,A,T)$ connects by the ordered transition
 \[
  U'=(U\setminus\operatorname{dom}(R))\cup A,\qquad H'=H\cup T,
@@ -615,10 +704,20 @@ fixed-field comparisons satisfy the node-transfer contract~\cite{cppnodes}.
 
 This overlay stores all distinct touched records until destruction, including
 cancelled ones. Its extra state scales with touched coins/identifiers and the
-divergent path; a deep fork can touch most of the resident ledger. Side-branch
-lookups remain resident, and the existing SQL coordinator still applies and
-checks the ordered stored deltas. Reconstructing inside SQL with checked
-savepoints is separate work. No fork-depth validity limit is introduced.
+divergent path. A deep fork can touch most of the active ledger. After a winning
+overlay is prepared, its untouched keys use the unchanged resident ledger for
+comparison against the updated SQL state. This preserves two distinct sources
+for the check even after SQLite starts applying the winning deltas.
+Successive losing blocks each reconstruct their parent from the selected tip.
+Importing an entire competing segment can therefore revisit the same divergent
+history many times. With eight common coinbase blocks, importing eight
+competing blocks through an equal-work tie executed 100 indexed coin lookups
+and 108 historical-ID lookups. Increasing the competing depth to 32 required
+1,552 and 1,584 respectively. Increasing the common outputs from eight to
+1,024 did not change either pair. These are SQL statement counts on a
+coinbase-only fixture. The procedure is in
+\path{docs/research/persistent-forks.md}. Fork depth imposes no consensus
+validity limit.
 
 The chain index retains each header, canonical-body digest, accumulated work
 and reversible delta. It does not own historical transaction or witness
@@ -633,10 +732,13 @@ canonical encoding, header identity, and agreement with both the stored
 checksum and the digest retained in the loaded index. The unstored genesis
 is reconstructed from the configured parameters after checking store
 usability. Header serving uses metadata; block serving and export read bodies.
-Reorganization recovery collects existing pending transactions followed by
-disconnected transactions in ancestor-to-tip order before committing. A
-missing or corrupt disconnected body therefore cannot publish a partial
-chain change. This recovery list can still grow with the disconnected data.
+Reorganization recovery reconsiders existing pending transactions first,
+then reads each disconnected body in ancestor-to-tip order. Rejected
+payments are released with that body. The replacement mempool retains only
+admitted payments, subject to its byte and count limits, and indexes their
+reserved inputs. Eviction releases those reservations. A later body-read
+failure discards the entire prepared update. The number of body reads and
+potential signature checks still grows with the disconnected suffix.
 
 The callback also receives the prospective selected height and an immutable
 coin view: the active ledger plus its validated sparse delta for an extension,
@@ -655,10 +757,12 @@ the file write. Restart filters an older file against the committed ledger;
 an unsaved payment recovered from a disconnected branch may need rebroadcast.
 The database transaction therefore does not establish pending-file durability.
 
-Ordinary startup checks schema and consensus-parameter binding, record
-checksums, header/work consistency, and the restored ledger against the stored
-changes. It streams one owned body record at a time into a temporary chain,
-then publishes that chain after the final checks. It does not repeat historical
+Ordinary startup checks the schema, consensus parameters, record checksums
+and cumulative work. It streams body records into a temporary chain and
+derives the selected ledger from the active deltas. In the same database
+snapshot it compares every stored coin and historical identifier with that
+ledger. Each table scan must exhaust its matching ledger iterator. The node publishes the checked
+chain after the snapshot closes. It does not repeat historical
 signature verification. The explicit
 \texttt{verify} command revalidates all stored bodies, including side branches,
 and compares their derived state. \texttt{reindex} also streams bodies and
@@ -676,8 +780,8 @@ in memory. Ordinary
 active-tip block acceptance and side-branch reconstruction use sparse changes;
 the compatibility API returning a complete ledger still makes a separate copy.
 Mining assembly reads persistent coins without making that copy.
-Startup still reads retained body records and
-reconstructs a comparison ledger. Its SQLite integrity check also scans
+Startup still reads retained body records and keeps one complete selected
+ledger. Its SQLite integrity check also scans
 database rows~\cite{sqlitepragma}.
 Bounded application caches, pruning, snapshot bootstrap, large-history
 benchmarks and database-engine comparisons remain unfinished. The choice of
@@ -730,6 +834,24 @@ profile must specify private derivation, network separation, address
 issuance, discovery and rescanning. Linux and WSL are the initial
 targets. Native publication tests, passphrase rotation, hardware
 signers and independent review remain open.
+
+For payments with an explicit fee, the wallet scans the owner's indexed
+unspent outputs and excludes immature and reserved coins. Let $T$ be the
+amount plus the fee. If any coin covers $T$, it takes the smallest such
+coin. Otherwise it takes the largest values first, with ties ordered by
+outpoint. The sum of the $k$ largest eligible values bounds the sum of
+any $k$ eligible coins, so the first prefix that covers $T$ has minimum
+input count. The wallet retains at most 128 candidates and signs after the
+owner snapshot closes. It checks the signed payment against a fresh snapshot.
+This policy leaves multi-input change minimization, privacy grouping and
+fee estimation open.
+
+In a regtest wallet holding 254 one-unit coins and two 600-unit coins, a
+99-unit payment with a one-unit fee previously used 100 inputs and occupied
+532,599 bytes. The indexed selector used one input and 5,482 bytes including
+change. At 1,199 units plus the same fee, the earlier selector reported
+insufficient funds. The new two-input payment occupied 10,749 bytes.
+These are canonical transaction sizes on the specified distribution.
 
 \section{Peer transport and owner scheduling}
 
@@ -1017,6 +1139,25 @@ isolated database throughput, public-network capacity or bounded memory.
 The complete method, raw outputs and hashes are retained in
 \path{docs/benchmarks/chainstate-2026-12-01.md}.
 
+We repeated the workload at 10,000 blocks on the schema version 2
+implementation. All 2,475 payments confirmed and used 6,720 input
+signatures. The closed database held 4,198 unspent outputs and occupied
+51,027,968 bytes. Three cached opens reproduced the selected state without
+replaying a block. Their median was 793.813\,ms. Full verification took
+2,579.432\,ms and reindex took 2,816.287\,ms. Ingestion, including signing
+and durable writes, took 104.671\,s. This run used a fresh key and a later
+source revision. Differences from the preceding table cannot isolate the cost
+of the owner index. The raw samples are in
+\path{docs/benchmarks/chainstate-10000-2026-12-02.json}.
+
+With indexed wallet selection, a later 10,000-block run confirmed all
+2,475 self-payments using 2,475 input signatures. The blocks encoded to
+15,748,146 bytes and the ledger retained 8,687 UTXOs. Using fewer inputs
+left more outputs unspent. Ingestion took 146.24\,s and the median cached
+open took 670.01\,ms. The runs used different keys and host load was
+uncontrolled. These timings do not isolate the cost of a single operation.
+See \path{docs/benchmarks/indexed-wallet-2026-12-02.json}.
+
 The sparse-validation report,
 \path{docs/benchmarks/block-validation-2026-12-01.md}, records its later
 integration revision. The benchmark compares the
@@ -1123,6 +1264,16 @@ artifact hashes, SQLite values, physical database changes and the observed
 UTC/monotonic and Linux accounting differences. This experiment establishes
 neither a total-memory bound nor production throughput, cold-start cost or
 a historical speedup.
+
+We compared cached startup before and after replacing the second ledger with
+an ordered comparison against SQLite. Both binaries opened the same 514-block
+fixture with one live UTXO and 1,538 historical identifiers. Across three
+fresh processes per binary, peak live C++ requests fell from 884,899 to
+762,029 bytes. The constructor returned with 761,170 bytes live in both
+builds. These counters exclude SQLite and OpenSSL allocations. The fixture
+primarily measures transaction history. We have yet to measure the peak
+on a chain with a large unspent set. The samples and fixture commitment are
+in \path{docs/benchmarks/cached-ledger-2026-12-02.json}.
 
 \section{Validation status and reproducibility}
 
@@ -1523,6 +1674,14 @@ RFC 9881, October 2025. \url{https://www.rfc-editor.org/rfc/rfc9881.html}
 SQLite developers. \emph{Write-Ahead Logging}, including the WAL-reset bug
 and its fixed versions. \url{https://www.sqlite.org/wal.html}
 
+\bibitem{sqliteexpression}
+SQLite developers. \emph{Indexes on expressions}.
+\url{https://www.sqlite.org/expridx.html}.
+
+\bibitem{sqlitestmtstatus}
+SQLite developers. \emph{Status parameters for prepared statements}.
+\url{https://www.sqlite.org/c3ref/c_stmtstatus_counter.html}.
+
 \bibitem{sqlitepragma}
 SQLite developers. \emph{PRAGMA statements}, synchronous policy and integrity
 checks. \url{https://www.sqlite.org/pragma.html}
@@ -1651,6 +1810,30 @@ Repository revision \texttt{8455d73ddfd763c1057e176d4919b0b061c786f6}.
 Dhruv Mehta, Tim Ruffing, Jonas Schnelli and Pieter Wuille.
 \emph{BIP 324: Version 2 P2P Encrypted Transport Protocol}.
 \url{https://github.com/bitcoin/bips/blob/8455d73ddfd763c1057e176d4919b0b061c786f6/bip-0324.mediawiki}.
+
+\bibitem{rfc9162}
+B. Laurie, E. Messeri and R. Stradling.
+\emph{Certificate Transparency Version 2.0}, RFC 9162, December 2021,
+sections 2.1.1 and 2.1.3.
+\url{https://www.rfc-editor.org/rfc/rfc9162.html}.
+
+\bibitem{asert}
+Bitcoin Cash Node. \emph{2020-NOV-15 ASERT Difficulty Adjustment Algorithm},
+specification 0.6. \url{https://upgradespecs.bitcoincashnode.org/2020-11-15-asert/}.
+
+\bibitem{monero}
+Monero Project. \emph{Monero Technical Specification}, block reward.
+\url{https://docs.getmonero.org/technical-specs/}.
+
+\bibitem{huberman}
+G. Huberman, J. Leshno and C. Moallemi.
+\emph{Monopoly without a Monopolist: An Economic Analysis of the Bitcoin
+Payment System}. Review of Economic Studies. \url{https://doi.org/10.1093/restud/rdab014}.
+
+\bibitem{carlsten}
+M. Carlsten, H. Kalodner, S. M. Weinberg and A. Narayanan.
+\emph{On the Instability of Bitcoin Without the Block Reward}. ACM CCS, 2016.
+\url{https://www.cs.princeton.edu/~arvindn/publications/mining_CCS.pdf}.
 
 \bibitem{eclipse}
 Ethan Heilman, Alison Kendler, Aviv Zohar and Sharon Goldberg.

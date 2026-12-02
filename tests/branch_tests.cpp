@@ -363,8 +363,10 @@ void stored_policy_failure(const std::filesystem::path& directory, const Forks& 
         });
     }, "injected stored branch policy failure");
     audit.stop();
-    require(reached && audit.begins == 0 && audit.writes == 0 && audit.commits == 0,
-            "side-branch policy failure precedes the existing SQL write transaction");
+    require(reached && audit.begins == 1 && audit.writes == 1 && audit.commits == 0 && audit.rollbacks == 1 &&
+                audit.validation_coin_reads > 0 && audit.validation_history_reads > 0 &&
+                audit.selected_reads > 0 && audit.exact_write,
+            "parent and policy read the owned write transaction and a failed callback rolls back all changes");
     chain_is(stored.chain, old, id(fixture.b5));
     database.ledger(old.ledger());
     require(database.tip() == old.tip() && database.scalar("SELECT count(*) FROM blocks") == 7,
@@ -372,6 +374,134 @@ void stored_policy_failure(const std::filesystem::path& directory, const Forks& 
     require_closed(capture.get());
     require(stored.add(fixture.b5).tip_changed, "store remains retryable after a precommit policy failure");
     database.ledger(fixture.states.at(id(fixture.b5)));
+}
+
+void fork_parent_reads(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    for (std::string_view fault : {"undo", "spend", "history", "checksum"}) {
+        const auto path = directory / fault;
+        ConnectionCapture capture;
+        StoredChain stored(path);
+        const auto funding = candidate(stored.chain.tip_header(), alice.owner(), 1);
+        stored.add(funding);
+        const auto active = candidate(funding.header, alice.owner(), 2);
+        stored.add(active);
+        const auto& reward = funding.transactions.front();
+        const auto payment = spend(point(reward), coin(reward, 1), alice, bob.owner(), 1000);
+        const auto side = candidate(funding.header, bob.owner(), 3, {payment}, 1000);
+        const auto changed = point(fault == "undo" ? active.transactions.front() : reward);
+        const auto original = stored.chain.ledger().coins.at(changed);
+        Database writer(path);
+        if (fault == "history") {
+            writer.execute("INSERT INTO transaction_ids(id) VALUES(" + blob(transaction_id(payment)) + ")");
+        } else if (fault == "checksum") {
+            writer.execute("UPDATE coins SET checksum=zeroblob(48) WHERE outpoint=" + blob(stored_point(changed)));
+        } else {
+            auto damaged = original;
+            --damaged.output.amount;
+            writer.put_coin(changed, damaged);
+        }
+        SqlAudit audit(capture.get());
+        operational_rejection("fork restoration and ordinary inputs must read their stored base", [&] {
+            stored.add(side);
+        });
+        audit.stop();
+        require(audit.validation_coin_reads > 0 && audit.exact_write && audit.rollbacks == 1 &&
+                audit.writes == 0 && audit.commits == 0 && writer.tip() == id(active) &&
+                !stored.chain.contains(id(side)) && writer.scalar("SELECT count(*) FROM blocks") == 2,
+                "the equal-work side block is rejected before any candidate is recorded");
+        require_closed(capture.get());
+        if (fault == "checksum") {
+            writer.put_coin(changed, original);
+            const auto retry = stored.add(side);
+            require(retry.added && !retry.tip_changed && writer.tip() == id(active),
+                    "retry after repair records the equal-work branch and preserves selection");
+        } else {
+            rejects("fork parent disagreement requires reopen", [&] { stored.storage.require_usable(); }, "reopen");
+        }
+    }
+}
+
+void fork_selected_reads(const std::filesystem::path& path, const KeyPair& alice, const KeyPair& bob) {
+    ConnectionCapture capture;
+    StoredChain stored(path);
+    const auto common = candidate(stored.chain.tip_header(), alice.owner(), 1);
+    stored.add(common);
+    const auto active = candidate(common.header, alice.owner(), 2);
+    stored.add(active);
+    const auto side = candidate(common.header, bob.owner(), 3);
+    require(!stored.add(side).tip_changed, "equal-work sibling is retained");
+    const auto winner = candidate(side.header, bob.owner(), 4);
+    const auto point_in_common = point(common.transactions.front());
+    const auto old = stored.chain.ledger();
+    Database writer(capture.get());
+    Database observer(path);
+    bool reached = false;
+    operational_rejection("selected policy checks untouched disk rows against the independent mirror", [&] {
+        stored.add(winner, [&](const ChainUpdate& update) {
+            require(writer.tip() == id(winner) && observer.tip() == id(active),
+                    "only the owning connection sees the prospective fork during policy preparation");
+            auto changed = old.coins.at(point_in_common);
+            --changed.output.amount;
+            writer.put_coin(point_in_common, changed);
+            reached = true;
+            (void)update.selected_view.coin(point_in_common);
+        });
+    });
+    require(reached && stored.chain.tip() == id(active) && !stored.chain.contains(id(winner)) &&
+            observer.tip() == id(active) && observer.scalar("SELECT count(*) FROM blocks") == 3,
+            "selected-state disagreement rolls back the winning branch");
+    observer.ledger(old);
+    rejects("selected fork disagreement requires reopen", [&] { stored.storage.require_usable(); }, "reopen");
+    require_closed(capture.get());
+}
+
+struct BaseReads {
+    std::size_t coins = 0;
+    std::size_t history = 0;
+    bool operator==(const BaseReads&) const = default;
+    static int count(unsigned, void* context, void* statement, void*) noexcept {
+        const char* sql = sqlite3_sql(static_cast<sqlite3_stmt*>(statement));
+        if (!sql) return 0;
+        auto& reads = *static_cast<BaseReads*>(context);
+        const std::string_view text(sql);
+        if (text == "SELECT outpoint,value,checksum FROM coins WHERE outpoint=?1") ++reads.coins;
+        if (text == "SELECT id FROM transaction_ids WHERE id=?1") ++reads.history;
+        return 0;
+    }
+};
+
+void fork_lookup_cost(const std::filesystem::path& base, const Hash& owner) {
+    for (const auto depth : {8U, 32U}) {
+        std::optional<std::pair<BaseReads, BaseReads>> reference;
+        for (const auto outputs : {1U, 128U}) {
+            ConnectionCapture capture;
+            BaseReads reads;
+            StoredChain stored(base / (std::to_string(depth) + "-" + std::to_string(outputs)));
+            for (unsigned i = 0; i < 8; ++i)
+                stored.add(candidate(stored.chain.tip_header(), owner, 0, {}, 0, std::vector<Amount>(outputs, 1)));
+            auto alternate = stored.chain.tip_header();
+            for (unsigned i = 0; i < depth; ++i) stored.add(candidate(stored.chain.tip_header(), owner, 1));
+            require(sqlite3_trace_v2(capture.get(), SQLITE_TRACE_STMT, BaseReads::count, &reads) == SQLITE_OK,
+                    "observe persistent base queries");
+            for (unsigned i = 0; i < depth; ++i) {
+                const auto block = candidate(alternate, owner, 2);
+                require(!stored.add(block).tip_changed, "shorter and equal-work branches preserve selection");
+                alternate = block.header;
+            }
+            const auto losing = reads;
+            reads = {};
+            require(stored.add(candidate(alternate, owner, 2)).tip_changed, "the next competing block wins");
+            sqlite3_trace_v2(capture.get(), 0, nullptr, nullptr);
+            require(losing.coins > 0 && losing.history > 0 && reads.coins > 0 && reads.history > 0,
+                    "fork imports query both persistent coins and transaction history");
+            const auto result = std::pair{losing, reads};
+            if (reference) require(result == *reference, "unrelated UTXOs do not add fork base lookups");
+            reference = result;
+            std::cout << "fork depth " << depth << ", common outputs " << 8 * outputs
+                      << ", losing coin/history reads " << losing.coins << "/" << losing.history
+                      << ", winner " << reads.coins << "/" << reads.history << '\n';
+        }
+    }
 }
 
 void disconnected_body_failure(const std::filesystem::path& directory, const Forks& fixture) {
@@ -384,14 +514,15 @@ void disconnected_body_failure(const std::filesystem::path& directory, const For
         const auto original = node.chain().entry(id(fixture.a2)).body_hash;
         database.execute("UPDATE blocks SET body_hash=zeroblob(48) WHERE id=" + blob(id(fixture.a2)));
         SqlAudit audit(capture.get());
-        rejects("winning branch checks disconnected bodies before persistence", [&] {
+        rejects("winning branch checks disconnected bodies before commit", [&] {
             node.accept_block(fixture.b5, now);
         }, "block checksum");
         audit.stop();
         old.unchanged(node.chain(), node.pending(), directory, id(fixture.b5));
-        require(audit.begins == 0 && audit.writes == 0 && database.tip() == old.chain.tip() &&
+        require(audit.begins == 1 && audit.writes == 1 && audit.commits == 0 && audit.rollbacks == 1 &&
+                    database.tip() == old.chain.tip() &&
                     database.scalar("SELECT count(*) FROM blocks") == 7,
-                "failed disconnected-body read cannot publish a partial branch or start its SQL commit");
+                "failed disconnected-body read rolls back the staged branch and selected state");
         database.ledger(old.chain.ledger());
         database.execute("UPDATE blocks SET body_hash=" + blob(original) + " WHERE id=" + blob(id(fixture.a2)));
         require(node.accept_block(fixture.b5, now).tip_changed,
@@ -761,12 +892,19 @@ int main(int argc, char** argv) {
             std::cout << "branch allocation control: " << checks << " checks passed\n";
             return 0;
         }
-        if (argc != 1) throw Error("usage: branch_tests [--allocation-bound]");
         TemporaryDirectory temporary;
         const auto alice = KeyPair::generate();
+        if (argc == 2 && std::string_view(argv[1]) == "--fork-reads") {
+            fork_lookup_cost(temporary.path, alice.owner());
+            return 0;
+        }
+        if (argc != 1) throw Error("usage: branch_tests [--allocation-bound | --fork-reads]");
         const auto bob = KeyPair::generate();
         const Forks fixture(alice, bob);
         expected_forks(temporary.path / "expected", fixture);
+        fork_parent_reads(temporary.path / "disk-parent", alice, bob);
+        fork_selected_reads(temporary.path / "disk-selected", alice, bob);
+        fork_lookup_cost(temporary.path / "depth", alice.owner());
         genesis_forks(alice.owner());
         node_recovery(temporary.path / "node", fixture, alice.owner());
         invalid_and_callback_failures(fixture, bob);

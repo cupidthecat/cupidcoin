@@ -13,6 +13,11 @@ struct MempoolLimits {
     std::size_t max_bytes = MAX_MEMPOOL_BYTES;
 };
 
+struct WalletBalance {
+    Amount confirmed{};
+    Amount mature_next_block{};
+};
+
 class Node {
 public:
     explicit Node(std::filesystem::path directory, ConsensusParams params = {},
@@ -33,6 +38,10 @@ public:
     Transaction payment(const KeyPair& wallet, const Hash& recipient,
                         Amount amount, Amount fee) const;
     Amount balance(const Hash& owner, bool mature_only = false) const;
+    /** Confirmed and next-block mature amounts from the same selected tip.
+     * Both include confirmed inputs reserved by a pending payment.
+     */
+    WalletBalance balances(const Hash& owner) const;
 private:
     struct PendingScore {
         Hash id;
@@ -42,6 +51,7 @@ private:
     struct PendingState {
         std::vector<Transaction> transactions;
         std::vector<PendingScore> scores;
+        std::set<OutPoint> reserved;
         std::size_t bytes = 4;
     };
     static bool higher_fee_rate(const PendingScore& left, const PendingScore& right);
@@ -52,10 +62,8 @@ private:
     /** Prepare policy state against the prospective selected ledger. At the final
      * representable height no next-block payment is eligible.
      */
-    PendingState filter_pending(const std::vector<Transaction>& candidates, const CoinView& view,
-                                std::uint64_t selected_height) const;
-    static std::set<OutPoint> reserved_inputs(const PendingState& state);
-    std::set<OutPoint> reserved_inputs() const;
+    void reconsider_pending(PendingState& result, std::span<const Transaction> candidates,
+                            const CoinView& view, std::uint64_t selected_height) const;
     std::filesystem::path directory_;
     Chain chain_;
     BlockLog log_;

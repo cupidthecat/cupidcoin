@@ -1,6 +1,6 @@
 # Validation record
 
-The latest integrated result is recorded under [Sparse branch reconstruction](#sparse-branch-reconstruction-december-2-2026). Earlier sections preserve the evidence for their named revisions; their suite counts do not describe the current tree.
+The latest integrated result covers [witness inclusion, fork recovery and mining studies](#witness-inclusion-fork-recovery-and-mining-studies). Earlier sections preserve the results at their named revisions.
 
 Observed on December 1, 2026, for the initial 0.1.0 local-regtest core published in [commit 47e2100681a1387948e18bd2d9d277941cd7fbf5](https://github.com/cupidthecat/cupidcoin/commit/47e2100681a1387948e18bd2d9d277941cd7fbf5). Both local builds tested the same implementation. These are development checks, not an independent security audit or public-network qualification.
 
@@ -512,3 +512,64 @@ Revision `a5dae1006e599336c9becaa4ca09125dada916a6` combines the runtime and see
 | Clang 18.1.3 Debug | 24 of 24 passed | 176.52 s |
 
 Neither run skipped a suite. Both executed the required isolated network namespace tests with IPv4 and IPv6, including 44 endpoint checks and 101 coordinated-runtime checks. Each ran 420 seed checks, 1,073 independent cryptographic checks and 243 wallet publication checks. Both compiler logs were free of warnings, and neither CTest run reported a sanitizer finding. The block-validation and block-residency smokes also passed. These are bounded local tests using disposable regtest data. Public operation, native non-Linux builds and independent reviews remain outstanding.
+
+## Witness inclusion, fork recovery and mining studies
+
+The implementation and experiments at `28bbe6fa0526e1e6bcfeeeac640fdfe6c19f3936` ran under Ubuntu on WSL x86-64 with static OpenSSL 3.5.10, SQLite 3.54.1, the pinned independent ML-DSA oracle and benchmarks enabled.
+
+| Build | CTest | Elapsed |
+| --- | ---: | ---: |
+| GCC 13.3 Release | 26 / 26 passed | 59.48 s |
+| Clang 18.1.3 Debug, ASan and UBSan | 26 / 26 passed | 112.82 s |
+
+Both namespace suites ran. The witness suite checked 269 recursive reference vectors and malformed proof cases. The node suite verified a signed payment against its original block after a reorganization. The mempool suite passed 424 precommit allocation-failure cases. The 16-block signed-payment fixture retained the expected highest-fee pair with three live signature-sized allocations at peak on both builds. Running the new fixture against the earlier recovery code reached 18 and failed its bound. The [research record](research.md#streaming-disconnected-payments) defines what the counter includes.
+
+The two Clang parser fuzzers completed 20,000 executions each. The GCC block-validation and block-residency benchmark smoke checks passed. The verified ASERT inputs, native interval comparisons and seeded partition-model results are recorded in the [difficulty study](research/difficulty-response-2026-12-02.md). The [issuance study](research/miner-budget-2026-12-02.md) checks the C++ subsidy and codec against independent integer expectations. These experiments used synthetic inputs. Production economic parameters, public-testnet operation and independent security reviews remain open.
+
+Two builds of the 26-page paper using Tectonic 0.17.0, the same cached bundle and `SOURCE_DATE_EPOCH=1796169600` produced identical PDF bytes (SHA-256 `d0f43db77b5b410e625f21e514bc2c1828f9899e766be6ad210439d6357809b3`).
+
+## Owner balances and schema version 2
+
+GCC 13.3 Release passed 27 of 27 CTest suites in 65.63 seconds. Clang 18.1.3 Debug with AddressSanitizer and UndefinedBehaviorSanitizer passed the same 27 in 100.55 seconds. Both runs used SQLite 3.54.1 and OpenSSL 3.5.10, enabled the independent ML-DSA test implementation and executed the IPv4/IPv6 namespace tests in WSL.
+
+The owner suite exercised both directions of a reorganization, mixed coinbase maturity, an absent owner, the schema upgrade and explicit index repair. A separate writer committed during owner enumeration. The open snapshot returned the original coins and the next read detected the checksum failure. Nested queries, callback exceptions and a stale tip released the read transaction. A checksummed row that disagreed with the selected ledger made the store require reopening.
+
+The migration fixture ran against a 4,097-output version 1 database. Denying the schema version write rolled back the new index. A child process also exited in SQLite's commit hook and, in a separate run, in the post-commit WAL hook. The parent checked the persisted schema and selected tip before reopening the node. The first exit left version 1 recoverable. The second left version 2 recoverable. These tests cover process termination with the OS and storage still running. The [research record](research.md#indexing-owner-balances) gives the scan control and disk-page measurements.
+
+Two cached Tectonic builds of the updated 26-page paper used the same epoch as the previous revision and produced SHA-256 `1a393e136c8c1921114ae09f146208c8f7ce16bd50bf53211d3eeabefe8d5078`.
+
+## Integrated core and 10,000-block storage run
+
+Revision `b1c20e2856aa28fdbc2f856d1a68102d3df15e48` combines the ledger changes, owner index, source inventory and native Linux build checks. GCC 13.3 Release ran all 28 local CTest suites in 65.60 seconds. Clang 18.1.3 Debug with ASan and UBSan ran all 28 in 100.16 seconds. Both required and passed the two network namespace suites. Both seeded parser fuzzers completed 20,000 local runs. The hosted GCC jobs on native x86-64 and ARM64 also built byte-identical Release binaries within each architecture at two different paths, holding the compiler and compiled dependencies fixed. [Hosted results](https://github.com/cupidthecat/cupidcoin/actions/runs/46906866258).
+
+Run `cmake --build build --target chainstate_bench` in a Release build configured with `-DCUPID_BENCHMARKS=ON`, then run `./build/chainstate_bench 10000`. The recorded run used GCC 13.3.0, OpenSSL 3.5.10 and SQLite 3.54.1 on an i7-13700H under x86-64 WSL2, with the temporary database on guest ext4. The benchmark generates a fresh key and makes signed self-payments in disposable regtest state. Host load and OS page caches were uncontrolled. The three cached opens and the full reindex each reproduced the expected tip, work and ledger. All 2,475 payments confirmed. This workload concentrates outputs under one owner and exercises a single branch. It does not measure public synchronization or an upper bound on startup time. [Raw samples](benchmarks/chainstate-10000-2026-12-02.json).
+
+The resulting 27-page paper reproduced byte for byte across two cached Tectonic runs at `SOURCE_DATE_EPOCH=1796169600`. Its SHA-256 is `d84274827c21ae2bf607945c4c4d9e81b78374c4ea3419770418042dd82f0320`.
+
+## Persistent validation of competing branches
+
+Revision `6b81582dd20b6e4eb61687d1cde6caef00aae742` ran on Ubuntu under WSL x86-64. GCC 13.3 Release passed all 28 CTest suites in 86.09 seconds. Clang 18.1.3 Debug with ASan and UBSan passed all 28 in 138.27 seconds. Both builds required and exercised IPv4 and IPv6 network namespaces. The two Clang parser fuzzers each completed 20,000 executions.
+
+The branch suite checked rollback before commit, recovery after commit, and visibility from a second SQLite connection while a winning fork was still provisional. It exercised 175 prepublication allocation failures in the standalone chain and 819 precommit allocation failures in the node. As a control, the new test object was linked against the older core at `4de22b1`. That build failed both the persistent-read check and the check requiring a fork to reject a disagreement on a stored coin.
+
+The `branch_tests --fork-reads` fixture counts indexed lookups at two fork depths and two sizes of unrelated UTXO sets. Its results expose the cost of rebuilding successive competing parents from the same selected tip. [Fixture, counts and limits](research/persistent-forks.md).
+
+Two cached Tectonic runs using `SOURCE_DATE_EPOCH=1796169600` produced identical 27-page PDFs with SHA-256 `47267f9b9181851040de93f2ff9bcb63e87763c80893cb882c1c0f7748d136d9`.
+
+## Streaming comparison on cached open
+
+The core and tests at `6bc0bbf99e5617d5b957d602098aa5fdf361d1c0` passed all 28 CTest suites in both local WSL builds. GCC 13.3 Release took 77.58 seconds. Clang 18.1.3 Debug with ASan, UBSan and leak detection took 123.53 seconds. Both runs exercised the required IPv4 and IPv6 namespace suites. The codec and chainstate fuzzers each completed 20,000 executions.
+
+The storage suite passed 386 checks. Its new fixture committed a change from a separate SQLite connection between verification of stored coins and historical IDs. The open reader saw the original state, and a subsequent open detected the missing history. The test also checked a substituted history entry, a coin with a valid checksum and incorrect amount, an extra coin, rejection of a mismatched maturity rule, recovery after index repair and publication only after all comparisons succeeded. Linking the new test object against the old core at `d9e9cac` made the concurrent-commit case fail with inconsistent transaction history. Earlier intermediate CTest runs overlapped a relink and reported executable-launch failures. The results above were obtained after both builds finished.
+
+The [same-database comparison](research/cached-ledger.md) records allocation peaks for six fresh-process opens. Two cached Tectonic builds at `SOURCE_DATE_EPOCH=1796169600` produced identical 27-page PDFs with SHA-256 `059c6dcd3cc2cc4912c2422ba13262b1e522e2f07d3c4d1825ccd79e6cad5302`.
+
+## Indexed wallet input selection
+
+Revision `36afbf002d2543f2979c3e015d5040fc1a04e184` passed all 28 local CTest suites on Ubuntu under WSL x86-64. GCC 13.3 Release took 76.54 seconds. Clang 18.1.3 Debug with ASan, UBSan and leak detection took 131.84 seconds. Both runs exercised the two required network namespaces and passed 189 owner-balance and payment checks. Both parser fuzzers completed 20,000 executions.
+
+The same profile object linked with the previous selector at `d9e9cac` produced a 100-input payment and rejected a larger affordable payment. With the revised core it produced valid one- and two-input payments on the corresponding output distribution. The independent subset counter matched all 80 tested targets. The owner lookup used 16 VM steps before adding 4,096 unrelated outputs, then 17 on GCC and 16 on Clang with freshly generated keys. The coin queries recorded zero full-scan steps. [Amounts, sizes, procedure and limitations](research/wallet-input-selection.md).
+
+The 27-page paper compiled twice from the cached Tectonic bundle at `SOURCE_DATE_EPOCH=1796169600` with SHA-256 `3461417204d2a4ba248f8eb1338e38b0561085c1d4d766bda51b7bd167053f05`. The first 12 page renders matched the previous paper and the remaining 15 were inspected.
+
+The same Release core then completed 1,000- and 10,000-block single-owner runs. At 10,000 blocks, 2,475 submitted payments confirmed with 2,475 input signatures. Three cached opens, full verification and reindex reproduced the expected ledger. The [samples](benchmarks/indexed-wallet-2026-12-02.json) record the larger retained UTXO set and elapsed times. [Issue #59](https://github.com/cupidthecat/cupidcoin/issues/59) tracks the cost of large owner ranges. The 27-page paper with these results reproduced across two cached builds at the same epoch with SHA-256 `3295ab47087e500a16330e07cd9798b4b833f413f8769663499eb296f77f7ced`. The first 17 page renders matched the previous revision and the ten changed pages were inspected.

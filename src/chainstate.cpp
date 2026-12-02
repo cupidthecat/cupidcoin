@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -14,7 +15,10 @@
 namespace cupid {
 namespace {
 namespace codec = chainstate_codec;
-constexpr int SCHEMA_VERSION = 1;
+constexpr int SCHEMA_VERSION = 2;
+// A stored coin starts with its eight-byte amount and two-byte scheme.
+// SQLite numbers BLOB positions from one. Keep the query expression identical.
+constexpr char OWNER_INDEX[] = "CREATE INDEX coins_by_owner ON coins(substr(value,11,48))";
 constexpr int APPLICATION_ID = 0x43555043;
 constexpr std::size_t MAX_SQL_BLOB = MAX_BLOCK_BYTES + codec::MAX_DELTA_BYTES + 1024;
 constexpr std::size_t MARKER_PREFIX_BYTES = 8 + 2 * Hash{}.size();
@@ -321,6 +325,14 @@ sqlite3_int64 scalar(sqlite3* database, const char* sql) {
     return value;
 }
 
+std::pair<OutPoint, Coin> checked_coin_row(const Statement& row) {
+    const auto key = row.bytes(0, 52);
+    const auto bytes = row.bytes(1, 67);
+    if (codec::coin_hash(key, bytes) != fixed<48>(row.bytes(2, 48)))
+        throw Error("chainstate coin checksum failed");
+    return {codec::outpoint(key), codec::coin(bytes)};
+}
+
 /** Indexed, owning lookups within an already pinned snapshot. Statements are
  * local to each lookup so no SQLite column pointer or cursor escapes a query.
  */
@@ -526,6 +538,21 @@ struct Chainstate::Impl {
             throw Error("chainstate database integrity check failed");
     }
 
+    void check_owner_index() const {
+        Statement definition(database, "SELECT sql FROM sqlite_schema WHERE type='index' AND name='coins_by_owner'");
+        if (!definition.row() || definition.text(0) != OWNER_INDEX || definition.row())
+            throw Error("chainstate owner index definition is inconsistent; reindex required");
+        // quick_check omits agreement between index entries and their table.
+        Statement integrity(database, "PRAGMA integrity_check(coins)");
+        if (!integrity.row() || integrity.text(0) != "ok" || integrity.row())
+            throw Error("chainstate owner index integrity check failed; reindex required");
+    }
+
+    void install_owner_index() {
+        execute(database, OWNER_INDEX);
+        execute(database, "PRAGMA user_version=2");
+    }
+
     Bytes metadata(const char* key, std::size_t limit = 512) const {
         Statement query(database, "SELECT value FROM metadata WHERE key=?1");
         query.text(1, key);
@@ -569,7 +596,7 @@ struct Chainstate::Impl {
                 throw Error("unrecognized chainstate database schema");
             return true;
         }
-        if (version != SCHEMA_VERSION ||
+        if ((version != 1 && version != SCHEMA_VERSION) ||
             scalar(database, "PRAGMA application_id") != APPLICATION_ID)
             throw Error("unsupported chainstate database version");
         // Resolve required tables and columns without reading derived cache rows;
@@ -609,7 +636,8 @@ struct Chainstate::Impl {
             "value BLOB NOT NULL CHECK(length(value)=67),"
             "checksum BLOB NOT NULL CHECK(length(checksum)=48)) WITHOUT ROWID;"
             "CREATE TABLE transaction_ids(id BLOB PRIMARY KEY NOT NULL CHECK(length(id)=48)) WITHOUT ROWID;"
-            "PRAGMA application_id=1129664579; PRAGMA user_version=1;");
+            "PRAGMA application_id=1129664579;");
+        install_owner_index();
         metadata("parameters", codec::parameters(params));
         metadata("genesis", genesis);
         metadata("tip", genesis);
@@ -717,25 +745,31 @@ struct Chainstate::Impl {
             consume(std::move(value));
         }
     }
-    Ledger ledger() const {
-        Ledger result;
+    void check_ledger(const Ledger& expected) const {
+        // Outpoint keys end in a four-byte little-endian index. For valid
+        // indexes below 256, byte order agrees with the map's numeric order.
+        static_assert(MAX_OUTPUTS <= 256, "revisit the chainstate outpoint scan order for wider indexes");
+        auto coin = expected.coins.begin();
         Statement coins(database, "SELECT outpoint,value,checksum FROM coins ORDER BY outpoint");
         while (coins.row()) {
-            const auto key = coins.bytes(0, 52);
-            const auto bytes = coins.bytes(1, 67);
-            if (codec::coin_hash(key, bytes) != fixed<48>(coins.bytes(2, 48)))
-                throw Error("chainstate coin checksum failed");
-            if (!result.coins.emplace(codec::outpoint(key), codec::coin(bytes)).second)
-                throw Error("chainstate coin is duplicated");
+            const auto [point, value] = checked_coin_row(coins);
+            if (coin == expected.coins.end() || coin->first != point || coin->second != value)
+                throw Error("cached UTXO is inconsistent");
+            ++coin;
         }
+        if (coin != expected.coins.end()) throw Error("cached UTXO set is incomplete");
+        auto next = expected.transaction_ids.begin();
         Statement ids(database, "SELECT id FROM transaction_ids ORDER BY id");
-        while (ids.row())
-            if (!result.transaction_ids.insert(fixed<48>(ids.bytes(0, 48))).second)
-                throw Error("chainstate transaction identifier is duplicated");
-        return result;
+        while (ids.row()) {
+            if (next == expected.transaction_ids.end() || *next != fixed<48>(ids.bytes(0, 48)))
+                throw Error("cached transaction history is inconsistent");
+            ++next;
+        }
+        if (next != expected.transaction_ids.end()) throw Error("cached transaction history is incomplete");
     }
     void rebuild(const Chain& chain) {
         TransactionScope transaction(database);
+        execute(database, "DROP INDEX IF EXISTS coins_by_owner");
         execute(database, "DELETE FROM coins; DELETE FROM transaction_ids");
         for (const auto& id : chain.arrival_order()) {
             const auto& entry = chain.entry(id);
@@ -750,12 +784,15 @@ struct Chainstate::Impl {
         }
         for (const auto& [point, coin] : chain.ledger().coins) insert_coin(point, coin);
         for (const auto& id : chain.ledger().transaction_ids) transaction_id(id, true);
+        install_owner_index();
         metadata("tip", chain.tip());
         // Reindex may repair values that violate derived-table CHECK constraints.
         // Check the repaired database before making any of those repairs durable.
         check_integrity();
+        check_owner_index();
         transaction.commit();
     }
+    template<class Consumer> void read_snapshot(const Hash& expected_tip, Consumer&& consume);
 };
 
 Chainstate::Chainstate(const std::filesystem::path& directory, const ConsensusParams& params)
@@ -765,13 +802,17 @@ Chainstate::~Chainstate() = default;
 void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
     auto& state = *impl_;
     if (state.operation_active) throw CoinViewError("cannot load chainstate while an operation is active");
+    if (state.failed) throw CoinViewError("chainstate is unavailable; reopen the node");
     if (state.loaded || !chain.arrival_order().empty() || chain.tip() != state.genesis)
         throw Error("chainstate load requires a new chain");
+    if (codec::parameters(chain.params()) != codec::parameters(state.params))
+        throw Error("chain consensus parameters differ from the persistent store");
     if (state.marker_present) {
         const auto frozen_size = decode_size(std::span(state.marker_bytes).subspan(MARKER_PREFIX_BYTES));
         if (legacy.size() != frozen_size)
             throw Error("legacy journal changed after migration; an older binary cannot share this data directory");
     }
+    std::optional<Chain> restored;
     const auto ready = state.metadata("ready", 1);
     if (ready == Bytes{1} && legacy.size() != decode_size(state.metadata("legacy_size", 8)))
         throw Error("legacy journal changed after migration; an older binary cannot share this data directory");
@@ -786,6 +827,8 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
         });
         state.metadata("legacy_size", encode_size(legacy.size()));
         state.metadata("ready", Bytes{1});
+        if (scalar(state.database, "PRAGMA user_version") == 1) state.install_owner_index();
+        state.check_owner_index();
         transaction.commit();
     } else if (ready != Bytes{1}) {
         throw Error("chainstate import marker is invalid");
@@ -798,12 +841,26 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
         state.rebuild(rebuilt);
         chain = std::move(rebuilt);
     } else {
-        state.check_integrity();
-        const auto tip = fixed<48>(state.metadata("tip", 48));
-        auto ledger = state.ledger();
-        chain.restore_cached([&](const CachedBlockConsumer& consume) { state.entries(true, consume); },
-                             tip, std::move(ledger));
-        state.cached = true;
+        const auto restore = [&](const Hash& tip) {
+            state.check_integrity();
+            restored.emplace(chain.reconstruct_cached([&](const CachedBlockConsumer& consume) {
+                state.entries(true, consume);
+            }, tip));
+            state.check_ledger(restored->ledger());
+        };
+        if (scalar(state.database, "PRAGMA user_version") == 1) {
+            TransactionScope upgrade(state.database);
+            restore(fixed<48>(state.metadata("tip", 48)));
+            state.install_owner_index();
+            state.check_owner_index();
+            upgrade.commit();
+        } else {
+            const auto tip = fixed<48>(state.metadata("tip", 48));
+            state.read_snapshot(tip, [&](const ReadTransactionScope&) {
+                restore(tip);
+                state.check_owner_index();
+            });
+        }
     }
     // Publish this before accepting new blocks. Once the frozen legacy source
     // is no longer current, a missing database must never trigger silent replay
@@ -813,6 +870,10 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
         state.marker_bytes.insert(state.marker_bytes.end(), frozen_size.begin(), frozen_size.end());
         write_file_new(state.marker, state.marker_bytes);
         state.marker_present = true;
+    }
+    if (restored) {
+        chain = std::move(*restored);
+        state.cached = true;
     }
     state.loaded = true;
 }
@@ -827,16 +888,11 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
         throw Error("chain consensus parameters differ from the persistent store");
 
     const auto id = block_id(block.header);
-    if (chain.contains(id) || block.header.previous != chain.tip()) {
-        // Known bodies keep their existing no-callback path. Side branches use
-        // a resident parent overlay and prepare policy before persistence.
-        return chain.add_persistent(block, now, [&](const ChainUpdate& update) {
-            if (prepare_policy) prepare_policy(update);
-            commit(chain, update);
-        });
-    }
+    if (chain.contains(id)) return chain.add(block, now);
+    if (!chain.contains(block.header.previous)) throw Error("unknown parent block");
 
     const auto expected_tip = chain.tip();
+    const bool direct = block.header.previous == expected_tip;
     WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
     try {
         state.require_tip(expected_tip);
@@ -844,19 +900,20 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
         const WriteViewScope parent_scope(transaction, WritePhase::parent);
         const SqliteCoinView stored_parent(state.database, parent_scope);
         const MirroredCoinView parent(stored_parent, resident_parent, state.failed);
-        const auto change = chain.add_persistent_tip(block, now, expected_tip, parent,
+        const auto change = chain.add_from_selected(block, now, expected_tip, parent,
             [&](const ChainUpdate& update) {
                 transaction.require_phase(WritePhase::parent);
-                if (!update.tip_changed || update.previous_tip != expected_tip ||
-                    !update.disconnect.empty() || !update.connect.empty()) {
+                if (update.previous_tip != expected_tip ||
+                    (direct && (!update.tip_changed || !update.disconnect.empty() || !update.connect.empty()))) {
                     state.failed = true;
-                    throw CoinViewError("active-tip chain update is inconsistent; reopen the node");
+                    throw CoinViewError("persistent chain update is inconsistent; reopen the node");
                 }
-                check_mirror_delta(chain.ledger(), update.entry.delta, state.failed);
+                if (direct) check_mirror_delta(chain.ledger(), update.entry.delta, state.failed);
                 transaction.begin_apply();
                 state.update(chain, update);
                 transaction.begin_selected();
-                state.require_tip(update.id);
+                const auto& selected_tip = update.tip_changed ? update.id : expected_tip;
+                state.require_tip(selected_tip);
                 {
                     const WriteViewScope selected_scope(transaction, WritePhase::selected);
                     const SqliteCoinView stored_selected(state.database, selected_scope);
@@ -868,7 +925,7 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                     }
                 }
                 transaction.require_phase(WritePhase::selected);
-                state.require_tip(update.id);
+                state.require_tip(selected_tip);
                 transaction.commit();
             });
         // A defensive known-block return cannot leave an outer transaction open.
@@ -884,39 +941,18 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
     }
 }
 
-void Chainstate::commit(const Chain& chain, const ChainUpdate& update) {
-    auto& state = *impl_;
-    if (state.operation_active) throw CoinViewError("cannot commit chainstate while an operation is active");
-    if (!state.loaded || state.failed) throw Error("chainstate is unavailable; reopen the node");
-    try {
-        TransactionScope transaction(state.database);
-        state.update(chain, update);
-        transaction.commit();
-    } catch (...) {
-        // Disk errors can make commit acknowledgement ambiguous. Reopening lets
-        // SQLite recover before the caller uses any further in-memory state.
-        state.failed = true;
-        throw;
-    }
-}
-
-void Chainstate::with_coin_view(const Hash& expected_tip,
-                               const std::function<void(const CoinView&)>& consume) const {
-    coin_view_read([&] { require_usable(); });
-    auto& state = *impl_;
-    ReadTransactionScope transaction(state.database, state.operation_active, state.failed);
+template<class Consumer>
+void Chainstate::Impl::read_snapshot(const Hash& expected_tip, Consumer&& consume) {
+    ReadTransactionScope transaction(database, operation_active, failed);
     try {
         // BEGIN alone does not pin a deferred transaction. This first database
         // read fixes the snapshot and binds every later lookup to its selected tip.
         coin_view_read([&] {
-            if (fixed<48>(state.metadata("tip", 48)) != expected_tip)
+            if (fixed<48>(metadata("tip", 48)) != expected_tip)
                 throw Error("persistent tip differs from the requested coin snapshot");
         });
         transaction.require_pinned();
-        {
-            const SqliteCoinView view(state.database, transaction);
-            consume(view);
-        }
+        consume(transaction);
         const bool intact = transaction.pinned();
         if (!transaction.close()) throw CoinViewError("chainstate coin snapshot cleanup failed");
         if (!intact) throw CoinViewError("chainstate coin snapshot ended during the callback");
@@ -926,6 +962,37 @@ void Chainstate::with_coin_view(const Hash& expected_tip,
         transaction.close();
         throw;
     }
+}
+
+void Chainstate::with_coin_view(const Hash& expected_tip,
+                               const std::function<void(const CoinView&)>& consume) const {
+    coin_view_read([&] { require_usable(); });
+    impl_->read_snapshot(expected_tip, [&](const ReadTransactionScope& scope) {
+        const SqliteCoinView view(impl_->database, scope);
+        consume(view);
+    });
+}
+
+void Chainstate::for_owner_coins(const Chain& selected, const Hash& owner,
+                                const std::function<void(const OutPoint&, const Coin&)>& consume) const {
+    coin_view_read([&] { require_usable(); });
+    impl_->read_snapshot(selected.tip(), [&](const ReadTransactionScope& scope) {
+        auto query = coin_view_read([&] {
+            return Statement(impl_->database, "SELECT outpoint,value,checksum FROM coins INDEXED BY coins_by_owner "
+                                              "WHERE substr(value,11,48)=?1");
+        });
+        coin_view_read([&] { query.bytes(1, owner); });
+        while (coin_view_read([&] { return query.row(); })) {
+            scope.require_pinned();
+            const auto [point, value] = coin_view_read([&] { return checked_coin_row(query); });
+            const auto& coins = selected.ledger().coins;
+            const auto found = coins.find(point);
+            if (value.output.owner != owner || found == coins.end() || found->second != value)
+                mirror_disagreement(impl_->failed);
+            consume(point, value);
+            scope.require_pinned();
+        }
+    });
 }
 
 Block Chainstate::read_block(const Hash& id, const Hash& expected_body_hash) const {
