@@ -579,3 +579,9 @@ The same Release core then completed 1,000- and 10,000-block single-owner runs. 
 On a 128-output regtest reward paying 256 units per output, a payment of 255 plus a one-unit fee selected output zero in 15 owner-query VM instructions. After submission reserved that input, the next payment selected output one in 23 instructions. Reading the complete owner range took 1,033 instructions. Neither selection needed a temporary sort. Linking the same test object to the earlier core at `e4fba90` failed the early-exit cost check. The [separate SQL study](research/wallet-input-selection.md) records the read and write costs for six payment cases and three wallet sizes.
 
 The GCC Release build passed 28 of 28 suites in 77.87 s. The Clang ASan/UBSan build with leak detection passed 28 of 28 in 125.10 s. Both included the required network namespace suites. The codec and chainstate fuzzers completed 20,000 executions apiece. Two cached Tectonic builds at `SOURCE_DATE_EPOCH=1796169600` produced the same 28-page PDF, SHA-256 `a09829cacd294359b419de8cd8a44dc8d4bfc75d4facd8fb1f16e6eaec029115`.
+
+## Multi-input signing transcripts, December 2, 2026
+
+The new codec checks compared the single-input and shared encoders against an independently assembled v1 envelope at every valid input position. The codec suite passed 6,092 checks. Existing consensus and wallet suites exercised signed payments through both entry points. GCC Release passed all 28 suites in 73.83 s, and Clang with ASan, UBSan and leak detection passed all 28 in 116.38 s. Both builds required the IPv4 and IPv6 network namespace tests. Both parser fuzzers completed 20,000 executions each.
+
+The [paired study](research/signing-transcript.md) separates encoding from provider verification and records all 264 timing pairs. Two cached Tectonic builds at `SOURCE_DATE_EPOCH=1796169600` reproduced the 28-page PDF, SHA-256 `50f06c07a1903672bda3abd25e47383ddd867b31bdc00e86debc29d35a4d50cc`.

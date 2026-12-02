@@ -255,6 +255,50 @@ void commitments_and_signing() {
     rejects([&] { signing_message(tx, 0, previous); }, "incomplete signing prevouts accepted");
 }
 
+void multi_input_transcripts() {
+    auto tx = payment_sample();
+    tx.inputs.clear();
+    std::vector<TxOutput> prevouts;
+    for (std::uint32_t i = 0; i < MAX_INPUTS; ++i) {
+        tx.inputs.push_back({{filled(static_cast<Byte>(i)), i}, 0xffffffffU - i, {}, {}});
+        prevouts.push_back({0x1020304050607ULL + i, ML_DSA_65, filled(static_cast<Byte>(255 - i))});
+    }
+    // Build the v1 envelope independently of the signing encoder. The base
+    // encoding has its own fixed vectors. Every prior amount and owner differs.
+    auto append = [](Bytes& bytes, std::uint64_t v, std::size_t width) {
+        for (std::size_t i = 0; i < width; ++i) {
+            bytes.push_back(static_cast<Byte>(v));
+            v >>= 8;
+        }
+    };
+    const std::string tag = "CupidCoin/sighash/v1";
+    const auto base = encode_transaction(tx, false);
+    Bytes expected(tag.begin(), tag.end());
+    append(expected, base.size(), 4);
+    expected.insert(expected.end(), base.begin(), base.end());
+    const auto position = expected.size();
+    append(expected, 0, 4);
+    append(expected, prevouts.size(), 4);
+    for (const auto& prev : prevouts) {
+        append(expected, prev.amount, 8);
+        append(expected, prev.scheme, 2);
+        expected.insert(expected.end(), prev.owner.begin(), prev.owner.end());
+    }
+    std::size_t seen = 0;
+    for_each_signing_message(tx, prevouts, [&](std::size_t i, std::span<const Byte> message) {
+        check(i == seen++, "input visitation order");
+        put_u32(expected, position, static_cast<std::uint32_t>(i));
+        check(std::ranges::equal(message, expected), "shared signing transcript differs from specification");
+        check(signing_message(tx, i, prevouts) == expected, "standalone signing transcript differs");
+        tx.inputs[i].signature.assign(SIGNATURE_BYTES, static_cast<Byte>(i));
+    });
+    check(seen == MAX_INPUTS, "every valid input position was visited");
+    auto unexpected = [](std::size_t, std::span<const Byte>) { throw std::logic_error("unexpected callback"); };
+    prevouts.pop_back();
+    rejects([&] { for_each_signing_message(tx, prevouts, unexpected); }, "missing prevout reached visitor");
+    rejects([&] { for_each_signing_message(Transaction{}, {}, unexpected); }, "empty inputs reached visitor");
+}
+
 void addresses_and_hex() {
     const auto owner = filled(0xa5);
     const auto encoded = address(owner);
@@ -289,6 +333,7 @@ int main() {
         transaction_boundaries();
         block_boundaries();
         commitments_and_signing();
+        multi_input_transcripts();
         addresses_and_hex();
         std::cout << "codec checks passed: " << checks << '\n';
         return 0;

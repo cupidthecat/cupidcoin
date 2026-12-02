@@ -144,16 +144,15 @@ PreparedTransaction prepare_transaction(const Transaction& tx, const CoinOverlay
     if (value_out > value_in) throw Error("transaction spends more than its inputs");
 
     // All referenced values and owners are committed by every input signature.
-    for (std::size_t index = 0; index < tx.inputs.size(); ++index) {
+    for_each_signing_message(tx, prevouts, [&](std::size_t index, std::span<const Byte> message) {
         const auto& input = tx.inputs[index];
         if (key_commitment(input.public_key) != prevouts[index].owner) {
             throw Error("public key does not own the previous output");
         }
-        if (!verify_signature(input.public_key, input.signature,
-                              signing_message(tx, index, prevouts))) {
+        if (!verify_signature(input.public_key, input.signature, message)) {
             throw Error("invalid transaction signature");
         }
-    }
+    });
 
     auto outputs = prepare_outputs(tx, id, ledger, height, spent);
     return {value_in - value_out, std::move(spent), std::move(outputs)};

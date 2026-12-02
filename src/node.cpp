@@ -359,8 +359,9 @@ Transaction Node::payment(const KeyPair& wallet, const Hash& recipient, Amount a
     if (total < target) throw Error("insufficient mature, unreserved funds");
     tx.outputs.push_back({amount, ML_DSA_65, recipient});
     if (total > target) tx.outputs.push_back({total - target, ML_DSA_65, owner});
-    for (std::size_t i = 0; i < tx.inputs.size(); ++i)
-        tx.inputs[i].signature = wallet.sign(signing_message(tx, i, prevouts));
+    for_each_signing_message(tx, prevouts, [&](std::size_t i, std::span<const Byte> message) {
+        tx.inputs[i].signature = wallet.sign(message);
+    });
     chainstate_.with_coin_view(chain_.tip(), [&](const CoinView& view) {
         check_transaction(tx, view, height, chain_.params());
     });

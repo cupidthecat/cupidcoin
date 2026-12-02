@@ -45,6 +45,7 @@ public:
     }
 
     Bytes finish() { return std::move(data_); }
+    std::size_t size() const { return data_.size(); }
 
 private:
     void room(std::size_t size) const {
@@ -427,18 +428,43 @@ WitnessInclusionProof decode_witness_proof(std::span<const Byte> bytes) {
     return proof;
 }
 
-Bytes signing_message(const Transaction& tx, std::size_t input_index,
-                      const std::vector<TxOutput>& prevouts) {
+namespace {
+struct SigningFrame {
+    Bytes data;
+    std::size_t index_offset;
+};
+
+SigningFrame encode_signing_frame(const Transaction& tx, std::size_t input_index,
+                                  const std::vector<TxOutput>& prevouts) {
     if (input_index >= tx.inputs.size() || prevouts.size() != tx.inputs.size())
         throw Error("signing requires one previous output per input and a valid index");
     const auto base = encode_transaction(tx, false);
     Writer writer(MAX_TX_BYTES + MAX_INPUTS * OUTPUT_BYTES + 64);
     writer.text("CupidCoin/sighash/v1");
     writer.blob(base, MAX_TX_BYTES);
+    const auto index_offset = writer.size();
     writer.integer(static_cast<std::uint32_t>(input_index));
     writer.integer(static_cast<std::uint32_t>(prevouts.size()));
     for (const auto& previous : prevouts) output(writer, previous);
-    return writer.finish();
+    return {writer.finish(), index_offset};
+}
+} // namespace
+
+Bytes signing_message(const Transaction& tx, std::size_t input_index,
+                      const std::vector<TxOutput>& prevouts) {
+    return encode_signing_frame(tx, input_index, prevouts).data;
+}
+
+void for_each_signing_message(const Transaction& tx, const std::vector<TxOutput>& prevouts,
+                              const std::function<void(std::size_t, std::span<const Byte>)>& consume) {
+    const auto count = tx.inputs.size();
+    auto frame = encode_signing_frame(tx, 0, prevouts);
+    for (std::size_t i = 0; i < count; ++i) {
+        // The fixed-width little-endian index is the only input-specific field.
+        for (std::size_t b = 0; b < sizeof(std::uint32_t); ++b)
+            frame.data[frame.index_offset + b] = static_cast<Byte>(static_cast<std::uint32_t>(i) >> (8 * b));
+        consume(i, frame.data);
+    }
 }
 
 std::string address(const Hash& owner) {
