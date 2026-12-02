@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #pragma once
 #include "cupid/types.hpp"
+#include <functional>
 #include <string_view>
 
 namespace cupid {
@@ -43,6 +44,12 @@ WitnessInclusionProof decode_witness_proof(std::span<const Byte> bytes);
 // Prevouts must be in input order. Pure ML-DSA signs the returned full transcript.
 Bytes signing_message(const Transaction& tx, std::size_t input_index,
                       const std::vector<TxOutput>& prevouts);
+/** Visit the pure ML-DSA message for each input in order. The base and
+ * previous outputs are captured before the first call. Each span is valid
+ * only during its callback. The wallet may fill the excluded witness fields.
+ */
+void for_each_signing_message(const Transaction& tx, const std::vector<TxOutput>& prevouts,
+                              const std::function<void(std::size_t, std::span<const Byte>)>& consume);
 std::string address(const Hash& owner);
 Hash parse_address(const std::string& value);
 } // namespace cupid

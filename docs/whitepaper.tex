@@ -250,6 +250,13 @@ The base commits to the network, outputs, input references, and transaction
 metadata. The appended previous outputs bind every input's actual value and
 authorization rule.
 
+For a transaction with $n$ inputs, the wallet and validator each serialize
+the common fields once. A synchronous visitor writes the four-byte index
+before passing the complete message to the signer or verifier. Filling a
+witness cannot change the base encoding. If one message has $L$ bytes,
+serialization takes $O(L+n)$ work and $O(L)$ space. The cryptographic
+provider still processes $nL$ message bytes across the $n$ operations.
+
 A normal transaction must contain inputs and outputs. Its coinbase fields
 must be zero, and every sequence must equal \texttt{0xffffffff}; other
 sequence semantics are unsupported. Its lock height may not exceed the
@@ -1069,11 +1076,9 @@ able to validate without a required developer service or administrative key.
 
 \section{Synthetic measurements}
 
-The signature and storage measurements below precede the indexed-request
-and recovery-preflight changes. Their source revisions accompany the raw
-results. The sparse-validation and body-storage measurements use their own
-later revisions. All measurements below precede the owning coin-view
-interface; their values describe the recorded source and binaries.
+The experiments below span several source revisions. Each report identifies
+its workload and build. A provider call, wallet lookup, block-validation
+pass and durable node operation measure different parts of the payment path.
 
 A standalone OpenSSL benchmark compares the current parameter set with
 ML-DSA-87 and SLH-DSA-SHAKE-192s. It signs 1,024-byte synthetic messages with
@@ -1106,6 +1111,19 @@ This comparison neither enables another spending scheme nor substitutes for
 independent cryptographic review. Under unchanged transaction framing,
 ML-DSA-87 would increase a one-input/two-output payment from 5,482 to 7,440
 bytes; a hash-based additional spending rule would require its own specification.
+
+We timed v1 message construction separately from message construction
+and ML-DSA verification together. Three Release processes each measured
+eleven paired rounds at one, eight, 32 and 128 inputs with two outputs.
+At 128 inputs, assembling each message separately took a median
+634.09\,$\mu$s per transaction. Reusing the common bytes took
+5.96\,$\mu$s. Both paths supplied 1,891,968 bytes to their consumers.
+With signature verification included, the corresponding medians were
+43.46 and 40.79\,ms. At 32 inputs they were 8.44 and 9.31\,ms.
+The local serialization saving was consistent across all multi-input pairs;
+verification timings varied with host load and provider work. The raw
+rounds and method are in \path{docs/benchmarks/signing-transcript-2026-12-02.csv}
+and \path{docs/research/signing-transcript.md}.
 
 Two synthetic single-branch histories exercise persistent state. They retain
 regtest rules except for two-block coinbase maturity, with one one-coin
