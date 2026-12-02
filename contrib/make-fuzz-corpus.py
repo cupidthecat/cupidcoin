@@ -23,3 +23,7 @@ for name, data in (("coinbase", coinbase), ("payment", payment), ("block", block
 
 # The last leaf of five is promoted twice and has one sibling at the root.
 (destination / "witness-proof").write_bytes(struct.pack("<III", 1, 5, 4) + owner)
+
+vectors = Path(__file__).resolve().parents[1] / "tests/data/address-vectors.txt"
+sample = next(row.split()[2] for row in vectors.read_text().splitlines() if row.startswith("owner "))
+(destination / "address-bech32m").write_bytes(sample.encode("ascii"))

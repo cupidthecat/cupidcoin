@@ -1,0 +1,43 @@
+{
+  "owner": "a0c34bd989364163a449d419049484dd63f517567025f18d5cd4bf1e1887b4bdc9bcbbbfd37530cd2421287bef83992d",
+  "pillow": "12.3.0",
+  "zxing_cpp": "3.2.0.post1",
+  "samples": [
+    {
+      "format": "legacy",
+      "characters": 112,
+      "qr_version": 7,
+      "modules": 45,
+      "raster_pixels": 159,
+      "decoded": [
+        "clean",
+        "quarter_turn",
+        "reduced_contrast_blur"
+      ]
+    },
+    {
+      "format": "bech32m-lower",
+      "characters": 89,
+      "qr_version": 6,
+      "modules": 41,
+      "raster_pixels": 147,
+      "decoded": [
+        "clean",
+        "quarter_turn",
+        "reduced_contrast_blur"
+      ]
+    },
+    {
+      "format": "bech32m-upper",
+      "characters": 89,
+      "qr_version": 4,
+      "modules": 33,
+      "raster_pixels": 123,
+      "decoded": [
+        "clean",
+        "quarter_turn",
+        "reduced_contrast_blur"
+      ]
+    }
+  ]
+}

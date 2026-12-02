@@ -5,6 +5,16 @@
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
     const std::span<const cupid::Byte> bytes(data,size);
+    if (size > 0 && size <= 112) {
+        std::string text(reinterpret_cast<const char*>(data), size);
+        try {
+            const auto owner = cupid::parse_address(text, cupid::REGTEST_NETWORK);
+            const auto format = text.starts_with("cpr1") ? cupid::AddressFormat::legacy : cupid::AddressFormat::bech32m;
+            const auto canonical = cupid::address(owner, cupid::REGTEST_NETWORK, format);
+            for (char& c : text) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+            if (text != canonical) std::abort();
+        } catch (const cupid::Error&) {}
+    }
     try {
         const auto tx = cupid::decode_transaction(bytes);
         const auto encoded = cupid::encode_transaction(tx);

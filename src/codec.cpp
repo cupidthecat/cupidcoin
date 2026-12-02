@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/codec.hpp"
 #include "cupid/crypto.hpp"
+#include "bech32m.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -473,8 +474,30 @@ std::string address(const Hash& owner) {
     return "cpr1" + hex(owner) + hex(std::span<const Byte>(checksum).first(6));
 }
 
+namespace {
+std::string_view address_prefix(std::uint32_t network) {
+    if (network != REGTEST_NETWORK) throw Error("unsupported payment address network");
+    return "cprt";
+}
+}
+
+std::string address(const Hash& owner, std::uint32_t network, AddressFormat format) {
+    const auto prefix = address_prefix(network);
+    switch (format) {
+    case AddressFormat::legacy: return address(owner);
+    case AddressFormat::bech32m: return bech32m::owner_address(prefix, owner);
+    }
+    throw Error("unsupported payment address format");
+}
+
 Hash parse_address(const std::string& value) {
-    if (value.size() != 112 || !value.starts_with("cpr1"))
+    return parse_address(value, REGTEST_NETWORK);
+}
+
+Hash parse_address(const std::string& value, std::uint32_t network) {
+    const auto prefix = address_prefix(network);
+    if (!value.starts_with("cpr1")) return bech32m::parse_owner(prefix, value);
+    if (value.size() != 112)
         throw Error("expected a CupidCoin regtest address");
     for (std::size_t i = 4; i < value.size(); ++i) {
         if (!((value[i] >= '0' && value[i] <= '9') || (value[i] >= 'a' && value[i] <= 'f')))

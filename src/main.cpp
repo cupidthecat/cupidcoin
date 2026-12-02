@@ -137,7 +137,7 @@ void usage() {
         "wallet-migrate                    Encrypt an existing wallet.pem without deleting it\n"
         "wallet-backup FILE                Write a new encrypted backup with the same passphrase\n"
         "wallet-restore FILE               Restore an encrypted backup into an empty wallet directory\n"
-        "address                           Print this wallet's regtest address\n"
+        "address [legacy|bech32m]           Print this wallet's regtest address (default: legacy)\n"
         "info                              Show the persisted accepted chain state\n"
         "balance [ADDRESS]                 Show confirmed and next-block mature funds\n"
         "mine COUNT [ADDRESS]              Mine local blocks (1..10000)\n"
@@ -656,7 +656,13 @@ int main(int argc, char** argv) {
             command == "wallet-backup" || command == "wallet-restore" || command == "wallet-migrate";
         if (wallet_command) {
             const bool file_argument = command == "wallet-backup" || command == "wallet-restore";
-            need(file_argument ? 1 : 0, file_argument ? 1 : 0);
+            need(file_argument ? 1 : 0, file_argument || command == "address" ? 1 : 0);
+            AddressFormat format = AddressFormat::legacy;
+            if (command == "address" && index < argc) {
+                const std::string_view arg(argv[index]);
+                if (arg == "bech32m") format = AddressFormat::bech32m;
+                else if (arg != "legacy") throw Error("address format must be legacy or bech32m");
+            }
             if (plaintext && (file_argument || command == "wallet-migrate"))
                 throw Error("Wallet backup, migration and restore require encryption");
             if (file_argument) {
@@ -700,7 +706,7 @@ int main(int argc, char** argv) {
                 key.save_encrypted(argv[index], passphrase.value());
                 std::cout << address(key.owner()) << '\n';
             } else {
-                std::cout << address(read_wallet().owner()) << '\n';
+                std::cout << address(read_wallet().owner(), REGTEST_NETWORK, format) << '\n';
             }
             return 0;
         }
@@ -715,7 +721,7 @@ int main(int argc, char** argv) {
             print_info(node);
         } else if (command == "balance") {
             need(0,1);
-            const auto owner = index == argc ? load_wallet().owner() : parse_address(argv[index]);
+            const auto owner = index == argc ? load_wallet().owner() : parse_address(argv[index], node.chain().params().network);
             const auto funds = node.balances(owner);
             std::cout << "{\"confirmed\":\"" << format_amount(funds.confirmed)
                       << "\",\"mature_next_block\":\"" << format_amount(funds.mature_next_block) << "\"}\n";
@@ -723,13 +729,14 @@ int main(int argc, char** argv) {
             need(1,2);
             const auto count = integer(argv[index]);
             if (count == 0 || count > 10'000) throw Error("mine count must be in 1..10000");
-            const auto owner = argc-index == 2 ? parse_address(argv[index+1]) : load_wallet().owner();
+            const auto owner = argc-index == 2 ? parse_address(argv[index+1], node.chain().params().network) : load_wallet().owner();
             for (std::uint64_t i=0; i<count; ++i) node.mine(owner);
             print_info(node);
         } else if (command == "send" || command == "create-payment") {
             const bool file = command == "create-payment";
             need(file ? 4 : 3, file ? 4 : 3);
-            const auto tx = node.payment(load_wallet(), parse_address(argv[index]),
+            const auto recipient = parse_address(argv[index], node.chain().params().network);
+            const auto tx = node.payment(load_wallet(), recipient,
                                          parse_amount(argv[index+1]), parse_amount(argv[index+2]));
             if (file) write_file_new(argv[index+3], encode_transaction(tx));
             else node.submit(tx);

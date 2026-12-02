@@ -226,12 +226,29 @@ Total & 132 \\
 \caption{Version 1 block header. The timestamp is an unsigned Unix time.}
 \end{table}
 
-Regtest addresses are exactly 112 lowercase characters:
+The default regtest address has 112 lowercase characters:
 \texttt{cpr1}, 96 hexadecimal characters for the owner commitment, and
 12 for a checksum. The checksum is the first six bytes of
 $\Htag(\texttt{CupidCoin/address/v1},\uLE{32}(N)\concat\uLE{16}(1)\concat C)$,
-where $N=\texttt{0x43555052}$. The zero commitment is invalid. This custom
-test address format has no compatibility claim with Bech32.
+where $N=\texttt{0x43555052}$. The zero commitment is invalid in both
+supported formats.
+
+The opt-in Bech32m form uses the regtest prefix \texttt{cprt}, the
+separator \texttt{1}, one five-bit spending-type word (value 1),
+77 five-bit owner words and six checksum words~\cite{bip350}.
+The owner contributes 384 bits in most-significant-bit order. Its last
+word has one zero padding bit. The result has 89 characters and supports
+all-lowercase or all-uppercase presentation. The decoder requires the
+selected network, known type, exact length, valid checksum and canonical
+padding. Both address forms produce the same transaction output. Older
+regtest clients can use the hexadecimal form. Public prefixes remain open.
+
+For one fixed owner, level-M QR symbols required 45 modules per side in
+the legacy format, 41 in lowercase Bech32m and 33 in uppercase Bech32m.
+An independent decoder recovered all three strings from clean, rotated and
+blurred reduced-contrast synthetic rasters. The study did not measure
+physical camera or print performance. The inputs and method appear in
+\path{docs/research/regtest-payment-addresses.md}.
 
 \section{Authorization and transaction validation}
 
@@ -1656,6 +1673,11 @@ Divesh Aggarwal, Gavin K. Brennen, Troy Lee, Miklos Santha, and Marco Tomamichel
 \emph{Quantum Attacks on Bitcoin, and How to Protect Against Them}.
 2017 preprint; \emph{Ledger} 3, 2018.
 \url{https://arxiv.org/abs/1710.10377}
+
+\bibitem{bip350}
+P. Wuille. \emph{Bech32m format for v1+ witness addresses}.
+Bitcoin Improvement Proposal 350, 2020.
+\url{https://github.com/bitcoin/bips/blob/master/bip-0350.mediawiki}.
 
 \bibitem{bip141}
 Eric Lombrozo, Johnson Lau, and Pieter Wuille.

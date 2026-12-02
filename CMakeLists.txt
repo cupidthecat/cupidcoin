@@ -21,7 +21,7 @@ if(CUPID_SANITIZERS)
 endif()
 
 add_library(cupid_core
-    src/codec.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp
+    src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp
     src/chain.cpp src/branch_state.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
     src/node.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
     src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/wallet_file.cpp)
@@ -43,6 +43,11 @@ if(BUILD_TESTING)
         add_test(NAME ${suite} COMMAND ${suite}_tests)
         set_tests_properties(${suite} PROPERTIES TIMEOUT 90)
     endforeach()
+    add_executable(address_tests tests/address_tests.cpp)
+    target_link_libraries(address_tests PRIVATE cupid_core)
+    target_include_directories(address_tests PRIVATE src)
+    target_compile_options(address_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME address COMMAND address_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/address-vectors.txt)
     add_executable(witness_proof_tests tests/witness_proof_tests.cpp)
     target_link_libraries(witness_proof_tests PRIVATE cupid_core)
     target_compile_options(witness_proof_tests PRIVATE -Wall -Wextra -Wpedantic)

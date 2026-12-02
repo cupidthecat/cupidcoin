@@ -175,6 +175,63 @@
       "name": "CupidCoin ML-DSA tests",
       "version": "0.1.0",
       "scope": "excluded"
+    },
+    {
+      "type": "file",
+      "bom-ref": "bech32-segwit_addr.py",
+      "name": "segwit_addr.py",
+      "version": "7a7d7ab158db7078a333384e0e918c90dbc42917",
+      "scope": "excluded",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2884ce04a36c8374c4249177cd90e91e545ac73b5c9260307bbeb74ae2e9de0f"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://raw.githubusercontent.com/sipa/bech32/7a7d7ab158db7078a333384e0e918c90dbc42917/ref/python/segwit_addr.py"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "bech32-tests.py",
+      "name": "tests.py",
+      "version": "7a7d7ab158db7078a333384e0e918c90dbc42917",
+      "scope": "excluded",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0d1cee7f1abd8543e13a190ffd87b65f126deb750df72d7d1d75857c3c419e1c"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://raw.githubusercontent.com/sipa/bech32/7a7d7ab158db7078a333384e0e918c90dbc42917/ref/python/tests.py"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "address-fixture",
+      "name": "tests/data/address-vectors.txt",
+      "scope": "excluded",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "02962b9c2a4600dfceea32c1ff259208bb89307b509c4f420ba444e95e4c045c"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "address-tests",
+      "name": "CupidCoin address tests",
+      "version": "0.1.0",
+      "scope": "excluded"
     }
   ],
   "dependencies": [
@@ -200,6 +257,20 @@
         "acvp-sigGen.json",
         "acvp-sigVer.json",
         "wycheproof-verify.json"
+      ]
+    },
+    {
+      "ref": "address-fixture",
+      "dependsOn": [
+        "bech32-segwit_addr.py",
+        "bech32-tests.py"
+      ]
+    },
+    {
+      "ref": "address-tests",
+      "dependsOn": [
+        "core",
+        "address-fixture"
       ]
     }
   ]

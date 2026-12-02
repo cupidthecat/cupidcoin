@@ -62,6 +62,8 @@ Every encrypted save reopens the published file and verifies its public key befo
 
 The C++ key API can restore an ML-DSA-65 key from its original 32-byte seed and a trusted expected owner. It exports a retained seed only after reproducing the complete public key. Expanded-only keys still need their full encrypted backup. The CLI recovery workflow uses encrypted backups, and a wallet hierarchy and recovery phrase remain under design. [Seed recovery design and tests](docs/research/mldsa-seed-recovery-2026-12-02.md).
 
+Run `cupidcoin address bech32m` to display the wallet's 89-character regtest address beginning with `cprt1`. Use `address legacy` or plain `address` for the 112-character `cpr1` form understood by older nodes. Both forms identify the same receiving key. Current regtest commands accept either for payment, balance lookup and mining. A Bech32m address may be entirely lowercase or entirely uppercase. [Address format and compatibility](docs/research/regtest-payment-addresses.md).
+
 `balance` reports confirmed funds and funds mature for the next block. The node computes both totals from one indexed read at the selected tip. Both totals include confirmed inputs reserved by pending payments. For a payment and its explicit fee, the wallet excludes reserved and immature coins. It chooses the smallest single coin that covers the total, or the fewest inputs needed by taking the largest eligible coins first. Coinbase outputs mature after 100 blocks. Regtest halves its 50-coin initial subsidy every 150 heights and uses an easy fixed target. These parameters apply to regtest. [Wallet input-selection measurements](docs/research/wallet-input-selection.md).
 
 The first open of a version 1 SQLite chainstate builds the owner index and advances the local schema to version 2. Stop the node and back up the complete data directory before upgrading if you need to run the older binary again. A version 1 binary requires its own pre-upgrade copy. The [storage research record](docs/research.md#indexing-owner-balances) covers the migration and its disk cost.
@@ -150,7 +152,7 @@ SIGINT or SIGTERM wakes the owner, lets an executing Node unit finish, and close
 | Transaction limit | 1 MiB; at most 128 inputs and 128 outputs |
 | Chain choice | Greatest exact cumulative work; keep current tip on ties |
 | Storage | Atomic SQLite block/UTXO/undo/history updates, exclusive lock, checked cached restart and explicit full verification |
-| Addresses | Regtest `cpr1` prefix, 48-byte owner commitment, six-byte checksum |
+| Addresses | Default regtest `cpr1` hexadecimal format or opt-in `cprt1` Bech32m, both carrying the same 48-byte owner commitment |
 
 The signed transcript commits to the complete unsigned transaction, the current input index and every spent output's amount and ownership rule. Unknown signature schemes and protocol versions are rejected. Ordinary inputs must use the supported final sequence value; no relative-locktime or replacement semantics are implied.
 
