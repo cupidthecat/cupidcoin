@@ -35,6 +35,7 @@ target_compile_options(cupidcoin PRIVATE -Wall -Wextra -Wpedantic -Wconversion -
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME source_sbom COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/contrib/source-sbom.py --check)
     foreach(suite crypto codec consensus node network storage)
         add_executable(${suite}_tests tests/${suite}_tests.cpp)
         target_link_libraries(${suite}_tests PRIVATE cupid_core)
