@@ -12,14 +12,21 @@ struct QueryCost {
     int calls = 0;
     int steps = 0;
     int scans = 0;
+    int owner_calls = 0;
+    int owner_steps = 0;
     static int profile(unsigned, void* context, void* statement, void*) noexcept {
         auto* sql = static_cast<sqlite3_stmt*>(statement);
         const char* text = sqlite3_sql(sql);
         if (text && std::string_view(text).starts_with("SELECT outpoint,value,checksum FROM coins")) {
             auto& cost = *static_cast<QueryCost*>(context);
             ++cost.calls;
-            cost.steps += sqlite3_stmt_status(sql, SQLITE_STMTSTATUS_VM_STEP, 0);
+            const auto steps = sqlite3_stmt_status(sql, SQLITE_STMTSTATUS_VM_STEP, 0);
+            cost.steps += steps;
             cost.scans += sqlite3_stmt_status(sql, SQLITE_STMTSTATUS_FULLSCAN_STEP, 0);
+            if (std::string_view(text).find("INDEXED BY coins_by_owner") != std::string_view::npos) {
+                ++cost.owner_calls;
+                cost.owner_steps += steps;
+            }
         }
         return 0;
     }
@@ -59,7 +66,8 @@ void interrupt_upgrade(const std::filesystem::path& directory, CrashAt boundary)
             "child exited inside the chosen SQLite commit hook");
 }
 
-void indexed_cost_and_migration(const std::filesystem::path& directory, const Hash& owner, const Hash& other) {
+void indexed_cost_and_migration(const std::filesystem::path& directory, const KeyPair& key, const Hash& other) {
+    const auto owner = key.owner();
     Hash tip;
     {
         ConnectionCapture capture;
@@ -70,6 +78,17 @@ void indexed_cost_and_migration(const std::filesystem::path& directory, const Ha
         require(sqlite3_trace_v2(db, SQLITE_TRACE_PROFILE, QueryCost::profile, &before) == SQLITE_OK, "start trace");
         balance_is(node, owner, 50 * COIN, 50 * COIN);
         sqlite3_trace_v2(db, 0, nullptr, nullptr);
+        const auto payment_cost = [&] {
+            QueryCost cost;
+            sqlite3_trace_v2(db, SQLITE_TRACE_PROFILE, QueryCost::profile, &cost);
+            const auto payment = node.payment(key, other, 1000, 10);
+            sqlite3_trace_v2(db, 0, nullptr, nullptr);
+            require(payment.inputs.size() == 1 && payment.outputs.size() == 2 && cost.calls == 4 &&
+                    cost.owner_calls == 1 && cost.scans == 0,
+                    "payment queries its owner, signed input and both prospective output identities");
+            return cost;
+        };
+        const auto payment_before = payment_cost();
         for (std::size_t i = 0; i < 32; ++i) {
             auto block = candidate(node.chain().tip_header(), other, i, {}, 0,
                                    std::vector<Amount>(MAX_OUTPUTS, 1));
@@ -79,6 +98,11 @@ void indexed_cost_and_migration(const std::filesystem::path& directory, const Ha
         sqlite3_trace_v2(db, SQLITE_TRACE_PROFILE, QueryCost::profile, &after);
         balance_is(node, owner, 50 * COIN, 50 * COIN);
         sqlite3_trace_v2(db, 0, nullptr, nullptr);
+        const auto payment_after = payment_cost();
+        require(payment_after.owner_steps <= payment_before.owner_steps + 1,
+                "unrelated outputs add at most one range-end comparison during input selection");
+        std::cout << "payment owner-query VM steps before/after: " << payment_before.owner_steps
+                  << "/" << payment_after.owner_steps << '\n';
         std::cout << "owner queries, VM steps, full-scan steps before/after: "
                   << before.calls << "/" << after.calls << ", " << before.steps << "/" << after.steps
                   << ", " << before.scans << "/" << after.scans << '\n';
@@ -232,27 +256,125 @@ void snapshot_lifetime(const std::filesystem::path& directory, const Hash& owner
     writer.checkpoint();
 }
 
-void maturity_boundary(const std::filesystem::path& directory, const Hash& owner) {
+void maturity_boundary(const std::filesystem::path& directory, const KeyPair& key, const Hash& recipient) {
+    const auto owner = key.owner();
     auto delayed = params;
     delayed.coinbase_maturity = 3;
     Node node(directory, delayed);
     node.mine(owner, now);
     node.mine(owner, now);
     balance_is(node, owner, 100 * COIN, 0);
+    rejects("immature funds cannot supply a wallet payment", [&] {
+        (void)node.payment(key, recipient, COIN, 1);
+    }, "insufficient");
     node.mine(owner, now);
     balance_is(node, owner, 150 * COIN, 50 * COIN);
+    require(node.payment(key, recipient, COIN, 1).inputs.size() == 1,
+            "wallet can spend the first reward exactly at next-block maturity");
+}
+
+std::vector<OutPoint> fund_fragmented(Node& node, const Hash& owner) {
+    std::vector<Amount> amounts(MAX_OUTPUTS, 1);
+    amounts.back() = 600;
+    std::vector<OutPoint> large;
+    for (unsigned i = 0; i < 2; ++i) {
+        const auto block = candidate(node.chain().tip_header(), owner, i, {}, 0, amounts);
+        node.accept_block(block, now);
+        large.push_back(point(block.transactions.front(), static_cast<std::uint32_t>(amounts.size() - 1)));
+    }
+    std::sort(large.begin(), large.end());
+    return large;
+}
+
+void selection_profile(const std::filesystem::path& directory, const KeyPair& key, const Hash& recipient) {
+    Node node(directory, params);
+    fund_fragmented(node, key.owner());
+    for (const Amount amount : {99, 1199}) {
+        std::cout << amount << " + fee 1: ";
+        try {
+            const auto tx = node.payment(key, recipient, amount, 1);
+            require(check_transaction(tx, node.chain().ledger(), 3, params) == 1, "profile payment fee");
+            std::cout << tx.inputs.size() << " inputs, " << encode_transaction(tx).size() << " bytes\n";
+        } catch (const Error& error) {
+            if (std::string_view(error.what()) != "insufficient mature, unreserved funds") throw;
+            std::cout << error.what() << '\n';
+        }
+    }
+}
+
+void fragmented_payments(const std::filesystem::path& directory, const KeyPair& key, const Hash& recipient) {
+    ConnectionCapture capture;
+    Node node(directory, params);
+    const auto large = fund_fragmented(node, key.owner());
+    const auto exact = node.payment(key, recipient, 599, 1);
+    require(exact.inputs.size() == 1 && exact.inputs.front().previous == large[0] && exact.outputs.size() == 1,
+            "a single exact coin avoids change and breaks equal-value ties by outpoint");
+    const auto pair = node.payment(key, recipient, 1199, 1);
+    require(pair.inputs.size() == 2 && pair.inputs[0].previous == large[0] &&
+            pair.inputs[1].previous == large[1] && pair.outputs.size() == 1,
+            "a later large coin funds a payment beyond the value of the first 128 outpoints");
+    const auto small = node.payment(key, recipient, 99, 1);
+    require(small.inputs.size() == 1 && small.outputs.size() == 2 && small.outputs.back().amount == 500,
+            "one sufficient input avoids signing a hundred one-unit inputs");
+    std::cout << "fragmented payment bytes, 99 and 1199 units plus fee: "
+              << encode_transaction(small).size() << "/" << encode_transaction(pair).size() << '\n';
+    require(node.pending().empty(), "selection and signing leave the mempool untouched");
+    const auto larger = candidate(node.chain().tip_header(), key.owner(), 2, {}, 0, std::vector<Amount>{900});
+    node.accept_block(larger, now);
+    require(node.payment(key, recipient, 99, 1).inputs.front().previous == large[0],
+            "smallest sufficient single input limits change");
+    node.submit(exact);
+    require(node.payment(key, recipient, 599, 1).inputs.front().previous == large[1],
+            "a pending input reservation excludes the preferred coin");
+    rejects("128 eligible inputs cannot cover this target", [&] {
+        (void)node.payment(key, recipient, 1700, 1);
+    }, "insufficient");
+    Database writer(directory);
+    writer.execute("UPDATE coins SET checksum=zeroblob(48)");
+    operational_rejection("wallet rejects damaged owner rows", [&] {
+        (void)node.payment(key, recipient, 99, 1);
+    });
+    require_closed(capture.get());
+}
+
+void minimum_input_count(const std::filesystem::path& directory, const KeyPair& key, const Hash& recipient) {
+    const std::vector<Amount> values{2, 3, 5, 5, 9, 12, 18, 27};
+    Node node(directory, params);
+    node.accept_block(candidate(node.chain().tip_header(), key.owner(), 0, {}, 0, values), now);
+    for (Amount target = 2; target <= 81; ++target) {
+        std::size_t minimum = values.size() + 1;
+        for (unsigned mask = 1; mask < (1U << values.size()); ++mask) {
+            Amount sum = 0;
+            std::size_t count = 0;
+            for (std::size_t i = 0; i < values.size(); ++i) {
+                if ((mask & (1U << i)) == 0) continue;
+                sum += values[i];
+                ++count;
+            }
+            if (sum >= target) minimum = std::min(minimum, count);
+        }
+        const auto payment = node.payment(key, recipient, target - 1, 1);
+        require(payment.inputs.size() == minimum, "wallet matches exhaustive subset counts at each target");
+    }
 }
 }
 
-int main() {
+int main(int argc, char** argv) {
     try {
         TemporaryDirectory temporary;
         const auto alice = KeyPair::generate();
         const auto bob = KeyPair::generate();
-        indexed_cost_and_migration(temporary.path / "index", alice.owner(), bob.owner());
+        if (argc == 2 && std::string_view(argv[1]) == "--selection-profile") {
+            selection_profile(temporary.path, alice, bob.owner());
+            return 0;
+        }
+        if (argc != 1) throw Error("usage: owner_balance_tests [--selection-profile]");
+        indexed_cost_and_migration(temporary.path / "index", alice, bob.owner());
+        fragmented_payments(temporary.path / "fragmented", alice, bob.owner());
         forks_and_reads(temporary.path / "forks", alice, bob);
         snapshot_lifetime(temporary.path / "snapshots", alice.owner());
-        maturity_boundary(temporary.path / "maturity", alice.owner());
+        maturity_boundary(temporary.path / "maturity", alice, bob.owner());
+        minimum_input_count(temporary.path / "minimum", alice, bob.owner());
         std::cout << checks << " owner balance checks passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

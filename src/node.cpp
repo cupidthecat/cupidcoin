@@ -314,26 +314,49 @@ Transaction Node::payment(const KeyPair& wallet, const Hash& recipient, Amount a
     Transaction tx;
     tx.network = chain_.params().network;
     const auto owner = wallet.owner();
-    const auto public_key = wallet.public_key();
     const auto height = next_height(chain_);
+    const Amount target = amount + fee;
+    struct Candidate { OutPoint point; TxOutput output; };
+    const auto preferred = [target](const Candidate& left, const Candidate& right) {
+        if (left.output.amount == right.output.amount) return left.point < right.point;
+        if (left.output.amount >= target && right.output.amount >= target)
+            return left.output.amount < right.output.amount;
+        return left.output.amount > right.output.amount;
+    };
+    // A single sufficient coin wins. Otherwise the k largest values cover
+    // at least as much as any other k inputs for the same explicit fee.
+    std::vector<Candidate> candidates;
+    chainstate_.for_owner_coins(chain_, owner, [&](const OutPoint& point, const Coin& coin) {
+        if (pending_.reserved.contains(point) ||
+            (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)) return;
+        Candidate candidate{point, coin.output};
+        if (candidates.size() == MAX_INPUTS) {
+            if (!preferred(candidate, candidates.front())) return;
+            std::pop_heap(candidates.begin(), candidates.end(), preferred);
+            candidates.pop_back();
+        }
+        candidates.push_back(candidate);
+        std::push_heap(candidates.begin(), candidates.end(), preferred);
+    });
+    std::sort_heap(candidates.begin(), candidates.end(), preferred);
+    const auto public_key = wallet.public_key();
     std::vector<TxOutput> prevouts;
     Amount total = 0;
-    for (const auto& [outpoint, coin] : chain_.ledger().coins) {
-        if (coin.output.owner != owner || pending_.reserved.contains(outpoint)) continue;
-        if (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity) continue;
-        if (tx.inputs.size() == MAX_INPUTS) break;
-        if (coin.output.amount > MAX_MONEY - total) throw Error("selected inputs exceed money range");
-        total += coin.output.amount;
+    for (const auto& [outpoint, output] : candidates) {
+        if (output.amount > MAX_MONEY - total) throw Error("selected inputs exceed money range");
+        total += output.amount;
         tx.inputs.push_back({outpoint, 0xffffffffU, public_key, {}});
-        prevouts.push_back(coin.output);
-        if (total >= amount + fee) break;
+        prevouts.push_back(output);
+        if (total >= target) break;
     }
-    if (total < amount + fee) throw Error("insufficient mature, unreserved funds");
+    if (total < target) throw Error("insufficient mature, unreserved funds");
     tx.outputs.push_back({amount, ML_DSA_65, recipient});
-    if (total > amount + fee) tx.outputs.push_back({total - amount - fee, ML_DSA_65, owner});
+    if (total > target) tx.outputs.push_back({total - target, ML_DSA_65, owner});
     for (std::size_t i = 0; i < tx.inputs.size(); ++i)
         tx.inputs[i].signature = wallet.sign(signing_message(tx, i, prevouts));
-    check_transaction(tx, chain_.ledger(), height, chain_.params());
+    chainstate_.with_coin_view(chain_.tip(), [&](const CoinView& view) {
+        check_transaction(tx, view, height, chain_.params());
+    });
     return tx;
 }
 } // namespace cupid
