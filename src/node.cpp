@@ -118,22 +118,20 @@ void Node::reconsider_pending(PendingState& result, std::span<const Transaction>
     const auto height = selected_height + 1;
     for (const auto& tx : candidates) {
         if (tx.coinbase) continue;
+        const auto id = transaction_id(tx);
+        if (std::any_of(result.scores.begin(), result.scores.end(),
+                        [&](const auto& score) { return score.id == id; })) continue;
+        if (std::any_of(tx.inputs.begin(), tx.inputs.end(), [&](const TxInput& input) {
+                return result.reserved.contains(input.previous);
+            })) continue;
+        Amount fee;
         try {
-            const auto id = transaction_id(tx);
-            if (std::any_of(result.scores.begin(), result.scores.end(),
-                            [&](const auto& score) { return score.id == id; })) continue;
-            if (std::any_of(tx.inputs.begin(), tx.inputs.end(), [&](const TxInput& input) {
-                    return result.reserved.contains(input.previous);
-                })) continue;
-            // Only confirmed inputs are eligible for this policy.
-            const auto fee = check_transaction(tx, view, height, chain_.params());
-            (void)admit_pending(result, tx, id, fee);
-        } catch (const CoinViewError&) {
-            // A failed lookup does not establish that a pending payment is invalid.
-            throw;
-        } catch (const Error&) {
+            fee = check_transaction(tx, view, height, chain_.params());
+        } catch (const ConsensusViolation&) {
             // A new tip can spend an input or make a reward immature again.
+            continue;
         }
+        (void)admit_pending(result, tx, id, fee);
     }
 }
 

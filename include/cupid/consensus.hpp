@@ -5,6 +5,14 @@
 #include <optional>
 
 namespace cupid {
+/** A checked protocol rule rejected the candidate under the supplied ledger and
+ * parameters. Pending recovery may discard a payment on this outcome.
+ */
+class ConsensusViolation : public Error {
+public:
+    using Error::Error;
+};
+
 /** A lookup failed operationally; this does not establish consensus invalidity. */
 class CoinViewError : public Error {
 public:

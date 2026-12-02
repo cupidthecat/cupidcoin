@@ -611,8 +611,15 @@ bool verify_signature(std::span<const Byte> public_key, std::span<const Byte> si
     }
     static constexpr Byte empty_message = 0;
     const auto* data = message.empty() ? &empty_message : message.data();
-    const auto result = EVP_PKEY_verify(context.get(), signature.data(), signature.size(), data, message.size());
     ERR_clear_error();
+    const auto result = EVP_PKEY_verify(context.get(), signature.data(), signature.size(), data, message.size());
+    // The pinned ML-DSA provider also returns zero on allocation failure.
+    // EVP can append a generic signature failure after the fatal queue entry.
+    bool failed = result < 0;
+    while (const auto error = ERR_get_error()) {
+        if (ERR_FATAL_ERROR(error)) failed = true;
+    }
+    if (failed) throw Error("ML-DSA-65 verification operation failed");
     return result == 1;
 }
 } // namespace cupid

@@ -169,6 +169,18 @@ if(BUILD_TESTING)
         target_compile_options(pending_recovery_tests PRIVATE -Wall -Wextra -Wpedantic)
         add_test(NAME pending_recovery COMMAND pending_recovery_tests)
         set_tests_properties(pending_recovery PROPERTIES TIMEOUT 90)
+        add_executable(provider_failure_tests tests/provider_failure_tests.cpp)
+        target_link_libraries(provider_failure_tests PRIVATE cupid_core)
+        target_compile_options(provider_failure_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_link_options(provider_failure_tests PRIVATE -Wl,--wrap=EVP_PKEY_verify_message_init
+                            -Wl,--wrap=EVP_PKEY_verify)
+        if(OPENSSL_CRYPTO_LIBRARY MATCHES "[.]a$")
+            # Observe a real allocation failure inside the statically linked provider.
+            target_compile_definitions(provider_failure_tests PRIVATE CUPID_TEST_PROVIDER_MALLOC)
+            target_link_options(provider_failure_tests PRIVATE -Wl,--wrap=malloc)
+        endif()
+        add_test(NAME provider_failure COMMAND provider_failure_tests)
+        set_tests_properties(provider_failure PROPERTIES TIMEOUT 90)
         # This object replaces only wallet-file I/O in its dedicated executable.
         # The production library is compiled without the test hook interface.
         add_library(wallet_file_test_boundary OBJECT src/wallet_file.cpp)
