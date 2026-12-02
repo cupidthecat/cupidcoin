@@ -2,6 +2,8 @@
 
 Recorded: December 2, 2026. Decision for [issue #24](https://github.com/cupidthecat/cupidcoin/issues/24), following the owning `CoinView` interface. The audited starting source is `e1b4b1fd944b10b139ca3151abe3a41e3af2d07d`; execution results belong in the revision-specific validation record.
 
+This record preserves the scope of that milestone. Later changes moved pending preparation before commit in [PR #31](https://github.com/cupidthecat/cupidcoin/pull/31), removed the [mining-template ledger copy](mining-coin-view-2026-12-02.md), and added [active-tip validation inside the write owner](persistent-tip-2026-12-02.md). Side-branch reconstruction and bounded startup comparison remain open.
+
 ## Decision and scope
 
 Use a synchronous `Chainstate::with_coin_view(expected_tip, callback)` operation on the existing SQLite connection. Begin a read transaction and establish its snapshot by reading the persisted selected tip before invoking the callback. Reject a different tip. The view returns owned coin values, historical-ID membership and complete coin/history emptiness through indexed queries. Validate each retrieved coin's storage type, encoded length, checksum and canonical contents.
