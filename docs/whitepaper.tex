@@ -405,10 +405,21 @@ serialized transaction length including its four-byte length prefix.
 The node compares rates $f_i/s_i$ exactly. If a payment would exceed the
 pool's limits, it may displace the lowest-rate entries only when its rate
 strictly exceeds each displaced entry's rate. Equal rates favor earlier
-arrivals. Mining examines entries in descending rate order, subject to
-the independent block size and signature limits. The fee ordering draws
-on Bitcoin Core's mempool policy~\cite{bitcoincore}, but the current
-confirmed-input pool does not require dependency-cluster ordering.
+arrivals. Mining revalidates the bounded pool against one selected-tip SQLite
+snapshot and derives each fee, size and identifier from the transaction itself.
+It examines entries in descending rate order, subject to independent byte,
+signature and transaction-count limits. A candidate that does not fit is skipped
+while later candidates remain eligible. The miner retains a conservative
+512-byte allowance for header, count and coinbase framing; this is selection
+policy rather than their exact encoded size. Selected-input and identifier sets
+detect cross-transaction conflicts without copying the full parent ledger.
+All candidates are checked before selection, so an invalid candidate or failed
+persistent read aborts assembly even if capacity would later exclude it.
+Snapshot cleanup completes before reward construction, Merkle calculation and
+nonce search. The completed block still undergoes independent consensus
+validation. The fee ordering draws on Bitcoin Core's mempool
+policy~\cite{bitcoincore}, but the current confirmed-input pool does not require
+dependency-cluster ordering.
 Blocks can still contain ordered normal transactions that consume outputs
 created earlier in that block. Before a selected-chain commit, the node filters
 pending transactions against the prospective ledger, including any rewards
@@ -480,15 +491,17 @@ propagates separately from invalid-transaction rejection. The view and its
 backing snapshot must remain alive and unchanged throughout validation.
 Resolved spent coins are retained for undo staging rather than read again.
 The resident \texttt{Ledger} adapter remains in block acceptance. Transaction
-submission instead uses indexed SQLite queries within a synchronous read
-transaction. Reading the persisted selected tip establishes the WAL snapshot
+submission and mining assembly instead use indexed SQLite queries within a
+synchronous read transaction. Reading the persisted selected tip establishes
+the WAL snapshot
 before the callback and rejects a mismatch with the node's tip. SQLite permits
 other connections to commit while that snapshot remains fixed~\cite{sqliteisolation}.
 The view rejects nested use and same-store loads or commits. Every lookup and
 normal callback return require that the original snapshot is still active:
 some SQLite errors can automatically end a transaction~\cite{sqlitetransaction}.
 Statements and the read transaction close before pending transactions or
-their file can change. Unresolved cleanup makes the store unusable until
+their file can change, or mining can construct its reward and begin nonce search.
+Unresolved cleanup makes the store unusable until
 reopen while preserving an existing caller exception. These point reads
 retain the full startup comparison and do not remove the resident ledger.
 
@@ -576,9 +589,10 @@ or independent peers.
 The database persists UTXOs, but the current application still materializes
 headers, transaction identifiers, the active ledger, and reversible changes
 in memory. Ordinary
-active-tip block acceptance uses sparse changes; side-branch reconstruction,
-mining-template selection and the compatibility API returning a complete ledger
-still make separate copies. Startup still reads retained body records and
+active-tip block acceptance uses sparse changes; side-branch reconstruction
+and the compatibility API returning a complete ledger still make separate copies.
+Mining assembly reads persistent coins without making that copy.
+Startup still reads retained body records and
 reconstructs a comparison ledger. Its SQLite integrity check also scans
 database rows~\cite{sqlitepragma}.
 Bounded application caches, pruning, snapshot bootstrap, large-history
@@ -806,8 +820,8 @@ deallocation, live memory and RSS. Host load and caches were uncontrolled;
 timing was variable and does not establish constant-time execution. The
 raw samples and independent coin/history combinations are retained in the
 report. This comparison does not measure whole-node throughput, database
-performance, or total resident memory; side-branch and mining-template copies
-remain outside its scope.
+performance, or total resident memory. The side-branch and mining-template
+copies present at that revision were outside its scope.
 
 A separate body-storage experiment measures the streamed implementation at
 revision \path{bd4327d0530b7484c6251b829176254a4b4020a6}. It prepares 256 or
@@ -987,7 +1001,24 @@ Prospective-view checks specify coins, history and owning-value lifetime, and
 retain the 8,192-coin allocation budget. These checks do not cover every
 filesystem or simulate power loss. The combined source including this repair
 passed all thirteen CTest suites under GCC Release and Clang with
-address/undefined-behavior sanitizers. The repository's
+address/undefined-behavior sanitizers.
+
+Persistent mining adds 549 checks, and the storage suite expands to 368 checks.
+A valid 8,192-UTXO fixture with one pending payment used 469 ordinary C++
+allocations during mining in both tested builds, within its loose
+2,048-allocation budget.
+The same assertion fails against the previous core library. This guard excludes
+C allocations, allocator overhead and process resident memory; fixture setup
+and its independent reference ledger are outside the guarded operation.
+Real signed fixtures test fresh scores, fee-rate ties and omitted candidates.
+One reaches the 512-signature limit; another produces a 4,191,156-byte block
+with 463 signatures, skips the next large payment and fits a smaller one.
+These are capacity checks, not throughput measurements. Corrupt coins,
+inconsistent stored tips, actual database-page read errors, allocation failure
+and refused snapshot cleanup must prevent mining publication. Repair or reopen
+permits the appropriate retry. The combined source passed all fourteen CTest
+suites under GCC Release and Clang with address/undefined-behavior sanitizers.
+The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
 these checks. Public deployment additionally needs independent review,
 sustained multi-node testing, adversarial resource measurements, and
