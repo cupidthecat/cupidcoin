@@ -41,6 +41,12 @@ public:
      */
     void with_coin_view(const Hash& expected_tip,
                         const std::function<void(const CoinView&)>& consume) const;
+    /** Check each requested presence, absence and value against the selected
+     * chain's loaded ledger before returning it to the snapshot consumer.
+     * Disagreement makes the store unavailable until reopened.
+     */
+    void with_coin_view(const Chain& selected,
+                        const std::function<void(const CoinView&)>& consume) const;
     /** Visit the owner's selected unspent outputs within one tip-bound read.
      * Rows are checksum-checked. Callback references expire at return and the
      * same snapshot lifetime and cleanup rules as with_coin_view apply.

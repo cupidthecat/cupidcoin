@@ -156,19 +156,26 @@ void Node::load_pending() {
     std::span<const Byte> cursor(data);
     const auto count = get32(cursor);
     if (count > MAX_MEMPOOL_TXS) throw Error("mempool count limit exceeded");
-    std::vector<Transaction> candidates;
+    std::vector<std::span<const Byte>> records;
+    records.reserve(count);
     for (std::uint32_t i = 0; i < count; ++i) {
         const auto length = get32(cursor);
         if (length > MAX_TX_BYTES || length > cursor.size())
             throw Error("invalid mempool transaction length");
-        candidates.push_back(decode_transaction(cursor.first(length)));
-        cursor=cursor.subspan(length);
+        records.push_back(cursor.first(length));
+        cursor = cursor.subspan(length);
     }
     if (!cursor.empty()) throw Error("trailing mempool bytes");
+    if (records.empty()) return;
     PendingState restored;
-    reconsider_pending(restored, candidates, LedgerCoinView(chain_.ledger()), chain_.tip_header().height);
+    chainstate_.with_coin_view(chain_, [&](const CoinView& view) {
+        for (const auto record : records) {
+            const auto tx = decode_transaction(record);
+            reconsider_pending(restored, std::span(&tx, 1), view, chain_.tip_header().height);
+        }
+    });
+    if (restored.transactions.size() != count) save_pending(restored.transactions);
     pending_ = std::move(restored);
-    if (pending_.transactions.size() != candidates.size()) save_pending(pending_.transactions);
 }
 
 ChainChange Node::accept_block(const Block& block, std::uint64_t now) {

@@ -973,6 +973,15 @@ void Chainstate::with_coin_view(const Hash& expected_tip,
     });
 }
 
+void Chainstate::with_coin_view(const Chain& selected,
+                               const std::function<void(const CoinView&)>& consume) const {
+    const LedgerCoinView resident(selected.ledger());
+    with_coin_view(selected.tip(), [&](const CoinView& stored) {
+        const MirroredCoinView checked(stored, resident, impl_->failed);
+        consume(checked);
+    });
+}
+
 void Chainstate::for_owner_coins(const Chain& selected, const Hash& owner,
                                 const std::function<void(const OutPoint&, const Coin&)>& consume) const {
     visit_owner_coins_while(selected, owner, [&](const OutPoint& point, const Coin& coin) {
