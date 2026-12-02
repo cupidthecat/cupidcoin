@@ -45,6 +45,14 @@ public:
     const Ledger& ledger() const { return ledger_; }
     const ConsensusParams& params() const { return params_; }
     bool contains(const Hash& id) const { return entries_.contains(id); }
+    /** Return the configured genesis identifier without traversing ancestry. */
+    Hash genesis_id() const { return active_.front(); }
+    /** Return an active-chain identifier in constant time; reject heights above the tip.
+     * The value remains valid after a later index resize or reorganization.
+     */
+    Hash active_id(std::uint64_t height) const;
+    /** Check active membership using the entry's height, without walking ancestors. */
+    bool is_active(const Hash& id) const;
     const Block& block(const Hash& id) const { return entries_.at(id).block; }
     const ChainEntry& entry(const Hash& id) const { return entries_.at(id); }
     const std::vector<Hash>& arrival_order() const { return arrival_order_; }
@@ -67,6 +75,7 @@ private:
     ConsensusParams params_;
     std::map<Hash, ChainEntry> entries_;
     std::vector<Hash> arrival_order_;
+    std::vector<Hash> active_; // Genesis through selected tip, indexed by height.
     Hash tip_{};
     Ledger ledger_;
 };

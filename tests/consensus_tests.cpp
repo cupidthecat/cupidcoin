@@ -1,5 +1,5 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
-#include "cupid/consensus.hpp"
+#include "cupid/chain.hpp"
 #include "cupid/crypto.hpp"
 
 #include <algorithm>
@@ -419,6 +419,136 @@ void transaction_and_block_tests() {
                             std::numeric_limits<std::uint64_t>::max()).coins.empty(),
             "future-time comparison cannot overflow");
 }
+void require_active_index(const Chain& chain, const std::vector<Hash>& expected) {
+    require(chain.genesis_id() == expected.front(), "active index preserves genesis");
+    require(chain.tip_header().height == expected.size() - 1 && chain.tip() == expected.back(),
+            "active index agrees with selected height and tip");
+    for (std::size_t height = 0; height < expected.size(); ++height) {
+        require(chain.active_id(height) == expected[height], "active identifier matches expected branch");
+        require(chain.is_active(expected[height]), "active membership includes each selected block");
+    }
+    require(!chain.is_active(Hash{}), "unknown identifier is not active");
+    rejects("active lookup beyond tip", [&] { (void)chain.active_id(expected.size()); }, "outside");
+    rejects("active lookup at maximum height", [&] {
+        (void)chain.active_id(std::numeric_limits<std::uint64_t>::max());
+    }, "outside");
+}
+
+void active_index_tests() {
+    ConsensusParams params;
+    Chain chain(params);
+    const auto now = params.genesis_timestamp + 100'000;
+    Hash owner{};
+    owner.back() = 1;
+    auto other = owner;
+    other.back() = 2;
+    std::vector<Hash> original{chain.tip()};
+    require_active_index(chain, original);
+    for (std::uint64_t height = 1; height <= 63; ++height) {
+        const auto block = candidate(chain.validation_ancestry(chain.tip()), params, owner);
+        require(chain.add(block, now).tip_changed, "active index grows with the selected chain");
+        original.push_back(block_id(block.header));
+    }
+    require_active_index(chain, original);
+
+    std::vector<Hash> fork(original.begin(), original.begin() + 8);
+    while (fork.size() < original.size()) {
+        const auto block = candidate(chain.validation_ancestry(fork.back()), params, other);
+        require(!chain.add(block, now).tip_changed, "equal or lower work preserves the original index");
+        fork.push_back(block_id(block.header));
+        require(!chain.is_active(fork.back()), "side-branch identifier is not active at the same height");
+    }
+    require_active_index(chain, original);
+
+    // This extension crosses a capacity boundary and replaces a deep suffix.
+    // The persistence callback must observe the complete old index.
+    const auto extension = candidate(chain.validation_ancestry(fork.back()), params, other);
+    const auto arrivals = chain.arrival_order();
+    bool attempted = false;
+    rejects("active index persistence failure", [&] {
+        chain.add_persistent(extension, now, [&](const ChainUpdate& update) {
+            attempted = true;
+            require(update.tip_changed && update.disconnect.size() == 56 && update.connect.size() == 56,
+                    "deep reorganization has the expected suffixes");
+            require_active_index(chain, original);
+            throw Error("injected index persistence failure");
+        });
+    }, "injected index persistence failure");
+    require(attempted && chain.arrival_order() == arrivals && !chain.contains(block_id(extension.header)),
+            "failed persistence publishes neither the block nor its active index");
+    require_active_index(chain, original);
+
+    auto invalid = extension;
+    ++invalid.transactions.front().outputs.front().amount;
+    remine(invalid, params);
+    attempted = false;
+    rejects("invalid block preserves active index", [&] {
+        chain.add_persistent(invalid, now, [&](const ChainUpdate&) { attempted = true; });
+    }, "exceeds subsidy");
+    require(!attempted, "invalid index update never reaches persistence");
+    require_active_index(chain, original);
+
+    require(chain.add(extension, now).tip_changed, "retry publishes the deep fork index");
+    fork.push_back(block_id(extension.header));
+    require_active_index(chain, fork);
+    for (std::size_t height = 8; height < original.size(); ++height)
+        require(!chain.is_active(original[height]), "disconnected suffix leaves the active index");
+
+    for (unsigned i = 0; i < 2; ++i) {
+        const auto block = candidate(chain.validation_ancestry(original.back()), params, owner);
+        require(chain.add(block, now).tip_changed == (i == 1), "original branch wins only after exceeding work");
+        original.push_back(block_id(block.header));
+        require_active_index(chain, i == 0 ? fork : original);
+    }
+    require(!chain.is_active(fork.back()), "reverse reorganization removes the former tip");
+
+    std::vector<ChainEntry> cached;
+    for (const auto& id : chain.arrival_order()) cached.push_back(chain.entry(id));
+    Chain restored(params);
+    restored.restore_cached(cached, chain.tip(), chain.ledger());
+    require_active_index(restored, original);
+    require(!restored.is_active(fork.back()), "cached restoration retains inactive branch distinction");
+    rejects("wrong cached selected tip preserves active index", [&] {
+        restored.restore_cached(cached, fork.back(), chain.ledger());
+    }, "selected tip");
+    require_active_index(restored, original);
+}
+
+void shorter_active_index_test() {
+    ConsensusParams params;
+    params.no_retarget = false;
+    params.retarget_interval = 2;
+    params.target_spacing = 10;
+    Chain chain(params);
+    const auto start = params.genesis_timestamp;
+    const auto now = start + 100'000;
+    Hash owner{};
+    owner.back() = 1;
+    const auto dated = [&](const Hash& parent, std::uint64_t timestamp) {
+        auto block = candidate(chain.validation_ancestry(parent), params, owner);
+        block.header.timestamp = timestamp;
+        remine(block, params);
+        return block;
+    };
+    std::vector<Hash> slow{chain.genesis_id()};
+    for (std::uint64_t height = 1; height <= 3; ++height) {
+        const auto block = dated(slow.back(), start + height * 80);
+        chain.add(block, now);
+        slow.push_back(block_id(block.header));
+    }
+    const auto slow_work = chain.work();
+    require_active_index(chain, slow);
+    const auto first = dated(slow.front(), start + 1);
+    require(!chain.add(first, now).tip_changed, "shorter prefix leaves the active index unchanged");
+    std::vector<Hash> fast{slow.front(), block_id(first.header)};
+    const auto second = dated(fast.back(), start + 2);
+    require(chain.add(second, now).tip_changed && chain.work() > slow_work,
+            "shorter branch replaces active index by cumulative work");
+    fast.push_back(block_id(second.header));
+    require_active_index(chain, fast);
+    for (std::size_t height = 1; height < slow.size(); ++height)
+        require(!chain.is_active(slow[height]), "shorter winning branch excludes every replaced block");
+}
 } // namespace
 
 int main() {
@@ -426,6 +556,8 @@ int main() {
         target_tests();
         difficulty_tests();
         transaction_and_block_tests();
+        active_index_tests();
+        shorter_active_index_test();
         std::cout << "consensus: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {
