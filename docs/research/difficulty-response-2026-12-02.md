@@ -44,3 +44,23 @@ build/difficulty_interval_check < build/interval-trace.tsv
 The [recorded result](../benchmarks/difficulty-response-2026-12-02.json) retains the per-run counts and per-scenario results, including the final compact targets. The [digest file](../benchmarks/asert-vectors.sha256) identifies the inputs fetched on December 2, 2026.
 
 Python 3.12.3 reproduced the JSON byte for byte. GCC 13.3 Release and Clang 18.1.3 Debug with ASan and UBSan both passed the existing consensus suite and matched every interval decision. A control that changed the expected bits by one at the first retarget failed there. The compiled comparator checks the interval rule only. The upstream vector match exercises the Python ASERT implementation.
+
+## Seven-day partition
+
+In a second experiment two groups start from the same height-one anchor with 60% and 40% of the original hash rate. Each mines on its own tip for exactly seven days of simulated wall time. Interarrival times follow an exponential distribution with the mean scaled by the group's hash rate and the current rounded target. The next solve past the cutoff receives no credit. Header times use whole wall-clock seconds and advance past the median of up to eleven ancestors. Independent seeded streams supply arrivals for each group, with the same streams reused across rules. Targets and credited work use integers. Floating point supplies the simulated arrival times only.
+
+| Rule | Blocks on 60% side, summed over 64 runs | Blocks on 40% side | Taller branch lost on work |
+| --- | ---: | ---: | ---: |
+| Interval | 38,334 | 25,885 | 0 / 64 |
+| ASERT, 1 h | 64,195 | 63,944 | 4 / 64 |
+| ASERT, 6 h | 62,751 | 61,433 | 0 / 64 |
+| ASERT, 48 h | 52,250 | 43,454 | 0 / 64 |
+
+The 60% side accumulated more credited work in every sampled pair. With one-hour ASERT, the smaller group sometimes produced more blocks because its own difficulty fell further. At reunion a node comparing only heights would have picked the lower-work branch in four runs. The model compares tips at the cutoff. It omits wire synchronization, post-reunion mining, orphan propagation, fee demand and strategic miner behavior. These sample frequencies cannot supply a settlement probability for CupidCoin.
+
+Reproduce the [partition results](../benchmarks/difficulty-partitions-2026-12-02.json) with Python 3.12.3 from the repository root. The output includes both groups' accumulated work. The interval did not reach a retarget on either side during these runs, giving a check on the accounting. Multiplying each group's block total by the initial work of 65,535 reproduces its recorded work exactly.
+
+```sh
+python3 contrib/difficulty-study.py --partitions > build/difficulty-partitions.json
+cmp build/difficulty-partitions.json docs/benchmarks/difficulty-partitions-2026-12-02.json
+```

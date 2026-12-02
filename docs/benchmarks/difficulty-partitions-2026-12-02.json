@@ -1,0 +1,58 @@
+{
+  "duration_seconds": 604800,
+  "trials": 64,
+  "rules": {
+    "interval": {
+      "blocks_60_40": [
+        38334,
+        25885
+      ],
+      "credited_work_60_40": [
+        2512218690,
+        1696373475
+      ],
+      "lower_hash_share_wins": 0,
+      "work_ties": 0,
+      "taller_branch_loses": 0
+    },
+    "asert_1h": {
+      "blocks_60_40": [
+        64195,
+        63944
+      ],
+      "credited_work_60_40": [
+        2520509696,
+        1695224247
+      ],
+      "lower_hash_share_wins": 0,
+      "work_ties": 0,
+      "taller_branch_loses": 4
+    },
+    "asert_6h": {
+      "blocks_60_40": [
+        62751,
+        61433
+      ],
+      "credited_work_60_40": [
+        2516319987,
+        1696410261
+      ],
+      "lower_hash_share_wins": 0,
+      "work_ties": 0,
+      "taller_branch_loses": 0
+    },
+    "asert_48h": {
+      "blocks_60_40": [
+        52250,
+        43454
+      ],
+      "credited_work_60_40": [
+        2520101008,
+        1693993241
+      ],
+      "lower_hash_share_wins": 0,
+      "work_ties": 0,
+      "taller_branch_loses": 0
+    }
+  }
+}

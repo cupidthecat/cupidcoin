@@ -3,7 +3,9 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
+import random
 
 SPACING = 600
 INTERVAL = 2016
@@ -150,11 +152,77 @@ def simulate(hash_rate, half_life, bias_seconds, trace=None):
     }
 
 
+def partition_branch(seed, share, half_life, duration):
+    """Mine from the common height-one anchor until the shared wall-clock cutoff."""
+    rng = random.Random(seed)
+    initial = decode(INITIAL_BITS)
+    limit = decode(SYNTHETIC_LIMIT_BITS)
+    target = initial
+    stamps = [0, SPACING]
+    wall = float(SPACING)
+    cutoff = wall + duration
+    work = 0
+    while True:
+        height = len(stamps)
+        if half_life is None:
+            candidate = retarget(height, stamps, target, limit)
+        else:
+            error = stamps[-1] - (height - 1) * SPACING
+            candidate = asert(initial, error, half_life, limit)
+        target = decode(encode(candidate))
+        mean = SPACING * (initial + 1) / ((target + 1) * share)
+        wall -= mean * math.log1p(-rng.random())
+        if wall > cutoff:
+            break
+        recent = sorted(stamps[-11:])
+        timestamp = max(int(wall), recent[len(recent) // 2] + 1)
+        if timestamp > int(wall) + 7200:
+            raise ValueError("simulated branch exceeded the future-time allowance")
+        stamps.append(timestamp)
+        work += (1 << 384) // (target + 1)
+    return len(stamps) - 2, work
+
+
+def compare_partitions():
+    trials = 64
+    duration = 7 * 86400
+    result = {}
+    for rule, half_life in (("interval", None), ("asert_1h", 3600),
+                            ("asert_6h", 21600), ("asert_48h", 172800)):
+        lower_hash_wins = 0
+        work_ties = 0
+        taller_loses = 0
+        blocks = [0, 0]
+        work_sums = [0, 0]
+        for trial in range(trials):
+            # Use separate seeded streams for the two branches and reuse them across rules.
+            majority_blocks, majority_work = partition_branch(2 * trial, 0.6, half_life, duration)
+            minority_blocks, minority_work = partition_branch(2 * trial + 1, 0.4, half_life, duration)
+            lower_hash_wins += minority_work > majority_work
+            work_ties += minority_work == majority_work
+            taller_loses += (majority_blocks - minority_blocks) * (majority_work - minority_work) < 0
+            for i, (count, work) in enumerate(((majority_blocks, majority_work),
+                                               (minority_blocks, minority_work))):
+                blocks[i] += count
+                work_sums[i] += work
+        result[rule] = {"blocks_60_40": blocks, "credited_work_60_40": work_sums,
+                        "lower_hash_share_wins": lower_hash_wins, "work_ties": work_ties,
+                        "taller_branch_loses": taller_loses}
+    return {"duration_seconds": duration, "trials": trials, "rules": result}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--vectors", type=Path, required=True, help="directory with upstream run01 through run12")
+    study = parser.add_mutually_exclusive_group(required=True)
+    study.add_argument("--vectors", type=Path, help="directory with upstream run01 through run12")
+    study.add_argument("--partitions", action="store_true", help="measure work at a seven-day partition reunion")
     parser.add_argument("--interval-trace", type=Path, help="write the interval-model trace as decimal TSV")
     args = parser.parse_args()
+    if args.partitions:
+        if args.interval_trace:
+            parser.error("--interval-trace requires --vectors")
+        print(json.dumps(compare_partitions(), indent=2))
+        return
     vectors = verify_vectors(args.vectors)
     strategies = {"interval": None, **{f"asert_{half_life}": half_life for half_life in HALF_LIVES}}
     scenarios = {"rise_8x": (64, 0), "drop_8x": (1, 0), "drop_8x_forward_2h": (1, 7200)}
