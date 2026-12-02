@@ -1,0 +1,13 @@
+/.deps/
+/.research/
+/build*/
+/data*/
+*.pem
+*.wallet
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz

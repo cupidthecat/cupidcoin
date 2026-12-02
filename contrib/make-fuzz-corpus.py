@@ -1,0 +1,22 @@
+"""Write public, structurally valid parser seeds without wallet secrets."""
+from pathlib import Path
+import struct
+import sys
+
+destination = Path(sys.argv[1])
+destination.mkdir(parents=True, exist_ok=True)
+network = 0x43555052
+owner = bytes(range(1, 49))
+output = struct.pack("<QH", 5_000_000_000, 1) + owner
+coinbase = struct.pack("<IIBQQQI", 1, network, 1, 0, 1, 0, 0)
+coinbase += struct.pack("<I", 1) + output
+payment = struct.pack("<IIBQQQI", 1, network, 0, 0, 0, 0, 1)
+payment += owner + struct.pack("<II", 0, 0xffffffff)
+payment += struct.pack("<I", 2) + output + output
+payment += struct.pack("<I", 1952) + bytes(1952)
+payment += struct.pack("<I", 3309) + bytes(3309)
+header = struct.pack("<II", 1, network) + bytes(96)
+header += struct.pack("<QIQQ", 1_796_169_601, 0x300fffff, 1, 0)
+block = header + struct.pack("<II", 1, len(coinbase)) + coinbase
+for name, data in (("coinbase", coinbase), ("payment", payment), ("block", block)):
+    (destination / name).write_bytes(data)

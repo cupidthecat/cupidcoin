@@ -1,0 +1,57 @@
+name: Core validation
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: GCC
+            compiler: g++
+            sanitizers: "OFF"
+            fuzzing: "OFF"
+          - name: Clang sanitizers
+            compiler: clang++
+            sanitizers: "ON"
+            fuzzing: "ON"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache OpenSSL
+        id: openssl
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .deps/openssl
+          key: openssl-3.5.10-ubuntu24-x64-809c73022dfbda5d-v1
+      - name: Build pinned cryptographic dependency
+        if: steps.openssl.outputs.cache-hit != 'true'
+        run: sh contrib/build-openssl.sh
+      - name: Configure
+        run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          -DCUPID_SANITIZERS=${{ matrix.sanitizers }}
+          -DCUPID_FUZZING=${{ matrix.fuzzing }}
+          -DOPENSSL_ROOT_DIR="$GITHUB_WORKSPACE/.deps/openssl"
+          -DOPENSSL_USE_STATIC_LIBS=TRUE
+      - name: Build
+        run: cmake --build build -j4
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Parser fuzz smoke
+        if: matrix.fuzzing == 'ON'
+        run: |
+          python3 contrib/make-fuzz-corpus.py build/fuzz-corpus
+          ./build/codec_fuzz build/fuzz-corpus -runs=20000 -max_len=16384

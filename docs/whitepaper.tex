@@ -1,0 +1,533 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,longtable,tabularx}
+\usepackage{microtype}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{
+  pdftitle={CupidCoin: Post-quantum signatures for a proof-of-work ledger},
+  pdfauthor={The CupidCoin developers}
+}
+\urlstyle{same}
+\setlength{\emergencystretch}{2em}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\newcommand{\Htag}{\operatorname{H}}
+\newcommand{\uLE}[1]{\operatorname{u#1le}}
+\newcommand{\concat}{\,\Vert\,}
+\title{CupidCoin: Post-quantum signatures\\for a proof-of-work ledger}
+\author{The CupidCoin developers}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+CupidCoin is an experimental C++20 implementation of a proof-of-work ledger
+with post-quantum transaction authorization. It uses unspent transaction
+outputs, explicit value conservation, cumulative-work chain selection, and
+locally verified block history. Pure ML-DSA-65 signatures authorize spends;
+domain-separated SHA3-384 hashes identify transactions, commit to witnesses,
+and define the mining puzzle. The design follows Bitcoin's separation between
+authorization and agreement on transaction history, while specifying a new
+wire format and cryptographic rules.
+
+The implemented network is local regtest. It includes persistent blocks,
+fork validation, reorganization, a bounded mempool, a command-line test wallet,
+and manual synchronization over localhost TCP. Mainnet is disabled. Public
+monetary parameters in this paper are proposals awaiting project approval.
+The implementation provides a concrete basis for compatibility tests, resource
+measurements, and independent review. Its present scope does not establish
+production security, public-network resilience, or a throughput guarantee.
+\end{abstract}
+
+\section{Purpose and source material}
+
+Bitcoin's whitepaper describes a way to agree on a transaction history without
+a central authority deciding which spend wins. Signatures establish authority
+to spend; proof of work establishes the competing histories' relative
+computational cost~\cite{bitcoinpaper}. CupidCoin retains that division.
+Replacing the authorization algorithm does not replace the need for a sound
+consensus implementation, adequate mining participation, and reliable access
+to honest peers.
+
+The research uses both the preserved Bitcoin 0.1 source and modern Bitcoin
+Core. The early implementation makes transaction validation, input connection,
+and difficulty adjustment accessible in a small codebase. The modern source
+provides additional reference points for money-range checks, duplicate inputs,
+target validation, and accumulated work~\cite{bitcoin01,bitcoincore}.
+CupidCoin is a new protocol: Bitcoin blocks, addresses, signatures, scripts,
+and peer messages cannot be imported as valid CupidCoin objects.
+
+The current authorization rule is a single signature per input. There is no
+general script interpreter, multisignature policy, relative lock time, or
+contract language. This limited rule makes the bytes being authorized and the
+verification budget explicit. More expressive spending conditions require a
+separate specification and new validation tests.
+
+Implementation details below describe the accompanying source. Changes to
+those rules require corresponding changes to this document and its test
+vectors.
+
+\section{Cryptographic choices and threat model}
+
+ML-DSA-65 is the FIPS 204 module-lattice signature parameter set assigned
+NIST security category 3. Its raw public key is 1,952 bytes and its signature
+is 3,309 bytes. An expanded private key is 4,032 bytes; a 32-byte seed can
+regenerate the key pair~\cite{fips204,nistfaq}. Category 3 is a comparative
+security classification. It should not be read as a promise of 192 bits of
+security against every quantum attack.
+
+OpenSSL supplies the implementation through its native EVP API. CupidCoin
+requires OpenSSL 3.5 or newer and checks availability of ML-DSA-65 and
+SHA3-384 before normal operation. There is no alternate classical signing
+path. This research pins OpenSSL 3.5.10; dependency updates require review and
+repeatable verification~\cite{opensslapi,opensslrelease}. Using a standardized
+algorithm does not make the node or its build a FIPS-validated product.
+
+The research reviewed NIST's July 31, 2026 list of potential FIPS 204
+corrections~\cite{fips204}. Matching every correction to the provider's
+implementation remains a release requirement; the research notes record
+the reviewed attachment and its checksum.
+
+SLH-DSA is a standardized stateless hash-based alternative~\cite{fips205}.
+For comparison, SLH-DSA-SHAKE-192s has a 48-byte public key and a 16,224-byte
+signature at category 3. Its different assumptions make it relevant to future
+migration research, but its signature size materially increases transaction
+storage and relay costs. It is not an enabled CupidCoin spending scheme.
+
+All protocol digests use SHA3-384 from FIPS 202~\cite{fips202}. For an ASCII
+tag $t$ and byte string $x$, define
+\[
+ \Htag(t,x)=
+ \operatorname{SHA3\mbox{-}384}\bigl(\uLE{32}(|t|)\concat t\concat x\bigr).
+\]
+Tags have no terminating NUL. Explicit tag length prevents ambiguous
+concatenation. SHA3-384 gives 48-byte hashes; the choice supplies additional
+collision margin without changing the signature's underlying lattice
+assumptions.
+
+Shor's algorithms threaten the factoring and discrete-logarithm problems
+underlying conventional public-key systems~\cite{shor}. Grover's search
+algorithm and quantum collision algorithms affect hash-based constructions
+differently~\cite{grover,bht}. In idealized oracle models, generic preimage
+search takes order $2^{n/2}$ queries and generic collision search can take
+order $2^{n/3}$ queries for an $n$-bit output. These query expressions omit
+substantial physical, memory, and circuit costs. NIST therefore uses broad
+comparative categories; its transition report distinguishes preimage and
+collision resistance~\cite{nisttransition}.
+
+A mining target intentionally accepts many possible hash outputs. Increasing
+hash width while preserving the puzzle's effective difficulty does not
+remove a quantum miner's possible search advantage. CupidCoin's security
+still depends on adversarial mining capacity and network conditions. The
+analysis of quantum attacks on Bitcoin helps distinguish that question from
+signature forgery, without supplying a reliable calendar date for a future
+attack~\cite{quantumbitcoin}.
+
+An attacker is assumed able to submit arbitrary encodings, signatures,
+transactions, blocks, and competing chains. Validation must reject malformed
+objects before changing accepted state. A compromised wallet host, stolen
+private key, or implementation defect can defeat ownership independently of
+the chosen mathematical problem. The local test transport provides neither
+confidentiality nor authenticated peer identity.
+
+\section{Ledger objects and canonical encoding}
+
+One coin equals $10^8$ integer units. Amounts use unsigned 64-bit integers.
+Arithmetic checks both individual values and accumulated totals against
+\texttt{MAX\_MONEY}, presently $21{,}000{,}000\cdot10^8$ units. Floating-point
+arithmetic is absent from consensus.
+
+An outpoint consists of a 48-byte transaction identifier and a 32-bit output
+index. Each unspent output records its amount, authorization scheme, owner
+commitment, creation height, and whether it came from a coinbase transaction.
+The owner commitment for scheme identifier 1 is
+\[
+ C=\Htag(\texttt{CupidCoin/key/v1},\uLE{16}(1)\concat pk).
+\]
+The public key is disclosed in the spending input. Reusing a key does not
+provide transaction-graph privacy; the test wallet also returns change to its
+existing key.
+
+Unsigned integers use fixed-width little-endian encoding. Counts and blob
+lengths are 32-bit. Hash bytes retain their digest order. Decoders reject
+truncation, trailing bytes, unsupported versions, noncanonical boolean
+values, excessive counts, and unsupported output schemes.
+
+\begin{table}[htbp]
+\centering
+\begin{tabularx}{\textwidth}{@{}l r X@{}}
+\toprule
+Transaction component & Bytes & Contents in wire order \\
+\midrule
+Fixed fields and counts & 41 &
+Version 4; network 4; coinbase flag 1; lock height 8; coinbase
+height 8; coinbase nonce 8; input count 4; output count 4. \\
+Each base input & 56 &
+Previous transaction hash 48; output index 4; sequence 4. \\
+Each output & 58 &
+Amount 8; scheme 2; owner commitment 48. \\
+Each input witness & 5,269 &
+Public-key length 4; public key 1,952; signature length 4;
+signature 3,309. \\
+\bottomrule
+\end{tabularx}
+\caption{Version 1 transaction sizes. Counts occur before their respective
+arrays. Witnesses follow all outputs, in input order.}
+\end{table}
+
+The unsigned base serialization contains every transaction field except the
+witnesses. Consequently, one input and two outputs occupy
+\[
+ 41+56+2(58)+8+1952+3309=5482\text{ bytes}.
+\]
+This is a wire-size calculation, not a throughput measurement.
+
+Transaction and witness identifiers are defined separately:
+\[
+\begin{aligned}
+\mathrm{txid} &= \Htag(\texttt{CupidCoin/txid/v1},\text{base}),\\
+\mathrm{wtxid} &= \Htag(\texttt{CupidCoin/wtxid/v1},\text{full transaction}).
+\end{aligned}
+\]
+Signature randomness can change the witness identifier without changing
+the transaction identifier. Separating effects from witness bytes draws on
+the motivation behind Bitcoin's segregated witness design~\cite{bip141};
+CupidCoin does not implement Bitcoin's serialization or witness discount.
+
+A block begins with the following header, followed by a 32-bit transaction
+count and one length-prefixed full transaction per entry.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}l r@{}}
+\toprule
+Header field, in order & Bytes \\
+\midrule
+Version; network & 4; 4 \\
+Previous block identifier; Merkle root & 48; 48 \\
+Timestamp; compact target & 8; 4 \\
+Height; nonce & 8; 8 \\
+\midrule
+Total & 132 \\
+\bottomrule
+\end{tabular}
+\caption{Version 1 block header. The timestamp is an unsigned Unix time.}
+\end{table}
+
+Regtest addresses are exactly 112 lowercase characters:
+\texttt{cpr1}, 96 hexadecimal characters for the owner commitment, and
+12 for a checksum. The checksum is the first six bytes of
+$\Htag(\texttt{CupidCoin/address/v1},\uLE{32}(N)\concat\uLE{16}(1)\concat C)$,
+where $N=\texttt{0x43555052}$. The zero commitment is invalid. This custom
+test address format has no compatibility claim with Bech32.
+
+\section{Authorization and transaction validation}
+
+Every input signs the same complete transaction base and all referenced
+outputs, with its own input index. In order, the signed message contains:
+the literal ASCII string \texttt{CupidCoin/sighash/v1}; the 32-bit base length;
+the base bytes; the 32-bit input index; the 32-bit previous-output count;
+and the previous outputs in input order. Each previous output uses the
+58-byte amount, scheme, and owner encoding above.
+
+Pure ML-DSA-65 signs that full message with the context
+\texttt{CupidCoin/transaction/v1}. OpenSSL performs the FIPS 204 message
+encoding internally~\cite{opensslapi}. This construction does not use
+HashML-DSA, externally supplied internal digests, or a configurable context.
+The base commits to the network, outputs, input references, and transaction
+metadata. The appended previous outputs bind every input's actual value and
+authorization rule.
+
+A normal transaction must contain inputs and outputs. Its coinbase fields
+must be zero, and every sequence must equal \texttt{0xffffffff}; other
+sequence semantics are unsupported. Its lock height may not exceed the
+height at which it is evaluated. Outputs require a positive amount, scheme
+1, and a nonzero owner commitment.
+
+Inputs must be distinct, present, unspent, and mature. Each public key must
+match its previous output's commitment, and every signature must verify.
+Total outputs may not exceed total inputs; the difference is the fee.
+The implementation validates against a temporary ledger and publishes its
+changes only after all checks and insertions succeed. A transaction
+identifier may not repeat anywhere in that branch's history, including
+after its earlier outputs have all been spent.
+
+\section{Block commitments, proof of work, and forks}
+
+Merkle leaves hash each witness identifier under
+\texttt{CupidCoin/merkle-leaf/v1}. Adjacent nodes are concatenated and hashed
+under \texttt{CupidCoin/merkle-node/v1}. An unmatched node is carried to the
+next level unchanged. The final root hashes the 32-bit transaction count
+and remaining node under \texttt{CupidCoin/merkle-root/v1}. For an empty
+tree, only the zero count is supplied. Domain separation and the count
+binding give the tree an explicit structure without duplicating a final leaf.
+
+The block identifier is
+$\Htag(\texttt{CupidCoin/block/v1},\text{132-byte header})$.
+For proof of work, digest and target bytes are interpreted as unsigned
+big-endian integers. A header satisfies the puzzle when its identifier
+is at most target $T$. This numeric interpretation is distinct from the
+little-endian encoding of individual header fields.
+
+The compact target uses an exponent and a 23-bit mantissa, following the
+general Bitcoin representation~\cite{bitcoincore}. Validation rejects a set
+sign bit, zero, values exceeding 384 bits, values above the network limit,
+and encodings that do not round-trip canonically. The credited work is
+\[
+ W(T)=\left\lfloor\frac{2^{384}}{T+1}\right\rfloor .
+\]
+Cumulative work uses a checked 512-bit representation. The selected chain
+has the greatest valid accumulated work; an equal-work arrival leaves the
+current tip unchanged.
+
+Regtest fixes the easy target \texttt{0x300fffff} and disables retargeting.
+The library also implements an integer adjustment routine for parameterized
+tests: every interval, it scales the previous target by elapsed time divided
+by expected time and clamps elapsed time between one quarter and four times
+the expected duration. It bounds the result between one and the proof-of-work
+limit before rounding down to compact form. Active retargeting requires an
+interval of at least two blocks and an expected span of at least four seconds.
+That routine does not establish a final public-network mining policy.
+
+A non-genesis block must extend a known parent at the next height. Its
+timestamp must exceed the median of up to eleven ancestors and may be at
+most 7,200 seconds ahead of the node's admission clock. These checks do not
+provide exact wall-clock timing or finality. The block must begin with its
+only coinbase, whose committed height matches the header.
+
+Side chains are fully validated against their own ancestry. When a branch
+wins on work, the node adopts its ledger and reconsiders disconnected
+normal transactions for the mempool. Unknown-parent blocks are rejected;
+there is no orphan pool. A familiar header paired with a different body is
+also rejected.
+
+\section{Issuance and proposed public parameters}
+
+The proposed public profile uses a 50-coin initial subsidy, a halving every
+210,000 blocks, a 600-second target spacing, 100-block coinbase maturity,
+and no premine. These economic choices await project approval. They are
+not an announcement of a launched currency.
+
+The executable's regtest profile halves every 150 blocks and retains
+100-block maturity. Its 600-second spacing parameter has no scheduling
+effect while retargeting is disabled. The genesis block has no transactions
+and creates no spendable reward. For height $h>0$, subsidy in integer units is
+\[
+ S(h)=\left\lfloor\frac{50\cdot10^8}{2^{\lfloor h/I\rfloor}}\right\rfloor,
+ \qquad S(0)=0,
+\]
+with implementation guards before oversized shifts. The block's coinbase
+may claim at most the subsidy plus validated fees. A miner may claim less,
+including no outputs; fees redistribute existing units.
+
+Thus the nominal 21-million range limit is not an assertion of exactly
+21 million issued coins. For interval $I$, the maximum schedule sum is
+\[
+ M(I)=I\sum_{k=0}^{63}\left\lfloor\frac{50\cdot10^8}{2^k}\right\rfloor
+      -50\cdot10^8.
+\]
+The subtraction excludes height zero, and the floors account for integer
+rounding. Underclaimed rewards reduce realized issuance. At the proposed public interval, the
+maximum is 20,999,949.97690000 coins before any underclaiming. At regtest's
+interval, it is 14,949.99998350 coins. Maturity requires
+$h_{\rm spend}-h_{\rm creation}\geq100$ and is measured in blocks.
+
+\section{Resource bounds and node operation}
+
+Consensus caps a full block at 4,194,304 bytes, a transaction at
+1,048,576 bytes, each transaction at 128 inputs and 128 outputs, and a block
+at 4,096 transactions and 512 input signatures. Framing bytes count toward
+the block limit. Witness bytes receive their full storage charge.
+Independent byte and signature limits bound different validation costs.
+Choosing sustainable public limits requires measured signing, verification,
+disk, memory, and relay performance on supported hardware.
+
+The mempool is policy rather than consensus. It holds at most 256
+transactions in an 8,388,608-byte length-prefixed representation. Admission
+accepts confirmed inputs only, reserves those inputs against conflicting
+pending transactions, and evaluates maturity at the next block height.
+Blocks can still contain ordered normal transactions that consume outputs
+created earlier in that block. Reorganization filters pending transactions
+against the new ledger, including any rewards that have become immature.
+
+The block journal starts with a 64-byte prologue: eight magic bytes, a
+32-bit version, a 32-bit network identifier, and the 48-byte genesis hash.
+Each record has a 76-byte header containing eight magic bytes, a 32-bit
+payload length, a 48-byte tagged payload digest, and a 16-byte truncated
+tagged header digest. The serialized block follows. These checksums detect
+corruption; consensus validation supplies the acceptance decision.
+
+A data-directory lock serializes node writers. Accepted blocks, including
+side-chain blocks, are flushed before becoming visible in memory. Restart
+replays the journal through validation. An incomplete final record can be
+truncated during recovery; a complete record with a bad checksum is an
+error. Replay accounts for a clock that has moved backwards after a
+previous admission. Pending transactions are stored separately by atomic
+file replacement and revalidated after loading.
+
+All accepted blocks and the active ledger remain in memory. Reconstructing
+a side branch replays it from genesis, and transaction validation copies
+ledger state. These choices simplify the first implementation but impose
+substantial scaling limits. There is no disk-backed UTXO database, pruning,
+snapshot bootstrap, or production indexing layer.
+
+\section{Wallet, transport, and upgrade boundaries}
+
+The command-line wallet generates an ML-DSA key and stores an unencrypted
+PKCS8 PEM file with restrictive access. On POSIX, creation is exclusive,
+permissions are checked, and symbolic or multiply linked wallet files are
+rejected. A filesystem that cannot enforce the permissions causes failure.
+Linux and WSL are the initial node targets; a Linux filesystem should hold
+the runtime data directory. The wallet has no encryption, hierarchical
+derivation, hardware signer integration, or recovery mnemonic. Backups
+must therefore protect the private key itself.
+
+Operators can create payments, submit transaction files, mine local blocks,
+inspect balances, import or export blocks, and replay stored history.
+Networking is manual and restricted to IPv4 localhost. Peers exchange
+protocol, network, and genesis identifiers; framed messages carry checksums,
+size limits, timeouts, and a connection budget. A sync request streams
+accepted blocks in arrival order, including validated side chains. The
+present transport limits a connection to 128 MiB and a synchronization
+response to 10,000 blocks. It has no public peer discovery, automatic
+gossip, encrypted transport, compact-block relay, or eclipse resistance
+claim.
+
+Version 1 rejects unknown authorization schemes. A future algorithm upgrade
+needs an explicit consensus rule, activation procedure, interoperable
+vectors, and migration tools. Existing outputs remain governed by their
+original authorization; adding a new algorithm does not automatically
+secure old funds. Owners must move them while the old rule remains safe,
+unless an earlier output already committed to another reviewed spending
+condition. Recovery powers or automatic reassignment are not specified.
+
+\section{Validation status and reproducibility}
+
+The repository contains tests for encoding, monetary and target boundaries,
+signature failure, invalid spends, fork selection, persistence, and local
+network operation, together with a parser fuzz target. The cryptographic
+suite embeds public data from a pinned NIST ACVP ML-DSA-65 verification
+case and independently computed SHA3-384 commitments~\cite{acvp}.
+An external-context NIST signature is also required to fail under the
+CupidCoin signing context. These checks exercise concrete failure modes;
+they do not constitute a proof of consensus correctness or a cryptographic
+audit.
+
+The December 1, 2026 local validation passed all six CTest suites with
+GCC 13.3.0 in Release mode and Clang 18.1.3 in Debug mode with address and
+undefined-behavior sanitizers. Both builds used OpenSSL 3.5.10. A seeded
+Clang libFuzzer run completed 20,000 parser executions without a reported
+sanitizer failure. The command-line test mined 102 blocks, confirmed a
+1.25000000-coin payment, and replayed the saved chain. The repository's
+\path{docs/validation.md} records commands, suite counts, and limits of
+these checks. Public deployment additionally needs independent review,
+sustained multi-node testing, adversarial resource measurements, and
+approval of the network's economic and upgrade rules.
+
+Source provenance is pinned for reproducibility:
+\begin{center}
+\small
+\begin{tabular}{@{}ll@{}}
+Bitcoin 0.1 archive & \texttt{2c7a4c9bbb793c5029fc9363d504944b62f1ec4d}\\
+Bitcoin Core & \texttt{5c4e8374074f1c247e88c4fc12fc5b8858e6ff6f}\\
+OpenSSL 3.5.10 & \texttt{938b2b47eb2a7c2d12fd0f23aa14b560249883ca}
+\end{tabular}
+\end{center}
+The historical source identifies Satoshi Nakamoto and its MIT/X11 license;
+modern Bitcoin Core carries its contributors' MIT notices. CupidCoin's own
+source is MIT licensed. Applicable upstream notices must accompany reused
+material. Cryptographic standards and the Bitcoin whitepaper are cited as
+research sources, without implying their authors endorse this protocol.
+
+\begin{thebibliography}{99}
+\small
+\bibitem{bitcoinpaper}
+Satoshi Nakamoto. \emph{Bitcoin: A Peer-to-Peer Electronic Cash System}.
+2008. \url{https://bitcoin.org/bitcoin.pdf}
+
+\bibitem{bitcoin01}
+Satoshi Nakamoto. Bitcoin 0.1 source, preserved by 0xMagnuz.
+Pinned archive revision listed above; see \path{bitcoin0.1/src/main.cpp}
+and \path{bitcoin0.1/src/main.h}.
+\url{https://github.com/0xMagnuz/Bitcoin-v0.1}
+
+\bibitem{bitcoincore}
+The Bitcoin Core developers. Bitcoin Core source.
+Pinned revision listed above; see \path{src/consensus/tx_check.cpp},
+\path{src/pow.cpp}, and \path{COPYING}.
+\url{https://github.com/bitcoin/bitcoin}
+
+\bibitem{fips204}
+NIST. \emph{Module-Lattice-Based Digital Signature Standard}.
+FIPS 204, August 2024. See also the publication's potential-updates notice.
+\url{https://doi.org/10.6028/NIST.FIPS.204}
+\url{https://csrc.nist.gov/pubs/fips/204/final}
+
+\bibitem{nistfaq}
+NIST. \emph{Post-Quantum Cryptography FAQ}.
+Seed-format clarification revised June 2026.
+\url{https://csrc.nist.gov/Projects/Post-Quantum-Cryptography/faqs}
+
+\bibitem{fips205}
+NIST. \emph{Stateless Hash-Based Digital Signature Standard}.
+FIPS 205, August 2024.
+\url{https://doi.org/10.6028/NIST.FIPS.205}
+
+\bibitem{fips202}
+NIST. \emph{SHA-3 Standard: Permutation-Based Hash and
+Extendable-Output Functions}. FIPS 202, August 2015.
+\url{https://doi.org/10.6028/NIST.FIPS.202}
+
+\bibitem{opensslapi}
+OpenSSL Project. \emph{EVP\_SIGNATURE-ML-DSA} and
+\emph{EVP\_PKEY-ML-DSA}, OpenSSL 3.5 documentation.
+\url{https://docs.openssl.org/3.5/man7/EVP_SIGNATURE-ML-DSA/}
+\url{https://docs.openssl.org/3.5/man7/EVP_PKEY-ML-DSA/}
+
+\bibitem{opensslrelease}
+OpenSSL Project. \emph{Release and Advisory Timeline}.
+OpenSSL 3.5.10 release, December 1, 2026.
+\url{https://openssl-library.org/news/timeline/}
+
+\bibitem{shor}
+Peter W. Shor. \emph{Polynomial-Time Algorithms for Prime Factorization
+and Discrete Logarithms on a Quantum Computer}.
+\url{https://arxiv.org/abs/quant-ph/9508027}
+
+\bibitem{grover}
+Lov K. Grover. \emph{A Fast Quantum Mechanical Algorithm for Database Search}.
+1996. \url{https://arxiv.org/abs/quant-ph/9605043}
+
+\bibitem{bht}
+Gilles Brassard, Peter H{\o}yer, and Alain Tapp.
+\emph{Quantum Algorithm for the Collision Problem}. 1997.
+\url{https://arxiv.org/abs/quant-ph/9705002}
+
+\bibitem{nisttransition}
+Dustin Moody, Ray Perlner, Andrew Regenscheid, Angela Robinson, and David Cooper.
+\emph{Transition to Post-Quantum Cryptography Standards}.
+NIST IR 8547, October 2026.
+\url{https://doi.org/10.6028/NIST.IR.8547}
+
+\bibitem{quantumbitcoin}
+Divesh Aggarwal, Gavin K. Brennen, Troy Lee, Miklos Santha, and Marco Tomamichel.
+\emph{Quantum Attacks on Bitcoin, and How to Protect Against Them}.
+2017 preprint; \emph{Ledger} 3, 2018.
+\url{https://arxiv.org/abs/1710.10377}
+
+\bibitem{bip141}
+Eric Lombrozo, Johnson Lau, and Pieter Wuille.
+\emph{BIP 141: Segregated Witness (Consensus Layer)}.
+\url{https://github.com/bitcoin/bips/blob/master/bip-0141.mediawiki}
+
+\bibitem{acvp}
+NIST. ACVP-Server ML-DSA verification vectors.
+Revision \path{c719d09ba78c58c8a2083f0967c23fafb2e088bc},
+\path{ML-DSA-sigVer-FIPS204/internalProjection.json},
+test group 3, test case 32.
+\url{https://github.com/usnistgov/ACVP-Server}
+\url{https://pages.nist.gov/ACVP/draft-celi-acvp-ml-dsa.html}
+\end{thebibliography}
+\end{document}
