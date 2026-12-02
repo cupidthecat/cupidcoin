@@ -2,7 +2,7 @@
 
 Recorded: December 2, 2026. Decision for [issue #24](https://github.com/cupidthecat/cupidcoin/issues/24), following the owning `CoinView` interface. The audited starting source is `e1b4b1fd944b10b139ca3151abe3a41e3af2d07d`; execution results belong in the revision-specific validation record.
 
-This record preserves the scope of that milestone. Later changes moved pending preparation before commit in [PR #31](https://github.com/cupidthecat/cupidcoin/pull/31), removed the [mining-template ledger copy](mining-coin-view-2026-12-02.md), and added [active-tip validation inside the write owner](persistent-tip-2026-12-02.md). Side-branch reconstruction and bounded startup comparison remain open.
+This record preserves the scope of that milestone. Later changes moved pending preparation before commit in [PR #31](https://github.com/cupidthecat/cupidcoin/pull/31), removed the [mining-template ledger copy](mining-coin-view-2026-12-02.md), added [active-tip validation inside the write owner](persistent-tip-2026-12-02.md), and removed the full copy from [resident branch reconstruction](sparse-branches-2026-12-02.md). SQL-owned branch reconstruction and bounded startup comparison remain open.
 
 ## Decision and scope
 
