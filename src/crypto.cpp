@@ -27,13 +27,7 @@
 #include <windows.h>
 #include <aclapi.h>
 #else
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#ifdef __linux__
-#include <linux/fs.h>
-#include <sys/syscall.h>
-#endif
+#include "wallet_file.hpp"
 #endif
 
 namespace cupid {
@@ -384,91 +378,12 @@ void write_private_file(const std::filesystem::path& path, std::span<const Byte>
     }
 }
 #else
-class FileDescriptor {
-public:
-    explicit FileDescriptor(int value) : value_(value) {}
-    ~FileDescriptor() { if (value_ >= 0) ::close(value_); }
-    FileDescriptor(const FileDescriptor&) = delete;
-    FileDescriptor& operator=(const FileDescriptor&) = delete;
-    int get() const { return value_; }
-private:
-    int value_;
-};
-
-void check_private_file(int file) {
-    struct stat status{};
-    if (::fstat(file, &status) != 0 || !S_ISREG(status.st_mode) || status.st_uid != ::geteuid() ||
-        (status.st_mode & 0077) != 0 || status.st_nlink != 1) {
-        throw Error("Wallet must be an owner-only regular file; use a filesystem with private permissions");
-    }
-}
-
 std::size_t read_private_file(const std::filesystem::path& path, PrivateBytes& bytes) {
-    FileDescriptor file(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
-    if (file.get() < 0) throw Error("Cannot open wallet file");
-    check_private_file(file.get());
-    std::size_t size = 0;
-    while (size < bytes.data.size()) {
-        const auto count = ::read(file.get(), bytes.data.data() + size, bytes.data.size() - size);
-        if (count < 0 && errno == EINTR) continue;
-        if (count < 0) throw Error("Cannot read wallet file");
-        if (count == 0) break;
-        size += static_cast<std::size_t>(count);
-    }
-    if (size == 0 || size > MAX_PRIVATE_PEM_BYTES) throw Error("Invalid wallet file size");
-    return size;
+    return wallet_file::read_private(path, bytes.data, MAX_PRIVATE_PEM_BYTES);
 }
 
 void write_private_file(const std::filesystem::path& path, std::span<const Byte> bytes) {
-    const auto parent = path.parent_path().empty() ? std::filesystem::path(".") : path.parent_path();
-    const auto name = path.filename().native();
-    if (name.empty() || name == "." || name == "..") throw Error("Invalid wallet filename");
-    FileDescriptor directory(::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    if (directory.get() < 0) throw Error("Cannot open wallet directory");
-    struct stat directory_status{};
-    if (::fstat(directory.get(), &directory_status) != 0 ||
-        directory_status.st_uid != ::geteuid() || (directory_status.st_mode & 0022) != 0)
-        throw Error("Wallet directory must be owned by the current user and not writable by others");
-    std::array<Byte, 16> random{};
-    if (RAND_bytes(random.data(), static_cast<int>(random.size())) != 1)
-        crypto_error("Cannot generate temporary wallet filename");
-    const auto temporary = ".cupid-wallet-" + hex(random);
-    FileDescriptor file(::openat(directory.get(), temporary.c_str(),
-                                O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
-    if (file.get() < 0) throw Error("Cannot create temporary wallet file");
-    struct Cleanup {
-        int directory;
-        const std::string& name;
-        bool active = true;
-        ~Cleanup() { if (active) (void)::unlinkat(directory, name.c_str(), 0); }
-    } cleanup{directory.get(), temporary};
-    if (::fchmod(file.get(), 0600) != 0) throw Error("Cannot restrict wallet permissions");
-    check_private_file(file.get());
-    std::size_t offset = 0;
-    while (offset < bytes.size()) {
-        const auto count = ::write(file.get(), bytes.data() + offset, bytes.size() - offset);
-        if (count < 0 && errno == EINTR) continue;
-        if (count <= 0) throw Error("Cannot finish writing temporary wallet file");
-        offset += static_cast<std::size_t>(count);
-    }
-    if (::fsync(file.get()) != 0) {
-        throw Error("Cannot flush temporary wallet file");
-    }
-#if defined(__linux__) && defined(SYS_renameat2)
-    if (::syscall(SYS_renameat2, directory.get(), temporary.c_str(),
-                  directory.get(), name.c_str(), RENAME_NOREPLACE) != 0)
-        throw Error("Cannot publish wallet file; existing files are never overwritten");
-#else
-    // POSIX fallback. A crash between these calls may leave an extra hard link.
-    if (::linkat(directory.get(), temporary.c_str(), directory.get(), name.c_str(), 0) != 0)
-        throw Error("Cannot publish wallet file; existing files are never overwritten");
-    if (::unlinkat(directory.get(), temporary.c_str(), 0) != 0)
-        throw Error("Wallet was published but temporary link cleanup failed");
-#endif
-    cleanup.active = false;
-    if (::fsync(directory.get()) != 0) {
-        throw Error("Wallet was written, but its directory could not be flushed; preserve the file before retrying");
-    }
+    wallet_file::write_private(path, bytes);
 }
 #endif
 } // namespace
@@ -562,6 +477,14 @@ void KeyPair::save_encrypted(const std::filesystem::path& file, std::span<const 
     PrivateBio output(BIO_new(BIO_s_mem()));
     const auto encrypted = encrypt_wallet(encode_private(native_key(key_), output.get()), passphrase);
     write_private_file(file, encrypted);
+    try {
+        const auto saved = load_encrypted(file, passphrase);
+        if (saved.public_key() != public_key()) throw Error("Wallet public key changed");
+    } catch (const std::exception& error) {
+        // Publication has already happened. Keep the file even when readback
+        // fails so the caller can inspect or recover it without losing evidence.
+        throw Error(std::string("Wallet was published but verification failed; preserve the file: ") + error.what());
+    }
 }
 
 Bytes KeyPair::public_key() const { return export_public(native_key(key_)); }

@@ -1,0 +1,314 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#include "cupid/crypto.hpp"
+#include "cupid/storage.hpp"
+#include "wallet_file.hpp"
+#include "wallet_file_hooks.hpp"
+#include "data/wallet_v1_fixture.hpp"
+#include <algorithm>
+#include <cerrno>
+#include <cstdlib>
+#include <fcntl.h>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+namespace {
+using namespace cupid;
+using wallet_file::testing::Event;
+using wallet_file::testing::Hooks;
+std::size_t checks = 0;
+
+void check(bool condition, const char* message) {
+    ++checks;
+    if (!condition) throw Error(message);
+}
+
+template <class Action> std::string rejects(Action action) {
+    try { action(); }
+    catch (const Error& error) { ++checks; return error.what(); }
+    throw Error("Expected wallet operation to fail");
+}
+
+struct TemporaryDirectory {
+    std::filesystem::path path;
+    TemporaryDirectory() {
+        auto pattern = (std::filesystem::temp_directory_path() / "cupid-wallet-io-XXXXXX").string();
+        check(::mkdtemp(pattern.data()) != nullptr, "Cannot create private test directory");
+        path = pattern;
+    }
+    ~TemporaryDirectory() {
+        std::error_code error;
+        std::filesystem::remove_all(path, error);
+    }
+};
+
+Bytes read_bytes(const std::filesystem::path& path) {
+    std::ifstream stream(path, std::ios::binary);
+    check(stream.is_open(), "Cannot open test file");
+    return Bytes(std::istreambuf_iterator<char>(stream), {});
+}
+
+std::size_t temporaries(const std::filesystem::path& directory) {
+    std::size_t count = 0;
+    for (const auto& item : std::filesystem::directory_iterator(directory)) {
+        if (item.path().filename().string().starts_with(".cupid-wallet-")) {
+            struct stat info{};
+            check(::lstat(item.path().c_str(), &info) == 0 && S_ISREG(info.st_mode) &&
+                  info.st_uid == ::geteuid() && (info.st_mode & 0777) == 0600,
+                  "Interrupted operation left an unsafe temporary file");
+            ++count;
+        }
+    }
+    return count;
+}
+
+enum class Fault { none, short_interrupt, write, file_sync, close_io, close_interrupt,
+                   publish, directory_sync, readback, damaged_write };
+struct Injection {
+    Fault fault = Fault::none;
+    std::size_t writes = 0;
+    bool reached = false;
+    int reused = -1;
+    bool crash = false;
+    Event stop = Event::temporary_created;
+};
+Injection injection;
+
+ssize_t test_write(int fd, const void* data, std::size_t size) {
+    ++injection.writes;
+    if (injection.fault == Fault::short_interrupt && injection.writes == 1) {
+        injection.reached = true; errno = EINTR; return -1;
+    }
+    if (injection.fault == Fault::write && injection.writes > 1) {
+        injection.reached = true; errno = ENOSPC; return -1;
+    }
+    if (injection.fault == Fault::damaged_write) {
+        const auto* start = static_cast<const Byte*>(data);
+        Bytes damaged(start, start + size);
+        damaged.back() ^= 1;
+        injection.reached = true;
+        return ::write(fd, damaged.data(), damaged.size());
+    }
+    if (injection.fault == Fault::short_interrupt || injection.fault == Fault::write || injection.crash)
+        size = std::min(size, std::size_t{7});
+    return ::write(fd, data, size);
+}
+
+ssize_t test_read(int fd, void* data, std::size_t size) {
+    if (injection.fault == Fault::readback) {
+        injection.reached = true; errno = EIO; return -1;
+    }
+    return ::read(fd, data, size);
+}
+
+int test_sync(int fd, bool directory) {
+    if ((!directory && injection.fault == Fault::file_sync) ||
+        (directory && injection.fault == Fault::directory_sync)) {
+        injection.reached = true; errno = EIO; return -1;
+    }
+    return ::fsync(fd);
+}
+
+int test_close(int fd) {
+    const auto result = ::close(fd);
+    if (result != 0) return result;
+    if (injection.fault == Fault::close_io || injection.fault == Fault::close_interrupt) {
+        injection.reached = true;
+        // Reuse the released descriptor. An erroneous destructor retry would
+        // close this unrelated descriptor and fail the parent-side assertion.
+        injection.reused = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+        if (injection.reused != fd) ::_exit(97);
+        errno = injection.fault == Fault::close_io ? EIO : EINTR;
+        return -1;
+    }
+    return 0;
+}
+
+int test_publish(int, const char*, const char*) {
+    injection.reached = true; errno = EIO; return -1;
+}
+
+void test_event(Event event) {
+    if (injection.crash && event == injection.stop) ::_exit(88);
+}
+
+struct ActiveHooks {
+    Hooks hooks{test_write, test_read, test_sync, test_close, nullptr, test_event};
+    explicit ActiveHooks(Fault fault) {
+        injection = {};
+        injection.fault = fault;
+        if (fault == Fault::publish) hooks.publish = test_publish;
+        wallet_file::testing::set_hooks(&hooks);
+    }
+    ~ActiveHooks() { wallet_file::testing::set_hooks(nullptr); }
+};
+
+void require_key(const std::filesystem::path& path, const Bytes& password, const Bytes& public_key) {
+    const auto key = KeyPair::load_encrypted(path, password);
+    check(key.public_key() == public_key, "Recovered wallet has a different public key");
+    const Bytes message{'r','e','c','o','v','e','r',0,0xff};
+    check(verify_signature(public_key, key.sign(message), message), "Recovered wallet cannot sign");
+}
+
+void file_failures(const std::filesystem::path& base, const Bytes& encoded,
+                   const Bytes& password, const Bytes& public_key) {
+    const auto source = base / "public-source.cpw";
+    wallet_file::write_private(source, encoded);
+    const auto key = KeyPair::load_encrypted(source, password);
+    std::size_t number = 0;
+    for (const auto fault : {Fault::write, Fault::file_sync, Fault::close_io,
+                             Fault::close_interrupt, Fault::publish, Fault::directory_sync}) {
+        const auto directory = base / ("failure-" + std::to_string(number++));
+        create_directories_durable(directory);
+        const auto path = directory / "wallet.cpw";
+        std::string error;
+        {
+            ActiveHooks hooks(fault);
+            error = rejects([&] { wallet_file::write_private(path, encoded); });
+            check(injection.reached, "Requested file failure did not occur");
+            if (injection.reused >= 0) {
+                check(::fcntl(injection.reused, F_GETFD) >= 0, "A released close descriptor was retried");
+                check(::close(injection.reused) == 0, "Cannot close reused test descriptor");
+            }
+        }
+        if (fault == Fault::directory_sync) {
+            check(error.find("directory could not be flushed") != std::string::npos,
+                  "Post-publication failure lost its durability warning");
+            check(read_bytes(path) == encoded, "Post-publication failure changed final bytes");
+            require_key(path, password, public_key);
+        } else {
+            check(!std::filesystem::exists(path), "Pre-publication failure created the final name");
+        }
+        check(temporaries(directory) == 0, "Ordinary failure left a temporary file");
+        check(read_bytes(source) == encoded, "A failed publication changed the source backup");
+    }
+
+    const auto short_path = base / "short-writes.cpw";
+    {
+        ActiveHooks hooks(Fault::short_interrupt);
+        wallet_file::write_private(short_path, encoded);
+        check(injection.reached && injection.writes > 2, "Short/interrupted write control was not exercised");
+    }
+    check(read_bytes(short_path) == encoded, "Short/interrupted writes changed serialized bytes");
+    require_key(short_path, password, public_key);
+    rejects([&] { wallet_file::write_private(short_path, Bytes{1,2,3}); });
+    check(read_bytes(short_path) == encoded, "Existing destination was replaced");
+
+    for (const auto fault : {Fault::readback, Fault::damaged_write}) {
+        const auto path = base / ("readback-" + std::to_string(number++) + ".cpw");
+        {
+            ActiveHooks hooks(fault);
+            const auto error = rejects([&] { key.save_encrypted(path, password); });
+            check(injection.reached && error.find("published but verification failed") != std::string::npos,
+                  "Encrypted publication did not report failed readback");
+        }
+        check(std::filesystem::is_regular_file(path), "Readback failure deleted the published wallet");
+        if (fault == Fault::readback) require_key(path, password, public_key);
+        else rejects([&] { (void)KeyPair::load_encrypted(path, password); });
+        check(read_bytes(source) == encoded, "Readback failure changed the source backup");
+    }
+}
+
+void process_interruption(const std::filesystem::path& base, const Bytes& encoded,
+                          const Bytes& password, const Bytes& public_key) {
+    std::size_t number = 0;
+    for (const auto point : {Event::temporary_created, Event::write_progress, Event::file_synced,
+                             Event::file_closed, Event::published, Event::directory_synced}) {
+        const auto directory = base / ("interrupted-" + std::to_string(number++));
+        create_directories_durable(directory);
+        const auto path = directory / "wallet.cpw";
+        const auto child = ::fork();
+        check(child >= 0, "Cannot fork publication test");
+        if (child == 0) {
+            try {
+                ActiveHooks hooks(Fault::none);
+                injection.crash = true;
+                injection.stop = point;
+                wallet_file::write_private(path, encoded);
+            } catch (...) { ::_exit(96); }
+            ::_exit(99);
+        }
+        int status = 0;
+        check(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 88,
+              "Child did not stop at the requested publication boundary");
+        const bool published = point == Event::published || point == Event::directory_synced;
+        check(std::filesystem::exists(path) == published, "Interrupted publication has an unexpected final name");
+        check(temporaries(directory) == (published ? 0U : 1U), "Unexpected interrupted temporary-file state");
+        if (published) {
+            check(read_bytes(path) == encoded, "Published interrupted wallet is incomplete");
+            require_key(path, password, public_key);
+        }
+    }
+}
+
+void lock_tests(const std::filesystem::path& base) {
+    const auto directory = base / "nested" / "wallet";
+    ino_t inode = 0;
+    {
+        const wallet_file::Lock lock(directory);
+        struct stat info{};
+        check(::stat(directory.c_str(), &info) == 0 && (info.st_mode & 0777) == 0700,
+              "New wallet directory is not private");
+        check(::stat((directory / ".wallet.lock").c_str(), &info) == 0, "Wallet lock was not created");
+        inode = info.st_ino;
+        const auto child = ::fork();
+        check(child >= 0, "Cannot fork wallet lock test");
+        if (child == 0) {
+            try { const wallet_file::Lock second(directory); }
+            catch (const Error&) { ::_exit(88); }
+            ::_exit(99);
+        }
+        int status = 0;
+        check(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 88,
+              "Concurrent wallet operation acquired the same lock");
+    }
+    check(::chmod(directory.c_str(), 0750) == 0, "Cannot prepare existing directory permissions");
+    {
+        const wallet_file::Lock lock(directory);
+        struct stat info{};
+        check(::stat(directory.c_str(), &info) == 0 && (info.st_mode & 0777) == 0750,
+              "Opening a wallet changed existing directory permissions");
+        check(::stat((directory / ".wallet.lock").c_str(), &info) == 0 && info.st_ino == inode,
+              "Wallet lock identity changed across operations");
+    }
+    check(std::filesystem::exists(directory / ".wallet.lock"), "Wallet lock was unlinked");
+
+    for (const auto kind : {"symlink", "hardlink", "fifo", "permissions"}) {
+        const auto unsafe = base / kind;
+        create_directories_durable(unsafe);
+        const auto name = unsafe / ".wallet.lock";
+        const auto target = unsafe / "preserved";
+        write_file_new(target, Bytes{1,2,3});
+        if (std::string_view(kind) == "symlink") std::filesystem::create_symlink(target, name);
+        else if (std::string_view(kind) == "hardlink") std::filesystem::create_hard_link(target, name);
+        else if (std::string_view(kind) == "fifo") check(::mkfifo(name.c_str(), 0600) == 0, "Cannot create FIFO lock");
+        else {
+            write_file_new(name, Bytes{4,5,6});
+            check(::chmod(name.c_str(), 0644) == 0, "Cannot set unsafe lock permissions");
+        }
+        rejects([&] { const wallet_file::Lock lock(unsafe); });
+        check(read_bytes(target) == Bytes({1,2,3}), "Rejected lock changed existing data");
+    }
+}
+} // namespace
+
+int main() {
+    try {
+        TemporaryDirectory directory;
+        const auto encoded = unhex(std::string(test_data::WALLET_V1_FILE_HEX));
+        const auto public_key = unhex(std::string(test_data::WALLET_V1_PUBLIC_KEY_HEX));
+        const Bytes password(test_data::WALLET_V1_PASSPHRASE.begin(), test_data::WALLET_V1_PASSPHRASE.end());
+        file_failures(directory.path, encoded, password, public_key);
+        process_interruption(directory.path, encoded, password, public_key);
+        lock_tests(directory.path);
+        std::cout << "wallet_file: " << checks << " checks passed; six process-interruption boundaries\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << "wallet_file: " << error.what() << '\n';
+        return 1;
+    }
+}

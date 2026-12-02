@@ -74,6 +74,21 @@ void create_file(const std::filesystem::path& path, std::span<const Byte> data) 
 }
 }
 
+void create_directories_durable(const std::filesystem::path& directory) {
+    if (directory.empty()) throw Error("directory path cannot be empty");
+    std::vector<std::filesystem::path> missing;
+    for (auto path = std::filesystem::absolute(directory);
+         !std::filesystem::exists(path); path = path.parent_path()) {
+        if (path == path.parent_path()) throw Error("cannot find directory parent");
+        missing.push_back(path);
+    }
+    for (auto it = missing.rbegin(); it != missing.rend(); ++it) {
+        if (::mkdir(it->c_str(), 0700) != 0 && errno != EEXIST) io_error("create directory");
+        if (!std::filesystem::is_directory(*it)) throw Error("directory path is not a directory");
+        sync_directory(*it);
+    }
+}
+
 Bytes read_file(const std::filesystem::path& path, std::size_t limit) {
     const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) io_error("open file");
@@ -121,15 +136,7 @@ void write_file_atomic(const std::filesystem::path& path, std::span<const Byte> 
 
 BlockLog::BlockLog(const std::filesystem::path& directory, const Hash& genesis,
                    std::uint32_t network) {
-    std::vector<std::filesystem::path> new_directories;
-    for (auto path = std::filesystem::absolute(directory);
-         !std::filesystem::exists(path); path = path.parent_path()) {
-        if (path == path.parent_path()) throw Error("cannot find data directory parent");
-        new_directories.push_back(path);
-    }
-    std::filesystem::create_directories(directory);
-    for (auto it = new_directories.rbegin(); it != new_directories.rend(); ++it)
-        sync_directory(*it);
+    create_directories_durable(directory);
     const auto file = directory / "blocks.log";
     fd_ = ::open(file.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
     const bool created = fd_ >= 0;

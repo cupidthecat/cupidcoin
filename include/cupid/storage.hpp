@@ -4,6 +4,10 @@
 #include <filesystem>
 
 namespace cupid {
+/** Create missing directory ancestors privately and persist each new name.
+ * Existing directory permissions are left unchanged.
+ */
+void create_directories_durable(const std::filesystem::path& directory);
 Bytes read_file(const std::filesystem::path& path, std::size_t limit);
 void write_file_atomic(const std::filesystem::path& path, std::span<const Byte> data);
 void write_file_new(const std::filesystem::path& path, std::span<const Byte> data);

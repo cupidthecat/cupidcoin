@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/network.hpp"
+#include "wallet_file.hpp"
 #include <openssl/crypto.h>
 #include <openssl/ui.h>
 #include <sqlite3.h>
@@ -251,10 +252,10 @@ int main(int argc, char** argv) {
         }
         if (command == "reindex") need(0,0);
         if (directory.empty()) directory = default_directory();
-        Node node(directory, {}, command == "reindex" ? ChainstateMode::reindex : ChainstateMode::normal);
         const auto legacy_path = directory / "wallet.pem";
         const auto wallet_path = directory / "wallet.cpw";
-        const auto load_wallet = [&]() {
+        // Call only while the wallet lock is held, including from node commands.
+        const auto read_wallet = [&]() {
             if (plaintext) {
                 if (wallet_exists(wallet_path)) throw Error("Encrypted wallet exists; remove --plaintext-regtest");
                 return KeyPair::load(legacy_path);
@@ -265,49 +266,64 @@ int main(int argc, char** argv) {
             read_passphrase(passphrase_fd, passphrase, false);
             return KeyPair::load_encrypted(wallet_path, passphrase.value());
         };
-        if (command == "init") {
-            need(0,0);
-            if (plaintext) {
-                if (wallet_exists(wallet_path)) throw Error("Encrypted wallet exists; remove --plaintext-regtest");
-                if (!wallet_exists(legacy_path)) KeyPair::generate().save(legacy_path);
-                std::cout << address(KeyPair::load(legacy_path).owner()) << '\n';
-            } else if (wallet_exists(wallet_path)) {
-                std::cout << address(load_wallet().owner()) << '\n';
-            } else {
-                if (wallet_exists(legacy_path)) throw Error("Legacy wallet found; use wallet-migrate");
-                Passphrase passphrase;
-                read_passphrase(passphrase_fd, passphrase, true);
-                const auto key = KeyPair::generate();
-                key.save_encrypted(wallet_path, passphrase.value());
-                std::cout << address(key.owner()) << '\n';
+        const bool wallet_command = command == "init" || command == "address" ||
+            command == "wallet-backup" || command == "wallet-restore" || command == "wallet-migrate";
+        if (wallet_command) {
+            const bool file_argument = command == "wallet-backup" || command == "wallet-restore";
+            need(file_argument ? 1 : 0, file_argument ? 1 : 0);
+            if (plaintext && (file_argument || command == "wallet-migrate"))
+                throw Error("Wallet backup, migration and restore require encryption");
+            if (file_argument) {
+                const std::filesystem::path file(argv[index]);
+                if (file.empty() || file.filename().empty() || file.filename() == "." || file.filename() == "..")
+                    throw Error("Wallet file argument must name a file");
             }
-        } else if (command == "wallet-migrate" || command == "wallet-restore") {
-            const bool restore = command == "wallet-restore";
-            need(restore ? 1 : 0, restore ? 1 : 0);
-            if (plaintext) throw Error("Wallet migration and restore require encryption");
-            if (wallet_exists(wallet_path) || (restore && wallet_exists(legacy_path)))
-                throw Error("Wallet destination already exists");
-            const auto source = restore ? std::filesystem::path(argv[index]) : legacy_path;
-            Passphrase passphrase;
-            read_passphrase(passphrase_fd, passphrase, !restore);
-            const auto key = restore ? KeyPair::load_encrypted(source, passphrase.value()) : KeyPair::load(source);
-            key.save_encrypted(wallet_path, passphrase.value());
-            const auto loaded = KeyPair::load_encrypted(wallet_path, passphrase.value());
-            if (loaded.owner() != key.owner()) throw Error("Wallet verification failed; preserve both files");
-            if (!restore) std::cerr << "Legacy wallet.pem is still plaintext. Protect it and retire it separately after verifying your backup.\n";
-            std::cout << address(loaded.owner()) << '\n';
-        } else if (command == "wallet-backup") {
-            need(1,1);
-            if (plaintext) throw Error("Migrate the plaintext wallet before backing it up");
-            Passphrase passphrase;
-            read_passphrase(passphrase_fd, passphrase, false);
-            const auto key = KeyPair::load_encrypted(wallet_path, passphrase.value());
-            key.save_encrypted(argv[index], passphrase.value());
-            std::cout << address(key.owner()) << '\n';
-        } else if (command == "address") {
-            need(0,0);
-            std::cout << address(load_wallet().owner()) << '\n';
-        } else if (command == "info" || command == "verify" || command == "reindex") {
+            // This lock protects both wallet names without loading or touching
+            // chainstate, the legacy block log, or pending transactions.
+            const wallet_file::Lock lock(directory);
+            if (command == "init") {
+                if (plaintext) {
+                    if (wallet_exists(wallet_path)) throw Error("Encrypted wallet exists; remove --plaintext-regtest");
+                    if (!wallet_exists(legacy_path)) KeyPair::generate().save(legacy_path);
+                    std::cout << address(KeyPair::load(legacy_path).owner()) << '\n';
+                } else if (wallet_exists(wallet_path)) {
+                    std::cout << address(read_wallet().owner()) << '\n';
+                } else {
+                    if (wallet_exists(legacy_path)) throw Error("Legacy wallet found; use wallet-migrate");
+                    Passphrase passphrase;
+                    read_passphrase(passphrase_fd, passphrase, true);
+                    const auto key = KeyPair::generate();
+                    key.save_encrypted(wallet_path, passphrase.value());
+                    std::cout << address(key.owner()) << '\n';
+                }
+            } else if (command == "wallet-migrate" || command == "wallet-restore") {
+                const bool restore = command == "wallet-restore";
+                if (wallet_exists(wallet_path) || (restore && wallet_exists(legacy_path)))
+                    throw Error("Wallet destination already exists");
+                const auto source = restore ? std::filesystem::path(argv[index]) : legacy_path;
+                Passphrase passphrase;
+                read_passphrase(passphrase_fd, passphrase, !restore);
+                const auto key = restore ? KeyPair::load_encrypted(source, passphrase.value()) : KeyPair::load(source);
+                key.save_encrypted(wallet_path, passphrase.value());
+                if (!restore) std::cerr << "Legacy wallet.pem is still plaintext. Protect it and retire it separately after verifying your backup.\n";
+                std::cout << address(key.owner()) << '\n';
+            } else if (command == "wallet-backup") {
+                Passphrase passphrase;
+                read_passphrase(passphrase_fd, passphrase, false);
+                const auto key = KeyPair::load_encrypted(wallet_path, passphrase.value());
+                key.save_encrypted(argv[index], passphrase.value());
+                std::cout << address(key.owner()) << '\n';
+            } else {
+                std::cout << address(read_wallet().owner()) << '\n';
+            }
+            return 0;
+        }
+        Node node(directory, {}, command == "reindex" ? ChainstateMode::reindex : ChainstateMode::normal);
+        const auto load_wallet = [&]() {
+            const wallet_file::Lock lock(directory);
+            return read_wallet();
+        };
+        if (command == "info" || command == "verify" || command == "reindex") {
             need(0,0);
             if (command == "verify") node.verify();
             print_info(node);
