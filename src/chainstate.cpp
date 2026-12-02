@@ -975,11 +975,22 @@ void Chainstate::with_coin_view(const Hash& expected_tip,
 
 void Chainstate::for_owner_coins(const Chain& selected, const Hash& owner,
                                 const std::function<void(const OutPoint&, const Coin&)>& consume) const {
+    visit_owner_coins_while(selected, owner, [&](const OutPoint& point, const Coin& coin) {
+        consume(point, coin);
+        return true;
+    });
+}
+
+void Chainstate::visit_owner_coins_while(const Chain& selected, const Hash& owner,
+                                       const std::function<bool(const OutPoint&, const Coin&)>& visit) const {
+    // The key ends in a four-byte little-endian output index. All valid
+    // indexes fit in the first byte, so byte order agrees with OutPoint order.
+    static_assert(MAX_OUTPUTS <= 256);
     coin_view_read([&] { require_usable(); });
     impl_->read_snapshot(selected.tip(), [&](const ReadTransactionScope& scope) {
         auto query = coin_view_read([&] {
             return Statement(impl_->database, "SELECT outpoint,value,checksum FROM coins INDEXED BY coins_by_owner "
-                                              "WHERE substr(value,11,48)=?1");
+                                              "WHERE substr(value,11,48)=?1 ORDER BY outpoint");
         });
         coin_view_read([&] { query.bytes(1, owner); });
         while (coin_view_read([&] { return query.row(); })) {
@@ -989,8 +1000,9 @@ void Chainstate::for_owner_coins(const Chain& selected, const Hash& owner,
             const auto found = coins.find(point);
             if (value.output.owner != owner || found == coins.end() || found->second != value)
                 mirror_disagreement(impl_->failed);
-            consume(point, value);
+            const bool more = visit(point, value);
             scope.require_pinned();
+            if (!more) break;
         }
     });
 }

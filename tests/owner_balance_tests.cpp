@@ -14,6 +14,7 @@ struct QueryCost {
     int scans = 0;
     int owner_calls = 0;
     int owner_steps = 0;
+    int owner_sorts = 0;
     static int profile(unsigned, void* context, void* statement, void*) noexcept {
         auto* sql = static_cast<sqlite3_stmt*>(statement);
         const char* text = sqlite3_sql(sql);
@@ -26,6 +27,7 @@ struct QueryCost {
             if (std::string_view(text).find("INDEXED BY coins_by_owner") != std::string_view::npos) {
                 ++cost.owner_calls;
                 cost.owner_steps += steps;
+                cost.owner_sorts += sqlite3_stmt_status(sql, SQLITE_STMTSTATUS_SORT, 0);
             }
         }
         return 0;
@@ -357,6 +359,34 @@ void minimum_input_count(const std::filesystem::path& directory, const KeyPair& 
         require(payment.inputs.size() == minimum, "wallet matches exhaustive subset counts at each target");
     }
 }
+
+void exact_match_cost(const std::filesystem::path& directory, const KeyPair& key, const Hash& recipient) {
+    ConnectionCapture capture;
+    Node node(directory, params);
+    const auto owner = key.owner();
+    const auto funding = candidate(node.chain().tip_header(), owner, 0, {}, 0,
+                                   std::vector<Amount>(MAX_OUTPUTS, 256));
+    node.accept_block(funding, now);
+    auto* db = capture.get();
+    QueryCost complete;
+    sqlite3_trace_v2(db, SQLITE_TRACE_PROFILE, QueryCost::profile, &complete);
+    balance_is(node, owner, MAX_OUTPUTS * 256, MAX_OUTPUTS * 256);
+    sqlite3_trace_v2(db, 0, nullptr, nullptr);
+    for (std::uint32_t i = 0; i < 2; ++i) {
+        QueryCost partial;
+        sqlite3_trace_v2(db, SQLITE_TRACE_PROFILE, QueryCost::profile, &partial);
+        const auto tx = node.payment(key, recipient, 255, 1);
+        sqlite3_trace_v2(db, 0, nullptr, nullptr);
+        require_closed(db);
+        require(tx.inputs.size() == 1 && tx.inputs.front().previous == point(funding.transactions.front(), i)
+                && tx.outputs.size() == 1, "first unreserved exact match wins the outpoint tie");
+        require(partial.owner_calls == 1 && partial.owner_steps > 0 && partial.owner_sorts == 0
+                && partial.owner_steps * 8 < complete.owner_steps, "exact match releases the range cursor early");
+        std::cout << "exact match with " << i << " reserved, owner VM steps: "
+                  << partial.owner_steps << " versus " << complete.owner_steps << " for all outputs\n";
+        node.submit(tx);
+    }
+}
 }
 
 int main(int argc, char** argv) {
@@ -375,6 +405,7 @@ int main(int argc, char** argv) {
         snapshot_lifetime(temporary.path / "snapshots", alice.owner());
         maturity_boundary(temporary.path / "maturity", alice, bob.owner());
         minimum_input_count(temporary.path / "minimum", alice, bob.owner());
+        exact_match_cost(temporary.path / "exact", alice, bob.owner());
         std::cout << checks << " owner balance checks passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

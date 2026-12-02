@@ -1,0 +1,757 @@
+{
+  "sqlite": "3.54.1",
+  "python": "3.12.3",
+  "system": "Linux-5.15.153.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "results": [
+    {
+      "owner_coins": 128,
+      "unrelated_coins": 128,
+      "cases": {
+        "owner": {
+          "original_pages": 23,
+          "used_pages": 22,
+          "page_bytes": 4096,
+          "plans": [
+            [
+              "SEARCH coins USING INDEX coins_by_owner (<expr>=?)"
+            ]
+          ],
+          "selection": {
+            "exact": {
+              "decoded_rows": 128,
+              "vm_steps": 1039,
+              "peak_candidates": 106,
+              "inputs": 1,
+              "python_peak_bytes": 14989,
+              "median_us": 1310.416,
+              "samples_us": [
+                1385.559,
+                1366.26,
+                1290.171,
+                1454.269,
+                1053.896,
+                952.451,
+                1310.416
+              ]
+            },
+            "change": {
+              "decoded_rows": 128,
+              "vm_steps": 1039,
+              "peak_candidates": 106,
+              "inputs": 1,
+              "python_peak_bytes": 14861,
+              "median_us": 870.638,
+              "samples_us": [
+                870.638,
+                864.167,
+                903.725,
+                866.806,
+                864.496,
+                896.569,
+                880.931
+              ]
+            },
+            "multi": {
+              "decoded_rows": 128,
+              "vm_steps": 1039,
+              "peak_candidates": 106,
+              "inputs": 2,
+              "python_peak_bytes": 17562,
+              "median_us": 506.775,
+              "samples_us": [
+                593.979,
+                510.697,
+                506.775,
+                516.094,
+                493.189,
+                489.482,
+                477.407
+              ]
+            },
+            "fragmented": {
+              "decoded_rows": 128,
+              "vm_steps": 1039,
+              "peak_candidates": 106,
+              "inputs": 32,
+              "python_peak_bytes": 16698,
+              "median_us": 481.164,
+              "samples_us": [
+                479.456,
+                1083.101,
+                860.237,
+                491.211,
+                474.108,
+                472.061,
+                481.164
+              ]
+            },
+            "insufficient": {
+              "decoded_rows": 128,
+              "vm_steps": 1039,
+              "peak_candidates": 106,
+              "inputs": 0,
+              "python_peak_bytes": 16698,
+              "median_us": 505.709,
+              "samples_us": [
+                681.916,
+                505.709,
+                498.031,
+                678.701,
+                586.611,
+                481.67,
+                470.785
+              ]
+            },
+            "reserved": {
+              "decoded_rows": 128,
+              "vm_steps": 1039,
+              "peak_candidates": 38,
+              "inputs": 3,
+              "python_peak_bytes": 6819,
+              "median_us": 1115.615,
+              "samples_us": [
+                407.933,
+                404.745,
+                1115.615,
+                1683.92,
+                1424.775,
+                1161.052,
+                492.034
+              ]
+            }
+          },
+          "write": {
+            "replaced": 256,
+            "elapsed_us": 9982.515,
+            "wal_bytes": 86552
+          }
+        },
+        "amount": {
+          "original_pages": 23,
+          "used_pages": 23,
+          "page_bytes": 4096,
+          "plans": [
+            [
+              "SEARCH coins USING INDEX coins_by_owner (<expr>=? AND <expr>>?)"
+            ],
+            [
+              "SEARCH coins USING INDEX coins_by_owner (<expr>=? AND <expr>=? AND outpoint<?)"
+            ],
+            [
+              "SEARCH coins USING INDEX coins_by_owner (<expr>=? AND <expr><?)"
+            ]
+          ],
+          "selection": {
+            "exact": {
+              "decoded_rows": 2,
+              "vm_steps": 60,
+              "peak_candidates": 1,
+              "inputs": 1,
+              "python_peak_bytes": 2082,
+              "median_us": 50.246,
+              "samples_us": [
+                71.259,
+                58.629,
+                88.656,
+                50.246,
+                46.286,
+                45.93,
+                44.662
+              ]
+            },
+            "change": {
+              "decoded_rows": 2,
+              "vm_steps": 60,
+              "peak_candidates": 1,
+              "inputs": 1,
+              "python_peak_bytes": 2138,
+              "median_us": 46.931,
+              "samples_us": [
+                51.498,
+                48.09,
+                47.702,
+                46.931,
+                44.547,
+                43.895,
+                45.02
+              ]
+            },
+            "multi": {
+              "decoded_rows": 2,
+              "vm_steps": 53,
+              "peak_candidates": 2,
+              "inputs": 2,
+              "python_peak_bytes": 1757,
+              "median_us": 45.495,
+              "samples_us": [
+                53.648,
+                46.222,
+                44.52,
+                43.596,
+                43.852,
+                90.397,
+                45.495
+              ]
+            },
+            "fragmented": {
+              "decoded_rows": 32,
+              "vm_steps": 293,
+              "peak_candidates": 32,
+              "inputs": 32,
+              "python_peak_bytes": 4531,
+              "median_us": 264.591,
+              "samples_us": [
+                266.868,
+                265.292,
+                266.132,
+                264.591,
+                263.361,
+                262.573,
+                262.187
+              ]
+            },
+            "insufficient": {
+              "decoded_rows": 128,
+              "vm_steps": 1056,
+              "peak_candidates": 106,
+              "inputs": 0,
+              "python_peak_bytes": 11437,
+              "median_us": 1033.77,
+              "samples_us": [
+                942.903,
+                1000.174,
+                1331.976,
+                1054.446,
+                1085.354,
+                1033.77,
+                1009.839
+              ]
+            },
+            "reserved": {
+              "decoded_rows": 81,
+              "vm_steps": 685,
+              "peak_candidates": 3,
+              "inputs": 3,
+              "python_peak_bytes": 1871,
+              "median_us": 649.979,
+              "samples_us": [
+                641.24,
+                695.828,
+                649.979,
+                637.967,
+                634.856,
+                781.745,
+                833.415
+              ]
+            }
+          },
+          "write": {
+            "replaced": 256,
+            "elapsed_us": 10031.745,
+            "wal_bytes": 90672
+          }
+        }
+      }
+    },
+    {
+      "owner_coins": 1024,
+      "unrelated_coins": 1024,
+      "cases": {
+        "owner": {
+          "original_pages": 166,
+          "used_pages": 159,
+          "page_bytes": 4096,
+          "plans": [
+            [
+              "SEARCH coins USING INDEX coins_by_owner (<expr>=?)"
+            ]
+          ],
+          "selection": {
+            "exact": {
+              "decoded_rows": 1024,
+              "vm_steps": 8207,
+              "peak_candidates": 128,
+              "inputs": 1,
+              "python_peak_bytes": 19658,
+              "median_us": 6864.668,
+              "samples_us": [
+                5864.013,
+                7037.823,
+                6414.641,
+                6864.668,
+                10749.858,
+                8087.421,
+                5483.231
+              ]
+            },
+            "change": {
+              "decoded_rows": 1024,
+              "vm_steps": 8207,
+              "peak_candidates": 128,
+              "inputs": 1,
+              "python_peak_bytes": 20737,
+              "median_us": 6972.934,
+              "samples_us": [
+                11330.707,
+                6972.934,
+                7599.176,
+                8744.975,
+                4752.149,
+                3746.115,
+                3714.22
+              ]
+            },
+            "multi": {
+              "decoded_rows": 1024,
+              "vm_steps": 8207,
+              "peak_candidates": 128,
+              "inputs": 2,
+              "python_peak_bytes": 25682,
+              "median_us": 5537.698,
+              "samples_us": [
+                4151.237,
+                5537.698,
+                7349.671,
+                11213.618,
+                6488.373,
+                4104.835,
+                3951.154
+              ]
+            },
+            "fragmented": {
+              "decoded_rows": 1024,
+              "vm_steps": 8207,
+              "peak_candidates": 128,
+              "inputs": 32,
+              "python_peak_bytes": 24818,
+              "median_us": 6091.768,
+              "samples_us": [
+                5857.558,
+                9698.946,
+                10877.925,
+                6091.768,
+                6487.488,
+                5882.313,
+                3934.197
+              ]
+            },
+            "insufficient": {
+              "decoded_rows": 1024,
+              "vm_steps": 8207,
+              "peak_candidates": 128,
+              "inputs": 0,
+              "python_peak_bytes": 24818,
+              "median_us": 6439.618,
+              "samples_us": [
+                6439.618,
+                16236.222,
+                6763.66,
+                6210.106,
+                6318.304,
+                6960.1,
+                4592.377
+              ]
+            },
+            "reserved": {
+              "decoded_rows": 1024,
+              "vm_steps": 8207,
+              "peak_candidates": 128,
+              "inputs": 3,
+              "python_peak_bytes": 18642,
+              "median_us": 7078.579,
+              "samples_us": [
+                10138.212,
+                7946.263,
+                6190.308,
+                7895.361,
+                7078.579,
+                6641.442,
+                6646.482
+              ]
+            }
+          },
+          "write": {
+            "replaced": 256,
+            "elapsed_us": 13637.637,
+            "wal_bytes": 601552
+          }
+        },
+        "amount": {
+          "original_pages": 166,
+          "used_pages": 163,
+          "page_bytes": 4096,
+          "plans": [
+            [
+              "SEARCH coins USING INDEX coins_by_owner (<expr>=? AND <expr>>?)"
+            ],
+            [
+              "SEARCH coins USING INDEX coins_by_owner (<expr>=? AND <expr>=? AND outpoint<?)"
+            ],
+            [
+              "SEARCH coins USING INDEX coins_by_owner (<expr>=? AND <expr><?)"
+            ]
+          ],
+          "selection": {
+            "exact": {
+              "decoded_rows": 3,
+              "vm_steps": 68,
+              "peak_candidates": 1,
+              "inputs": 1,
+              "python_peak_bytes": 2167,
+              "median_us": 51.241,
+              "samples_us": [
+                78.007,
+                68.522,
+                158.514,
+                51.241,
+                35.188,
+                22.025,
+                20.585
+              ]
+            },
+            "change": {
+              "decoded_rows": 2,
+              "vm_steps": 60,
+              "peak_candidates": 1,
+              "inputs": 1,
+              "python_peak_bytes": 2138,
+              "median_us": 17.5,
+              "samples_us": [
+                20.066,
+                18.214,
+                17.228,
+                17.5,
+                17.065,
+                17.181,
+                17.732
+              ]
+            },
+            "multi": {
+              "decoded_rows": 2,
+              "vm_steps": 53,
+              "peak_candidates": 2,
+              "inputs": 2,
+              "python_peak_bytes": 1757,
+              "median_us": 20.817,
+              "samples_us": [
+                21.955,
+                21.507,
+                20.667,
+                20.624,
+                26.141,
+                20.817,
+                20.617
+              ]
+            },
+            "fragmented": {
+              "decoded_rows": 32,
+              "vm_steps": 293,
+              "peak_candidates": 32,
+              "inputs": 32,
+              "python_peak_bytes": 4531,
+              "median_us": 113.828,
+              "samples_us": [
+                118.622,
+                114.493,
+                113.909,
+                113.167,
+                113.503,
+                113.828,
+                113.544
+              ]
+            },
+            "insufficient": {
+              "decoded_rows": 128,
+              "vm_steps": 1061,
+              "peak_candidates": 128,
+              "inputs": 0,
+              "python_peak_bytes": 13523,
+              "median_us": 430.525,
+              "samples_us": [
+                437.351,
+                430.833,
+                428.799,
+                426.91,
+                431.409,
+                428.987,
+                430.525
+              ]
+            },
+            "reserved": {
+              "decoded_rows": 624,
+              "vm_steps": 5029,
+              "peak_candidates": 3,
+              "inputs": 3,
+              "python_peak_bytes": 1818,
+              "median_us": 1991.606,
+              "samples_us": [
+                1959.599,
+                1940.003,
+                1925.026,
+                1991.606,
+                2066.143,
+                2493.24,
+                2037.955
+              ]
+            }
+          },
+          "write": {
+            "replaced": 256,
+            "elapsed_us": 11931.357,
+            "wal_bytes": 622152
+          }
+        }
+      }
+    },
+    {
+      "owner_coins": 8192,
+      "unrelated_coins": 8192,
+      "cases": {
+        "owner": {
+          "original_pages": 1298,
+          "used_pages": 1246,
+          "page_bytes": 4096,
+          "plans": [
+            [
+              "SEARCH coins USING INDEX coins_by_owner (<expr>=?)"
+            ]
+          ],
+          "selection": {
+            "exact": {
+              "decoded_rows": 8192,
+              "vm_steps": 65551,
+              "peak_candidates": 128,
+              "inputs": 1,
+              "python_peak_bytes": 19450,
+              "median_us": 45671.544,
+              "samples_us": [
+                43514.34,
+                48257.869,
+                46371.273,
+                45671.544,
+                47983.601,
+                43793.618,
+                43810.382
+              ]
+            },
+            "change": {
+              "decoded_rows": 8192,
+              "vm_steps": 65551,
+              "peak_candidates": 128,
+              "inputs": 1,
+              "python_peak_bytes": 21733,
+              "median_us": 51550.622,
+              "samples_us": [
+                41684.691,
+                54704.006,
+                56175.92,
+                40446.287,
+                57199.184,
+                51550.622,
+                47551.242
+              ]
+            },
+            "multi": {
+              "decoded_rows": 8192,
+              "vm_steps": 65551,
+              "peak_candidates": 128,
+              "inputs": 2,
+              "python_peak_bytes": 26958,
+              "median_us": 46508.813,
+              "samples_us": [
+                58700.912,
+                46508.813,
+                63396.951,
+                56738.338,
+                43835.373,
+                35983.333,
+                42211.594
+              ]
+            },
+            "fragmented": {
+              "decoded_rows": 8192,
+              "vm_steps": 65551,
+              "peak_candidates": 128,
+              "inputs": 32,
+              "python_peak_bytes": 26094,
+              "median_us": 53949.949,
+              "samples_us": [
+                42190.548,
+                56547.882,
+                75252.782,
+                53949.949,
+                54451.661,
+                49688.383,
+                42689.188
+              ]
+            },
+            "insufficient": {
+              "decoded_rows": 8192,
+              "vm_steps": 65551,
+              "peak_candidates": 128,
+              "inputs": 0,
+              "python_peak_bytes": 26094,
+              "median_us": 44149.927,
+              "samples_us": [
+                43944.591,
+                54490.795,
+                38566.707,
+                44149.927,
+                48043.252,
+                37950.575,
+                46636.231
+              ]
+            },
+            "reserved": {
+              "decoded_rows": 8192,
+              "vm_steps": 65551,
+              "peak_candidates": 128,
+              "inputs": 3,
+              "python_peak_bytes": 20901,
+              "median_us": 43226.852,
+              "samples_us": [
+                47685.631,
+                39163.889,
+                43226.852,
+                44156.138,
+                43053.05,
+                43743.26,
+                37084.713
+              ]
+            }
+          },
+          "write": {
+            "replaced": 256,
+            "elapsed_us": 17363.988,
+            "wal_bytes": 1882872
+          }
+        },
+        "amount": {
+          "original_pages": 1298,
+          "used_pages": 1283,
+          "page_bytes": 4096,
+          "plans": [
+            [
+              "SEARCH coins USING INDEX coins_by_owner (<expr>=? AND <expr>>?)"
+            ],
+            [
+              "SEARCH coins USING INDEX coins_by_owner (<expr>=? AND <expr>=? AND outpoint<?)"
+            ],
+            [
+              "SEARCH coins USING INDEX coins_by_owner (<expr>=? AND <expr><?)"
+            ]
+          ],
+          "selection": {
+            "exact": {
+              "decoded_rows": 3,
+              "vm_steps": 68,
+              "peak_candidates": 1,
+              "inputs": 1,
+              "python_peak_bytes": 2167,
+              "median_us": 21.876,
+              "samples_us": [
+                32.183,
+                24.55,
+                22.148,
+                21.876,
+                21.177,
+                21.614,
+                21.196
+              ]
+            },
+            "change": {
+              "decoded_rows": 2,
+              "vm_steps": 60,
+              "peak_candidates": 1,
+              "inputs": 1,
+              "python_peak_bytes": 2138,
+              "median_us": 17.497,
+              "samples_us": [
+                23.98,
+                18.982,
+                17.554,
+                17.358,
+                16.961,
+                17.031,
+                17.497
+              ]
+            },
+            "multi": {
+              "decoded_rows": 2,
+              "vm_steps": 53,
+              "peak_candidates": 2,
+              "inputs": 2,
+              "python_peak_bytes": 1757,
+              "median_us": 16.629,
+              "samples_us": [
+                22.097,
+                16.629,
+                15.453,
+                197.668,
+                32.247,
+                16.118,
+                15.199
+              ]
+            },
+            "fragmented": {
+              "decoded_rows": 32,
+              "vm_steps": 293,
+              "peak_candidates": 32,
+              "inputs": 32,
+              "python_peak_bytes": 4531,
+              "median_us": 108.854,
+              "samples_us": [
+                119.305,
+                110.844,
+                108.782,
+                108.854,
+                108.865,
+                108.821,
+                108.298
+              ]
+            },
+            "insufficient": {
+              "decoded_rows": 128,
+              "vm_steps": 1061,
+              "peak_candidates": 128,
+              "inputs": 0,
+              "python_peak_bytes": 13523,
+              "median_us": 437.702,
+              "samples_us": [
+                461.691,
+                431.616,
+                427.858,
+                437.702,
+                450.124,
+                424.784,
+                451.023
+              ]
+            },
+            "reserved": {
+              "decoded_rows": 4981,
+              "vm_steps": 39885,
+              "peak_candidates": 3,
+              "inputs": 3,
+              "python_peak_bytes": 1903,
+              "median_us": 22659.94,
+              "samples_us": [
+                31326.868,
+                22659.94,
+                19295.297,
+                20393.105,
+                21292.567,
+                35014.159,
+                24093.615
+              ]
+            }
+          },
+          "write": {
+            "replaced": 256,
+            "elapsed_us": 16748.406,
+            "wal_bytes": 2270152
+          }
+        }
+      }
+    }
+  ]
+}
