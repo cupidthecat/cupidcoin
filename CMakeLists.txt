@@ -23,7 +23,7 @@ endif()
 add_library(cupid_core
     src/codec.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp
     src/chain.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
-    src/node.cpp src/network.cpp src/wallet_file.cpp)
+    src/node.cpp src/network.cpp src/network_wire.cpp src/network_server.cpp src/wallet_file.cpp)
 target_include_directories(cupid_core PUBLIC include)
 target_link_libraries(cupid_core PUBLIC OpenSSL::Crypto SQLite::SQLite3 Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_options(cupid_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
@@ -80,6 +80,13 @@ if(BUILD_TESTING)
     add_test(NAME cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_tests.py $<TARGET_FILE:cupidcoin>)
     set_tests_properties(cli PROPERTIES TIMEOUT 120)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(network_server_tests tests/network_server_tests.cpp)
+        target_link_libraries(network_server_tests PRIVATE cupid_core)
+        target_compile_options(network_server_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_link_options(network_server_tests PRIVATE
+            -Wl,--wrap=send -Wl,--wrap=accept4 -Wl,--wrap=close -Wl,--wrap=poll -Wl,--wrap=recv)
+        add_test(NAME network_server COMMAND network_server_tests)
+        set_tests_properties(network_server PROPERTIES TIMEOUT 120)
         add_executable(mining_tests tests/mining_tests.cpp)
         target_link_libraries(mining_tests PRIVATE cupid_core)
         target_compile_options(mining_tests PRIVATE -Wall -Wextra -Wpedantic)
