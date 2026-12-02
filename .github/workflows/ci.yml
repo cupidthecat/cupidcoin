@@ -11,26 +11,44 @@ permissions:
 jobs:
   test:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: GCC
+            arch: x64
             compiler: g++
             c_compiler: gcc
             sanitizers: "OFF"
             fuzzing: "OFF"
           - name: Clang sanitizers
+            arch: x64
             compiler: clang++
             c_compiler: clang
             sanitizers: "ON"
             fuzzing: "ON"
+          - name: GCC ARM64
+            arch: arm64
+            compiler: g++
+            c_compiler: gcc
+            sanitizers: "OFF"
+            fuzzing: "OFF"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check native build host
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+          CXX: ${{ matrix.compiler }}
+        run: |
+          host=$(uname -m)
+          target=$("$CXX" -dumpmachine)
+          echo "Host $host, compiler target $target, runner $RUNNER_ARCH"
+          test "${RUNNER_ARCH,,}" = "$EXPECTED_ARCH"
+          test "${target%%-*}" = "$host"
       - name: Cache pinned libraries
         id: dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -40,7 +58,7 @@ jobs:
             .deps/sqlite
             .deps/mldsa-native
             .deps/mldsa-native-c9999d77599a9f0f0281ad745ad59a83f177b22c.tar.gz
-          key: cupid-deps-ubuntu24-x64-${{ hashFiles('contrib/build-openssl.sh', 'contrib/build-sqlite.sh', 'contrib/prepare-mldsa-test.py') }}
+          key: cupid-deps-ubuntu24-${{ matrix.arch }}-${{ hashFiles('contrib/build-openssl.sh', 'contrib/build-sqlite.sh', 'contrib/prepare-mldsa-test.py') }}
       - name: Build pinned dependencies
         if: steps.dependencies.outputs.cache-hit != 'true'
         run: |
@@ -63,11 +81,30 @@ jobs:
       - name: Build
         run: cmake --build build -j4
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure -E '^(endpoint|runtime)_namespace$'
+      - name: Test native IPv4 and IPv6 sessions
+        run: |
+          sudo -n unshare --net -- /bin/sh -ec '
+            test "$(readlink /proc/self/ns/net)" != "$1"
+            test "$2" -ne 0
+            ip link set lo up
+            ip link add cupidtest0 type dummy
+            ip link set cupidtest0 up
+            ip address add 192.0.2.1/32 dev cupidtest0
+            ip -6 address add 2001:db8::1/128 dev cupidtest0 nodad
+            exec setpriv --reuid "$2" --regid "$3" --clear-groups --bounding-set=-all --no-new-privs \
+              /bin/sh -ec "timeout 90 ./build/endpoint_tests --nonloopback
+                           timeout 120 ./build/network_runtime_tests --nonloopback"
+          ' sh "$(readlink /proc/self/ns/net)" "$(id -u)" "$(id -g)"
       - name: Block validation benchmark checks
         run: ./build/block_validation_bench --sizes 16,32 --samples 1 --warmup 1 > build/block-validation-smoke.json
       - name: Block body residency checks
         run: python3 contrib/check-block-body-bench.py ./build/block_body_bench ./build/block_body_alloc_bench
+      - name: Compare relocated Release builds
+        if: matrix.compiler == 'g++'
+        env:
+          CXX: ${{ matrix.compiler }}
+        run: python3 contrib/check-node-rebuild.py
       - name: Parser fuzz smoke
         if: matrix.fuzzing == 'ON'
         run: |
