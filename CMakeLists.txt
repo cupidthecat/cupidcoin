@@ -23,7 +23,8 @@ endif()
 add_library(cupid_core
     src/codec.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp
     src/chain.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
-    src/node.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp src/network_server.cpp src/wallet_file.cpp)
+    src/node.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
+    src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/wallet_file.cpp)
 target_include_directories(cupid_core PUBLIC include)
 target_link_libraries(cupid_core PUBLIC OpenSSL::Crypto SQLite::SQLite3 Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_options(cupid_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
@@ -100,6 +101,21 @@ if(BUILD_TESTING)
         add_test(NAME endpoint_namespace COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/endpoint_namespace_tests.py $<TARGET_FILE:endpoint_tests>)
         set_tests_properties(endpoint_namespace PROPERTIES TIMEOUT 150 SKIP_RETURN_CODE 77)
+        add_executable(network_runtime_tests tests/network_runtime_tests.cpp)
+        target_link_libraries(network_runtime_tests PRIVATE cupid_core)
+        target_compile_options(network_runtime_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_link_options(network_runtime_tests PRIVATE
+            -Wl,--wrap=poll -Wl,--wrap=send -Wl,--wrap=recv -Wl,--wrap=connect
+            -Wl,--wrap=accept4 -Wl,--wrap=socket -Wl,--wrap=setsockopt -Wl,--wrap=close
+            -Wl,--wrap=bind -Wl,--wrap=read)
+        add_test(NAME network_runtime COMMAND network_runtime_tests)
+        set_tests_properties(network_runtime PROPERTIES TIMEOUT 240)
+        add_test(NAME runtime_cli COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_cli_tests.py $<TARGET_FILE:cupidcoin>)
+        set_tests_properties(runtime_cli PROPERTIES TIMEOUT 180)
+        add_test(NAME runtime_namespace COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_namespace_tests.py $<TARGET_FILE:network_runtime_tests>)
+        set_tests_properties(runtime_namespace PROPERTIES TIMEOUT 180 SKIP_RETURN_CODE 77)
         add_executable(persistent_tip_tests tests/persistent_tip_tests.cpp)
         target_link_libraries(persistent_tip_tests PRIVATE cupid_core)
         target_compile_options(persistent_tip_tests PRIVATE -Wall -Wextra -Wpedantic)

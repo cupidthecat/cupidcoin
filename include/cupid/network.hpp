@@ -3,6 +3,11 @@
 #include "cupid/endpoint.hpp"
 #include "cupid/node.hpp"
 #include <chrono>
+#include <exception>
+#include <functional>
+#include <memory>
+#include <variant>
+#include <vector>
 
 namespace cupid {
 /** Local work allowances for one sync call, shared by every page and connection. */
@@ -87,4 +92,92 @@ SyncResult sync_peer(Node& node, std::uint16_t port, SyncLimits limits = {});
 Hash relay_transaction(const Transaction& tx, const PeerEndpoint& endpoint);
 /** Legacy port-only calls connect to 127.0.0.1; port zero remains invalid. */
 Hash relay_transaction(const Transaction& tx, std::uint16_t port);
+
+/** Owned configuration for the single-owner, manual-peer regtest runtime. */
+struct RunOptions {
+    std::vector<PeerEndpoint> listen;
+    std::vector<PeerEndpoint> connect;
+    /** max_peers limits inbound peers; max_buffer_bytes covers both directions.
+     * Each effective outbound slot retains a fixed entitlement before the
+     * remaining frame credit becomes available to inbound sessions.
+     */
+    ServeLimits service;
+    SyncLimits sync;
+    std::size_t max_outbound = 2;
+    std::chrono::milliseconds refresh_interval{30'000};
+    std::chrono::milliseconds limit_interval{250};
+    std::chrono::milliseconds retry_initial{1'000};
+    std::chrono::milliseconds retry_max{60'000};
+};
+
+/** Validate without opening Node or sockets. There may be at most one listener
+ * per family and 64 distinct unicast destinations, with at least one endpoint.
+ * Outbound slots must be 1..64. Repeated sync allowances and all intervals are
+ * positive; retry_initial must not exceed retry_max. Credit and deadline
+ * arithmetic must be representable. Invalid options throw Error.
+ */
+void validate_run_options(const RunOptions& options);
+
+/** One owned completed pass or recoverable peer failure, with its original type.
+ * A failed pass has no successful SyncResult. Blocks accepted before the failure
+ * remain durable; a later pending-file error can follow an accepted block.
+ */
+struct PeerSyncOutcome {
+    PeerEndpoint endpoint;
+    std::variant<SyncResult, std::exception_ptr> outcome;
+};
+
+/** Both callbacks run on the owner without a live SQL scope. They must return
+ * promptly and must not reenter Node or networking. They may request stop;
+ * exceptions propagate and close the runtime.
+ */
+struct RunCallbacks {
+    /** Called once after every listener binds, before accepts or outbound dials. */
+    std::function<void()> ready;
+    /** Called synchronously after a pass closes, with an owned outcome. */
+    std::function<void(PeerSyncOutcome)> sync_finished;
+};
+
+/** Sticky stop notification with an owned nonblocking wake pipe. It has one
+ * consumer: do not use it in concurrent run_peers calls. It must outlive run_peers
+ * and every caller of request_stop. No Node access occurs here.
+ */
+class RunControl {
+public:
+    RunControl();
+    ~RunControl();
+    RunControl(const RunControl&) = delete;
+    RunControl& operator=(const RunControl&) = delete;
+    /** Safe from another thread while this object remains alive. */
+    void request_stop() const noexcept;
+    /** Borrowed descriptor for a POSIX signal handler's wake write only.
+     * Block the relevant signals while installing/removing the handler and
+     * publishing/clearing its descriptor. Restore handlers before destruction.
+     * The handler writes one byte, retries EINTR, accepts EAGAIN as already
+     * notified, and preserves errno; it must not call C++ stop_source, allocate,
+     * print, close descriptors, or access Node. Do not close or read this fd.
+     */
+    int signal_write_fd() const noexcept;
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+    friend void run_peers(Node&, RunOptions, RunControl&, RunCallbacks);
+};
+
+/** Run coordinated listeners and repeated outbound passes on the calling thread.
+ * The caller gives this function exclusive Node access until it returns. Options
+ * and callbacks are owned for the call. No CoinView or SQL scope crosses a wait.
+ * Explicit IPv6 listeners stay V6ONLY; no DNS or family fallback is performed.
+ * Transport/validation Errors close the affected pass and reach sync_finished;
+ * poisoned Node state, allocation failures and callback failures stop the owner
+ * and propagate. Shutdown also propagates an unreported Node failure retained
+ * by a session. Other already-completed outcomes may be dispatched on stop,
+ * without retries; partial passes never fabricate success. A stop wakes idle
+ * polling, finishes an executing Node unit,
+ * closes peers, and returns. A previously requested stop performs no socket work.
+ * Durability and one-shot sync budget semantics are unchanged. This API provides
+ * manual connectivity, not address discovery or independent-peer guarantees.
+ */
+void run_peers(Node& node, RunOptions options, RunControl& control,
+               RunCallbacks callbacks = {});
 } // namespace cupid

@@ -4,6 +4,7 @@
 #include <openssl/crypto.h>
 #include <openssl/ui.h>
 #include <sqlite3.h>
+#include <algorithm>
 #include <cerrno>
 #include <charconv>
 #include <cstdlib>
@@ -12,8 +13,15 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <linux/magic.h>
+#include <signal.h>
 #include <sstream>
 #include <string_view>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <sys/vfs.h>
+#include <utility>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -139,6 +147,8 @@ void usage() {
         "export-block HASH FILE            Export an accepted block to a new file\n"
         "import-block FILE                 Validate and store a block\n"
         "serve ENDPOINT                    Serve blocks and transactions at a numeric address\n"
+        "run [--listen ENDPOINT]... [--connect ENDPOINT]...\n"
+        "                                  Serve and repeatedly sync until SIGINT or SIGTERM\n"
         "sync ENDPOINT [--max-blocks N] [--max-bytes N] [--max-time-ms N]\n"
         "                                  Fetch a bounded batch from a peer; repeat to resume\n"
         "relay ENDPOINT FILE               Send a transaction to a numeric peer\n"
@@ -148,6 +158,12 @@ void usage() {
         "ENDPOINT is PORT (127.0.0.1), IPv4:PORT, or [IPv6]:PORT. Ports are 1..65535.\n"
         "IPv6 listeners accept IPv6 only. Wildcard addresses are for listening only.\n"
         "Hostnames and scoped/link-local IPv6 addresses are unsupported.\n"
+        "Run accepts one listener per family and up to 64 distinct peers. Its options are:\n"
+        "  --max-outbound N --max-peers N --max-buffer-bytes N\n"
+        "  --max-blocks N --max-bytes N --max-time-ms N (per synchronization pass)\n"
+        "  --refresh-ms N --limit-interval-ms N --retry-initial-ms N --retry-max-ms N\n"
+        "Run status reporting is bounded: slow output can omit records, and shutdown\n"
+        "does not wait for output pipes to drain.\n"
         "One coin = 100000000 units. Regtest rewards mature after 100 blocks.\n"
         "Only regtest is implemented. Use a Linux filesystem for wallet permissions.\n"
         "Wallet passphrases are read without terminal echo. --passphrase-fd reads a private\n"
@@ -193,6 +209,290 @@ SyncLimits sync_limits(int argc, char** argv, int index) {
     return limits;
 }
 
+RunOptions run_options(int argc, char** argv, int index) {
+    RunOptions options;
+    unsigned seen = 0;
+    const auto count_value = [](std::uint64_t value) {
+        if (value > std::numeric_limits<std::size_t>::max()) throw Error("run count is too large");
+        return static_cast<std::size_t>(value);
+    };
+    const auto duration_value = [](std::uint64_t value) {
+        if (value > static_cast<std::uint64_t>(std::chrono::milliseconds::max().count()))
+            throw Error("run duration is outside the supported range");
+        return std::chrono::milliseconds(static_cast<std::chrono::milliseconds::rep>(value));
+    };
+    while (index < argc) {
+        const std::string_view option(argv[index++]);
+        if (option == "--listen" || option == "--connect") {
+            if (index == argc) throw Error("run endpoint option needs one value");
+            auto& endpoints = option == "--listen" ? options.listen : options.connect;
+            const auto maximum = option == "--listen" ? 2U : 64U;
+            if (endpoints.size() == maximum) throw Error("run endpoint list exceeds its limit");
+            endpoints.push_back(endpoint_argument(argv[index++]));
+            continue;
+        }
+        unsigned flag = 0;
+        if (option == "--max-outbound") flag = 1;
+        else if (option == "--max-peers") flag = 2;
+        else if (option == "--max-buffer-bytes") flag = 4;
+        else if (option == "--max-blocks") flag = 8;
+        else if (option == "--max-bytes") flag = 16;
+        else if (option == "--max-time-ms") flag = 32;
+        else if (option == "--refresh-ms") flag = 64;
+        else if (option == "--limit-interval-ms") flag = 128;
+        else if (option == "--retry-initial-ms") flag = 256;
+        else if (option == "--retry-max-ms") flag = 512;
+        else throw Error("unknown run option");
+        if (index == argc || (seen & flag) != 0)
+            throw Error("run option needs one value and cannot repeat");
+        seen |= flag;
+        const auto value = integer(argv[index++]);
+        switch (flag) {
+        case 1: options.max_outbound = count_value(value); break;
+        case 2: options.service.max_peers = count_value(value); break;
+        case 4: options.service.max_buffer_bytes = count_value(value); break;
+        case 8: options.sync.max_blocks = count_value(value); break;
+        case 16: options.sync.max_bytes = count_value(value); break;
+        case 32: options.sync.max_duration = duration_value(value); break;
+        case 64: options.refresh_interval = duration_value(value); break;
+        case 128: options.limit_interval = duration_value(value); break;
+        case 256: options.retry_initial = duration_value(value); break;
+        case 512: options.retry_max = duration_value(value); break;
+        default: throw Error("unknown run option state");
+        }
+    }
+    validate_run_options(options);
+    return options;
+}
+
+volatile sig_atomic_t run_signal_descriptor = -1;
+
+extern "C" void notify_run_stop(int) {
+    const int saved_errno = errno;
+    const auto descriptor = run_signal_descriptor;
+    if (descriptor >= 0) {
+        const unsigned char notification = 1;
+        while (::write(static_cast<int>(descriptor), &notification, 1) < 0 && errno == EINTR) {}
+        // A full pipe already contains a stop notification. Its reader remains
+        // alive until both handlers have been restored with these signals blocked.
+    }
+    errno = saved_errno;
+}
+
+/** Keep the CLI's signal handler away from reused descriptors and Node teardown. */
+class RunSignals {
+public:
+    explicit RunSignals(const RunControl& control) {
+        const int descriptor = control.signal_write_fd();
+        if (descriptor < 0 || descriptor > std::numeric_limits<sig_atomic_t>::max())
+            throw Error("runtime stop descriptor is outside the signal-safe range");
+        if (::sigemptyset(&signals_) != 0 || ::sigaddset(&signals_, SIGINT) != 0 ||
+            ::sigaddset(&signals_, SIGTERM) != 0 || ::sigaddset(&signals_, SIGPIPE) != 0)
+            throw Error("cannot construct runtime stop signal set");
+        sigset_t previous_mask{};
+        if (::sigprocmask(SIG_BLOCK, &signals_, &previous_mask) != 0)
+            throw Error("cannot block runtime stop signals");
+
+        struct sigaction action{};
+        action.sa_handler = notify_run_stop;
+        action.sa_mask = signals_;
+        action.sa_flags = SA_RESTART;
+        int failure = 0;
+        bool installed_int = false;
+        bool installed_term = false;
+        bool installed_pipe = false;
+        if (::sigaction(SIGINT, nullptr, &previous_int_) != 0 ||
+            ::sigaction(SIGTERM, nullptr, &previous_term_) != 0 ||
+            ::sigaction(SIGPIPE, nullptr, &previous_pipe_) != 0) {
+            failure = errno;
+        } else {
+            run_signal_descriptor = static_cast<sig_atomic_t>(descriptor);
+            if (::sigaction(SIGINT, &action, nullptr) != 0) failure = errno;
+            else {
+                installed_int = true;
+                if (::sigaction(SIGTERM, &action, nullptr) != 0) failure = errno;
+                else {
+                    installed_term = true;
+                    action.sa_handler = SIG_IGN;
+                    if (::sigaction(SIGPIPE, &action, nullptr) != 0) failure = errno;
+                    else installed_pipe = true;
+                }
+            }
+        }
+        if (failure != 0) {
+            run_signal_descriptor = -1;
+            if ((installed_pipe && ::sigaction(SIGPIPE, &previous_pipe_, nullptr) != 0) ||
+                (installed_term && ::sigaction(SIGTERM, &previous_term_, nullptr) != 0) ||
+                (installed_int && ::sigaction(SIGINT, &previous_int_, nullptr) != 0) ||
+                ::sigprocmask(SIG_SETMASK, &previous_mask, nullptr) != 0)
+                std::terminate();
+            throw Error(std::string("cannot install runtime stop handlers: ") + std::strerror(failure));
+        }
+        active_ = true;
+        if (::sigprocmask(SIG_SETMASK, &previous_mask, nullptr) != 0) std::terminate();
+    }
+    ~RunSignals() {
+        if (!active_) return;
+        sigset_t previous_mask{};
+        if (::sigprocmask(SIG_BLOCK, &signals_, &previous_mask) != 0) std::terminate();
+        run_signal_descriptor = -1;
+        // Continuing after a failed restoration could leave a handler targeting
+        // a descriptor that later belongs to another resource. Fail closed.
+        if (::sigaction(SIGPIPE, &previous_pipe_, nullptr) != 0 ||
+            ::sigaction(SIGTERM, &previous_term_, nullptr) != 0 ||
+            ::sigaction(SIGINT, &previous_int_, nullptr) != 0 ||
+            ::sigprocmask(SIG_SETMASK, &previous_mask, nullptr) != 0)
+            std::terminate();
+    }
+    RunSignals(const RunSignals&) = delete;
+    RunSignals& operator=(const RunSignals&) = delete;
+private:
+    sigset_t signals_{};
+    struct sigaction previous_int_{};
+    struct sigaction previous_term_{};
+    struct sigaction previous_pipe_{};
+    bool active_ = false;
+};
+
+/** Reporting must not keep the owner waiting on pipes, sockets or devpts slaves. One
+ * unfinished record is retained per stream; later records can be omitted.
+ * This does not bound operating-system delays for regular files or devices.
+ */
+class RunOutput {
+public:
+    explicit RunOutput(int descriptor) : descriptor_(descriptor), structured_(descriptor == STDOUT_FILENO) {
+        const auto flags = ::fcntl(descriptor, F_GETFL);
+        if (flags < 0) {
+            if (errno == EBADF) { disabled_ = true; return; }
+            throw Error("cannot inspect runtime output descriptor");
+        }
+        const auto access = flags & O_ACCMODE;
+        if (access != O_WRONLY && access != O_RDWR) { disabled_ = true; return; }
+        struct stat original{};
+        if (::fstat(descriptor, &original) != 0) throw Error("cannot inspect runtime output type");
+        if (S_ISREG(original.st_mode)) return; // Preserve the inherited file offset and append mode.
+        if (S_ISSOCK(original.st_mode)) { socket_ = true; return; }
+        const bool fifo = S_ISFIFO(original.st_mode);
+        bool pty_slave = false;
+        if (S_ISCHR(original.st_mode)) {
+            struct statfs filesystem{};
+            if (::fstatfs(descriptor, &filesystem) != 0) throw Error("cannot inspect runtime output filesystem");
+            if (filesystem.f_type == DEVPTS_SUPER_MAGIC) {
+                if (::major(original.st_rdev) == 5 && ::minor(original.st_rdev) == 2)
+                    throw Error("runtime reporting needs the pseudo-terminal slave, not its master");
+                pty_slave = true;
+            }
+        }
+        // Other devices keep their original semantics. Reopening aliases such
+        // as /dev/tty or /dev/console can silently select a different terminal.
+        if (!fifo && !pty_slave) return;
+
+        // F_SETFL on an inherited descriptor would also change a parent's or
+        // sibling's open file description. Linux proc reopening creates an
+        // independent description for these pipes/PTY slaves; dup alone does not.
+        const auto path = "/proc/self/fd/" + std::to_string(descriptor);
+        int independent = ::open(path.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+        if (independent < 0) {
+            if (fifo && errno == ENXIO) { disabled_ = true; return; }
+            throw Error("cannot reopen runtime output through /proc/self/fd");
+        }
+        if (independent < 3) {
+            const int promoted = ::fcntl(independent, F_DUPFD_CLOEXEC, 3);
+            ::close(independent);
+            if (promoted < 0) throw Error("cannot reserve a private runtime output descriptor");
+            independent = promoted;
+        }
+        struct stat reopened{};
+        if (::fstat(independent, &reopened) != 0 || original.st_dev != reopened.st_dev ||
+            original.st_ino != reopened.st_ino || original.st_rdev != reopened.st_rdev ||
+            (original.st_mode & S_IFMT) != (reopened.st_mode & S_IFMT)) {
+            ::close(independent);
+            throw Error("runtime output identity changed while reopening it");
+        }
+        descriptor_ = independent;
+        owned_ = true;
+    }
+    ~RunOutput() {
+        // Shutdown discards queued reporting instead of waiting to drain it.
+        if (owned_) ::close(descriptor_);
+    }
+    RunOutput(const RunOutput&) = delete;
+    RunOutput& operator=(const RunOutput&) = delete;
+
+    void emit(std::string_view record) noexcept {
+        if (disabled_) return;
+        std::size_t attempts = 8;
+        flush(attempts);
+        if (disabled_) return;
+        if (size_ != 0 || record.size() > pending_.size()) { omit(); return; }
+        if (omitted_ != 0) {
+            // Keep notices structured on stdout and readable on stderr. No
+            // allocation is needed, including while reporting an exception.
+            std::array<char, 128> notice{};
+            const std::string_view prefix = structured_ ?
+                "{\"omitted_status_records\":" : "cupidcoin: omitted status records: ";
+            auto cursor = std::copy(prefix.begin(), prefix.end(), notice.begin());
+            const auto number = std::to_chars(cursor, notice.data() + notice.size() - 3, omitted_);
+            cursor = number.ptr;
+            if (structured_) *cursor++ = '}';
+            *cursor++ = '\n';
+            queue({notice.data(), static_cast<std::size_t>(cursor - notice.data())});
+            omitted_ = 0;
+            flush(attempts);
+            if (size_ != 0) { omit(); return; }
+        }
+        if (disabled_) return;
+        queue(record);
+        flush(attempts);
+    }
+private:
+    void omit() noexcept {
+        if (omitted_ != std::numeric_limits<std::uint64_t>::max()) ++omitted_;
+    }
+    void queue(std::string_view record) noexcept {
+        std::copy(record.begin(), record.end(), pending_.begin());
+        offset_ = 0;
+        size_ = record.size();
+    }
+    void flush(std::size_t& attempts) noexcept {
+        while (size_ != 0 && attempts != 0 && !disabled_) {
+            --attempts;
+            const auto written = socket_ ?
+                ::send(descriptor_, pending_.data() + offset_, size_ - offset_, MSG_DONTWAIT | MSG_NOSIGNAL) :
+                ::write(descriptor_, pending_.data() + offset_, size_ - offset_);
+            if (written < 0 && errno == EINTR) continue;
+            if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
+            if (written <= 0) { disabled_ = true; size_ = 0; return; }
+            offset_ += static_cast<std::size_t>(written);
+            if (offset_ == size_) { offset_ = 0; size_ = 0; }
+        }
+    }
+    int descriptor_;
+    bool structured_;
+    bool owned_ = false;
+    bool socket_ = false;
+    bool disabled_ = false;
+    std::array<char, 4096> pending_{};
+    std::size_t offset_ = 0;
+    std::size_t size_ = 0;
+    std::uint64_t omitted_ = 0;
+};
+
+void report_run_error(RunOutput& output, std::string_view prefix, std::string_view error) noexcept {
+    std::array<char, 3072> record{};
+    std::size_t size = 0;
+    const auto append = [&](std::string_view text) {
+        const auto count = std::min(text.size(), record.size() - size);
+        std::copy_n(text.data(), count, record.data() + size);
+        size += count;
+    };
+    append(prefix.substr(0, 512));
+    append(error.substr(0, 2048));
+    if (error.size() > 2048) append("... [truncated]");
+    append("\n");
+    output.emit({record.data(), size});
+}
+
 const char* sync_stop_name(SyncStop stop) {
     switch (stop) {
     case SyncStop::complete: return "complete";
@@ -203,8 +503,8 @@ const char* sync_stop_name(SyncStop stop) {
     throw Error("unknown synchronization result");
 }
 
-void print_info(const Node& node) {
-    std::cout << "{\"network\":\"regtest\",\"height\":" << node.chain().tip_header().height
+void print_info(const Node& node, std::ostream& output = std::cout) {
+    output << "{\"network\":\"regtest\",\"height\":" << node.chain().tip_header().height
               << ",\"tip\":\"" << hex(node.chain().tip())
               << "\",\"chainwork\":\"" << hex(node.chain().work())
               << "\",\"utxos\":" << node.chain().ledger().coins.size()
@@ -260,6 +560,57 @@ int main(int argc, char** argv) {
             const auto tx = decode_transaction(read_file(argv[index+1], MAX_TX_BYTES));
             std::cout << hex(relay_transaction(tx, endpoint)) << '\n';
             return 0;
+        }
+        if (command == "run") {
+            auto options = run_options(argc, argv, index);
+            if (directory.empty()) directory = default_directory();
+            // Inspect reporting descriptors before the wake pipe can reuse an
+            // already-closed stdout/stderr number.
+            RunOutput output(STDOUT_FILENO);
+            RunOutput errors(STDERR_FILENO);
+            RunControl control;
+            const RunSignals signals(control);
+            // Node is destroyed before signal restoration, and the wake pipe
+            // outlives both. A stop during startup stays pending for run_peers.
+            try {
+                Node node(directory);
+                RunCallbacks callbacks;
+                callbacks.ready = [&, listeners = options.listen.size(), peers = options.connect.size()] {
+                    std::ostringstream record;
+                    record.exceptions(std::ios::badbit | std::ios::failbit);
+                    record << "Running regtest peer service with " << listeners
+                           << " listener(s) and " << peers << " configured peer(s)\n";
+                    output.emit(record.str());
+                };
+                callbacks.sync_finished = [&](PeerSyncOutcome outcome) {
+                    const auto endpoint = outcome.endpoint.to_string();
+                    if (const auto* result = std::get_if<SyncResult>(&outcome.outcome)) {
+                        std::ostringstream record;
+                        record.exceptions(std::ios::badbit | std::ios::failbit);
+                        record << "{\"peer\":\"" << endpoint << "\",\"new_blocks\":" << result->new_blocks
+                               << ",\"stop\":\"" << sync_stop_name(result->stop)
+                               << "\",\"charged_bytes\":" << result->charged_bytes << "}\n";
+                        output.emit(record.str());
+                    } else {
+                        const auto failure = std::get<std::exception_ptr>(outcome.outcome);
+                        if (!failure) throw Error("peer failure did not contain an exception");
+                        try { std::rethrow_exception(failure); }
+                        catch (const std::exception& error) {
+                            report_run_error(errors, "cupidcoin: peer " + endpoint + ": ", error.what());
+                        }
+                    }
+                };
+                run_peers(node, std::move(options), control, std::move(callbacks));
+                std::ostringstream record;
+                record.exceptions(std::ios::badbit | std::ios::failbit);
+                record << "Stopped regtest peer service\n";
+                print_info(node, record);
+                output.emit(record.str());
+                return 0;
+            } catch (const std::exception& error) {
+                report_run_error(errors, "cupidcoin: ", error.what());
+                return 1;
+            }
         }
         if (command == "serve" || command == "sync") {
             const bool syncing = command == "sync";

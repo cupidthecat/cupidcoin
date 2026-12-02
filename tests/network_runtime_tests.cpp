@@ -1,0 +1,1236 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#include "network_runtime_io.hpp"
+#include "network_runtime_storage.hpp"
+
+// Only explicitly armed owner-thread scopes fail ordinary C++ allocations.
+// SQLite/OpenSSL C allocation and aligned allocation forms are not instrumented.
+void* operator new(std::size_t size) { runtime_io::allocation(size); return allocation_fault::allocate(size); }
+void* operator new[](std::size_t size) { runtime_io::allocation(size); return allocation_fault::allocate(size); }
+void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
+    try { runtime_io::allocation(size); return allocation_fault::allocate(size); } catch (...) { return nullptr; }
+}
+void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
+    try { runtime_io::allocation(size); return allocation_fault::allocate(size); } catch (...) { return nullptr; }
+}
+void operator delete(void* memory) noexcept { std::free(memory); }
+void operator delete[](void* memory) noexcept { std::free(memory); }
+void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
+void operator delete[](void* memory, std::size_t) noexcept { std::free(memory); }
+void operator delete(void* memory, const std::nothrow_t&) noexcept { std::free(memory); }
+void operator delete[](void* memory, const std::nothrow_t&) noexcept { std::free(memory); }
+
+namespace {
+using namespace runtime_test;
+using runtime_io::Probe;
+const auto params = parameters();
+const auto genesis = genesis_block(params);
+
+void drive(Node& node, RunOptions configuration, RunControl& control, RunCallbacks callbacks,
+           Threads& threads, Probe& probe) {
+    std::exception_ptr failure;
+    {
+        runtime_io::Scope observe(probe);
+        try { run_peers(node, std::move(configuration), control, std::move(callbacks)); }
+        catch (...) { failure = std::current_exception(); }
+    }
+    control.request_stop();
+    threads.cancel();
+    threads.finish();
+    probe.check_closed();
+    if (failure) std::rethrow_exception(failure);
+}
+void verify(Node& node, const Ledger& expected, const Hash& tip) {
+    require(node.chain().tip() == tip && node.chain().ledger() == expected,
+            "runtime publishes exactly the independently specified selected coins and history");
+    persistent_test::Database database(node.directory());
+    database.ledger(expected);
+    require(database.tip() == tip, "separate SQL reader agrees with selected runtime state");
+    node.verify();
+}
+
+void option_boundaries(const std::filesystem::path& directory) {
+    auto base = options();
+    base.listen = {endpoint("127.0.0.1", 29001)};
+    std::vector<RunOptions> invalid;
+    invalid.push_back(options());
+    auto add = [&](const std::function<void(RunOptions&)>& change) { auto value = base; change(value); invalid.push_back(std::move(value)); };
+    add([](auto& value) { value.listen.push_back(endpoint("127.0.0.2", 29002)); });
+    add([](auto& value) { value.connect = {endpoint("127.0.0.1", 29003), PeerEndpoint::parse("[::ffff:127.0.0.1]:29003")}; });
+    add([](auto& value) { value.connect = {endpoint("0.0.0.0", 29003)}; });
+    add([](auto& value) { value.max_outbound = 0; });
+    add([](auto& value) { value.max_outbound = 65; });
+    add([](auto& value) { value.sync.max_blocks = 0; });
+    add([](auto& value) { value.sync.max_bytes = 0; });
+    add([](auto& value) { value.sync.max_duration = 0ms; });
+    add([](auto& value) { value.sync.max_duration = -1ms; });
+    add([](auto& value) { value.sync.max_duration = std::chrono::milliseconds::max(); });
+    add([](auto& value) { value.refresh_interval = 0ms; });
+    add([](auto& value) { value.limit_interval = -1ms; });
+    add([](auto& value) { value.retry_initial = 81ms; });
+    add([](auto& value) { value.retry_max = std::chrono::milliseconds::max(); });
+    add([](auto& value) { value.service.max_peers = 0; });
+    add([](auto& value) { value.service.max_io_bytes_per_peer = 0; });
+    add([](auto& value) { value.service.max_buffer_bytes = 57; });
+    add([](auto& value) { value.connect = {endpoint("127.0.0.1", 29003)}; value.service.max_buffer_bytes = SLOT_BYTES + 57; });
+    add([](auto& value) {
+        for (std::uint16_t port = 30000; port < 30065; ++port) value.connect.push_back(endpoint("127.0.0.1", port));
+    });
+    Probe probe;
+    {
+        runtime_io::Scope observe(probe);
+        for (const auto& value : invalid) rejects([&] { validate_run_options(value); });
+        validate_run_options(base);
+    }
+    require(probe.socket_calls == 0, "complete runtime configuration validation opens no sockets");
+    Node node(directory, params);
+    const auto old = node.chain().ledger();
+    RunControl stopped;
+    stopped.request_stop();
+    std::size_t readiness = 0;
+    {
+        runtime_io::Scope observe(probe);
+        run_peers(node, base, stopped, { [&] { ++readiness; }, {} });
+    }
+    require(readiness == 0 && probe.socket_calls == 0 && node.chain().ledger() == old,
+            "a sticky stop before entry suppresses listener binding, readiness and all peer work");
+    probe.check_closed();
+}
+
+void coordinated_binding(const std::filesystem::path& directory) {
+    Node node(directory, params);
+    Listener occupied("::1"), outbound("127.0.0.1");
+    const auto v4 = free_endpoint("127.0.0.1");
+    auto configuration = options();
+    configuration.listen = {v4, occupied.named()};
+    configuration.connect = {outbound.named()};
+    std::size_t ready_count = 0;
+    Probe probe;
+    RunControl control;
+    {
+        runtime_io::Scope observe(probe);
+        rejects([&] { run_peers(node, configuration, control, {[&] { ++ready_count; }, {}}); });
+    }
+    require(probe.bind_calls == 2 && probe.connect_calls == 0 && probe.accepted == 0 && ready_count == 0,
+            "second-listener bind failure precedes readiness, accepts and outbound attempts");
+    probe.check_closed();
+    Listener rebound("127.0.0.1", v4.port());
+    require(rebound.port() == v4.port(), "startup failure releases the already bound first listener");
+    rebound.close();
+    configuration.listen[1] = free_endpoint("::1");
+    Probe failure;
+    failure.fail_v6only = true;
+    RunControl another;
+    {
+        runtime_io::Scope observe(failure);
+        rejects([&] { run_peers(node, configuration, another, {[&] { ++ready_count; }, {}}); });
+    }
+    require(failure.v6only_failed && failure.connect_calls == 0 && failure.accepted == 0 && ready_count == 0,
+            "IPv6-only setup failure also unwinds the complete listener set");
+    failure.check_closed();
+    require(node.chain().arrival_order().empty(), "listener failures do not invent accepted chain state");
+}
+
+void two_listeners(const std::filesystem::path& directory, const KeyPair& key,
+                   std::string_view v4 = "127.0.0.1", std::string_view v6 = "::1") {
+    persistent_test::ConnectionCapture capture;
+    Node node(directory, params);
+    const auto funding = block(genesis.header, key.owner(), params, 1);
+    node.accept_block(funding);
+    const auto before = node.chain().ledger();
+    auto configuration = options();
+    configuration.listen = {free_endpoint(v4), free_endpoint(v6)};
+    configuration.service.max_accepts_per_round = 1;
+    configuration.service.max_io_bytes_per_peer = 97;
+    RunControl control;
+    Event operational;
+    std::atomic<unsigned> completed{0};
+    Threads threads([&] { control.request_stop(); operational.set(); });
+    for (std::size_t i = 0; i < configuration.listen.size(); ++i) {
+        threads.add([&, target = configuration.listen[i], i] {
+            require(operational.wait(), "both runtime listeners become ready together");
+            auto socket = connect(target);
+            const std::array<Hash, 1> anchor{id(genesis)};
+            auto requests = frame(HELLO, hello(params));
+            const auto headers = frame(GETHEADERS, locator(anchor));
+            requests.insert(requests.end(), headers.begin(), headers.end());
+            if (i == 0) {
+                for (std::size_t offset = 0; offset < requests.size(); offset += 3)
+                    send_all(socket.get(), std::span<const Byte>(requests).subspan(offset, std::min<std::size_t>(3, requests.size() - offset)));
+            } else send_all(socket.get(), requests);
+            require(expect(socket.get(), HELLO) == hello(params), "coalesced or fragmented greeting is accepted");
+            require(expect(socket.get(), HEADERS) == page(id(genesis), std::span<const Block>(&funding, 1)),
+                    "both native families offer the same independent selected page");
+            send_all(socket.get(), frame(GETBLOCK, id(funding)));
+            require(expect(socket.get(), BLOCK) == encode_block(funding), "both families return the exact verified stored body");
+            send_all(socket.get(), frame(DONE, {}));
+            if (completed.fetch_add(1) + 1 == 2) control.request_stop();
+        });
+    }
+    Probe probe;
+    probe.database = capture.get();
+    probe.send_chunk = 11;
+    probe.receive_chunk = 13;
+    probe.inject_errors = true;
+    probe.inject_hangup = true;
+    drive(node, configuration, control, {[&] { operational.set(); }, {}}, threads, probe);
+    require(completed == 2 && probe.accepted == 2 && probe.bind_calls == 2,
+            "one owner services both configured families and closes on stop");
+    require(probe.short_sends > 0 && probe.short_reads > 0 && probe.again > 0 && probe.interrupted > 0 && probe.hangup_with_input == 1,
+            "runtime progresses through reached short I/O, EINTR, EAGAIN and readable-plus-hangup events");
+    require(probe.max_accepts <= 1 && probe.max_bytes <= 97 && probe.max_calls <= 16 && probe.max_frames <= 1,
+            "both listeners share the accept quantum and peers retain their bounded I/O turns");
+    verify(node, before, id(funding));
+}
+
+void stalled_outbound(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob,
+                      bool reversed = false, bool serialized = false,
+                      std::string_view ipv4 = "127.0.0.1", std::string_view ipv6 = "::1") {
+    persistent_test::ConnectionCapture capture;
+    Node node(directory, params);
+    const auto funding = block(genesis.header, alice.owner(), params, 2);
+    node.accept_block(funding);
+    const auto next = block(funding.header, bob.owner(), params, 3);
+    const auto transaction = payment(funding, alice, bob.owner());
+    Ledger expected = node.chain().ledger();
+    expected_apply(expected, next);
+    Listener stalled(std::string(reversed ? ipv6 : ipv4)), useful(std::string(reversed ? ipv4 : ipv6));
+    auto configuration = options();
+    configuration.listen = {free_endpoint(reversed ? ipv6 : ipv4)};
+    configuration.connect = {stalled.named(), useful.named()};
+    configuration.sync.max_duration = 6s;
+    RunControl control;
+    Event admitted, release, useful_done, useful_reported, inbound_done;
+    std::atomic<bool> held{false}, inbound_connected{false};
+    Threads threads([&] { release.set(); control.request_stop(); });
+    threads.add([&] {
+        auto socket = stalled.accept();
+        server_hello(socket.get(), params);
+        const auto locator_ids = request_locator(socket.get());
+        require(std::find(locator_ids.begin(), locator_ids.end(), id(funding)) != locator_ids.end(), "stalled peer observes the local selected parent");
+        const auto partial = frame(HEADERS, page(id(funding), std::span<const Block>(&next, 1)));
+        send_all(socket.get(), std::span<const Byte>(partial).first(FRAME_BYTES + 1));
+        held.store(true);
+        admitted.set();
+        require(release.wait(Clock::now() + 7s), "stalled fixture is explicitly released after the progress observation");
+        held.store(false);
+    });
+    threads.add([&] {
+        require(admitted.wait(), "first outbound session reaches an admitted partial page");
+        auto socket = useful.accept();
+        server_hello(socket.get(), params);
+        (void)request_locator(socket.get());
+        send_all(socket.get(), frame(HEADERS, page(id(funding), std::span<const Block>(&next, 1))));
+        require(get_hash(expect(socket.get(), GETBLOCK)) == id(next), "second outbound session requests a useful block");
+        send_all(socket.get(), frame(BLOCK, encode_block(next)));
+        (void)expect(socket.get(), DONE);
+        useful_done.set();
+    });
+    threads.add([&] {
+        require(admitted.wait(), "inbound progress starts only after the outbound barrier");
+        const auto end = Clock::now() + 2500ms;
+        bool completed = false;
+        try {
+            auto socket = connect(configuration.listen.front(), end);
+            inbound_connected.store(true);
+            client_hello(socket.get(), params, end);
+            send_all(socket.get(), frame(TX, encode_transaction(transaction)), end);
+            completed = get_hash(expect(socket.get(), ACK, end)) == transaction_id(transaction);
+        } catch (const Error&) {
+            // Report the scheduling invariant rather than a secondary fixture timeout.
+        }
+        if (completed) inbound_done.set();
+        const bool other = useful_done.wait(end) && useful_reported.wait(end);
+        const bool still_held = held.load();
+        release.set();
+        control.request_stop();
+        require(completed && other && still_held,
+                "admitted stalled outbound must not block useful inbound and second outbound work");
+    });
+    Probe probe;
+    probe.database = capture.get();
+    if (serialized) {
+        // TCP ingress exists, but this deliberately serial owner leaves its
+        // queued connection unserviced while blocked in the first outbound pass.
+        Listener ingress(std::string(reversed ? ipv6 : ipv4), configuration.listen.front().port());
+        std::exception_ptr failure;
+        try { (void)sync_peer(node, stalled.named(), configuration.sync); }
+        catch (...) { failure = std::current_exception(); }
+        release.set();
+        control.request_stop();
+        try { threads.finish(); }
+        catch (...) {
+            require(inbound_connected.load(), "serialized control reaches its bound TCP ingress before the dispatch deadline");
+            throw;
+        }
+        if (failure) std::rethrow_exception(failure);
+        throw Error("test failed: serialized sensitivity control unexpectedly passed");
+    }
+    std::vector<PeerSyncOutcome> outcomes;
+    outcomes.reserve(4);
+    drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+        if (outcome.endpoint == useful.named()) useful_reported.set();
+        outcomes.push_back(std::move(outcome));
+    }}, threads, probe);
+    require(useful_done.is_set() && inbound_done.is_set() && node.pending().size() == 1 &&
+                transaction_id(node.pending().front()) == transaction_id(transaction),
+            "useful concurrent block and real signed inbound payment both survive shutdown");
+    require(std::any_of(outcomes.begin(), outcomes.end(), [&](const PeerSyncOutcome& outcome) {
+        return outcome.endpoint == useful.named() && result(outcome).new_blocks == 1;
+    }), "completed outbound result belongs to the progressing endpoint");
+    verify(node, expected, id(next));
+}
+
+void saturated_inbound(const std::filesystem::path& directory, const KeyPair& key) {
+    persistent_test::ConnectionCapture capture;
+    Node node(directory, params);
+    const auto next = block(genesis.header, key.owner(), params, 4);
+    Listener first("127.0.0.1"), useful("::1");
+    auto configuration = options();
+    configuration.listen = {free_endpoint("127.0.0.1"), free_endpoint("::1")};
+    configuration.connect = {first.named(), useful.named()};
+    configuration.max_outbound = 1;
+    configuration.service.max_peers = 2;
+    constexpr std::size_t payload_size = 1024;
+    configuration.service.max_buffer_bytes = SLOT_BYTES + 2 * (2 * FRAME_BYTES + payload_size);
+    RunControl control;
+    Event operational, filled, release;
+    std::atomic<unsigned> admitted{0};
+    Threads threads([&] { release.set(); control.request_stop(); });
+    for (const auto target : configuration.listen) threads.add([&, target] {
+        require(operational.wait(), "saturation waits for coordinated listener readiness");
+        auto socket = connect(target);
+        client_hello(socket.get(), params);
+        const auto partial = frame(TX, Bytes(payload_size));
+        send_all(socket.get(), std::span<const Byte>(partial).first(FRAME_BYTES + 1));
+        if (admitted.fetch_add(1) + 1 == 2) filled.set();
+        require(release.wait(), "saturated inbound peers remain admitted until outbound progress");
+    });
+    threads.add([&] {
+        auto socket = first.accept();
+        require(filled.wait(), "all inbound slots fill before the first outbound slot is released");
+        server_hello(socket.get(), params);
+        (void)request_locator(socket.get());
+        send_all(socket.get(), frame(HEADERS, page(id(genesis), {})));
+        (void)expect(socket.get(), DONE);
+    });
+    threads.add([&] {
+        auto socket = useful.accept();
+        require(filled.is_set() && !release.is_set(), "a new outbound dial occurs while inbound slots are saturated");
+        const auto served = serve_chain_page(socket.get(), params, {next});
+        require(served.done && served.requested == std::vector<Hash>{id(next)}, "reserved outbound credit admits and persists a useful body");
+    });
+    Probe probe;
+    probe.database = capture.get();
+    probe.inbound_cap = 2;
+    std::size_t useful_results = 0;
+    drive(node, configuration, control, {[&] { operational.set(); }, [&](PeerSyncOutcome outcome) {
+        if (outcome.endpoint == useful.named()) {
+            require(result(outcome).new_blocks == 1, "saturated inbound work does not reduce outbound block admission");
+            ++useful_results;
+            control.request_stop();
+        }
+    }}, threads, probe);
+    require(useful_results == 1 && probe.full_polls > 0 && probe.polled_full_listener == 0,
+            "full inbound admission removes both listeners from polling while reserved outbound work continues");
+    require(probe.max_connects <= 1 && probe.accepted == 2, "inbound saturation preserves the global dial quantum and exact cap");
+    Ledger expected; expected_apply(expected, next); verify(node, expected, id(next));
+}
+
+void outstanding_identity(const std::filesystem::path& directory, const KeyPair& key, bool altered) {
+    persistent_test::ConnectionCapture capture;
+    Node node(directory, params);
+    const auto next = block(genesis.header, key.owner(), params, 5);
+    auto changed = next;
+    --changed.transactions.front().outputs.front().amount;
+    Listener delayed("127.0.0.1"), immediate("::1");
+    auto configuration = options();
+    configuration.connect = {delayed.named(), immediate.named()};
+    RunControl control;
+    Event requested, accepted;
+    Threads threads([&] { accepted.set(); control.request_stop(); });
+    threads.add([&] {
+        auto socket = delayed.accept();
+        server_hello(socket.get(), params);
+        const auto anchors = request_locator(socket.get());
+        require(anchors == std::vector<Hash>{id(genesis)}, "delayed pass starts from independently known genesis");
+        send_all(socket.get(), frame(HEADERS, page(id(genesis), std::span<const Block>(&next, 1))));
+        require(get_hash(expect(socket.get(), GETBLOCK)) == id(next), "first pass admits its outstanding request once");
+        requested.set();
+        require(accepted.wait(), "other session accepts the requested header before this response is sent");
+        send_all(socket.get(), frame(BLOCK, encode_block(altered ? changed : next)));
+        if (!altered) (void)expect(socket.get(), DONE);
+        else require(!receive_or_close(socket.get()), "changed known body terminates its failed pass without DONE");
+    });
+    threads.add([&] {
+        require(requested.wait(), "second session cannot win the identity race before a request is outstanding");
+        auto socket = immediate.accept();
+        const auto served = serve_chain_page(socket.get(), params, {next});
+        require(served.done, "independent session finishes the same requested block");
+    });
+    std::vector<PeerSyncOutcome> outcomes;
+    outcomes.reserve(2);
+    Probe probe;
+    probe.database = capture.get();
+    drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+        if (outcome.endpoint == immediate.named()) {
+            require(result(outcome).new_blocks == 1, "only the first accepting session counts a new block");
+            accepted.set();
+        }
+        outcomes.push_back(std::move(outcome));
+        if (outcomes.size() == 2) control.request_stop();
+    }}, threads, probe);
+    const auto found = std::find_if(outcomes.begin(), outcomes.end(), [&](const auto& outcome) { return outcome.endpoint == delayed.named(); });
+    require(found != outcomes.end(), "outstanding response produces its own owned outcome");
+    if (altered) require(error_text(*found).find("different body") != std::string::npos,
+                         "interleaved known-header response still checks canonical body identity");
+    else {
+        const auto charged = 2 * (FRAME_BYTES + hello(params).size()) + FRAME_BYTES + 4 + HASH_BYTES +
+            FRAME_BYTES + page(id(genesis), std::span<const Block>(&next, 1)).size() +
+            FRAME_BYTES + HASH_BYTES + FRAME_BYTES + encode_block(next).size() + FRAME_BYTES;
+        require(result(*found).new_blocks == 0 && result(*found).stop == SyncStop::complete && result(*found).charged_bytes == charged,
+                "late duplicate body charges its original request and complete frames exactly once without counting another addition");
+    }
+    Ledger expected; expected_apply(expected, next); verify(node, expected, id(next));
+}
+
+void offered_page_snapshot(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    persistent_test::ConnectionCapture capture;
+    Node node(directory, params);
+    const auto a1 = block(genesis.header, alice.owner(), params, 10);
+    const auto a2 = block(a1.header, alice.owner(), params, 11);
+    node.accept_block(a1); node.accept_block(a2);
+    const auto b1 = block(genesis.header, bob.owner(), params, 20);
+    const auto b2 = block(b1.header, bob.owner(), params, 21);
+    const auto b3 = block(b2.header, bob.owner(), params, 22);
+    Listener peer("::1");
+    auto configuration = options();
+    configuration.listen = {free_endpoint("127.0.0.1")};
+    configuration.connect = {peer.named()};
+    RunControl control;
+    Event operational, offered, reorganized;
+    Threads threads([&] { reorganized.set(); control.request_stop(); });
+    threads.add([&] {
+        require(operational.wait(), "snapshot client waits for listener readiness");
+        auto socket = connect(configuration.listen.front());
+        client_hello(socket.get(), params);
+        const std::array<Hash, 1> anchor{id(genesis)};
+        send_all(socket.get(), frame(GETHEADERS, locator(anchor)));
+        const std::array<Block, 2> old_page{a1, a2};
+        require(expect(socket.get(), HEADERS) == page(id(genesis), old_page), "inbound offer is captured before the selected branch changes");
+        offered.set();
+        require(reorganized.wait(), "body request follows acknowledged outbound reorganization");
+        send_all(socket.get(), frame(GETBLOCK, id(a2)));
+        require(expect(socket.get(), BLOCK) == encode_block(a2), "old offered body remains authorized and verified after another peer changes the tip");
+        send_all(socket.get(), frame(DONE, {}));
+        control.request_stop();
+    });
+    threads.add([&] {
+        auto socket = peer.accept();
+        require(offered.wait(), "outbound branch does not replace the tip before the inbound offer barrier");
+        require(serve_chain_page(socket.get(), params, {b1, b2, b3}).done, "outbound competing branch finishes its page");
+    });
+    Probe probe; probe.database = capture.get();
+    drive(node, configuration, control, {[&] { operational.set(); }, [&](PeerSyncOutcome outcome) {
+        require(result(outcome).new_blocks == 3, "outbound winning branch is accepted before snapshot body retrieval");
+        reorganized.set();
+    }}, threads, probe);
+    Ledger expected; for (const auto* value : {&b1, &b2, &b3}) expected_apply(expected, *value);
+    verify(node, expected, id(b3));
+    require(encode_block(node.block(id(a2))) == encode_block(a2), "disconnected offered body remains retrievable after shutdown");
+}
+
+void independent_body_credit(const std::filesystem::path& directory, const KeyPair& key) {
+    persistent_test::ConnectionCapture capture;
+    Node node(directory, params);
+    const auto next = block(genesis.header, key.owner(), params, 30);
+    auto padded = encode_block(next);
+    padded.resize(MAX_BLOCK_BYTES, 0);
+    const auto maximum_frame = frame(BLOCK, padded);
+    Listener first("127.0.0.1"), second("::1");
+    auto configuration = options();
+    configuration.connect = {first.named(), second.named()};
+    configuration.service.max_buffer_bytes = 2 * SLOT_BYTES;
+    RunControl control;
+    Probe probe; probe.database = capture.get();
+    Event release;
+    Threads threads([&] { release.set(); control.request_stop(); });
+    for (const auto* listener : {&first, &second}) threads.add([&, listener] {
+        {
+            auto socket = listener->accept();
+            server_hello(socket.get(), params);
+            (void)request_locator(socket.get());
+            send_all(socket.get(), frame(HEADERS, page(id(genesis), std::span<const Block>(&next, 1))));
+            require(get_hash(expect(socket.get(), GETBLOCK)) == id(next), "each outbound slot reserves its own requested body");
+            send_all(socket.get(), std::span<const Byte>(maximum_frame).first(FRAME_BYTES + 1));
+            require(until([&] { return probe.admitted_maximum_bodies.load() == 2 || release.is_set(); }) &&
+                        probe.admitted_maximum_bodies.load() == 2,
+                    "two slots admit maximum-length body payloads before either relinquishes its credit");
+            send_all(socket.get(), std::span<const Byte>(maximum_frame).subspan(FRAME_BYTES + 1));
+            require(!receive_or_close(socket.get()), "complete padded body fails canonical decoding without DONE");
+        }
+        auto retry = listener->accept();
+        const auto served = serve_chain_page(retry.get(), params, {next});
+        require(served.done, "a released slot receives a valid retry after its maximum-sized invalid body");
+    });
+    std::size_t errors = 0, successes = 0, additions = 0;
+    drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+        if (std::holds_alternative<std::exception_ptr>(outcome.outcome)) {
+            require(error_text(outcome).find("trailing") != std::string::npos,
+                    "maximum frame admission remains separate from canonical block acceptance");
+            ++errors;
+        } else {
+            additions += result(outcome).new_blocks;
+            if (++successes == 2) control.request_stop();
+        }
+    }}, threads, probe);
+    require(errors == 2 && successes == 2 && additions == 1 && probe.maximum_body_allocations >= 2,
+            "both fixed entitlements release after error and one identical valid block is accepted exactly once");
+    Ledger expected; expected_apply(expected, next); verify(node, expected, id(next));
+}
+
+void oversized_body_header(const std::filesystem::path& directory, const KeyPair& key) {
+    Node node(directory, params);
+    const auto next = block(genesis.header, key.owner(), params, 31);
+    Listener peer("127.0.0.1");
+    auto configuration = options(); configuration.connect = {peer.named()};
+    RunControl control;
+    Threads threads([&] { control.request_stop(); });
+    threads.add([&] {
+        auto socket = peer.accept(); server_hello(socket.get(), params); (void)request_locator(socket.get());
+        send_all(socket.get(), frame(HEADERS, page(id(genesis), std::span<const Block>(&next, 1))));
+        (void)expect(socket.get(), GETBLOCK);
+        auto header = frame(BLOCK, encode_block(next));
+        const auto size = static_cast<std::uint32_t>(MAX_BLOCK_BYTES + 1);
+        for (unsigned i = 0; i < 4; ++i) header[9 + i] = static_cast<Byte>(size >> (8 * i));
+        send_all(socket.get(), std::span<const Byte>(header).first(FRAME_BYTES));
+        require(!receive_or_close(socket.get()), "malformed oversized body header closes before its payload");
+    });
+    Probe probe;
+    std::size_t failures = 0;
+    drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+        require(error_text(outcome).find("wire") != std::string::npos, "invalid advertised length remains a framing error");
+        ++failures; control.request_stop();
+    }}, threads, probe);
+    require(failures == 1 && probe.largest_allocation < MAX_BLOCK_BYTES && node.chain().arrival_order().empty(),
+            "invalid body length is rejected before ordinary C++ payload allocation or chain publication");
+}
+
+void continuous_catchup(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    auto funding = block(genesis.header, alice.owner(), params, 40);
+    funding.transactions.front().outputs = {{20 * COIN, ML_DSA_65, alice.owner()},
+        {20 * COIN, ML_DSA_65, alice.owner()}, {10 * COIN, ML_DSA_65, alice.owner()}};
+    funding.header.merkle = merkle_root(funding.transactions); mine_header(funding.header, params);
+    const auto& reward = funding.transactions.front();
+    const auto funding_id = transaction_id(reward);
+    const auto recovered = spend({funding_id, 0}, reward.outputs[0], alice, bob.owner(), 1000);
+    const auto remote_payment = spend({funding_id, 1}, reward.outputs[1], alice, bob.owner(), 2000);
+    const auto pending = spend({funding_id, 2}, reward.outputs[2], alice, bob.owner(), 5000);
+    std::vector<Block> old_branch{funding};
+    old_branch.push_back(block(funding.header, alice.owner(), params, 41, {recovered}, 1000));
+    while (old_branch.size() < 5) old_branch.push_back(block(old_branch.back().header, alice.owner(), params, 40 + old_branch.size()));
+    std::vector<Block> remote{funding};
+    remote.push_back(block(funding.header, bob.owner(), params, 50));
+    remote.push_back(block(remote.back().header, bob.owner(), params, 51, {remote_payment}, 2000));
+    while (remote.size() < 37) remote.push_back(block(remote.back().header, bob.owner(), params, 50 + remote.size()));
+    Ledger old_state, expected;
+    for (const auto& value : old_branch) expected_apply(old_state, value);
+    for (const auto& value : remote) expected_apply(expected, value);
+    {
+        persistent_test::ConnectionCapture capture;
+        Node node(directory, params);
+        for (const auto& value : old_branch) node.accept_block(value);
+        node.submit(pending);
+        Listener peer("::1");
+        auto configuration = options(); configuration.connect = {peer.named()}; configuration.sync.max_blocks = 3;
+        RunControl control;
+        Threads threads([&] { control.request_stop(); });
+        threads.add([&] {
+            auto socket = peer.accept();
+            const auto served = serve_chain_page(socket.get(), params, remote);
+            require(!served.done && served.requested == std::vector<Hash>{id(remote[1]), id(remote[2]), id(remote[3])},
+                    "first bounded pass persists three bodies on a still-losing branch");
+        });
+        Probe probe; probe.database = capture.get();
+        drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+            require(result(outcome).stop == SyncStop::block_limit && result(outcome).new_blocks == 3,
+                    "runtime returns the same partial block-limit result as one-shot synchronization");
+            control.request_stop();
+        }}, threads, probe);
+        verify(node, old_state, id(old_branch.back()));
+        require(node.chain().contains(id(remote[3])) && node.pending().size() == 1,
+                "partial losing progress and pending state survive a normal runtime stop");
+    }
+    {
+        persistent_test::ConnectionCapture capture;
+        Node node(directory, params);
+        require(node.loaded_chainstate() && node.chain().contains(id(remote[3])) && node.chain().ledger() == old_state,
+                "a fresh process-equivalent Node load retains partial competing history");
+        Listener peer("::1");
+        auto configuration = options();
+        configuration.listen = {free_endpoint("127.0.0.1")};
+        configuration.connect = {peer.named()};
+        configuration.sync.max_blocks = 5;
+        RunControl control;
+        Event operational, progress, complete;
+        Threads threads([&] { progress.set(); complete.set(); control.request_stop(); });
+        threads.add([&] {
+            std::size_t connections = 0;
+            bool done = false;
+            while (!done && connections++ < 16) {
+                auto socket = peer.accept();
+                const auto served = serve_chain_page(socket.get(), params, remote);
+                done = served.done && !served.more;
+            }
+            require(done && connections > 2, "catch-up spans several independently bounded connections and passes");
+        });
+        std::atomic<unsigned> inbound{0};
+        threads.add([&] {
+            require(operational.wait() && progress.wait(), "inbound checks follow useful partial outbound progress");
+            for (unsigned i = 0; i < 3; ++i) {
+                auto socket = connect(configuration.listen.front()); client_hello(socket.get(), params);
+                const std::array<Hash, 1> anchor{id(genesis)};
+                send_all(socket.get(), frame(GETHEADERS, locator(anchor)));
+                const auto headers = expect(socket.get(), HEADERS);
+                require(get_hash(std::span<const Byte>(headers).first(HASH_BYTES)) == id(genesis) &&
+                            get32(std::span<const Byte>(headers).subspan(HASH_BYTES + 1)) > 0,
+                        "continuous catch-up retains useful inbound header service");
+                const auto header = decode_header(std::span<const Byte>(headers).subspan(HASH_BYTES + 5, BLOCK_HEADER_BYTES));
+                send_all(socket.get(), frame(GETBLOCK, block_id(header)));
+                require(block_id(decode_block(expect(socket.get(), BLOCK)).header) == block_id(header),
+                        "inbound body service remains internally consistent while outbound tips change");
+                send_all(socket.get(), frame(DONE, {})); ++inbound;
+            }
+            require(complete.wait(), "repeated passes eventually reach the configured peer tip");
+            control.request_stop();
+        });
+        std::size_t passes = 0, added = 0;
+        Probe probe; probe.database = capture.get();
+        drive(node, configuration, control, {[&] { operational.set(); }, [&](PeerSyncOutcome outcome) {
+            const auto& value = result(outcome);
+            require(value.new_blocks <= 5 && (value.stop == SyncStop::block_limit || value.stop == SyncStop::complete),
+                    "every repeated pass keeps its own configured unknown-body budget");
+            ++passes; added += value.new_blocks; progress.set();
+            if (value.stop == SyncStop::complete) complete.set();
+        }}, threads, probe);
+        require(passes > 2 && added == remote.size() - 4 && inbound == 3,
+                "restart resumes all remaining unknown bodies without starving useful inbound sessions");
+        verify(node, expected, id(remote.back()));
+        require(node.pending().size() == 2 && transaction_id(node.pending()[0]) == transaction_id(pending) &&
+                    transaction_id(node.pending()[1]) == transaction_id(recovered),
+                "later winning branch preserves pending priority and recovers its disconnected signed payment");
+        persistent_test::Database stored(directory);
+        for (const auto& value : remote) {
+            LedgerDelta expected_delta;
+            for (const auto& transaction : value.transactions) {
+                const auto identifier = transaction_id(transaction);
+                expected_delta.transaction_ids.insert(identifier);
+                for (std::uint32_t output = 0; output < transaction.outputs.size(); ++output)
+                    expected_delta.created.emplace(OutPoint{identifier, output},
+                        Coin{transaction.outputs[output], value.header.height, transaction.coinbase});
+            }
+            if (value.header.height == 3)
+                expected_delta.spent.emplace(OutPoint{funding_id, 1}, Coin{reward.outputs[1], 1, true});
+            require(node.chain().entry(id(value)).delta == expected_delta &&
+                        stored.bytes("SELECT undo FROM blocks WHERE id=" + persistent_test::blob(id(value))) ==
+                            persistent_test::stored_delta(expected_delta),
+                    "downloaded reward/payment undo has exactly the fixture's coins, heights and introduced identifiers");
+        }
+    }
+    Node reopened(directory, params);
+    require(reopened.chain().ledger() == expected && reopened.pending().size() == 2,
+            "complete catch-up and recovered pending transactions survive another restart");
+    const auto mined = reopened.mine(alice.owner());
+    require(mined.transactions.size() == 3 && mined.transactions.front().outputs.front().amount == 50 * COIN + 6000 &&
+                reopened.pending().empty(), "recovered payments remain independently mineable with exact combined fees");
+    expected_apply(expected, mined); verify(reopened, expected, id(mined));
+}
+
+void per_peer_cursor_and_remote_reorg(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    persistent_test::ConnectionCapture capture;
+    Node node(directory, params);
+    const auto funding = block(genesis.header, alice.owner(), params, 90);
+    node.accept_block(funding);
+    auto parent = funding.header;
+    for (std::uint64_t height = 2; height <= 5; ++height) {
+        const auto candidate = block(parent, alice.owner(), params, 90 + height);
+        node.accept_block(candidate); parent = candidate.header;
+    }
+    const auto b2 = block(funding.header, bob.owner(), params, 102);
+    const auto b3 = block(b2.header, bob.owner(), params, 103);
+    const auto c2 = block(funding.header, alice.owner(), params, 202);
+    std::vector<Block> replacement{funding};
+    while (replacement.size() < 6)
+        replacement.push_back(block(replacement.back().header, bob.owner(), params, 300 + replacement.size()));
+    Listener b_peer("127.0.0.1"), c_peer("::1");
+    auto configuration = options();
+    configuration.connect = {b_peer.named(), c_peer.named()};
+    configuration.sync.max_blocks = 1;
+    configuration.limit_interval = 250ms;
+    configuration.refresh_interval = 250ms;
+    RunControl control;
+    Event b_first, c_finished;
+    Threads threads([&] { b_first.set(); c_finished.set(); control.request_stop(); });
+    threads.add([&] {
+        {
+            auto socket = b_peer.accept();
+            const auto served = serve_chain_page(socket.get(), params, {funding, b2, b3});
+            require(!served.done && served.requested == std::vector<Hash>{id(b2)},
+                    "first peer leaves a valid but unaccepted later header outside its cursor");
+        }
+        {
+            auto socket = b_peer.accept();
+            require(c_finished.is_set(), "unrelated peer acceptance precedes this peer's next pass");
+            const auto served = serve_chain_page(socket.get(), params, {funding, b2, b3});
+            require(std::find(served.locator.begin(), served.locator.end(), id(b2)) != served.locator.end() &&
+                        std::find(served.locator.begin(), served.locator.end(), id(b3)) == served.locator.end() &&
+                        served.anchor == id(b2) && served.requested == std::vector<Hash>{id(b3)} && served.done,
+                    "per-peer cursor survives another arrival and advances only through accepted or known bodies");
+        }
+        bool complete = false;
+        for (unsigned pass = 0; pass < 6 && !complete; ++pass) {
+            auto socket = b_peer.accept();
+            const auto served = serve_chain_page(socket.get(), params, replacement);
+            if (pass == 0) {
+                require(std::find(served.locator.begin(), served.locator.end(), id(b3)) != served.locator.end() &&
+                            std::find(served.locator.begin(), served.locator.end(), id(genesis)) != served.locator.end() &&
+                            served.anchor != id(b3),
+                        "a remote reorganization falls back from its removed cursor to known active/genesis ancestry");
+            }
+            complete = served.done && !served.more;
+        }
+        require(complete, "remote replacement branch makes progress instead of retrying one stale hash forever");
+    });
+    threads.add([&] {
+        auto socket = c_peer.accept();
+        require(b_first.wait(), "unrelated side arrival is scheduled after the first limited pass");
+        require(serve_chain_page(socket.get(), params, {funding, c2}).done, "unrelated peer accepts its distinct side body");
+    });
+    unsigned b_passes = 0, b_completions = 0;
+    Probe probe; probe.database = capture.get();
+    drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+        if (outcome.endpoint == c_peer.named()) { require(result(outcome).new_blocks == 1, "other peer contributes one independent arrival"); c_finished.set(); }
+        else {
+            const auto& value = result(outcome);
+            require(value.new_blocks == 1, "cursor pass accepts exactly one new branch body");
+            if (++b_passes == 1) b_first.set();
+            if (value.stop == SyncStop::complete && ++b_completions == 2) control.request_stop();
+        }
+    }}, threads, probe);
+    require(b_passes == 7 && b_completions == 2 && node.chain().contains(id(c2)),
+            "all peer-specific continuations and unrelated stored history survive the final reorganization");
+    Ledger expected; for (const auto& value : replacement) expected_apply(expected, value);
+    verify(node, expected, id(replacement.back()));
+}
+
+void recoverable_sql_failure(const std::filesystem::path& directory, const KeyPair& alice,
+                             const KeyPair& bob, SqlFailure mode) {
+    const SignedUnit fixture(alice, bob, params, 400);
+    persistent_test::ConnectionCapture capture;
+    Node node(directory, params);
+    node.accept_block(fixture.funding); node.submit(fixture.transaction);
+    const auto pending_file = read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES);
+    Listener peer("127.0.0.1");
+    auto configuration = options(); configuration.connect = {peer.named()};
+    RunControl control;
+    Threads threads([&] { control.request_stop(); });
+    threads.add([&] {
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            auto socket = peer.accept();
+            const auto served = serve_chain_page(socket.get(), params, {fixture.funding, fixture.next});
+            require(served.done == (attempt == 1), "clean SQL failure closes its pass and a later pass retries the same block");
+            if (attempt == 0) {
+                persistent_test::Database external(directory);
+                external.ledger(fixture.before);
+                require(external.tip() == id(fixture.funding) && read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES) == pending_file,
+                        "reached precommit SQL failure preserves durable coins, tip and the previous pending file");
+            }
+        }
+    });
+    SqlFault fault(capture.get(), mode);
+    Probe probe; probe.database = capture.get();
+    std::size_t errors = 0, successes = 0;
+    drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+        if (const auto* failure = std::get_if<std::exception_ptr>(&outcome.outcome)) {
+            bool typed = false;
+            try { std::rethrow_exception(*failure); }
+            catch (const CoinViewError&) { typed = true; }
+            catch (const Error&) { require(mode == SqlFailure::insert_once, "coin lookup failure retains CoinViewError dynamic type"); }
+            require(mode == SqlFailure::insert_once || typed, "persistent lookup failure is not a successful limit stop");
+            ++errors;
+        } else {
+            require(result(outcome).new_blocks == 1 && result(outcome).stop == SyncStop::complete,
+                    "same usable node completes a valid retry after checked rollback");
+            ++successes; control.request_stop();
+        }
+    }}, threads, probe);
+    require(fault.failures == 1 && errors == 1 && successes == 1 && node.pending().empty(),
+            "actual read/write rejection is reached once and leaves correct final pending publication");
+    verify(node, fixture.after, id(fixture.next));
+    persistent_test::require_closed(capture.get());
+}
+
+enum class FatalCase { commit_veto, wal_error, cleanup, read_stop, completed_error_stop, allocation, acknowledged_allocation };
+void fatal_sql_failure(const std::filesystem::path& directory, const KeyPair& alice,
+                      const KeyPair& bob, FatalCase mode) {
+    const SignedUnit fixture(alice, bob, params, 410);
+    const bool new_durable = mode == FatalCase::wal_error || mode == FatalCase::acknowledged_allocation;
+    const bool new_live = mode == FatalCase::acknowledged_allocation;
+    const bool poisoned = mode == FatalCase::commit_veto || mode == FatalCase::wal_error || mode == FatalCase::cleanup;
+    {
+        persistent_test::ConnectionCapture capture;
+        Node node(directory, params);
+        node.accept_block(fixture.funding); node.submit(fixture.transaction);
+        const auto& held_chain = node.chain();
+        const auto& held_pending = node.pending();
+        const auto pending_file = read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES);
+        Listener failing("127.0.0.1"), other("::1");
+        auto configuration = options(); configuration.connect = {failing.named(), other.named()};
+        const auto alternative = block(fixture.funding.header, alice.owner(), params, 412, {fixture.transaction}, 1000);
+        RunControl control;
+        Event other_requested;
+        Threads threads([&] { other_requested.set(); control.request_stop(); });
+        threads.add([&] {
+            auto socket = failing.accept(); server_hello(socket.get(), params); (void)request_locator(socket.get());
+            send_all(socket.get(), frame(HEADERS, page(id(fixture.funding), std::span<const Block>(&fixture.next, 1))));
+            (void)expect(socket.get(), GETBLOCK);
+            require(other_requested.wait(), "another outbound body is outstanding before the local failure boundary");
+            send_all(socket.get(), frame(BLOCK, encode_block(fixture.next)));
+            require(!receive_or_close(socket.get()), "local unit failure closes its stream without a success DONE");
+        });
+        threads.add([&] {
+            auto socket = other.accept(); server_hello(socket.get(), params); (void)request_locator(socket.get());
+            send_all(socket.get(), frame(HEADERS, page(id(fixture.funding), std::span<const Block>(&alternative, 1))));
+            require(get_hash(expect(socket.get(), GETBLOCK)) == id(alternative), "other session reaches an independent outstanding body");
+            other_requested.set();
+            require(!receive_or_close(socket.get()), "fatal owner error closes every outstanding peer, including an otherwise healthy one");
+        });
+        std::unique_ptr<SqlFault> sql;
+        std::unique_ptr<AckFault> acknowledgement;
+        std::unique_ptr<persistent_test::SqlAudit> allocation;
+        if (mode == FatalCase::cleanup || mode == FatalCase::read_stop || mode == FatalCase::completed_error_stop)
+            sql = std::make_unique<SqlFault>(capture.get(), mode == FatalCase::cleanup ? SqlFailure::refused_cleanup :
+                mode == FatalCase::read_stop ? SqlFailure::read_and_stop : SqlFailure::read_once, &control);
+        else if (mode == FatalCase::allocation) {
+            allocation = std::make_unique<persistent_test::SqlAudit>(capture.get());
+            allocation->allocation = persistent_test::AllocationSite::insert_block;
+        } else {
+            const auto action = mode == FatalCase::commit_veto ? AckAction::veto :
+                mode == FatalCase::wal_error ? AckAction::error_after_commit : AckAction::deny_allocation;
+            acknowledgement = std::make_unique<AckFault>(capture.get(), action);
+        }
+        Probe probe; probe.database = capture.get();
+        if (mode == FatalCase::completed_error_stop) {
+            struct stat wake{};
+            require(::fstat(control.signal_write_fd(), &wake) == 0 && S_ISFIFO(wake.st_mode),
+                    "stop-race control identifies the actual runtime wake pipe");
+            probe.control = &control;
+            probe.wake_device = wake.st_dev;
+            probe.wake_inode = wake.st_ino;
+            probe.completed_sql_failures = &sql->failures;
+        }
+        std::size_t reported = 0;
+        bool failed = false, bad_allocation = false, typed_lookup = false;
+        {
+            allocation_fault::Scope restore_fault;
+            try {
+                drive(node, configuration, control, {{}, [&](PeerSyncOutcome) { ++reported; control.request_stop(); }}, threads, probe);
+            } catch (const std::bad_alloc&) { failed = true; bad_allocation = true; }
+            catch (const CoinViewError&) { failed = true; typed_lookup = true; }
+            catch (const Error&) { failed = true; }
+        }
+        // Assertion and inspection allocations occur after the failure scope unwinds.
+        require(failed && reported == 0, "poison, allocation failure and stop-overlapping local error escape the complete runtime");
+        require(bad_allocation == (mode == FatalCase::allocation || mode == FatalCase::acknowledged_allocation),
+                "allocation failure retains its original dynamic type and is never a peer penalty");
+        if (mode == FatalCase::read_stop || mode == FatalCase::completed_error_stop)
+            require(typed_lookup, "simultaneous stop cannot erase an already detected CoinViewError");
+        if (mode == FatalCase::completed_error_stop)
+            require(probe.stop_after_error_reads == 1 && probe.closed_at_error_stop,
+                    "stop arrives after failed Node validation and checked SQL cleanup, before peer-error notification");
+        if (sql) require(sql->failures == 1 && (mode != FatalCase::cleanup || sql->refused_rollbacks > 0),
+                         "lookup and refused-cleanup controls reach their actual SQL operations");
+        if (acknowledgement) require(acknowledgement->calls == 1, "exact commit or WAL notification is reached once");
+        if (allocation) require(allocation->armed, "allocation denial is armed inside candidate preparation");
+        require(held_chain.tip() == (new_live ? id(fixture.next) : id(fixture.funding)) &&
+                    held_chain.ledger() == (new_live ? fixture.after : fixture.before) &&
+                    held_pending.size() == (new_live ? 0U : 1U),
+                "fatal runtime return preserves the correct complete live Chain and pending side of the boundary");
+        require(read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES) == pending_file,
+                "failure leaves the prior complete pending file available for recovery");
+        persistent_test::Database external(directory);
+        external.ledger(new_durable ? fixture.after : fixture.before);
+        require(external.tip() == (new_durable ? id(fixture.next) : id(fixture.funding)),
+                "separate SQL reader distinguishes commit veto from error after a durable commit");
+        if (poisoned) rejects([&] { (void)node.chain(); }, "reopen");
+        else require(node.chain().tip() == held_chain.tip(), "clean rollback or completed publication keeps the Node usable");
+    }
+    Node reopened(directory, params);
+    verify(reopened, new_durable ? fixture.after : fixture.before, new_durable ? id(fixture.next) : id(fixture.funding));
+    require(reopened.pending().size() == (new_durable ? 0U : 1U), "fresh Node load reconciles pending membership with the observed durable state");
+}
+
+void pending_file_failure(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    const SignedUnit fixture(alice, bob, params, 420);
+    {
+        persistent_test::ConnectionCapture capture;
+        Node node(directory, params);
+        node.accept_block(fixture.funding); node.submit(fixture.transaction);
+        const auto prior = read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES);
+        std::filesystem::rename(directory / "mempool.dat", directory / "pending.backup");
+        std::filesystem::create_directory(directory / "mempool.dat");
+        Listener peer("::1");
+        auto configuration = options(); configuration.connect = {peer.named()};
+        RunControl control;
+        Threads threads([&] { control.request_stop(); });
+        threads.add([&] {
+            auto socket = peer.accept();
+            require(!serve_chain_page(socket.get(), params, {fixture.funding, fixture.next}).done,
+                    "postcommit file failure does not report a completed peer pass");
+        });
+        Probe probe; probe.database = capture.get();
+        std::size_t errors = 0;
+        drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+            require(error_text(outcome).find("block was saved") != std::string::npos,
+                    "owned error preserves the explicit committed-block/file-publication diagnostic");
+            ++errors; control.request_stop();
+        }}, threads, probe);
+        require(errors == 1 && node.pending().empty(), "runtime reports the file failure while retaining coherent new pending state");
+        verify(node, fixture.after, id(fixture.next));
+        require(read_file(directory / "pending.backup", MAX_MEMPOOL_BYTES) == prior,
+                "failed separate publication preserves the previous complete pending file");
+        std::filesystem::remove_all(directory / "mempool.dat");
+        std::filesystem::rename(directory / "pending.backup", directory / "mempool.dat");
+    }
+    Node reopened(directory, params);
+    require(reopened.pending().empty(), "restart filters an old pending file against the already committed block");
+    verify(reopened, fixture.after, id(fixture.next));
+}
+
+void coherent_stop_after_commit(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    const SignedUnit fixture(alice, bob, params, 430);
+    {
+        persistent_test::ConnectionCapture capture;
+        Node node(directory, params);
+        node.accept_block(fixture.funding); node.submit(fixture.transaction);
+        Listener peer("127.0.0.1");
+        auto configuration = options(); configuration.connect = {peer.named()};
+        RunControl control;
+        Threads threads([&] { control.request_stop(); });
+        threads.add([&] {
+            auto socket = peer.accept();
+            require(!serve_chain_page(socket.get(), params, {fixture.funding, fixture.next}).done,
+                    "stop during the block unit prevents a later socket DONE");
+        });
+        AckFault stop(capture.get(), AckAction::stop_after_commit, &control);
+        Probe probe; probe.database = capture.get();
+        std::size_t outcomes = 0;
+        drive(node, configuration, control, {{}, [&](PeerSyncOutcome) { ++outcomes; }}, threads, probe);
+        require(stop.calls == 1 && outcomes == 0 && node.pending().empty(),
+                "stop requested by WAL acknowledgement finishes Chain and pending publication without inventing a completed pass");
+        require(read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES) == Bytes(4, 0),
+                "executing Node unit finishes its ordinary pending-file publication before shutdown");
+        verify(node, fixture.after, id(fixture.next));
+        persistent_test::require_closed(capture.get());
+    }
+    Node reopened(directory, params);
+    require(reopened.pending().empty(), "normal shutdown releases the directory lock and keeps the acknowledged unit complete");
+    verify(reopened, fixture.after, id(fixture.next));
+}
+
+void runtime_limit_results(const std::filesystem::path& directory, const KeyPair& key) {
+    const auto next = block(genesis.header, key.owner(), params, 440);
+    for (unsigned boundary = 0; boundary < 2; ++boundary) {
+        Node node(directory / std::to_string(boundary), params);
+        Listener peer("127.0.0.1");
+        auto configuration = options(); configuration.connect = {peer.named()};
+        const auto before_done = 2 * (FRAME_BYTES + hello(params).size()) + FRAME_BYTES + 4 + HASH_BYTES +
+            FRAME_BYTES + page(id(genesis), {}).size();
+        configuration.sync.max_bytes = before_done + FRAME_BYTES - boundary;
+        RunControl control;
+        Threads threads([&] { control.request_stop(); });
+        threads.add([&] {
+            auto socket = peer.accept();
+            const auto served = serve_chain_page(socket.get(), params, {});
+            require(served.done == (boundary == 0), "runtime sends DONE only when its exact reserved frame bytes fit");
+        });
+        Probe probe;
+        std::size_t results = 0;
+        drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+            const auto& value = result(outcome);
+            require(value.new_blocks == 0 && value.stop == (boundary == 0 ? SyncStop::complete : SyncStop::byte_limit) &&
+                        value.charged_bytes == (boundary == 0 ? before_done + FRAME_BYTES : before_done),
+                    "continuous pass preserves exact empty-page/DONE charging and completion precedence");
+            ++results; control.request_stop();
+        }}, threads, probe);
+        require(results == 1 && node.chain().arrival_order().empty(), "byte boundary has no hidden accepted-state effect");
+    }
+    Node node(directory / "time", params);
+    Listener peer("::1");
+    auto configuration = options(); configuration.connect = {peer.named()}; configuration.sync.max_duration = 500ms;
+    RunControl control;
+    Event release;
+    Threads threads([&] { release.set(); control.request_stop(); });
+    threads.add([&] {
+        auto socket = peer.accept(); server_hello(socket.get(), params); (void)request_locator(socket.get());
+        const auto incomplete = frame(HEADERS, page(id(genesis), std::span<const Block>(&next, 1)));
+        send_all(socket.get(), std::span<const Byte>(incomplete).first(FRAME_BYTES + 1));
+        require(release.wait(), "stalled valid page is released after its operation deadline result");
+    });
+    Probe probe;
+    std::size_t results = 0;
+    const auto started = Clock::now();
+    drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+        const auto expected = 2 * (FRAME_BYTES + hello(params).size()) + FRAME_BYTES + 4 + HASH_BYTES +
+            FRAME_BYTES + page(id(genesis), std::span<const Block>(&next, 1)).size();
+        require(result(outcome).stop == SyncStop::time_limit && result(outcome).new_blocks == 0 &&
+                    result(outcome).charged_bytes == expected,
+                "valid partial payload retains its complete reservation in a cooperative time-limit result");
+        ++results; control.request_stop();
+    }}, threads, probe);
+    require(results == 1 && probe.admitted_partial_pages == 1 && Clock::now() - started < 2s,
+            "operation deadline reaches an actually admitted partial frame without a five-second blocking wait");
+}
+
+void fair_retry_timers(const std::filesystem::path& directory, const KeyPair& key) {
+    Node node(directory, params);
+    const auto next = block(genesis.header, key.owner(), params, 450);
+    Listener failing("127.0.0.1"), empty("::1"), useful("127.0.0.1");
+    auto configuration = options(); configuration.connect = {failing.named(), empty.named(), useful.named()};
+    configuration.max_outbound = 1;
+    configuration.refresh_interval = 1ms;
+    configuration.retry_initial = 30ms;
+    configuration.retry_max = 60ms;
+    RunControl control;
+    Event finished;
+    std::vector<Clock::time_point> attempts;
+    Threads threads([&] { finished.set(); control.request_stop(); });
+    threads.add([&] {
+        for (unsigned index = 0; index < 3; ++index) {
+            auto socket = failing.accept();
+            attempts.push_back(Clock::now());
+            (void)expect(socket.get(), HELLO);
+            send_all(socket.get(), frame(FAILURE, {}));
+            require(!receive_or_close(socket.get()), "rejected pass closes before its backoff begins");
+        }
+    });
+    const auto repeat = [&](const Listener& listener, const std::vector<Block>& chain) {
+        while (!finished.is_set()) {
+            pollfd descriptor{listener.get(), POLLIN, 0};
+            const auto ready = ::poll(&descriptor, 1, 30);
+            if (ready < 0 && errno == EINTR) continue;
+            if (ready < 0) throw Error("empty-peer fixture poll failed");
+            if (ready == 0) continue;
+            auto socket = listener.accept();
+            try {
+                const auto served = serve_chain_page(socket.get(), params, chain);
+                if (!served.done && finished.is_set()) break;
+                require(served.done, "eligible peer completes bounded repeated passes");
+            } catch (const Error&) { if (finished.is_set()) break; throw; }
+        }
+    };
+    threads.add([&] { repeat(empty, {}); });
+    threads.add([&] { repeat(useful, {next}); });
+    std::size_t failures = 0, empty_passes = 0, useful_additions = 0;
+    std::vector<PeerEndpoint> first;
+    first.reserve(3);
+    Probe probe;
+    drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+        if (first.size() < 3) first.push_back(outcome.endpoint);
+        if (outcome.endpoint == failing.named()) {
+            require(error_text(outcome).find("rejected") != std::string::npos, "peer rejection remains an owned recoverable Error"); ++failures;
+        } else if (outcome.endpoint == useful.named()) { require(result(outcome).new_blocks <= 1, "queued useful peer imports its block only once"); useful_additions += result(outcome).new_blocks; }
+        else { require(result(outcome).new_blocks == 0, "empty peer cannot invent progress"); ++empty_passes; }
+        if (failures == 3 && useful_additions == 1) { finished.set(); control.request_stop(); }
+    }}, threads, probe);
+    require(first == configuration.connect && empty_passes > 0 && attempts.size() == 3,
+            "eligibility rotates the roster before a fast empty or failing peer can monopolize the slot");
+    require(attempts[1] - attempts[0] >= 25ms && attempts[2] - attempts[1] >= 55ms,
+            "observed retry spacing doubles to the configured cap instead of spinning immediately");
+    require(probe.max_connects <= 1 && probe.reused > 0, "bounded dial turns remain correct across actual descriptor reuse");
+    Ledger expected; expected_apply(expected, next); verify(node, expected, id(next));
+}
+
+void io_deadlines(const std::filesystem::path& directory, const KeyPair& key) {
+    {
+        Node node(directory / "again", params);
+        const auto next = block(genesis.header, key.owner(), params, 460);
+        Listener blocked("127.0.0.1"), useful("::1");
+        auto configuration = options(); configuration.connect = {blocked.named(), useful.named()};
+        configuration.service.idle_timeout = 150ms;
+        configuration.sync.max_duration = 2s;
+        RunControl control;
+        Threads threads([&] { control.request_stop(); });
+        threads.add([&] { auto socket = blocked.accept(); require(!receive_or_close(socket.get()), "output EAGAIN peer closes without any transferred greeting"); });
+        threads.add([&] { auto socket = useful.accept(); require(serve_chain_page(socket.get(), params, {next}).done, "other outbound peer progresses while output is repeatedly blocked"); });
+        Probe probe; probe.blocked_output = true; probe.block_output_port = blocked.port();
+        std::size_t failures = 0, successes = 0;
+        const auto started = Clock::now();
+        drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+            if (outcome.endpoint == blocked.named()) { (void)error_text(outcome); ++failures; }
+            else { require(result(outcome).new_blocks == 1, "ready peer receives its independent I/O turns"); ++successes; }
+            if (failures == 1 && successes == 1) control.request_stop();
+        }}, threads, probe);
+        require(probe.again > 0 && probe.max_calls <= 16 && Clock::now() - started < 1s,
+                "EAGAIN readiness and retries do not refresh idle time or exceed the per-turn attempt bound");
+    }
+    {
+        Node node(directory / "life", params);
+        const auto next = block(genesis.header, key.owner(), params, 461);
+        Listener peer("::1");
+        auto configuration = options(); configuration.connect = {peer.named()};
+        configuration.service.idle_timeout = 120ms;
+        configuration.service.max_lifetime = 350ms;
+        configuration.sync.max_duration = 2s;
+        RunControl control;
+        Threads threads([&] { control.request_stop(); });
+        std::size_t trickles = 0;
+        threads.add([&] {
+            auto socket = peer.accept(); server_hello(socket.get(), params); (void)request_locator(socket.get());
+            const auto bytes = frame(HEADERS, page(id(genesis), std::span<const Block>(&next, 1)));
+            send_all(socket.get(), std::span<const Byte>(bytes).first(FRAME_BYTES));
+            const auto end = Clock::now() + 1200ms;
+            bool closed = false;
+            while (Clock::now() < end && trickles < 30) {
+                Byte byte{};
+                const auto read = ::recv(socket.get(), &byte, 1, MSG_PEEK | MSG_DONTWAIT);
+                if (read == 0 || (read < 0 && errno == ECONNRESET)) { closed = true; break; }
+                const auto sent = ::send(socket.get(), bytes.data() + FRAME_BYTES + trickles, 1, MSG_NOSIGNAL);
+                if (sent <= 0) { closed = true; break; }
+                ++trickles;
+                std::this_thread::sleep_for(25ms);
+            }
+            require(closed, "absolute connection lifetime terminates a peer that keeps transferring partial payload bytes");
+        });
+        Probe probe;
+        std::size_t failures = 0;
+        const auto started = Clock::now();
+        drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) { (void)error_text(outcome); ++failures; control.request_stop(); }}, threads, probe);
+        require(failures == 1 && trickles >= 3 && trickles < 30 && Clock::now() - started < 1500ms &&
+                    node.chain().arrival_order().empty(),
+                "successful trickle reads refresh idle time without extending the absolute lifetime or accepting a block");
+    }
+}
+
+void shutdown_boundaries(const std::filesystem::path& directory, const KeyPair& key) {
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        Node node(directory / ("idle-" + std::to_string(mode)), params);
+        auto configuration = options(); configuration.listen = {free_endpoint("127.0.0.1")};
+        RunControl control;
+        Probe probe; probe.control = &control; probe.stop_before_poll = mode == 1;
+        Threads threads([&] { control.request_stop(); });
+        if (mode == 0) threads.add([&] {
+            require(until([&] { return probe.published_polls.load() != 0; }), "idle runtime reaches a native scheduling wait");
+            control.request_stop();
+        });
+        const auto started = Clock::now();
+        drive(node, configuration, control, {}, threads, probe);
+        require(probe.polls != 0 && Clock::now() - started < 2s && probe.accepted == 0 && probe.connect_calls == 0,
+                "wake pipe handles both an idle poll and stop between the owner's check and native poll");
+        for (unsigned request = 0; request < 10'000; ++request) control.request_stop();
+        Probe stopped;
+        { runtime_io::Scope observe(stopped); run_peers(node, configuration, control); }
+        require(stopped.socket_calls == 0, "full or repeated stop notification stays nonblocking and sticky across another call");
+    }
+    {
+        Node node(directory / "connecting", params);
+        Listener peer("127.0.0.1");
+        auto configuration = options(); configuration.connect = {peer.named()};
+        RunControl control;
+        Probe probe; probe.control = &control; probe.stop_on_connect = true;
+        Threads threads([&] { control.request_stop(); });
+        threads.add([&] { auto socket = peer.accept(); require(!receive_or_close(socket.get()), "stop during connect prevents a later greeting send"); });
+        drive(node, configuration, control, {}, threads, probe);
+        require(probe.connect_calls == 1 && node.chain().arrival_order().empty(), "connecting socket closes without a later dial or Node unit");
+    }
+    {
+        Node node(directory / "partial", params);
+        const auto next = block(genesis.header, key.owner(), params, 470);
+        Listener peer("::1");
+        auto configuration = options(); configuration.connect = {peer.named()};
+        RunControl control;
+        Probe probe;
+        Threads threads([&] { control.request_stop(); });
+        threads.add([&] {
+            auto socket = peer.accept(); server_hello(socket.get(), params); (void)request_locator(socket.get());
+            const auto bytes = frame(HEADERS, page(id(genesis), std::span<const Block>(&next, 1)));
+            send_all(socket.get(), std::span<const Byte>(bytes).first(FRAME_BYTES + 1));
+            require(until([&] { return probe.admitted_partial_pages.load() != 0; }), "shutdown waits for a genuinely admitted partial frame");
+            control.request_stop();
+            require(!receive_or_close(socket.get()), "partial frame is discarded promptly after explicit stop");
+        });
+        std::size_t outcomes = 0;
+        drive(node, configuration, control, {{}, [&](PeerSyncOutcome) { ++outcomes; }}, threads, probe);
+        require(outcomes == 0 && node.chain().arrival_order().empty(), "stop does not invent a completed pass or accept an incomplete body");
+    }
+    {
+        struct ReadyFailure {};
+        Node node(directory / "callback", params);
+        Listener peer("127.0.0.1");
+        auto configuration = options();
+        configuration.listen = {free_endpoint("127.0.0.1"), free_endpoint("::1")};
+        configuration.connect = {peer.named()};
+        RunControl control;
+        Probe probe;
+        bool failed = false;
+        { runtime_io::Scope observe(probe);
+          try { run_peers(node, configuration, control, {[] { throw ReadyFailure{}; }, {}}); }
+          catch (const ReadyFailure&) { failed = true; } }
+        probe.check_closed();
+        require(failed && probe.bind_calls == 2 && probe.connect_calls == 0 && probe.accepted == 0,
+                "readiness callback failure keeps its original type and unwinds all startup sockets");
+    }
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        const bool serialized = argc == 2 && std::string_view(argv[1]) == "--serialized-control";
+        const bool nonloopback = argc == 2 && std::string_view(argv[1]) == "--nonloopback";
+        if (argc != 1 && !serialized && !nonloopback) throw Error("invalid runtime fixture mode");
+        persistent_test::TemporaryDirectory temporary;
+        const auto alice = KeyPair::generate();
+        const auto bob = KeyPair::generate();
+        if (serialized) stalled_outbound(temporary.path / "serialized", alice, bob, false, true);
+        else if (nonloopback) {
+            two_listeners(temporary.path / "nonloopback", alice, "192.0.2.1", "2001:db8::1");
+            stalled_outbound(temporary.path / "nonloopback-progress", alice, bob, false, false, "192.0.2.1", "2001:db8::1");
+            stalled_outbound(temporary.path / "nonloopback-reversed", alice, bob, true, false, "192.0.2.1", "2001:db8::1");
+        } else {
+            option_boundaries(temporary.path / "options");
+            coordinated_binding(temporary.path / "binding");
+            two_listeners(temporary.path / "listeners", alice);
+            stalled_outbound(temporary.path / "progress", alice, bob);
+            stalled_outbound(temporary.path / "reverse-progress", alice, bob, true);
+            saturated_inbound(temporary.path / "saturation", alice);
+            outstanding_identity(temporary.path / "duplicate", alice, false);
+            outstanding_identity(temporary.path / "changed-body", alice, true);
+            offered_page_snapshot(temporary.path / "snapshot", alice, bob);
+            independent_body_credit(temporary.path / "body-credit", alice);
+            oversized_body_header(temporary.path / "oversized", alice);
+            continuous_catchup(temporary.path / "catchup", alice, bob);
+            per_peer_cursor_and_remote_reorg(temporary.path / "cursors", alice, bob);
+            recoverable_sql_failure(temporary.path / "read-retry", alice, bob, SqlFailure::read_once);
+            recoverable_sql_failure(temporary.path / "write-retry", alice, bob, SqlFailure::insert_once);
+            fatal_sql_failure(temporary.path / "commit-veto", alice, bob, FatalCase::commit_veto);
+            fatal_sql_failure(temporary.path / "wal-error", alice, bob, FatalCase::wal_error);
+            fatal_sql_failure(temporary.path / "cleanup", alice, bob, FatalCase::cleanup);
+            fatal_sql_failure(temporary.path / "read-stop", alice, bob, FatalCase::read_stop);
+            fatal_sql_failure(temporary.path / "completed-error-stop", alice, bob, FatalCase::completed_error_stop);
+            fatal_sql_failure(temporary.path / "allocation", alice, bob, FatalCase::allocation);
+            fatal_sql_failure(temporary.path / "ack-allocation", alice, bob, FatalCase::acknowledged_allocation);
+            pending_file_failure(temporary.path / "pending-file", alice, bob);
+            coherent_stop_after_commit(temporary.path / "stop-commit", alice, bob);
+            runtime_limit_results(temporary.path / "limits", alice);
+            fair_retry_timers(temporary.path / "backoff", alice);
+            io_deadlines(temporary.path / "deadlines", alice);
+            shutdown_boundaries(temporary.path / "shutdown", alice);
+        }
+        std::cout << "network_runtime: " << checks.load() << " checks passed\n";
+        return 0;
+    } catch (const std::exception& error) {
+        allocation_fault::enabled = false;
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}
