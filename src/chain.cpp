@@ -1,7 +1,9 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/chain.hpp"
+#include "branch_state.hpp"
 #include <algorithm>
 #include <limits>
+#include <optional>
 
 namespace cupid {
 namespace {
@@ -18,13 +20,6 @@ void restore_coins(Ledger& ledger, const Utxos& coins) {
     for (const auto& coin : coins) {
         if (!ledger.coins.insert(coin).second) throw Error("chain ledger delta would overwrite a coin");
     }
-}
-
-void disconnect(Ledger& ledger, const LedgerDelta& delta) {
-    remove_coins(ledger, delta.created);
-    restore_coins(ledger, delta.spent);
-    for (const auto& id : delta.transaction_ids)
-        if (ledger.transaction_ids.erase(id) != 1) throw Error("missing disconnected transaction identifier");
 }
 
 void connect(Ledger& ledger, const LedgerDelta& delta) {
@@ -162,13 +157,6 @@ Chain::BranchPaths Chain::branch_paths(const Hash& from, const Hash& to) const {
     return result;
 }
 
-Ledger Chain::state_at(const BranchPaths& paths) const {
-    Ledger result = ledger_;
-    for (const auto& id : paths.disconnect) disconnect(result, entries_.at(id).delta);
-    for (const auto& id : paths.connect) connect(result, entries_.at(id).delta);
-    return result;
-}
-
 ChainChange Chain::add(const Block& b, std::uint64_t now,
                        const std::function<void(const Block&)>& persist) {
     return add_persistent(b, now, [&](const ChainUpdate&) {
@@ -203,27 +191,33 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     const auto parent = entries_.find(b.header.previous);
     if (parent == entries_.end()) throw Error("unknown parent block");
     const auto headers = validation_ancestry(b.header.previous);
-    // Reject invalid candidate headers before walking or copying side-chain state.
+    // Reject invalid candidate headers before reconstructing side-chain state.
     validate_header(b.header, headers, params_, now);
     const auto paths = branch_paths(tip_, b.header.previous);
     const bool extends_tip = b.header.previous == tip_;
-    Ledger fork_state;
-    const Ledger* parent_state = &ledger_;
+    const LedgerCoinView resident_parent(ledger_);
+    std::optional<detail::BranchState> fork_state;
+    const CoinView* parent_view = tip_parent ? tip_parent : &resident_parent;
     if (!extends_tip) {
-        fork_state = state_at(paths);
-        parent_state = &fork_state;
+        fork_state.emplace(ledger_);
+        for (const auto& old : paths.disconnect) fork_state->disconnect(entries_.at(old).delta);
+        for (const auto& next : paths.connect) fork_state->connect(entries_.at(next).delta);
+        parent_view = &*fork_state;
     }
-    const LedgerCoinView resident_parent(*parent_state);
-    auto delta = validate_block_delta(b, headers, tip_parent ? *tip_parent : resident_parent, params_, now);
+    auto delta = validate_block_delta(b, headers, *parent_view, params_, now);
     const auto work = add_work(parent->second.work, block_work(b.header.bits));
     ChainChange change;
     change.added = true;
     change.tip_changed = work > entries_.at(tip_).work;
     Ledger additions;
     if (change.tip_changed) {
-        additions.coins = delta.created;
-        additions.transaction_ids = delta.transaction_ids;
-        if (!extends_tip) publish_delta(fork_state, delta, additions);
+        if (fork_state) {
+            fork_state->connect(delta);
+            fork_state->prepare_publication();
+        } else {
+            additions.coins = delta.created;
+            additions.transaction_ids = delta.transaction_ids;
+        }
     }
     // Allocate before the durability boundary. Moving a prepared map node and
     // appending an array to reserved capacity cannot fail from allocation.
@@ -257,12 +251,13 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     }
     // Complete all consensus checks before any durable or visible state change.
     if (persist) {
-        const auto& selected_ledger = change.tip_changed && !extends_tip ? fork_state : ledger_;
         const auto* selected_delta = change.tip_changed && extends_tip ? &entry.mapped().delta : nullptr;
-        const SelectedCoinView selected(selected_ledger, selected_delta);
+        const SelectedCoinView resident_selected(ledger_, selected_delta);
+        const CoinView* selected = &resident_selected;
+        if (change.tip_changed && fork_state) selected = &*fork_state;
         const auto selected_height = change.tip_changed ? b.header.height : tip_header().height;
         persist(ChainUpdate{id, entry.mapped(), body, tip_, change.tip_changed,
-                            paths.disconnect, paths.connect, selected, selected_height});
+                            paths.disconnect, paths.connect, *selected, selected_height});
     }
     const auto installed = entries_.insert(std::move(entry));
     arrival_order_.push_back(id);
@@ -275,7 +270,7 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
         active_.back() = id;
         tip_ = id;
         if (extends_tip) publish_delta(ledger_, installed.position->second.delta, additions);
-        else ledger_ = std::move(fork_state);
+        else fork_state->publish();
     }
     return change;
 }
