@@ -1,0 +1,12 @@
+839856-839999: fees_sats=11309057530 zero=2 top_15_share=0.192318
+mean=0.01 p10_cap=0.00463567 p10_floor=0.10463567 below_half_mean_cap=18 below_half_mean_floor=0
+mean=0.10 p10_cap=0.04635672 p10_floor=0.14635672 below_half_mean_cap=18 below_half_mean_floor=0
+mean=1.00 p10_cap=0.46356723 p10_floor=0.56356723 below_half_mean_cap=18 below_half_mean_floor=13
+840000-840143: fees_sats=129995864887 zero=0 top_15_share=0.252747
+mean=0.01 p10_cap=0.00308827 p10_floor=0.10308827 below_half_mean_cap=42 below_half_mean_floor=0
+mean=0.10 p10_cap=0.03088271 p10_floor=0.13088271 below_half_mean_cap=42 below_half_mean_floor=0
+mean=1.00 p10_cap=0.30882710 p10_floor=0.40882710 below_half_mean_cap=42 below_half_mean_floor=36
+850000-850143: fees_sats=1501043153 zero=1 top_15_share=0.175394
+mean=0.01 p10_cap=0.00726197 p10_floor=0.10726197 below_half_mean_cap=1 below_half_mean_floor=0
+mean=0.10 p10_cap=0.07261972 p10_floor=0.17261972 below_half_mean_cap=1 below_half_mean_floor=0
+mean=1.00 p10_cap=0.72619722 p10_floor=0.82619722 below_half_mean_cap=1 below_half_mean_floor=1

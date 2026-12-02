@@ -479,6 +479,18 @@ component to coin-denominated revenue and dilutes existing balances as a
 share of supply. Choosing either schedule requires evidence on mining costs,
 fee demand and miner participation, as well as explicit approval.
 
+An offline comparison uses three windows of 144 Bitcoin blocks, starting at
+heights 839,856, 840,000 and 850,000. For fees $f_i$ in one window, the
+hypothetical CupidCoin fee $F_i=144a f_i/\sum_j f_j$ has chosen mean $a$.
+At $a=0.10$ coins, the tenth-percentile fee-only rewards are 0.04636,
+0.03088 and 0.07262 coins. A 0.10-coin floor issues another 14.4 coins
+per window. At $a=1$, 42 post-halving blocks earn less than half the
+fee-only mean, and 36 earn less than half the higher mean with the floor.
+All 432 headers link to the recorded window
+endpoints. Eleven coinbase payout and inclusion checks corroborate sampled
+claims~\cite{feearchive}. The observations measure historical fee variation.
+CupidCoin's future demand and mining costs remain unknown.
+
 \section{Resource bounds and node operation}
 
 Consensus caps a full block at 4,194,304 bytes, a transaction at
@@ -1926,6 +1938,13 @@ Linux man-pages project. \emph{open(2); proc\_pid\_fd(5)}.
 \bibitem{linuxdevpts}
 Linux kernel documentation. \emph{The devpts filesystem}.
 \url{https://docs.kernel.org/filesystems/devpts.html}.
+
+\bibitem{feearchive}
+Bitcoin blocks 839,856--840,143 and 850,000--850,143. Headers and fee data
+from the \href{https://mempool.space/docs/api/rest}{mempool.space API}, with
+coinbase transactions and Merkle branches from
+\href{https://github.com/Blockstream/esplora/blob/master/API.md}{Blockstream Esplora}.
+Observed December 2, 2026. Reproduce with \texttt{contrib/fee\_variability.py}.
 
 \end{thebibliography}
 \end{document}

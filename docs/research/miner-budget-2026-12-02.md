@@ -38,4 +38,26 @@ python3 contrib/miner-budget.py build/issuance-proposal.txt
 ctest --test-dir build -R '^issuance_study$' --output-on-failure
 ```
 
-The next inputs needed to distinguish the policies are distributions of block fees and mining costs, sensitivity to voluntary miner exit, and the effect of competing branches on realized rewards. Even with these measurements, the choice between bounded issuance and ongoing dilution belongs to the project owner before launch.
+## How uneven fees change the reward
+
+The [historical inputs](../benchmarks/bitcoin-fee-windows/blocks.csv) contain 432 Bitcoin blocks. The first two windows contain the 144 blocks immediately before and the first 144 blocks from the subsidy halving at height 840,000 on April 20, 2024. A third window starts exactly 10,000 blocks later, on June 29. Each window measures 144 accepted blocks, so their wall-clock durations differ. Choosing the halving as a boundary makes the comparison reproducible and concentrates two windows around one event. Estimating a general fee distribution or a causal halving effect would require a different sampling design. [Block 840,000](https://mempool.space/block/840000) · [Block 850,000](https://mempool.space/block/850000).
+
+For a window of length $n$ with observed fees $f_i$ in satoshis, assign the hypothetical fee $F_i=a n f_i / \sum_j f_j$ in CupidCoin. This preserves the relative fees within each window and fixes their mean at the chosen $a$. Compare the capped candidate after its last subsidy, with reward $F_i$, to the floor candidate at its terminal rate, with reward $F_i+0.10$. Both assume full claims, the same accepted blocks and the same fee demand. The floor adds 14.4 coins of issuance over each window. The model uses exact rational amounts and rounds only for display. It assumes no exchange rate between Bitcoin and CupidCoin.
+
+| Bitcoin heights | Observed BTC fees across 144 blocks | Zero-fee blocks | Share of fees in the richest 15 | 10th-percentile reward, cap / floor, at mean fees of 0.10 coins |
+| --- | ---: | ---: | ---: | ---: |
+| 839,856–839,999 | 113.09057530 | 2 | 19.23% | 0.04635672 / 0.14635672 |
+| 840,000–840,143 | 1,299.95864887 | 0 | 25.27% | 0.03088271 / 0.13088271 |
+| 850,000–850,143 | 15.01043153 | 1 | 17.54% | 0.07261972 / 0.17261972 |
+
+The percentile uses the 15th observation in increasing order. At mean fees of one coin per block, 42 capped rewards in the post-halving sample fall strictly below half their own mean. With the 0.10-coin floor, 36 rewards fall below half the higher mean. The later window has one such block under either rule. A constant subsidy does not change the absolute difference between any two block rewards. It reduces their variation relative to the mean by increasing what miners receive, with the additional amount paid through issuance. The [full results](../benchmarks/bitcoin-fee-windows/summary.txt) include mean fees of 0.01, 0.10 and 1.00 coins.
+
+### What was verified
+
+Mempool's API supplied the 80-byte headers, fee totals, claimed rewards and transaction counts. Each window links to an end hash checked through Blockstream's Esplora service. The offline verifier hashes every header, checks its encoded proof-of-work target and matches parent hashes across adjacent heights, including the halving boundary. All 432 reported payouts equal the Bitcoin subsidy for that height plus the reported fees. Bitcoin Core specifies the halving arithmetic. This local check does not revalidate Bitcoin's difficulty history back to genesis. [Mempool API](https://mempool.space/docs/api/rest) · [Esplora API](https://github.com/Blockstream/esplora/blob/master/API.md) · [Bitcoin Core validation](https://github.com/bitcoin/bitcoin/blob/f0de87f040621468b956f01f526a43a010310501/src/validation.cpp).
+
+For each window the verifier also checks the first, last, smallest-fee and largest-fee blocks, choosing the earliest height on a tie. Overlap leaves 11 distinct [coinbase receipts](../benchmarks/bitcoin-fee-windows/coinbases.json). It reconstructs each transaction ID without witness data, checks the encoded height and output sum, and verifies the position-zero Merkle path against the header. These samples independently corroborate the claimed payouts. The remaining per-block fees come from the indexed data source. Auditing all input values and any unclaimed fees would require additional historical UTXO data.
+
+Run `python3 contrib/fee_variability.py` for the offline report. To acquire and verify the archived fields again, run `python3 contrib/fee_variability.py --fetch build/new-fee-observations` with a fresh output directory. The tests also modify the recorded headers, amounts and proofs to check the verifier's rejection paths.
+
+Mining costs, voluntary miner exit, stale blocks, pool payouts and changes in payment demand remain unmeasured for CupidCoin. These observations quantify the reward distribution under explicit assumptions. Choosing between bounded issuance and ongoing dilution still requires project-owner approval.
