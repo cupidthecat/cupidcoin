@@ -30,7 +30,7 @@ ctest --test-dir build --output-on-failure
 
 The dependency script verifies the release archive's SHA-256 before extraction. Its `no-tests` option disables OpenSSL's own test executables; it does not disable CupidCoin's cryptography or consensus tests. Review OpenSSL advisories before deploying any later build.
 
-For WSL, run these commands from `/mnt/c/Users/imike/cupidcoin` or a Linux checkout. Keep runtime wallets on a Linux filesystem, such as `$HOME/.local/share/cupidcoin`, so POSIX file permissions can be enforced. The default data directory is `$XDG_DATA_HOME/cupidcoin/regtest`, falling back to `$HOME/.local/share/cupidcoin/regtest`.
+For WSL, run these commands from your checkout. Keep runtime wallets on a Linux filesystem, such as `$HOME/.local/share/cupidcoin`, so POSIX file permissions can be enforced. The default data directory is `$XDG_DATA_HOME/cupidcoin/regtest`, falling back to `$HOME/.local/share/cupidcoin/regtest`.
 
 ## Run a payment
 

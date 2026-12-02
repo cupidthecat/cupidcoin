@@ -1,6 +1,6 @@
 # Validation record
 
-Observed on December 1, 2026, for the initial 0.1.0 local-regtest core in the Git revision containing this file. Both local builds used the same C++ sources. These are development checks, not an independent security audit or public-network qualification.
+Observed on December 1, 2026, for the initial 0.1.0 local-regtest core published in [commit 47e2100681a1387948e18bd2d9d277941cd7fbf5](https://github.com/cupidthecat/cupidcoin/commit/47e2100681a1387948e18bd2d9d277941cd7fbf5). Both local builds tested the same implementation. These are development checks, not an independent security audit or public-network qualification.
 
 ## Build environment
 
@@ -58,7 +58,7 @@ python3 contrib/make-fuzz-corpus.py build-sanitize/fuzz-corpus
   -runs=20000 -max_len=16384 -seed=2145822667
 ```
 
-The [CI workflow](../.github/workflows/ci.yml) builds the pinned OpenSSL release on Ubuntu 24.04 and runs GCC and Clang configurations, CTest, and the seeded Clang fuzz smoke test. Hosted results belong to each commit's GitHub checks; local results do not imply that a hosted run has passed.
+The [CI workflow](../.github/workflows/ci.yml) builds the pinned OpenSSL release on Ubuntu 24.04 and runs GCC and Clang configurations, CTest, and the seeded Clang fuzz smoke test. [The initial hosted run](https://github.com/cupidthecat/cupidcoin/actions/runs/46794041093) passed both jobs for commit `47e2100681a1387948e18bd2d9d277941cd7fbf5`. Both clean runners downloaded, checked and built the dependency; GCC passed its tests, and Clang passed its sanitizer tests and seeded fuzz run. Later revisions should be assessed against their own GitHub checks.
 
 The whitepaper compiles with Tectonic 0.17.0. Its PDF was rendered and each page inspected; the final build had no overfull or underfull box warnings.
 
