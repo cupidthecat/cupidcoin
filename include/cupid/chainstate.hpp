@@ -19,6 +19,11 @@ public:
     Chainstate& operator=(const Chainstate&) = delete;
     void load(Chain& chain, BlockLog& legacy, ChainstateMode mode);
     void commit(const Chain& chain, const ChainUpdate& update);
+    /** Read one canonical block as an owning value. Its checksum must match both
+     * the stored checksum and the digest retained in the caller's loaded index.
+     * Genesis has no stored row and is supplied by Node from its parameters.
+     */
+    Block read_block(const Hash& id, const Hash& expected_body_hash) const;
     /** Reject further use after an ambiguous write failure until the node reopens. */
     void require_usable() const;
     bool loaded_cache() const;

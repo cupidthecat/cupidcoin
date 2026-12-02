@@ -628,7 +628,7 @@ void sparse_validation_tests() {
         allocation_fault::Scope fault(std::numeric_limits<std::size_t>::max());
         change = chain.add_persistent(extension, now, [&](const ChainUpdate&) { fault.forbid_more(); });
     }
-    require(change.tip_changed && change.disconnected.size() == 2 && chain.ledger() == fork_result,
+    require(change.tip_changed && chain.ledger() == fork_result,
             "sparse reorganization restores exactly the fixture's parent coins without postcommit allocation");
     require(chain.entry(id).delta == expected, "reorganization retains the original block's undo delta");
 }
@@ -684,11 +684,17 @@ void active_index_tests() {
     owner.back() = 1;
     auto other = owner;
     other.back() = 2;
+    std::vector<CachedBlock> cached;
+    const auto remember = [&](const Block& block) {
+        const auto& entry = chain.entry(block_id(block.header));
+        cached.push_back(CachedBlock{block, entry.work, entry.delta});
+    };
     std::vector<Hash> original{chain.tip()};
     require_active_index(chain, original);
     for (std::uint64_t height = 1; height <= 63; ++height) {
         const auto block = candidate(chain.validation_ancestry(chain.tip()), params, owner);
         require(chain.add(block, now).tip_changed, "active index grows with the selected chain");
+        remember(block);
         original.push_back(block_id(block.header));
     }
     require_active_index(chain, original);
@@ -697,6 +703,7 @@ void active_index_tests() {
     while (fork.size() < original.size()) {
         const auto block = candidate(chain.validation_ancestry(fork.back()), params, other);
         require(!chain.add(block, now).tip_changed, "equal or lower work preserves the original index");
+        remember(block);
         fork.push_back(block_id(block.header));
         require(!chain.is_active(fork.back()), "side-branch identifier is not active at the same height");
     }
@@ -731,6 +738,7 @@ void active_index_tests() {
     require_active_index(chain, original);
 
     require(chain.add(extension, now).tip_changed, "retry publishes the deep fork index");
+    remember(extension);
     fork.push_back(block_id(extension.header));
     require_active_index(chain, fork);
     for (std::size_t height = 8; height < original.size(); ++height)
@@ -739,20 +747,49 @@ void active_index_tests() {
     for (unsigned i = 0; i < 2; ++i) {
         const auto block = candidate(chain.validation_ancestry(original.back()), params, owner);
         require(chain.add(block, now).tip_changed == (i == 1), "original branch wins only after exceeding work");
+        remember(block);
         original.push_back(block_id(block.header));
         require_active_index(chain, i == 0 ? fork : original);
     }
     require(!chain.is_active(fork.back()), "reverse reorganization removes the former tip");
 
-    std::vector<ChainEntry> cached;
-    for (const auto& id : chain.arrival_order()) cached.push_back(chain.entry(id));
+    const CachedBlockSource source = [&](const CachedBlockConsumer& consume) {
+        for (const auto& record : cached) consume(record);
+    };
     Chain restored(params);
-    restored.restore_cached(cached, chain.tip(), chain.ledger());
+    restored.restore_cached(source, chain.tip(), chain.ledger());
     require_active_index(restored, original);
     require(!restored.is_active(fork.back()), "cached restoration retains inactive branch distinction");
     rejects("wrong cached selected tip preserves active index", [&] {
-        restored.restore_cached(cached, fork.back(), chain.ledger());
+        restored.restore_cached(source, fork.back(), chain.ledger());
     }, "selected tip");
+    require_active_index(restored, original);
+
+    const auto before = restored;
+    std::size_t consumed = 0;
+    rejects("late corrupt streamed record preserves the destination", [&] {
+        restored.restore_cached([&](const CachedBlockConsumer& consume) {
+            for (std::size_t index = 0; index < cached.size(); ++index) {
+                auto record = cached[index];
+                if (index + 1 == cached.size()) record.work.back() ^= 1;
+                ++consumed;
+                consume(std::move(record));
+            }
+        }, chain.tip(), chain.ledger());
+    }, "cumulative work");
+    require(consumed == cached.size() && restored.tip() == before.tip() &&
+            restored.work() == before.work() && restored.ledger() == before.ledger() &&
+            restored.arrival_order() == before.arrival_order(),
+            "streamed restoration publishes nothing before every record passes");
+    require_active_index(restored, original);
+    rejects("late source failure preserves the destination", [&] {
+        restored.restore_cached([&](const CachedBlockConsumer& consume) {
+            source(consume);
+            throw Error("injected streamed source failure");
+        }, chain.tip(), chain.ledger());
+    }, "injected streamed source failure");
+    require(restored.ledger() == before.ledger() && restored.arrival_order() == before.arrival_order(),
+            "source failure leaves restored coins and arrival order unchanged");
     require_active_index(restored, original);
 }
 

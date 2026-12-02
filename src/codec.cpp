@@ -295,6 +295,10 @@ Block decode_block(std::span<const Byte> bytes) {
     return block;
 }
 
+Hash block_body_checksum(std::span<const Byte> body) {
+    return tagged_hash("CupidCoin/chainstate-block/v1", body);
+}
+
 Hash transaction_id(const Transaction& tx) {
     return tagged_hash("CupidCoin/txid/v1", encode_transaction(tx, false));
 }

@@ -106,6 +106,15 @@ if(CUPID_BENCHMARKS)
     target_compile_definitions(block_validation_bench PRIVATE
         CUPID_BENCH_BUILD_TYPE="$<CONFIG>"
         CUPID_BENCH_SANITIZERS=$<OR:$<BOOL:${CUPID_SANITIZERS}>,$<BOOL:${CUPID_FUZZING}>>)
+    foreach(body_bench block_body_bench block_body_alloc_bench)
+        add_executable(${body_bench} benchmarks/block_body_bench.cpp)
+        target_link_libraries(${body_bench} PRIVATE cupid_core)
+        target_compile_options(${body_bench} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+        target_compile_definitions(${body_bench} PRIVATE
+            CUPID_BENCH_BUILD_TYPE="$<CONFIG>"
+            CUPID_BENCH_SANITIZERS=$<OR:$<BOOL:${CUPID_SANITIZERS}>,$<BOOL:${CUPID_FUZZING}>>)
+    endforeach()
+    target_compile_definitions(block_body_alloc_bench PRIVATE CUPID_BENCH_ALLOCATIONS=1)
     add_executable(chainstate_bench benchmarks/chainstate_bench.cpp)
     target_link_libraries(chainstate_bench PRIVATE cupid_core)
     target_compile_options(chainstate_bench PRIVATE -Wall -Wextra -Wpedantic)

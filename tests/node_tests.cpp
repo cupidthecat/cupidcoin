@@ -273,7 +273,17 @@ void chain_reorg_test(const KeyPair& alice, const KeyPair& bob) {
             "equal work preserves first received branch");
     const auto alternative_id = block_id(alternative.header);
     const auto extension = next_block(chain, alternative_id, alice.owner(), time + 5, 101);
-    const auto switched = chain.add(extension, now);
+    bool disconnect_checked = false;
+    const auto switched = chain.add_persistent(extension, now, [&](const ChainUpdate& update) {
+        require(update.disconnect == std::vector<Hash>{original_tip} &&
+                update.connect == std::vector<Hash>{alternative_id},
+                "reorganization exposes ordered block paths before persistence");
+        require(encode_header(update.entry.header) == encode_header(extension.header) &&
+                update.entry.body_hash == block_body_checksum(encode_block(extension)) &&
+                Bytes(update.body.begin(), update.body.end()) == encode_block(extension),
+                "persistence receives canonical bytes and matching metadata");
+        disconnect_checked = true;
+    });
     require(switched.added && switched.tip_changed, "greater work triggers reorganization");
     require(chain.ledger().coins.contains(source) && chain.ledger().coins.at(source) == coin,
             "reorganization restores spent output and metadata");
@@ -281,9 +291,7 @@ void chain_reorg_test(const KeyPair& alice, const KeyPair& bob) {
             "disconnected transaction leaves active history");
     require(!chain.ledger().coins.contains(OutPoint{transaction_id(payment), 0}),
             "disconnected recipient output removed");
-    require(switched.disconnected.size() == 1 &&
-            transaction_id(switched.disconnected.front()) == transaction_id(payment),
-            "reorganization returns disconnected regular transaction");
+    require(disconnect_checked, "reorganization provides block paths to its persistence callback");
     require(chain.path(chain.tip())[1] == first_id, "common ancestor survives reorganization");
 
     const auto snapshot = chain.ledger();
@@ -350,11 +358,58 @@ void node_reorg_test(const std::filesystem::path& base, const KeyPair& alice, co
             "active history records only winning spend");
 }
 
-Ledger replay_active(const Chain& chain, std::uint64_t now) {
+void reorg_candidate_order_test(const std::filesystem::path& base, const KeyPair& alice, const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    Node node(base / "reorg-candidate-order", params, ChainstateMode::normal,
+              MempoolLimits{2, MAX_MEMPOOL_BYTES});
+    std::vector<Block> common;
+    for (std::uint64_t height = 0; height < 4; ++height)
+        common.push_back(node.mine(alice.owner(), now + height));
+    const auto fork = node.chain().tip();
+    const auto payment = [&](std::size_t index) {
+        const OutPoint point{transaction_id(common[index].transactions.front()), 0};
+        return spend_coin(point, node.chain().ledger().coins.at(point), alice, bob.owner(), 1000);
+    };
+    const auto first_payment = payment(0);
+    const auto second_payment = payment(1);
+    const auto pending = payment(2);
+    const auto first = next_block(node.chain(), fork, alice.owner(), now + 4, 200,
+                                  {first_payment}, 1000);
+    node.accept_block(first, now + 4);
+    const auto second = next_block(node.chain(), node.chain().tip(), alice.owner(), now + 5, 201,
+                                   {second_payment}, 1000);
+    node.accept_block(second, now + 5);
+    node.submit(pending);
+
+    auto parent = fork;
+    for (std::uint64_t height = 0; height < 3; ++height) {
+        const auto alternative = next_block(node.chain(), parent, bob.owner(), now + 6 + height, 300 + height);
+        node.accept_block(alternative, now + 6 + height);
+        parent = block_id(alternative.header);
+    }
+    // All candidates have the same fee rate. Existing pending priority and
+    // ancestor-to-tip recovery order decide which two survive the policy cap.
+    require(node.pending().size() == 2 &&
+            encode_transaction(node.pending()[0]) == encode_transaction(pending) &&
+            encode_transaction(node.pending()[1]) == encode_transaction(first_payment),
+            "body-backed recovery preserves pending priority and chronological fee ties");
+    const auto source = first_payment.inputs.front().previous;
+    const auto conflict = spend_coin(source, node.chain().ledger().coins.at(source), alice, alice.owner(), 2000);
+    const auto confirmation = next_block(node.chain(), node.chain().tip(), bob.owner(), now + 9, 400,
+                                         {conflict}, 2000);
+    node.accept_block(confirmation, now + 9);
+    require(node.pending().size() == 1 && transaction_id(node.pending().front()) == transaction_id(pending),
+            "winning-chain conflict removes a recovered payment without dropping an independent pending payment");
+}
+
+Ledger replay_active(const Node& node, std::uint64_t now) {
+    const auto& chain = node.chain();
     Ledger result;
     std::vector<BlockHeader> headers;
     for (const auto& id : chain.path(chain.tip())) {
-        const auto& block = chain.block(id);
+        const auto block = node.block(id);
         result = validate_block(block, headers, result, chain.params(), now);
         headers.push_back(block.header);
     }
@@ -386,7 +441,7 @@ void delta_reorg_test(const std::filesystem::path& base, const KeyPair& alice, c
         node.accept_block(a1, now);
         require(!chain.ledger().coins.contains(intermediate) && chain.ledger().transaction_ids.contains(paid),
                 "in-block spend leaves historical transaction but no intermediate coin");
-        require(chain.ledger() == replay_active(chain, now), "initial net delta agrees with full replay");
+        require(chain.ledger() == replay_active(node, now), "initial net delta agrees with full replay");
 
         const auto b1 = next_block(chain, parent, bob.owner(), start + 66, 101, {payment}, 1000);
         require(!node.accept_block(b1, now).tip_changed, "equal work branch with shared payment stays inactive");
@@ -394,7 +449,7 @@ void delta_reorg_test(const std::filesystem::path& base, const KeyPair& alice, c
         require(node.accept_block(b2, now).tip_changed, "side branch can spend its own intermediate output");
         require(chain.ledger().coins.at(OutPoint{child_id, 0}).height == 66,
                 "shared transaction gets winning branch creation height");
-        require(chain.ledger() == replay_active(chain, now), "first fork switch agrees with full replay");
+        require(chain.ledger() == replay_active(node, now), "first fork switch agrees with full replay");
 
         const auto a2 = next_block(chain, block_id(a1.header), alice.owner(), start + 68, 103);
         require(!node.accept_block(a2, now).tip_changed, "old branch can be extended after disconnect");
@@ -402,7 +457,7 @@ void delta_reorg_test(const std::filesystem::path& base, const KeyPair& alice, c
         require(node.accept_block(a3, now).tip_changed, "old branch can win again");
         require(chain.ledger().coins.at(OutPoint{child_id, 0}).height == 65 &&
                 !chain.ledger().coins.contains(intermediate), "switch back restores original in-block spend metadata");
-        require(chain.ledger() == replay_active(chain, now), "second fork switch agrees with full replay");
+        require(chain.ledger() == replay_active(node, now), "second fork switch agrees with full replay");
         expected = chain.ledger();
         expected_tip = chain.tip();
     }
@@ -420,6 +475,7 @@ void validation_window_test(const KeyPair& alice) {
     Chain chain(params);
     const auto start = params.genesis_timestamp;
     const auto now = start + 100'000;
+    std::vector<Block> records{genesis_block(params)};
     for (std::uint64_t i = 1; i <= 36; ++i) {
         const auto full = chain.ancestry(chain.tip());
         const auto window = chain.validation_ancestry(chain.tip());
@@ -428,9 +484,16 @@ void validation_window_test(const KeyPair& alice) {
         require(median_time(window) == median_time(full) &&
                 required_bits(window, params) == required_bits(full, params),
                 "bounded header window produces identical median and difficulty");
-        chain.add(next_block(chain, chain.tip(), alice.owner(), start + i * 10, i), now);
+        records.push_back(next_block(chain, chain.tip(), alice.owner(), start + i * 10, i));
+        chain.add(records.back(), now);
     }
-    require(chain.ledger() == replay_active(chain, now), "retargeted chain agrees with full replay");
+    Ledger replayed;
+    std::vector<BlockHeader> headers;
+    for (const auto& block : records) {
+        replayed = validate_block(block, headers, replayed, params, now);
+        headers.push_back(block.header);
+    }
+    require(chain.ledger() == replayed, "retargeted chain agrees with full replay");
 }
 
 void shorter_work_test(const std::filesystem::path& base, const KeyPair& alice, const KeyPair& bob) {
@@ -604,6 +667,7 @@ int main() {
         mempool_fee_test(temporary.path, alice, bob);
         chain_reorg_test(alice, bob);
         node_reorg_test(temporary.path, alice, bob);
+        reorg_candidate_order_test(temporary.path, alice, bob);
         delta_reorg_test(temporary.path, alice, bob);
         validation_window_test(alice);
         shorter_work_test(temporary.path, alice, bob);

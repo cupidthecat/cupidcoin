@@ -75,6 +75,20 @@ public:
         sqlite3_finalize(statement);
         if (result != SQLITE_DONE) throw Error("cannot store corrupt block fixture");
     }
+    void replace_body(const Hash& id, const Block& block) {
+        const auto bytes = encode_block(block);
+        const auto checksum = tagged_hash("CupidCoin/chainstate-block/v1", bytes);
+        sqlite3_stmt* statement = nullptr;
+        if (sqlite3_prepare_v2(handle, "UPDATE blocks SET body=?1,body_hash=?2 WHERE id=?3", -1,
+                               &statement, nullptr) != SQLITE_OK)
+            throw Error("cannot prepare body fixture");
+        sqlite3_bind_blob(statement, 1, bytes.data(), static_cast<int>(bytes.size()), SQLITE_TRANSIENT);
+        sqlite3_bind_blob(statement, 2, checksum.data(), static_cast<int>(checksum.size()), SQLITE_TRANSIENT);
+        sqlite3_bind_blob(statement, 3, id.data(), static_cast<int>(id.size()), SQLITE_TRANSIENT);
+        const auto result = sqlite3_step(statement);
+        sqlite3_finalize(statement);
+        if (result != SQLITE_DONE || sqlite3_changes(handle) != 1) throw Error("cannot replace body fixture");
+    }
     sqlite3* handle = nullptr;
 };
 
@@ -176,6 +190,167 @@ void restart_and_reorg(const std::filesystem::path& directory, const KeyPair& al
     ++wrong.max_future_seconds;
     rejects("timestamp parameter binding", [&] { Node bad(directory, wrong); }, "parameter set");
     require(stored > 10, "fixture contains both active and inactive accepted blocks");
+}
+
+void owned_body_reads(const std::filesystem::path& directory, const KeyPair& alice,
+                     const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    Block retained_payment;
+    Block retained_side;
+    Bytes payment_bytes;
+    Bytes side_bytes;
+    Hash payment_id{};
+    Hash side_id{};
+    {
+        Node node(directory, params);
+        node.mine(alice.owner(), now);
+        const auto parent = node.mine(alice.owner(), now + 1);
+        const auto parent_id = block_id(parent.header);
+        node.submit(node.payment(alice, bob.owner(), COIN, 1000));
+        const auto paid = node.mine(alice.owner(), now + 2);
+        payment_id = block_id(paid.header);
+        payment_bytes = encode_block(paid);
+        require(paid.transactions.size() == 2 && !paid.transactions[1].inputs[0].signature.empty(),
+                "body lifetime fixture contains a real signature");
+        const auto side = candidate(node.chain(), parent_id, bob.owner(), 10);
+        side_id = block_id(side.header);
+        node.accept_block(side, now);
+        side_bytes = encode_block(side);
+        retained_payment = node.block(payment_id);
+        retained_side = node.block(side_id);
+        const auto& header = node.chain().header(payment_id);
+        const auto encoded_header = encode_header(header);
+        require(encode_block(node.block(node.chain().genesis_id())) == encode_block(genesis_block(params)),
+                "genesis body is available without a database row");
+        for (std::uint64_t i = 0; i < 4; ++i) {
+            node.mine(alice.owner(), now + 20 + i);
+            require(encode_block(node.block(side_id)) == side_bytes && encode_header(header) == encoded_header,
+                    "later reads and additions preserve old bodies and header references");
+        }
+        require(encode_block(retained_payment) == payment_bytes && encode_block(retained_side) == side_bytes,
+                "owned body values survive later reads");
+        rejects("unknown body identifier", [&] { (void)node.block(Hash{}); }, "unknown block");
+        node.verify();
+    }
+    require(encode_block(retained_payment) == payment_bytes && encode_block(retained_side) == side_bytes,
+            "owned signed and side-branch bodies survive node destruction");
+    {
+        Node reopened(directory, params);
+        require(reopened.loaded_chainstate() && reopened.replayed_blocks() == 0 &&
+                encode_block(reopened.block(payment_id)) == payment_bytes &&
+                encode_block(reopened.block(side_id)) == side_bytes,
+                "cached startup retains body access for active and inactive branches");
+        reopened.verify();
+    }
+}
+
+void live_body_corruption(const std::filesystem::path& directory, const KeyPair& alice) {
+    ConsensusParams params;
+    const auto now = params.genesis_timestamp + 100'000;
+    Node node(directory, params);
+    const auto original = node.mine(alice.owner(), now);
+    const auto id = block_id(original.header);
+    const auto bytes = encode_block(original);
+    const auto ledger = node.chain().ledger();
+    Database database(directory);
+    database.execute("UPDATE blocks SET body_hash=zeroblob(48)");
+    rejects("on-demand body checksum", [&] { (void)node.block(id); }, "block checksum");
+    database.replace_body(id, original);
+
+    auto changed_body = original;
+    ++changed_body.transactions.front().coinbase_nonce;
+    database.replace_body(id, changed_body);
+    rejects("coherent stored checksum still matches loaded index", [&] { (void)node.block(id); }, "loaded chain index");
+    database.replace_body(id, original);
+
+    auto changed_header = original;
+    ++changed_header.header.nonce;
+    database.replace_body(id, changed_header);
+    rejects("on-demand body identity", [&] { (void)node.block(id); }, "identity");
+    database.replace_body(id, original);
+
+    database.execute("PRAGMA ignore_check_constraints=ON; UPDATE blocks SET body=zeroblob(4194305)");
+    rejects("on-demand body size bound", [&] { (void)node.block(id); }, "exceeds byte limit");
+    database.replace_body(id, original);
+    database.execute("CREATE TEMP TABLE saved_blocks AS SELECT * FROM blocks; DELETE FROM blocks");
+    rejects("missing body does not fall back to memory", [&] { (void)node.block(id); }, "body is missing");
+    database.execute("INSERT INTO blocks SELECT * FROM saved_blocks; DROP TABLE saved_blocks");
+    require(node.chain().tip() == id && node.chain().ledger() == ledger && encode_block(node.block(id)) == bytes,
+            "body read failures leave the selected in-memory state unchanged");
+    node.verify();
+}
+
+void reorg_body_failure(const std::filesystem::path& directory, const KeyPair& alice,
+                       const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    Node node(directory, params);
+    const auto first = node.mine(alice.owner(), now);
+    const auto second = node.mine(alice.owner(), now + 1);
+    const auto second_id = block_id(second.header);
+    const auto alternative = candidate(node.chain(), block_id(first.header), bob.owner(), 10);
+    node.accept_block(alternative, now);
+    const auto extension = candidate(node.chain(), block_id(alternative.header), bob.owner(), 11);
+    const auto extension_id = block_id(extension.header);
+    node.submit(node.payment(alice, bob.owner(), COIN, 1000));
+    const auto pending = encode_transaction(node.pending().front());
+    const auto mempool = read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES);
+    const auto old_ledger = node.chain().ledger();
+    const auto arrivals = node.chain().arrival_order();
+    Database database(directory);
+    database.execute("UPDATE blocks SET body_hash=zeroblob(48) WHERE arrival=2");
+    const auto row_count = database.scalar("SELECT count(*) FROM blocks");
+    const auto tip_query = "SELECT count(*) FROM metadata WHERE key='tip' AND value=X'" + hex(second_id) + "'";
+    rejects("reorg checks disconnected bodies before commit", [&] { node.accept_block(extension, now); },
+            "block checksum");
+    require(node.chain().tip() == second_id && node.chain().ledger() == old_ledger &&
+            node.chain().arrival_order() == arrivals && !node.chain().contains(extension_id),
+            "failed reorg body read publishes no block or ledger change");
+    require(node.pending().size() == 1 && encode_transaction(node.pending().front()) == pending &&
+            read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES) == mempool,
+            "failed reorg body read preserves pending transactions and their file");
+    require(database.scalar("SELECT count(*) FROM blocks") == row_count && database.scalar(tip_query.c_str()) == 1,
+            "failed reorg body read does not start a durable chain update");
+    database.replace_body(second_id, second);
+    require(node.accept_block(extension, now).tip_changed && node.chain().tip() == extension_id,
+            "reorg can be retried after restoring the disconnected body");
+    node.verify();
+}
+
+void mismatched_prepared_body(const std::filesystem::path& directory, const KeyPair& alice) {
+    ConsensusParams params;
+    const auto now = params.genesis_timestamp + 100'000;
+    const auto genesis = block_id(genesis_block(params).header);
+    Block next;
+    {
+        Chain chain(params);
+        BlockLog legacy(directory, genesis, params.network);
+        Chainstate storage(directory, params);
+        storage.load(chain, legacy, ChainstateMode::normal);
+        next = candidate(chain, chain.tip(), alice.owner(), 1);
+        rejects("prepared bytes must match their index digest", [&] {
+            chain.add_persistent(next, now, [&](const ChainUpdate& update) {
+                Bytes changed(update.body.begin(), update.body.end());
+                changed.back() ^= 1;
+                ChainUpdate mismatch{update.id, update.entry, changed, update.previous_tip,
+                                     update.tip_changed, update.disconnect, update.connect};
+                storage.commit(chain, mismatch);
+            });
+        }, "body checksum");
+        require(chain.tip() == genesis && chain.arrival_order().empty() && chain.ledger().coins.empty(),
+                "mismatched prepared bytes never publish in-memory state");
+        Database database(directory);
+        require(database.scalar("SELECT count(*) FROM blocks") == 0 &&
+                database.scalar("SELECT count(*) FROM coins") == 0,
+                "mismatched prepared bytes never become durable");
+    }
+    Node reopened(directory, params);
+    require(reopened.chain().tip() == genesis && reopened.accept_block(next, now).added,
+            "reopening after a rejected prepared body permits the valid block");
+    reopened.verify();
 }
 
 void corruption_and_reindex(const std::filesystem::path& directory, const KeyPair& alice) {
@@ -677,6 +852,10 @@ void storage_faults(const std::filesystem::path& base, const KeyPair& alice) {
                 require(injection.fired && before.tip() == old_tip && before.ledger() == old_ledger,
                         "failed durable commit leaves the in-memory chain unchanged");
                 rejects("node requires reopening after storage failure", [&] { (void)node.chain(); }, "reopen");
+                rejects("body reads require reopening after storage failure", [&] { (void)node.block(old_tip); }, "reopen");
+                rejects("genesis reads require reopening after storage failure", [&] {
+                    (void)node.block(block_id(genesis_block(params).header));
+                }, "reopen");
             }
         }
         {
@@ -702,6 +881,10 @@ int main() {
         const auto alice = KeyPair::generate();
         const auto bob = KeyPair::generate();
         restart_and_reorg(temporary.path / "restart", alice, bob);
+        owned_body_reads(temporary.path / "owned-bodies", alice, bob);
+        live_body_corruption(temporary.path / "live-corruption", alice);
+        reorg_body_failure(temporary.path / "reorg-read-failure", alice, bob);
+        mismatched_prepared_body(temporary.path / "prepared-mismatch", alice);
         corruption_and_reindex(temporary.path / "corruption", alice);
         atomic_legacy_import(temporary.path / "legacy", alice);
         missing_authoritative_store(temporary.path / "missing", alice);

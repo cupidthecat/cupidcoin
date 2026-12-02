@@ -34,15 +34,24 @@ Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMo
     load_pending();
 }
 
+Block Node::block(const Hash& id) const {
+    chainstate_.require_usable();
+    if (!chain_.contains(id)) throw Error("unknown block hash");
+    if (id == chain_.genesis_id()) return genesis_block(chain_.params());
+    return chainstate_.read_block(id, chain_.entry(id).body_hash);
+}
+
 void Node::verify() const {
     chainstate_.require_usable();
     Chain verified(chain_.params());
     for (const auto& id : chain_.arrival_order()) {
-        const auto& block = chain_.block(id);
+        const auto block = this->block(id);
         verified.add(block, std::max(unix_time(), block.header.timestamp));
         const auto& original = chain_.entry(id);
         const auto& checked = verified.entry(id);
-        if (original.work != checked.work || original.delta != checked.delta)
+        if (encode_header(original.header) != encode_header(checked.header) ||
+            original.body_hash != checked.body_hash ||
+            original.work != checked.work || original.delta != checked.delta)
             throw Error("cached side-branch work or ledger delta differs from full validation");
     }
     if (verified.tip() != chain_.tip() || verified.work() != chain_.work() ||
@@ -164,11 +173,23 @@ void Node::load_pending() {
 
 ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
     chainstate_.require_usable();
+    std::vector<Transaction> candidates;
     auto change = chain_.add_persistent(block, now,
-        [this](const ChainUpdate& update) { chainstate_.commit(chain_, update); });
+        [this, &candidates](const ChainUpdate& update) {
+            if (update.tip_changed) {
+                // Preserve pending priority, then recover the old branch in
+                // ancestor-to-tip order. Reads and allocations precede commit.
+                // This temporary list can still grow with a deep reorganization.
+                candidates = pending_.transactions;
+                for (auto it = update.disconnect.rbegin(); it != update.disconnect.rend(); ++it) {
+                    auto disconnected = this->block(*it);
+                    for (auto& tx : disconnected.transactions)
+                        if (!tx.coinbase) candidates.push_back(std::move(tx));
+                }
+            }
+            chainstate_.commit(chain_, update);
+        });
     if (change.tip_changed) {
-        auto candidates = pending_.transactions;
-        candidates.insert(candidates.end(), change.disconnected.begin(), change.disconnected.end());
         pending_ = filter_pending(candidates);
         try { save_pending(pending_.transactions); }
         catch (const Error& e) {

@@ -125,6 +125,13 @@ template<std::size_t Size> std::array<Byte, Size> fixed(const Bytes& value) {
     std::copy(value.begin(), value.end(), result.begin());
     return result;
 }
+Block checked_block(const Hash& id, const Bytes& body, const Hash& checksum) {
+    if (block_body_checksum(body) != checksum) throw Error("chainstate block checksum failed");
+    auto block = decode_block(body);
+    if (block_id(block.header) != id || encode_block(block) != body)
+        throw Error("chainstate block identity or encoding is inconsistent");
+    return block;
+}
 sqlite3_int64 scalar(sqlite3* database, const char* sql) {
     Statement query(database, sql);
     if (!query.row()) throw Error("missing chainstate query result");
@@ -323,16 +330,20 @@ struct Chainstate::Impl {
         transaction.commit();
     }
 
-    void insert_entry(const Hash& id, const ChainEntry& entry, std::size_t arrival) {
+    void insert_entry(const Hash& id, const ChainEntry& entry, std::span<const Byte> body,
+                      std::size_t arrival) {
         if (arrival == 0 || arrival > static_cast<std::uint64_t>(std::numeric_limits<sqlite3_int64>::max()))
             throw Error("chainstate arrival index exhausted");
-        const auto body = encode_block(entry.block);
+        if (body.size() < BLOCK_HEADER_BYTES + 4 || body.size() > MAX_BLOCK_BYTES)
+            throw Error("prepared block body exceeds byte bounds");
+        if (block_body_checksum(body) != entry.body_hash)
+            throw Error("prepared block body checksum differs from its index entry");
         const auto undo = codec::delta(entry.delta);
         Statement query(database, "INSERT INTO blocks(arrival,id,body,body_hash,work,undo,state_hash) VALUES(?1,?2,?3,?4,?5,?6,?7)");
         query.number(1, static_cast<sqlite3_int64>(arrival));
         query.bytes(2, id);
         query.bytes(3, body);
-        query.bytes(4, tagged_hash("CupidCoin/chainstate-block/v1", body));
+        query.bytes(4, entry.body_hash);
         query.bytes(5, entry.work);
         query.bytes(6, undo);
         query.bytes(7, codec::state_hash(id, entry.work, undo));
@@ -374,7 +385,7 @@ struct Chainstate::Impl {
     void update(const Chain& chain, const ChainUpdate& change) {
         if (fixed<48>(metadata("tip", 48)) != change.previous_tip)
             throw Error("persistent tip differs from the validated chain");
-        insert_entry(change.id, change.entry, chain.arrival_order().size() + 1);
+        insert_entry(change.id, change.entry, change.body, chain.arrival_order().size() + 1);
         if (change.tip_changed) {
             for (const auto& id : change.disconnect) apply_delta(chain.entry(id).delta, false);
             for (const auto& id : change.connect) apply_delta(chain.entry(id).delta, true);
@@ -383,21 +394,31 @@ struct Chainstate::Impl {
         }
     }
 
-    std::vector<ChainEntry> entries(bool include_state) const {
+    Block read_block(const Hash& id, const Hash& expected_body_hash) const {
+        Statement query(database, "SELECT body,body_hash FROM blocks WHERE id=?1");
+        query.bytes(1, id);
+        if (!query.row()) throw Error("stored block body is missing");
+        const auto body = query.bytes(0, MAX_BLOCK_BYTES);
+        const auto checksum = fixed<48>(query.bytes(1, 48));
+        if (query.row()) throw Error("stored block body is duplicated");
+        auto block = checked_block(id, body, checksum);
+        if (checksum != expected_body_hash) throw Error("stored block body differs from the loaded chain index");
+        return block;
+    }
+
+    /** Consume one owned record at a time. The query is finalized on return,
+     * before a reindex can begin writing repaired derived state.
+     */
+    void entries(bool include_state, const CachedBlockConsumer& consume) const {
         Statement query(database, "SELECT arrival,id,body,body_hash,work,undo,state_hash FROM blocks ORDER BY arrival");
-        std::vector<ChainEntry> result;
         sqlite3_int64 arrival = 0;
         while (query.row()) {
             if (arrival == std::numeric_limits<sqlite3_int64>::max() || query.number(0) != ++arrival)
                 throw Error("chainstate arrival order is incomplete");
             const auto id = fixed<48>(query.bytes(1, 48));
             const auto body = query.bytes(2, MAX_BLOCK_BYTES);
-            if (tagged_hash("CupidCoin/chainstate-block/v1", body) != fixed<48>(query.bytes(3, 48)))
-                throw Error("chainstate block checksum failed");
-            auto block = decode_block(body);
-            if (block_id(block.header) != id || encode_block(block) != body)
-                throw Error("chainstate block identity or encoding is inconsistent");
-            ChainEntry value{std::move(block), {}, {}};
+            auto block = checked_block(id, body, fixed<48>(query.bytes(3, 48)));
+            CachedBlock value{std::move(block), {}, {}};
             if (include_state) {
                 value.work = fixed<64>(query.bytes(4, 64));
                 const auto undo = query.bytes(5, codec::MAX_DELTA_BYTES);
@@ -405,9 +426,8 @@ struct Chainstate::Impl {
                     throw Error("chainstate undo checksum failed");
                 value.delta = codec::delta(undo);
             }
-            result.push_back(std::move(value));
+            consume(std::move(value));
         }
-        return result;
     }
     Ledger ledger() const {
         Ledger result;
@@ -481,20 +501,19 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
     } else if (ready != Bytes{1}) {
         throw Error("chainstate import marker is invalid");
     } else if (mode == ChainstateMode::reindex) {
-        const auto records = state.entries(false);
         Chain rebuilt(chain.params());
-        for (const auto& entry : records) {
+        state.entries(false, [&](CachedBlock entry) {
             rebuilt.add(entry.block, std::max(unix_time(), entry.block.header.timestamp));
             ++state.replayed;
-        }
+        });
         state.rebuild(rebuilt);
         chain = std::move(rebuilt);
     } else {
         state.check_integrity();
         const auto tip = fixed<48>(state.metadata("tip", 48));
-        auto entries = state.entries(true);
         auto ledger = state.ledger();
-        chain.restore_cached(std::move(entries), tip, std::move(ledger));
+        chain.restore_cached([&](const CachedBlockConsumer& consume) { state.entries(true, consume); },
+                             tip, std::move(ledger));
         state.cached = true;
     }
     // Publish this before accepting new blocks. Once the frozen legacy source
@@ -522,6 +541,11 @@ void Chainstate::commit(const Chain& chain, const ChainUpdate& update) {
         state.failed = true;
         throw;
     }
+}
+
+Block Chainstate::read_block(const Hash& id, const Hash& expected_body_hash) const {
+    require_usable();
+    return impl_->read_block(id, expected_body_hash);
 }
 
 bool Chainstate::loaded_cache() const { return impl_->cached; }
