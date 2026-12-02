@@ -442,6 +442,36 @@ removes $T_b$. A competing parent is reconstructed by disconnecting to the
 common ancestor and connecting along the competing branch. Candidate headers
 are checked before this work.
 
+Block validation keeps the parent ledger immutable and stages only changed
+coins and introduced identifiers. For partial changes $(R,A,T)$ and outpoint
+$o$, its lookup rule is
+\[
+ U_{\mathrm{view}}(o)=
+ \begin{cases}
+ A[o], & o\in\operatorname{dom}(A),\\
+ \bot, & o\in\operatorname{dom}(R),\\
+ U_{\mathrm{parent}}[o], & \text{otherwise},
+ \end{cases}
+ \qquad T_{\mathrm{view}}=T_{\mathrm{parent}}\cup T.
+\]
+Here $\bot$ denotes an unavailable coin, including one absent from the parent.
+Normal transactions are validated in block order, with each accepted change
+visible to its successors. Spending a staged new coin removes it from $A$;
+spending a parent coin records its original value in $R$. The current
+coinbase is added last, so even a zero-maturity test profile cannot spend it
+within its own block. All transaction identifiers remain in $T$, including
+those whose outputs were created and consumed within the block.
+
+Normal active-tip acceptance retains this owned delta for undo and allocates
+separate publication nodes before persistence. Its synchronous persistence
+callback may inspect the chain but cannot mutate it or retain borrowed update
+references. After success, known spent entries are erased and prepared nodes
+are transferred into the ledger without allocation. A failed validation or
+callback leaves accepted state unchanged. The compatibility API returning a
+complete ledger applies the same validator's delta to a copy; it does not
+maintain a second set of acceptance rules. Side branches still reconstruct a
+private full ledger before validation.
+
 Ordinary startup checks schema and consensus-parameter binding, record
 checksums, header/work consistency, and the restored ledger against the stored
 changes. It does not repeat historical signature verification. The explicit
@@ -455,8 +485,10 @@ that are themselves unreadable or corrupt; that requires an intact backup
 or independent peers.
 
 The database persists UTXOs, but the current application still materializes
-accepted blocks, the active ledger, and reversible changes in memory. Block
-validation still copies a ledger, and startup still reads retained records.
+accepted blocks, the active ledger, and reversible changes in memory. Ordinary
+active-tip block acceptance uses sparse changes; side-branch reconstruction,
+mining-template selection and the compatibility API returning a complete ledger
+still make separate copies. Startup still reads retained records.
 Bounded application caches, pruning, snapshot bootstrap, large-history
 benchmarks and database-engine comparisons remain unfinished. The choice of
 SQLite establishes a concrete atomic update boundary; it does not establish
@@ -534,9 +566,10 @@ able to validate without a required developer service or administrative key.
 
 \section{Synthetic measurements}
 
-The measurements below describe the source revisions recorded with their raw
-results. They precede the indexed-request and recovery-preflight changes;
-they are retained as reproducible historical observations.
+The signature and storage measurements below precede the indexed-request
+and recovery-preflight changes. Their source revisions accompany the raw
+results. The sparse-validation measurements use the later revision stated
+separately.
 
 A standalone OpenSSL benchmark compares the current parameter set with
 ML-DSA-87 and SLH-DSA-SHAKE-192s. It signs 1,024-byte synthetic messages with
@@ -605,6 +638,47 @@ isolated database throughput, public-network capacity or bounded memory.
 The complete method, raw outputs and hashes are retained in
 \path{docs/benchmarks/chainstate-2026-12-01.md}.
 
+The sparse-validation benchmark uses the later integration revision recorded
+in \path{docs/benchmarks/block-validation-2026-12-01.md}. It compares the
+current sparse and materialized APIs over six synthetic parent-container
+sizes, using the same validator and fixed blocks. Historical transactions
+are not replayed to construct those parents. One block contains only a
+coinbase; the other contains two chained ML-DSA-65 spends. Three warmup pairs
+precede fifteen samples per API, with alternating order. Setup, signing,
+mining, correctness checks and returned-result destruction are outside the
+timers. Every result must match an independently assembled expected state.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}rlrr@{}}
+\toprule
+Coins and IDs & Block & Sparse, $\mu$s & Materialized, $\mu$s\\
+\midrule
+1,000 & Coinbase only & 13.626 & 80.066\\
+1,000 & Two signed spends & 693.672 & 756.559\\
+10,000 & Coinbase only & 19.342 & 727.718\\
+10,000 & Two signed spends & 871.615 & 1,495.141\\
+100,000 & Coinbase only & 41.813 & 19,328.980\\
+100,000 & Two signed spends & 480.715 & 21,613.511\\
+\bottomrule
+\end{tabular}
+\caption{Median validation-call times with equal parent coin and history-ID
+counts. GCC 13.3.0 Release, OpenSSL 3.5.10, and the same WSL host.}
+\end{table}
+
+Separate untimed calls counted successful C++ allocation requests. For the
+two-spend block, the sparse path requested 223 allocations and 84,550 bytes
+at every measured parent size. With 100,000 coins and 100,000 history IDs,
+the materialized path requested 200,223 allocations and 24,884,550 bytes.
+The counters exclude direct C and OpenSSL allocations, allocator overhead,
+deallocation, live memory and RSS. Host load and caches were uncontrolled;
+timing was variable and does not establish constant-time execution. The
+raw samples and independent coin/history combinations are retained in the
+report. This comparison does not measure whole-node throughput, database
+performance, or total resident memory; side-branch and mining-template copies
+remain outside its scope.
+
 \section{Validation status and reproducibility}
 
 The repository contains tests for encoding, monetary and target boundaries,
@@ -646,7 +720,7 @@ The disposable ML-DSA key still comes from OpenSSL, so this wallet fixture's
 independence concerns its encryption format. Its generator and
 dependency provenance are retained under \path{tests/data/}.
 
-The December 1, 2026 recovery, indexing and cryptographic integration passed
+The December 1, 2026 recovery, indexing, cryptographic and sparse-validation integration passed
 all ten CTest suites with
 GCC 13.3.0 in Release mode and Clang 18.1.3 in Debug mode with address and
 undefined-behavior sanitizers. Both builds used OpenSSL 3.5.10 and SQLite
@@ -662,6 +736,12 @@ Additional regressions require rejected authoritative databases and their
 uncheckpointed WAL files to retain their original bytes. Active-height
 index checks cover deep reorganizations, shorter chains with greater work,
 cached restoration and persistence failure before publication.
+Sparse-validation tests independently specify net changes, reject forward
+and repeated spends, and sweep C++ allocation failures while requiring
+unchanged accepted state. Publication tests forbid further allocation after
+the persistence callback returns. A small block over 8,192 untouched UTXOs
+must remain within a loose allocation budget that excludes copying every
+coin. These tests do not inject failures into OpenSSL or SQLite's C allocators.
 Those storage checks do not establish wallet publication crash safety or
 cover every filesystem and power-loss behavior. The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of

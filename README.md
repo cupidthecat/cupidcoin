@@ -127,9 +127,9 @@ cmake --build build-sanitize -j4
 ctest --test-dir build-sanitize --output-on-failure
 ```
 
-`CUPID_FUZZING=ON` adds the Clang libFuzzer targets `codec_fuzz` and `chainstate_fuzz`. `CUPID_BENCHMARKS=ON` builds `crypto_bench` and `chainstate_bench`; these use disposable keys and synthetic inputs. The [validation record](docs/validation.md) states which checks were actually run for this revision, and the [signature report](docs/benchmarks/crypto-2026-12-01.md) records the measured algorithm comparison.
+`CUPID_FUZZING=ON` adds the Clang libFuzzer targets `codec_fuzz` and `chainstate_fuzz`. `CUPID_BENCHMARKS=ON` builds `crypto_bench`, `chainstate_bench` and `block_validation_bench`; these use disposable keys and synthetic inputs. The [validation record](docs/validation.md) states which checks were actually run for this revision, and the [signature report](docs/benchmarks/crypto-2026-12-01.md) records the measured algorithm comparison.
 
-The database persists accepted blocks, UTXOs, transaction IDs, reversible changes and the selected tip in one commit. Normal startup checks stored records and reconstructs accepted state without repeating historical signature verification. The application still retains the history and active ledger in memory, and block validation still copies a ledger. Bounded application caches, pruning and long-history performance work remain necessary for a public network.
+The database persists accepted blocks, UTXOs, transaction IDs, reversible changes and the selected tip in one commit. Normal startup checks stored records and reconstructs accepted state without repeating historical signature verification. Normal active-tip block acceptance validates through a sparse view and publishes owned changes after persistence; it no longer copies the complete ledger. Side-branch reconstruction, mining-template selection and the compatibility `validate_block` API still materialize ledgers. The application retains history and the active ledger in memory. Bounded application caches, pruning and long-history performance work remain necessary for a public network.
 
 ## Storage and recovery
 

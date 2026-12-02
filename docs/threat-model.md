@@ -26,7 +26,7 @@ These boundaries do not turn a peer, a stored database, or a successful test run
 
 ## Adversarial work and availability
 
-A peer may supply valid proof of work while trying to consume memory, storage, bandwidth or validation time. Per-frame limits and header-first checks constrain individual inputs. The active-height index removes full-chain temporary allocations from greetings and page construction, but retained blocks, transaction history, ledger state and undo records still grow in memory. A complete synchronization may span many separately bounded connections. Neither fact supports a claim of bounded total node resources.
+A peer may supply valid proof of work while trying to consume memory, storage, bandwidth or validation time. Per-frame limits and header-first checks constrain individual inputs. The active-height index removes full-chain temporary allocations from greetings and page construction. A sparse ledger view removes full-ledger copying from ordinary block validation and active-tip acceptance, but side-branch reconstruction and mining-template selection retain separate copies. Retained blocks, transaction history, ledger state and undo records still grow in memory. A complete synchronization may span many separately bounded connections. These improvements do not establish bounded total node resources.
 
 The local transport accepts manually selected IPv4 loopback peers. It has no public address discovery, independent outbound-peer selection, public connection scheduler, encrypted session or eclipse-resistance guarantee. Checksums detect accidental frame changes; they do not authenticate a peer or encrypt traffic. Public operation needs measured global work budgets and peer diversity as well as independent validation.
 
