@@ -3,9 +3,48 @@
 #include "cupid/crypto.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <new>
 #include <string_view>
+
+// Inject ordinary C++ allocation failures in this executable only. OpenSSL and
+// SQLite use separate C allocators, which this harness does not intercept.
+namespace allocation_fault {
+struct State {
+    bool enabled = false;
+    std::size_t remaining = 0;
+};
+thread_local State state;
+
+void* allocate(std::size_t size) {
+    if (state.enabled) {
+        if (state.remaining == 0) throw std::bad_alloc();
+        --state.remaining;
+    }
+    if (auto* memory = std::malloc(size == 0 ? 1 : size)) return memory;
+    throw std::bad_alloc();
+}
+
+class Scope {
+public:
+    explicit Scope(std::size_t allowed) noexcept : previous_(state) { state = {true, allowed}; }
+    ~Scope() { state = previous_; }
+    Scope(const Scope&) = delete;
+    Scope& operator=(const Scope&) = delete;
+    void forbid_more() noexcept { state.remaining = 0; }
+private:
+    State previous_;
+};
+} // namespace allocation_fault
+
+void* operator new(std::size_t size) { return allocation_fault::allocate(size); }
+void* operator new[](std::size_t size) { return allocation_fault::allocate(size); }
+void operator delete(void* memory) noexcept { std::free(memory); }
+void operator delete[](void* memory) noexcept { std::free(memory); }
+void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
+void operator delete[](void* memory, std::size_t) noexcept { std::free(memory); }
 
 namespace {
 using namespace cupid;
@@ -419,6 +458,209 @@ void transaction_and_block_tests() {
                             std::numeric_limits<std::uint64_t>::max()).coins.empty(),
             "future-time comparison cannot overflow");
 }
+void require_unchanged(const Chain& chain, const Chain& before, const Hash& rejected) {
+    require(chain.tip() == before.tip() && chain.work() == before.work() &&
+            chain.ledger() == before.ledger() && chain.arrival_order() == before.arrival_order(),
+            "failed block acceptance preserves the selected ledger and block order");
+    require(!chain.contains(rejected), "failed block acceptance publishes no entry");
+    for (std::uint64_t height = 0; height <= before.tip_header().height; ++height)
+        require(chain.active_id(height) == before.active_id(height),
+                "failed block acceptance preserves every active identifier");
+}
+
+void sparse_validation_tests() {
+    const auto alice = KeyPair::generate();
+    const auto bob = KeyPair::generate();
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    Chain chain(params);
+    const auto first = candidate(chain.validation_ancestry(chain.tip()), params, alice.owner());
+    chain.add(first, now);
+    chain.add(candidate(chain.validation_ancestry(chain.tip()), params, alice.owner()), now);
+    const auto before = chain;
+    const auto ancestry = chain.validation_ancestry(chain.tip());
+    const OutPoint original{transaction_id(first.transactions.front()), 0};
+    const auto original_coin = chain.ledger().coins.at(original);
+    const auto payment = spend(original, original_coin, alice, bob.owner());
+    const OutPoint intermediate{transaction_id(payment), 0};
+    const Coin intermediate_coin{payment.outputs.front(), 3, false};
+    const auto child = spend(intermediate, intermediate_coin, bob, alice.owner());
+    const auto block = candidate(ancestry, params, alice.owner(), {payment, child}, 2);
+    const auto id = block_id(block.header);
+    const OutPoint reward{transaction_id(block.transactions.front()), 0};
+    const OutPoint final{transaction_id(child), 0};
+
+    // These expected values come from the fixture, independently of the sparse
+    // validator and the compatibility materializer that now shares its rules.
+    LedgerDelta expected;
+    expected.spent.emplace(original, original_coin);
+    expected.created.emplace(reward, Coin{block.transactions.front().outputs.front(), 3, true});
+    expected.created.emplace(final, Coin{child.outputs.front(), 3, false});
+    expected.transaction_ids = {reward.txid, intermediate.txid, final.txid};
+    require(validate_block_delta(block, ancestry, chain.ledger(), params, now) == expected,
+            "sparse delta retains only parent spends, unspent creations, and every transaction identifier");
+    require(chain.ledger() == before.ledger(), "successful sparse validation leaves its parent unchanged");
+    auto resulting = before.ledger();
+    resulting.coins.erase(original);
+    resulting.coins.emplace(reward, Coin{block.transactions.front().outputs.front(), 3, true});
+    resulting.coins.emplace(final, Coin{child.outputs.front(), 3, false});
+    resulting.transaction_ids.insert(reward.txid);
+    resulting.transaction_ids.insert(intermediate.txid);
+    resulting.transaction_ids.insert(final.txid);
+    require(validate_block(block, ancestry, chain.ledger(), params, now) == resulting,
+            "compatibility validation materializes the expected complete ledger");
+
+    const auto invalid = [&](std::string_view label, const Block& rejected, std::string_view reason) {
+        rejects(label, [&] { (void)validate_block_delta(rejected, ancestry, chain.ledger(), params, now); },
+                reason);
+        bool persisted = false;
+        rejects(label, [&] {
+            chain.add_persistent(rejected, now, [&](const ChainUpdate&) { persisted = true; });
+        }, reason);
+        require(!persisted, "invalid sparse block never reaches persistence");
+        require_unchanged(chain, before, block_id(rejected.header));
+    };
+    auto bad_signature = block;
+    bad_signature.transactions.back().inputs.front().signature.front() ^= 1;
+    remine(bad_signature, params);
+    invalid("late signature failure after an accepted in-block parent", bad_signature, "signature");
+    invalid("forward spend of a later transaction", candidate(ancestry, params, alice.owner(),
+            {child, payment}, 2), "missing or spent");
+    const auto repeat_child = spend(intermediate, intermediate_coin, bob, bob.owner(), 2);
+    invalid("double spend of a consumed in-block output", candidate(ancestry, params, alice.owner(),
+            {payment, child, repeat_child}, 4), "missing or spent");
+    const auto repeat_parent = spend(original, original_coin, alice, alice.owner(), 2);
+    invalid("double spend of a consumed parent output", candidate(ancestry, params, alice.owner(),
+            {payment, child, repeat_parent}, 4), "missing or spent");
+
+    auto zero_maturity = params;
+    zero_maturity.coinbase_maturity = 0;
+    auto current_reward = candidate(ancestry, zero_maturity, alice.owner(), {}, 1);
+    const OutPoint current_point{transaction_id(current_reward.transactions.front()), 0};
+    const Coin current_coin{current_reward.transactions.front().outputs.front(), 3, true};
+    current_reward.transactions.push_back(spend(current_point, current_coin, alice, bob.owner()));
+    remine(current_reward, zero_maturity);
+    rejects("current coinbase remains unavailable even with zero maturity", [&] {
+        (void)validate_block_delta(current_reward, ancestry, chain.ledger(), zero_maturity, now);
+    }, "missing or spent");
+    require(chain.ledger() == before.ledger(), "current-coinbase rejection leaves its parent unchanged");
+
+    bool reached_persistence = false;
+    rejects("sparse persistence failure", [&] {
+        chain.add_persistent(block, now, [&](const ChainUpdate& update) {
+            reached_persistence = true;
+            require(update.id == id && update.entry.delta == expected && update.tip_changed,
+                    "persistence receives the complete owned delta");
+            require_unchanged(chain, before, id);
+            throw Error("injected sparse persistence failure");
+        });
+    }, "injected sparse persistence failure");
+    require(reached_persistence, "valid sparse block reaches persistence");
+    require_unchanged(chain, before, id);
+
+    // Each attempt fails one C++ allocation later. Scope unwinds before any
+    // assertion or error formatting, and the callback itself does not allocate.
+    bool completed = false;
+    std::size_t injected_failures = 0;
+    for (std::size_t budget = 0; budget < 2048; ++budget) {
+        auto trial = before;
+        bool persisted = false;
+        bool failed = false;
+        try {
+            allocation_fault::Scope fault(budget);
+            trial.add_persistent(block, now, [&](const ChainUpdate&) { persisted = true; });
+        } catch (const std::bad_alloc&) {
+            failed = true;
+        }
+        if (failed) {
+            ++injected_failures;
+            require(!persisted, "allocation failure occurs before the durability callback");
+            require_unchanged(trial, before, id);
+        } else {
+            require(persisted && trial.tip() == id && trial.ledger() == resulting &&
+                    trial.entry(id).delta == expected, "allocation sweep finishes with the expected state");
+            completed = true;
+            break;
+        }
+    }
+    require(completed && injected_failures != 0, "allocation sweep covers failures and a successful retry");
+
+    bool old_state_visible = false;
+    ChainChange change;
+    {
+        allocation_fault::Scope fault(std::numeric_limits<std::size_t>::max());
+        change = chain.add_persistent(block, now, [&](const ChainUpdate& update) {
+            old_state_visible = chain.tip() == before.tip() && chain.ledger() == before.ledger() &&
+                                !chain.contains(id) && update.entry.delta == expected;
+            fault.forbid_more();
+        });
+    }
+    require(old_state_visible && change.added && change.tip_changed,
+            "persistence sees the old state and successful publication needs no C++ allocations");
+    require(chain.ledger() == resulting && chain.entry(id).delta == expected,
+            "publication retains the full undo delta and the exact resulting ledger");
+
+    // Reorganize away from both in-block spends. Undo must restore the original
+    // parent coin without inventing the intermediate output.
+    const auto fork = candidate(ancestry, params, bob.owner());
+    const auto fork_id = block_id(fork.header);
+    require(!chain.add(fork, now).tip_changed, "equal-work sparse fork remains inactive");
+    const auto extension = candidate(chain.validation_ancestry(fork_id), params, bob.owner());
+    const auto extension_id = block_id(extension.header);
+    const auto before_reorg = chain;
+    rejects("sparse reorganization persistence failure", [&] {
+        chain.add_persistent(extension, now, [&](const ChainUpdate&) {
+            require_unchanged(chain, before_reorg, extension_id);
+            throw Error("injected sparse reorganization failure");
+        });
+    }, "injected sparse reorganization failure");
+    require_unchanged(chain, before_reorg, extension_id);
+    auto fork_result = before.ledger();
+    for (const auto* fork_block : {&fork, &extension}) {
+        const auto& coinbase = fork_block->transactions.front();
+        const auto coinbase_id = transaction_id(coinbase);
+        fork_result.coins.emplace(OutPoint{coinbase_id, 0},
+                                 Coin{coinbase.outputs.front(), fork_block->header.height, true});
+        fork_result.transaction_ids.insert(coinbase_id);
+    }
+    {
+        allocation_fault::Scope fault(std::numeric_limits<std::size_t>::max());
+        change = chain.add_persistent(extension, now, [&](const ChainUpdate&) { fault.forbid_more(); });
+    }
+    require(change.tip_changed && change.disconnected.size() == 2 && chain.ledger() == fork_result,
+            "sparse reorganization restores exactly the fixture's parent coins without postcommit allocation");
+    require(chain.entry(id).delta == expected, "reorganization retains the original block's undo delta");
+}
+
+void active_tip_allocation_bound_test() {
+    ConsensusParams params;
+    Chain chain(params);
+    const auto now = params.genesis_timestamp + 100'000;
+    Hash owner{};
+    owner.back() = 1;
+    for (unsigned height = 1; height <= 64; ++height) {
+        auto block = candidate(chain.validation_ancestry(chain.tip()), params, owner);
+        block.transactions.front().outputs.assign(128, TxOutput{subsidy(height, params) / 128,
+                                                               ML_DSA_65, owner});
+        remine(block, params);
+        chain.add(block, now);
+    }
+    require(chain.ledger().coins.size() == 8192, "large ledger fixture contains untouched outputs");
+    const auto block = candidate(chain.validation_ancestry(chain.tip()), params, owner);
+    bool failed = false;
+    try {
+        // This loose budget permits ordinary block work but cannot copy the
+        // 8,192 untouched map nodes. It does not depend on elapsed time.
+        allocation_fault::Scope fault(2048);
+        chain.add(block, now);
+    } catch (const std::bad_alloc&) {
+        failed = true;
+    }
+    require(!failed && chain.tip() == block_id(block.header) && chain.ledger().coins.size() == 8193,
+            "active-tip acceptance does not allocate a copy of the untouched ledger");
+}
+
 void require_active_index(const Chain& chain, const std::vector<Hash>& expected) {
     require(chain.genesis_id() == expected.front(), "active index preserves genesis");
     require(chain.tip_header().height == expected.size() - 1 && chain.tip() == expected.back(),
@@ -556,6 +798,8 @@ int main() {
         target_tests();
         difficulty_tests();
         transaction_and_block_tests();
+        sparse_validation_tests();
+        active_tip_allocation_bound_test();
         active_index_tests();
         shorter_active_index_test();
         std::cout << "consensus: " << checks << " checks passed\n";

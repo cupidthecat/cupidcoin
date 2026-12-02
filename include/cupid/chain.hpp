@@ -4,13 +4,6 @@
 #include <functional>
 
 namespace cupid {
-/** Net changes from a block's parent to its validated ledger. */
-struct LedgerDelta {
-    Utxos spent;
-    Utxos created;
-    std::set<Hash> transaction_ids;
-    bool operator==(const LedgerDelta&) const = default;
-};
 struct ChainEntry {
     Block block;
     Work work{};
@@ -37,6 +30,10 @@ public:
     explicit Chain(ConsensusParams params = {});
     ChainChange add(const Block& block, std::uint64_t now,
                     const std::function<void(const Block&)>& persist = {});
+    /** Persist a prepared update before publishing its state. The synchronous
+     * callback may inspect this Chain, but must not mutate it or retain update
+     * references. A failed callback leaves the accepted chain unchanged.
+     */
     ChainChange add_persistent(const Block& block, std::uint64_t now,
                               const std::function<void(const ChainUpdate&)>& persist);
     const Hash& tip() const { return tip_; }

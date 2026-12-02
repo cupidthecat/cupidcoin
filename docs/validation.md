@@ -1,6 +1,6 @@
 # Validation record
 
-The latest integrated result is recorded under [Authoritative recovery, indexed synchronization and ML-DSA interoperability](#authoritative-recovery-indexed-synchronization-and-ml-dsa-interoperability-december-1-2026). Earlier sections preserve the evidence for their named revisions; their suite counts do not describe the current tree.
+The latest integrated result is recorded under [Sparse block validation](#sparse-block-validation-december-1-2026). Earlier sections preserve the evidence for their named revisions; their suite counts do not describe the current tree.
 
 Observed on December 1, 2026, for the initial 0.1.0 local-regtest core published in [commit 47e2100681a1387948e18bd2d9d277941cd7fbf5](https://github.com/cupidthecat/cupidcoin/commit/47e2100681a1387948e18bd2d9d277941cd7fbf5). Both local builds tested the same implementation. These are development checks, not an independent security audit or public-network qualification.
 
@@ -206,3 +206,19 @@ ctest --test-dir build-clang --output-on-failure
 The CI matrix enables the independent implementation for both compilers and retains the seeded parser fuzz jobs. The local results above do not include a new fuzz campaign. The [fixture provenance](../tests/data/mldsa65_vectors.md), [threat model](threat-model.md) and [protocol change process](protocol-changes.md) define the evidence, assumptions and review requirements that remain.
 
 Tectonic 0.17.0 rebuilt the 12-page whitepaper without box or citation warnings. Every page was rendered with Poppler at 100 dpi and visually inspected. The final bibliography-spacing adjustment changed only the last two pages; those pages were rendered and checked again.
+
+## Sparse block validation, December 1, 2026
+
+The combined implementation and benchmark in [a0eccc2a8a0b717482639167f56315062212f427](https://github.com/cupidthecat/cupidcoin/commit/a0eccc2a8a0b717482639167f56315062212f427) passed all ten CTest suites. The configurations match the preceding integration, with `CUPID_BENCHMARKS=ON` added. GCC 13.3.0 Release completed in 41.16 seconds; Clang 18.1.3 ASan/UBSan completed in 65.65 seconds. Both builds reported 3,454 consensus checks; all other suite counts remained as listed above. No C/C++ compiler diagnostics or sanitizer findings were reported. Clang's Make run reported sub-second timestamp skew on the Windows-mounted source directory.
+
+Regression expectations specify the exact net spent coins, surviving outputs, transaction history and resulting ledger from fixture values. Cases include two chained signed spends, forward references, repeated use of parent and staged outputs, attempted use of the current coinbase under a zero-maturity profile, late invalid signatures, excessive rewards, callback failure and a reorganization that restores the original coin without resurrecting the intermediate output. Existing cached restore, reindex, full verification, network and wallet integration checks continue to pass.
+
+The allocation harness sweeps failures through block acceptance and checks the complete ledger, selected tip, work, arrival order and active identifiers after rejection. Additional callbacks forbid C++ allocations after successful persistence on both an active extension and a winning fork. A valid chain with 8,192 untouched UTXOs accepts a small next block within a loose 2,048-allocation budget. The tests count ordinary C++ allocations; they do not simulate OpenSSL/SQLite C-allocation failures or every allocator/platform combination.
+
+Internal review found one test-fixture defect: a coinbase exceeded `MAX_OUTPUTS`. The fixture was corrected to 64 blocks with 128 outputs each before the recorded tests ran. No unresolved source-review finding remained. This review is internal engineering evidence, separate from the required independent professional assessment.
+
+The [benchmark report](benchmarks/block-validation-2026-12-01.md) records the method, all 360 timing samples, 360 separate allocation samples and their limits. A separate Clang sanitizer run passed six small benchmark cases. CI builds the benchmark and runs those small correctness cases in both configurations. The measurements compare two current APIs sharing a validator over synthetic state; they do not establish whole-node throughput or bounded total memory.
+
+Reproduce the full suites with the preceding section's commands and add `-DCUPID_BENCHMARKS=ON`. The [first hardening PR's hosted run](https://github.com/cupidthecat/cupidcoin/actions/runs/46810586634) passed GCC, Clang sanitizers and both 20,000-execution seeded fuzz runs before PR #17 merged. That run predates this sparse-validation change; this revision's hosted checks are attached to its own pull request.
+
+Tectonic 0.17.0 compiled the 14-page whitepaper without box or citation warnings. Every page was rendered with Poppler at 90 dpi and inspected. A final clarification of the historical benchmark scope changed only page 9; the remaining rendered pages were byte-identical, and page 9 was inspected again.

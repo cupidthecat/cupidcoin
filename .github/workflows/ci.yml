@@ -56,6 +56,7 @@ jobs:
           -DCUPID_SANITIZERS=${{ matrix.sanitizers }}
           -DCUPID_FUZZING=${{ matrix.fuzzing }}
           -DCUPID_CRYPTO_INTEROP=ON
+          -DCUPID_BENCHMARKS=ON
           -DOPENSSL_ROOT_DIR="$GITHUB_WORKSPACE/.deps/openssl"
           -DOPENSSL_USE_STATIC_LIBS=TRUE
           -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/.deps/sqlite"
@@ -63,6 +64,8 @@ jobs:
         run: cmake --build build -j4
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: Block validation benchmark checks
+        run: ./build/block_validation_bench --sizes 16,32 --samples 1 --warmup 1 > build/block-validation-smoke.json
       - name: Parser fuzz smoke
         if: matrix.fuzzing == 'ON'
         run: |
