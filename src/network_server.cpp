@@ -1,14 +1,14 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/network.hpp"
+#include "network_endpoint.hpp"
 #include "network_wire.hpp"
 
 #include <algorithm>
-#include <arpa/inet.h>
 #include <cassert>
 #include <cerrno>
-#include <cstring>
 #include <limits>
 #include <memory>
+#include <netinet/in.h>
 #include <optional>
 #include <poll.h>
 #include <sys/socket.h>
@@ -26,10 +26,6 @@ constexpr std::size_t PEER_HEADER_BYTES = 2 * FRAME_HEADER_BYTES;
 struct NoBufferCredit {};
 struct Disconnected {};
 
-[[noreturn]] void socket_error(const char* operation) {
-    throw Error(std::string(operation) + ": " + std::strerror(errno));
-}
-
 class Socket {
 public:
     explicit Socket(int fd = -1) : fd_(fd) {}
@@ -41,6 +37,14 @@ public:
 private:
     int fd_;
 };
+
+bool retryable_accept_error(int error) {
+    // Linux can report a pending connection's network failure through accept4.
+    // Each retry still consumes one attempt from the bounded accept round.
+    return error == EINTR || error == ECONNABORTED || error == ENETDOWN || error == EPROTO ||
+           error == ENOPROTOOPT || error == EHOSTDOWN || error == ENONET ||
+           error == EHOSTUNREACH || error == EOPNOTSUPP || error == ENETUNREACH;
+}
 
 Clock::duration checked_duration(std::chrono::milliseconds duration) {
     if (duration <= std::chrono::milliseconds::zero() ||
@@ -201,8 +205,9 @@ struct Peer {
 
 class Server {
 public:
-    Server(Node& node, ServeLimits limits, std::size_t max_connections)
-        : node_(node), limits_(limits), max_connections_(max_connections),
+    Server(Node& node, const PeerEndpoint& endpoint, ServeLimits limits, std::size_t max_connections)
+        : node_(node), endpoint_(endpoint), limits_(limits), max_connections_(max_connections),
+          family_(transport::socket_family(endpoint)), loopback_only_(endpoint.is_loopback()),
           budget_(limits.max_buffer_bytes), idle_(checked_duration(limits.idle_timeout)),
           lifetime_(checked_duration(limits.max_lifetime)),
           network_(node.chain().params().network), genesis_(node.chain().genesis_id()) {
@@ -222,7 +227,7 @@ public:
                 events_.push_back({peer->socket.get(), static_cast<short>(peer->has_output ? POLLOUT : POLLIN), 0});
             const int ready = ::poll(events_.data(), static_cast<nfds_t>(events_.size()), timeout());
             if (ready < 0 && errno == EINTR) continue;
-            if (ready < 0) socket_error("poll inbound peers");
+            if (ready < 0) transport::endpoint_error("poll inbound peers at", endpoint_, errno);
 
             const std::size_t offset = watch_listener ? 1 : 0;
             const auto count = peers_.size();
@@ -240,7 +245,7 @@ public:
             const auto listener_events = watch_listener ? events_.front().revents : 0;
             cleanup();
             if ((listener_events & (POLLERR | POLLHUP | POLLNVAL)) != 0)
-                throw Error("inbound listener failed");
+                throw Error("inbound listener failed: " + endpoint_.to_string());
             if ((listener_events & POLLIN) != 0) accept_ready(listener);
         }
     }
@@ -280,18 +285,19 @@ private:
     }
     void accept_ready(int listener) {
         for (std::size_t attempt = 0; attempt < limits_.max_accepts_per_round && can_accept(); ++attempt) {
-            sockaddr_in address{};
+            sockaddr_storage address{};
             socklen_t length = sizeof(address);
             const int fd = ::accept4(listener, reinterpret_cast<sockaddr*>(&address), &length,
                                      SOCK_CLOEXEC | SOCK_NONBLOCK);
             if (fd < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
-            if (fd < 0 && (errno == EINTR || errno == ECONNABORTED)) continue;
-            if (fd < 0) socket_error("accept peer");
+            if (fd < 0 && retryable_accept_error(errno)) continue;
+            if (fd < 0) transport::endpoint_error("accept peer at", endpoint_, errno);
             Socket socket(fd);
             // Unlimited service needs no lifetime counter and cannot wrap one.
             if (max_connections_ != 0) ++accepted_;
-            if (length != sizeof(address) || address.sin_family != AF_INET ||
-                address.sin_addr.s_addr != htonl(INADDR_LOOPBACK)) continue;
+            const auto remote = transport::accepted_endpoint(address, length);
+            if (!remote || address.ss_family != family_ || transport::socket_family(*remote) != family_ ||
+                remote->is_unspecified() || (loopback_only_ && !remote->is_loopback())) continue;
             const auto now = Clock::now();
             const auto expires = deadline_after(now, lifetime_);
             peers_.push_back(std::make_unique<Peer>(std::move(socket), budget_, expires,
@@ -470,8 +476,11 @@ private:
     }
 
     Node& node_;
+    const PeerEndpoint& endpoint_;
     ServeLimits limits_;
     std::size_t max_connections_;
+    int family_;
+    bool loopback_only_;
     std::size_t accepted_ = 0;
     BufferBudget budget_;
     Clock::duration idle_;
@@ -484,22 +493,25 @@ private:
 };
 } // namespace
 
-void serve(Node& node, std::uint16_t port, std::size_t max_connections, ServeLimits limits) {
-    if (port == 0) throw Error("listen port must be nonzero");
+void serve(Node& node, const PeerEndpoint& endpoint, std::size_t max_connections, ServeLimits limits) {
     validate_limits(limits);
-    Server server(node, limits, max_connections);
-    Socket listener(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0));
-    if (listener.get() < 0) socket_error("create listen socket");
+    Server server(node, endpoint, limits, max_connections);
+    Socket listener(::socket(transport::socket_family(endpoint), SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0));
+    if (listener.get() < 0) transport::endpoint_error("create listen socket for", endpoint, errno);
     const int enabled = 1;
+    if (endpoint.family() == PeerEndpoint::Family::ipv6 &&
+        ::setsockopt(listener.get(), IPPROTO_IPV6, IPV6_V6ONLY, &enabled, sizeof(enabled)) != 0)
+        transport::endpoint_error("set IPv6-only listener for", endpoint, errno);
     if (::setsockopt(listener.get(), SOL_SOCKET, SO_REUSEADDR, &enabled, sizeof(enabled)) != 0)
-        socket_error("set address reuse");
-    sockaddr_in local{};
-    local.sin_family = AF_INET;
-    local.sin_port = htons(port);
-    local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (::bind(listener.get(), reinterpret_cast<const sockaddr*>(&local), sizeof(local)) != 0)
-        socket_error("bind localhost peer socket");
-    if (::listen(listener.get(), 16) != 0) socket_error("listen for peers");
+        transport::endpoint_error("set address reuse for", endpoint, errno);
+    const auto local = transport::native_endpoint(endpoint);
+    if (::bind(listener.get(), reinterpret_cast<const sockaddr*>(&local.address), local.size) != 0)
+        transport::endpoint_error("bind peer listener at", endpoint, errno);
+    if (::listen(listener.get(), 16) != 0) transport::endpoint_error("listen for peers at", endpoint, errno);
     server.run(listener.get());
+}
+
+void serve(Node& node, std::uint16_t port, std::size_t max_connections, ServeLimits limits) {
+    serve(node, PeerEndpoint::loopback(port), max_connections, limits);
 }
 } // namespace cupid

@@ -131,7 +131,7 @@ with tempfile.TemporaryDirectory(prefix="cupid-cli-") as root:
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         readable, _, _ = select.select([server.stdout], [], [], 10)
-        check(bool(readable) and server.stdout.readline().startswith("Serving local regtest peers"),
+        check(bool(readable) and server.stdout.readline().startswith("Starting regtest peer listener at 127.0.0.1:"),
               "local sync server starts")
         synced = Path(root) / "synced"
         partial = json.loads(run(synced, "sync", port, "--max-blocks", "1"))
