@@ -575,6 +575,58 @@ void rejects_bad_pages() {
           "rejected responses prevented later valid synchronization");
     server.finish();
 }
+
+void retarget_pages() {
+    Directory directory;
+    ConsensusParams params;
+    params.no_retarget = false;
+    params.retarget_interval = 32;
+    params.target_spacing = 10;
+    const auto owner = KeyPair::generate().owner();
+    const auto source_path = directory.path / "source";
+    std::vector<Block> blocks;
+    {
+        Node source(source_path, params);
+        for (std::uint64_t height = 1; height <= 65; ++height)
+            blocks.push_back(source.mine(owner, params.genesis_timestamp + height * params.target_spacing));
+    }
+    check(blocks[31].header.bits != blocks[30].header.bits,
+          "retarget fixture did not change difficulty");
+    Node client(directory.path / "client", params);
+    for (std::size_t i = 0; i < PAGE_HEADERS; ++i) client.accept_block(blocks[i]);
+    const auto anchor = client.chain().tip();
+
+    // This page ends on a retarget. Its difficulty uses headers preceding the
+    // usual eleven-header median-time window at the page's anchor.
+    const auto bad_port = free_port();
+    Child malicious([&] {
+        auto listener = listen_raw(bad_port);
+        auto socket = accept_raw(listener.get());
+        begin_mock_sync(socket.get(), params);
+        std::vector<BlockHeader> headers;
+        for (std::size_t i = PAGE_HEADERS; i < 2 * PAGE_HEADERS; ++i)
+            headers.push_back(blocks[i].header);
+        headers.back().bits = headers[headers.size() - 2].bits;
+        mine_header(headers.back(), params);
+        send_all(socket.get(), frame(HEADERS, page_payload(anchor, true, headers)));
+        expect_disconnect(socket.get());
+    });
+    rejects([&] { sync_peer(client, bad_port); }, "invalid page retarget was accepted");
+    malicious.finish();
+    check(client.chain().tip() == anchor && client.chain().arrival_order().size() == PAGE_HEADERS,
+          "client downloaded bodies before checking the page's retarget");
+
+    const auto port = free_port();
+    Child server([&] {
+        Node source(source_path, params);
+        serve(source, port, 5);
+    });
+    check(sync_peer(client, port) == blocks.size() - PAGE_HEADERS,
+          "paged synchronization failed across difficulty adjustments");
+    check(client.chain().tip() == block_id(blocks.back().header), "retarget sync tip mismatch");
+    check(sync_peer(client, port) == 0, "retarget sync requested duplicate bodies");
+    server.finish();
+}
 } // namespace
 
 int main() {
@@ -582,6 +634,7 @@ int main() {
         integration();
         competing_fork();
         rejects_bad_pages();
+        retarget_pages();
         std::cout << "network checks passed: " << checks << '\n';
         return 0;
     } catch (const std::exception& error) {

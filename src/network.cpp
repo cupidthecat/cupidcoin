@@ -332,22 +332,26 @@ void check_page(const Chain& chain, const HeaderPage& page, const std::vector<Ha
     if (std::find(locator.begin(), locator.end(), page.anchor) == locator.end() ||
         !chain.contains(page.anchor))
         throw Error("header page anchor was not offered");
-    auto ancestry = chain.ancestry(page.anchor);
+    auto ancestry = chain.validation_ancestry(page.anchor);
     const auto& params = chain.params();
+    if (!params.no_retarget && params.retarget_interval >= 2) {
+        const auto distance = params.retarget_interval -
+                              ancestry.back().height % params.retarget_interval;
+        if (distance <= page.headers.size()) {
+            // A retarget later in this page can need older headers than the
+            // next-block window. Keep only its missing history from the anchor.
+            const auto needed = params.retarget_interval - (distance - 1);
+            if (needed > ancestry.size()) {
+                std::reverse(ancestry.begin(), ancestry.end());
+                while (ancestry.size() < needed && ancestry.back().height != 0)
+                    ancestry.push_back(chain.block(ancestry.back().previous).header);
+                std::reverse(ancestry.begin(), ancestry.end());
+            }
+        }
+    }
     const auto now = unix_time();
-    Hash parent = page.anchor;
     for (const auto& header : page.headers) {
-        const auto& last = ancestry.back();
-        if (header.version != 1 || header.network != params.network ||
-            last.height == std::numeric_limits<std::uint64_t>::max() ||
-            header.height != last.height + 1 || header.previous != parent)
-            throw Error("invalid header page linkage");
-        if (header.timestamp <= median_time(ancestry) ||
-            (header.timestamp > now && header.timestamp - now > params.max_future_seconds))
-            throw Error("invalid header page timestamp");
-        if (header.bits != required_bits(ancestry, params) || !valid_proof(header, params))
-            throw Error("invalid header page proof of work");
-        parent = block_id(header);
+        validate_header(header, ancestry, params, now);
         ancestry.push_back(header);
     }
 }
