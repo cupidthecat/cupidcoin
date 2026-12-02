@@ -1,6 +1,6 @@
 # Validation record
 
-The latest integrated result is recorded under [Sparse branch reconstruction](#sparse-branch-reconstruction-december-2-2026). Earlier sections preserve the evidence for their named revisions; their suite counts do not describe the current tree.
+The latest integrated result covers [witness inclusion, fork recovery and mining studies](#witness-inclusion-fork-recovery-and-mining-studies). Earlier sections preserve the results at their named revisions.
 
 Observed on December 1, 2026, for the initial 0.1.0 local-regtest core published in [commit 47e2100681a1387948e18bd2d9d277941cd7fbf5](https://github.com/cupidthecat/cupidcoin/commit/47e2100681a1387948e18bd2d9d277941cd7fbf5). Both local builds tested the same implementation. These are development checks, not an independent security audit or public-network qualification.
 
@@ -512,3 +512,18 @@ Revision `a5dae1006e599336c9becaa4ca09125dada916a6` combines the runtime and see
 | Clang 18.1.3 Debug | 24 of 24 passed | 176.52 s |
 
 Neither run skipped a suite. Both executed the required isolated network namespace tests with IPv4 and IPv6, including 44 endpoint checks and 101 coordinated-runtime checks. Each ran 420 seed checks, 1,073 independent cryptographic checks and 243 wallet publication checks. Both compiler logs were free of warnings, and neither CTest run reported a sanitizer finding. The block-validation and block-residency smokes also passed. These are bounded local tests using disposable regtest data. Public operation, native non-Linux builds and independent reviews remain outstanding.
+
+## Witness inclusion, fork recovery and mining studies
+
+The implementation and experiments at `28bbe6fa0526e1e6bcfeeeac640fdfe6c19f3936` ran under Ubuntu on WSL x86-64 with static OpenSSL 3.5.10, SQLite 3.54.1, the pinned independent ML-DSA oracle and benchmarks enabled.
+
+| Build | CTest | Elapsed |
+| --- | ---: | ---: |
+| GCC 13.3 Release | 26 / 26 passed | 59.48 s |
+| Clang 18.1.3 Debug, ASan and UBSan | 26 / 26 passed | 112.82 s |
+
+Both namespace suites ran. The witness suite checked 269 recursive reference vectors and malformed proof cases. The node suite verified a signed payment against its original block after a reorganization. The mempool suite passed 424 precommit allocation-failure cases. The 16-block signed-payment fixture retained the expected highest-fee pair with three live signature-sized allocations at peak on both builds. Running the new fixture against the earlier recovery code reached 18 and failed its bound. The [research record](research.md#streaming-disconnected-payments) defines what the counter includes.
+
+The two Clang parser fuzzers completed 20,000 executions each. The GCC block-validation and block-residency benchmark smoke checks passed. The verified ASERT inputs, native interval comparisons and seeded partition-model results are recorded in the [difficulty study](research/difficulty-response-2026-12-02.md). The [issuance study](research/miner-budget-2026-12-02.md) checks the C++ subsidy and codec against independent integer expectations. These experiments used synthetic inputs. Production economic parameters, public-testnet operation and independent security reviews remain open.
+
+Two builds of the 26-page paper using Tectonic 0.17.0, the same cached bundle and `SOURCE_DATE_EPOCH=1796169600` produced identical PDF bytes (SHA-256 `d0f43db77b5b410e625f21e514bc2c1828f9899e766be6ad210439d6357809b3`).

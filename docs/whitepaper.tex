@@ -353,6 +353,25 @@ limit before rounding down to compact form. Active retargeting requires an
 interval of at least two blocks and an expected span of at least four seconds.
 That routine does not establish a final public-network mining policy.
 
+An offline study compares the interval rule with the fixed-anchor ASERT
+candidate~\cite{asert}. Both models start at 600 seconds per block and apply
+an eightfold hash-rate drop at height 256. With solve times set to their
+expectations rounded up to whole seconds, the first post-drop solve takes
+4,800 seconds under every rule. Measured from the start of the drop, the
+first solve in the 540--660 second band occurs after 10,869,816 seconds under
+the interval rule and after 21,812 seconds under one-hour ASERT. This metric
+records a first entry into the band. It does not establish convergence.
+The study compares three half-lives, checks the ASERT model against 14,000
+published compact targets and compares 12,285 interval decisions with Core.
+The model omits random arrivals, competing branches and miner switching.
+The study in \path{docs/research/difficulty-response-2026-12-02.md} lists
+the inputs and reproduction commands. A second model draws exponential
+interarrival times on two branches with 60\% and 40\% of the hash rate
+and compares accumulated integer work after seven simulated days. With
+one-hour ASERT the taller branch had less work in four of 64 seeded trials.
+The 60\% branch had more work in all 64. The experiment stops at reunion
+and does not model subsequent block delivery or settlement.
+
 A non-genesis block must extend a known parent at the next height. Its
 timestamp must exceed the median of up to eleven ancestors and may be at
 most 7,200 seconds ahead of the node's admission clock. These checks do not
@@ -367,7 +386,7 @@ also rejected.
 
 \section{Issuance and proposed public parameters}
 
-The proposed public profile uses a 50-coin initial subsidy, a halving every
+The capped public proposal uses a 50-coin initial subsidy, a halving every
 210,000 blocks, a 600-second target spacing, 100-block coinbase maturity,
 and no premine. These economic choices await project approval. They are
 not an announcement of a launched currency.
@@ -407,6 +426,32 @@ Summing along a valid branch bounds its unspent value by the subsidy schedule,
 starting from the empty genesis ledger. This argument assumes the stated
 input, output, and checked-arithmetic invariants; it is not a formal
 verification of the C++ implementation.
+
+\subsection*{Who pays for the long-run security budget?}
+The fixed supply and a permanent subsidy remain open candidates.
+For comparison, suppose the latter pays $\max(S(h),r)$ at positive heights,
+with $r=0.10$ coins. With full claims and $I=210{,}000$, the floor first
+applies at height 1,890,000. Issuance first exceeds 21 million coins at
+height 2,300,656. At a 600-second cadence, 365 days of floor payments
+add 5,256 coins. The capped candidate first pays zero at height 6,930,000.
+Monero provides an operating example of a perpetual subsidy~\cite{monero};
+the value used here is a sensitivity input.
+
+For $m>0$ identical payments in a block, a chosen gross miner reward $G$
+requires an equal fee of at least
+$\lceil\max(0,G-S)/m\rceil$ atomic units per payment given subsidy $S$.
+For $G=1$ coin and $m=128$, the fee is 0.00781250 coins with zero subsidy
+and 0.00703125 coins with the illustrative floor. These payments occupy
+702,447 bytes with a one-output coinbase. The calculation assumes demand
+for all 128 payments at the stated fee. It gives no estimate of the work
+that the revenue could buy.
+
+Congestion can produce fees when users pay for priority~\cite{huberman}.
+Variation in those fees can also make replacing a fee-rich block attractive
+in a mining model~\cite{carlsten}. A permanent subsidy adds a predictable
+component to coin-denominated revenue and dilutes existing balances as a
+share of supply. Choosing either schedule requires evidence on mining costs,
+fee demand and miner participation, as well as explicit approval.
 
 \section{Resource bounds and node operation}
 
@@ -654,10 +699,13 @@ canonical encoding, header identity, and agreement with both the stored
 checksum and the digest retained in the loaded index. The unstored genesis
 is reconstructed from the configured parameters after checking store
 usability. Header serving uses metadata; block serving and export read bodies.
-Reorganization recovery collects existing pending transactions followed by
-disconnected transactions in ancestor-to-tip order before committing. A
-missing or corrupt disconnected body therefore cannot publish a partial
-chain change. This recovery list can still grow with the disconnected data.
+Reorganization recovery reconsiders existing pending transactions first,
+then reads each disconnected body in ancestor-to-tip order. Rejected
+payments are released with that body. The replacement mempool retains only
+admitted payments, subject to its byte and count limits, and indexes their
+reserved inputs. Eviction releases those reservations. A later body-read
+failure discards the entire prepared update. The number of body reads and
+potential signature checks still grows with the disconnected suffix.
 
 The callback also receives the prospective selected height and an immutable
 coin view: the active ledger plus its validated sparse delta for an extension,
@@ -1678,6 +1726,24 @@ B. Laurie, E. Messeri and R. Stradling.
 \emph{Certificate Transparency Version 2.0}, RFC 9162, December 2021,
 sections 2.1.1 and 2.1.3.
 \url{https://www.rfc-editor.org/rfc/rfc9162.html}.
+
+\bibitem{asert}
+Bitcoin Cash Node. \emph{2020-NOV-15 ASERT Difficulty Adjustment Algorithm},
+specification 0.6. \url{https://upgradespecs.bitcoincashnode.org/2020-11-15-asert/}.
+
+\bibitem{monero}
+Monero Project. \emph{Monero Technical Specification}, block reward.
+\url{https://docs.getmonero.org/technical-specs/}.
+
+\bibitem{huberman}
+G. Huberman, J. Leshno and C. Moallemi.
+\emph{Monopoly without a Monopolist: An Economic Analysis of the Bitcoin
+Payment System}. Review of Economic Studies. \url{https://doi.org/10.1093/restud/rdab014}.
+
+\bibitem{carlsten}
+M. Carlsten, H. Kalodner, S. M. Weinberg and A. Narayanan.
+\emph{On the Instability of Bitcoin Without the Block Reward}. ACM CCS, 2016.
+\url{https://www.cs.princeton.edu/~arvindn/publications/mining_CCS.pdf}.
 
 \bibitem{eclipse}
 Ethan Heilman, Alison Kendler, Aviv Zohar and Sharon Goldberg.

@@ -12,7 +12,7 @@ After that prerequisite is met, prepare the launch parameters and client for rev
 
 | Decision | Current public proposal | Effect |
 | --- | --- | --- |
-| Supply and subsidy | 21-million range limit, 50-coin initial reward, halvings every 210,000 blocks | Defines issuance; the exact integer schedule is slightly below the range limit |
+| Supply and subsidy | The owner kept both the capped halving schedule and a permanent subsidy open for study | A cap eventually leaves fees as the entire block reward. A permanent subsidy increases supply to fund part of that reward. [Comparison and assumptions](research/miner-budget-2026-12-02.md) |
 | Block cadence | 600-second target | Affects confirmation latency, propagation tolerance and annual issuance timing |
 | Initial distribution | All spendable issuance earned through mining, no premine or reserved allocation | Determines whether launch includes a separate allocation rule |
 
