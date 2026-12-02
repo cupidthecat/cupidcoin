@@ -1,6 +1,6 @@
 # Validation record
 
-The latest integrated result is recorded under [Sparse block validation](#sparse-block-validation-december-1-2026). Earlier sections preserve the evidence for their named revisions; their suite counts do not describe the current tree.
+The latest integrated result is recorded under [Synchronization operation budgets](#synchronization-operation-budgets-december-2-2026). Earlier sections preserve the evidence for their named revisions; their suite counts do not describe the current tree.
 
 Observed on December 1, 2026, for the initial 0.1.0 local-regtest core published in [commit 47e2100681a1387948e18bd2d9d277941cd7fbf5](https://github.com/cupidthecat/cupidcoin/commit/47e2100681a1387948e18bd2d9d277941cd7fbf5). Both local builds tested the same implementation. These are development checks, not an independent security audit or public-network qualification.
 
@@ -222,3 +222,17 @@ The [benchmark report](benchmarks/block-validation-2026-12-01.md) records the me
 Reproduce the full suites with the preceding section's commands and add `-DCUPID_BENCHMARKS=ON`. The [first hardening PR's hosted run](https://github.com/cupidthecat/cupidcoin/actions/runs/46810586634) passed GCC, Clang sanitizers and both 20,000-execution seeded fuzz runs before PR #17 merged. That run predates this sparse-validation change; this revision's hosted checks are attached to its own pull request.
 
 Tectonic 0.17.0 compiled the 14-page whitepaper without box or citation warnings. Every page was rendered with Poppler at 90 dpi and inspected. A final clarification of the historical benchmark scope changed only page 9; the remaining rendered pages were byte-identical, and page 9 was inspected again.
+
+## Synchronization operation budgets, December 2, 2026
+
+The source integration in [27c31321cbe49be211e58879b4bba8bf60119b11](https://github.com/cupidthecat/cupidcoin/commit/27c31321cbe49be211e58879b4bba8bf60119b11) passed all ten CTest suites with the same pinned dependencies and options as the sparse-validation integration. GCC 13.3.0 Release completed in 47.76 seconds; Clang 18.1.3 ASan/UBSan completed in 73.44 seconds. The network suite reported 294 checks and CLI integration 53. Other suite counts remained unchanged. Both configurations also passed the six-case block-validation benchmark smoke run. No compiler diagnostics or sanitizer findings were reported; both Make builds reported sub-second timestamp skew on the Windows-mounted source directory.
+
+The new regressions exercise a block cap inside a page, restart and losing-fork resumption, exact byte accounting across multiple connections, completion including the final `DONE` frame, known-header traffic, and refusal of an advertised payload before reception or allocation. Timing cases use a stalled or partially sending peer and a short shared deadline. They also cover zero, negative and extreme durations, connection retries, malformed types and lengths, duplicate CLI options and incomplete exchanges. A received invalid frame remains an error when its invalidity is already known; budget exhaustion cannot certify a payload that was never received.
+
+A negative control compiled a separate source copy with the operation byte counter reset at every page. The network regression rejected it at the intended cross-page accounting assertion. The tracked implementation was unchanged during that check. Internal review read all five changed source/test files and found no unresolved correctness defect. It did not replace the required independent security review.
+
+The operation limits are cooperative. They constrain unknown body requests, admitted frame data and socket waits; an already running acceptance unit can finish after its deadline. Tests do not establish preemption of cryptography or durable storage, aggregate limits over repeated calls, bounded retained history, multi-peer scheduling or public-network readiness.
+
+The accompanying [FIPS 204 correction map](research/fips204-openssl-2026-12-01.md) is source/document inspection with artifact-provenance checks. It ran no new runtime provider tests and is separate from the recorded NIST/Wycheproof and interoperability suites. The [sparse-validation hosted run](https://github.com/cupidthecat/cupidcoin/actions/runs/46812331073) passed both compiler jobs, benchmark checks and seeded fuzz runs before PR #19 merged; the current synchronization revision has its own pull-request checks.
+
+Tectonic 0.17.0 compiled the updated 14-page whitepaper without box or citation warnings. All pages were rendered with Poppler at 90 dpi and visually inspected for readable equations, tables, references and page boundaries.
