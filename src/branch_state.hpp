@@ -10,7 +10,7 @@ namespace cupid::detail {
  */
 class BranchState final : public CoinView {
 public:
-    explicit BranchState(Ledger& base) noexcept;
+    BranchState(Ledger& base, const CoinView& selected) noexcept;
     BranchState(const BranchState&) = delete;
     BranchState& operator=(const BranchState&) = delete;
 
@@ -48,6 +48,8 @@ private:
     void restore_coins(const Utxos& coins);
 
     Ledger& base_;
+    LedgerCoinView resident_;
+    const CoinView* read_base_;
     std::map<OutPoint, CoinChange> coins_;
     std::map<Hash, HistoryChange> history_;
     std::size_t coin_count_;

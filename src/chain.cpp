@@ -169,25 +169,23 @@ ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
     return add_impl(b, now, persist, nullptr);
 }
 
-ChainChange Chain::add_persistent_tip(const Block& b, std::uint64_t now,
-                                      const Hash& expected_tip, const CoinView& parent,
-                                      const std::function<void(const ChainUpdate&)>& persist) {
+ChainChange Chain::add_from_selected(const Block& b, std::uint64_t now,
+                                     const Hash& expected_tip, const CoinView& selected,
+                                     const std::function<void(const ChainUpdate&)>& persist) {
     if (expected_tip != tip_) throw CoinViewError("persistent parent does not match the selected tip");
     if (!persist) throw Error("persistent parent validation requires a persistence callback");
-    return add_impl(b, now, persist, &parent);
+    return add_impl(b, now, persist, &selected);
 }
 
 ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
                             const std::function<void(const ChainUpdate&)>& persist,
-                            const CoinView* tip_parent) {
+                            const CoinView* selected_base) {
     const auto id = block_id(b.header);
     if (const auto known = entries_.find(id); known != entries_.end()) {
         if (known->second.body_hash != block_body_checksum(encode_block(b)))
             throw Error("known block header has a different body");
         return {};
     }
-    if (tip_parent && b.header.previous != tip_)
-        throw CoinViewError("persistent parent view requires an active-tip extension");
     const auto parent = entries_.find(b.header.previous);
     if (parent == entries_.end()) throw Error("unknown parent block");
     const auto headers = validation_ancestry(b.header.previous);
@@ -197,9 +195,9 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     const bool extends_tip = b.header.previous == tip_;
     const LedgerCoinView resident_parent(ledger_);
     std::optional<detail::BranchState> fork_state;
-    const CoinView* parent_view = tip_parent ? tip_parent : &resident_parent;
+    const CoinView* parent_view = selected_base ? selected_base : &resident_parent;
     if (!extends_tip) {
-        fork_state.emplace(ledger_);
+        fork_state.emplace(ledger_, *parent_view);
         for (const auto& old : paths.disconnect) fork_state->disconnect(entries_.at(old).delta);
         for (const auto& next : paths.connect) fork_state->connect(entries_.at(next).delta);
         parent_view = &*fork_state;

@@ -21,7 +21,8 @@ public:
     Chainstate& operator=(const Chainstate&) = delete;
     void load(Chain& chain, BlockLog& legacy, ChainstateMode mode);
     /** Validate, persist and publish one block using the store's parameter set.
-     * A direct extension reads one owned SQLite write transaction. The synchronous
+     * Direct extensions and forks read the selected base in one owned SQLite
+     * write transaction before updating the store and preparing policy. The synchronous
      * callback prepares policy state before commit; it must not mutate the Chain,
      * start another state-changing or coin-view operation, or retain update
      * references. Reading owned blocks is allowed. Its selected view is immutable
@@ -56,7 +57,6 @@ public:
     bool loaded_cache() const;
     std::size_t replayed_blocks() const;
 private:
-    void commit(const Chain& chain, const ChainUpdate& update);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

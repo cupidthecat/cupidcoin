@@ -864,16 +864,11 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
         throw Error("chain consensus parameters differ from the persistent store");
 
     const auto id = block_id(block.header);
-    if (chain.contains(id) || block.header.previous != chain.tip()) {
-        // Known bodies keep their existing no-callback path. Side branches use
-        // a resident parent overlay and prepare policy before persistence.
-        return chain.add_persistent(block, now, [&](const ChainUpdate& update) {
-            if (prepare_policy) prepare_policy(update);
-            commit(chain, update);
-        });
-    }
+    if (chain.contains(id)) return chain.add(block, now);
+    if (!chain.contains(block.header.previous)) throw Error("unknown parent block");
 
     const auto expected_tip = chain.tip();
+    const bool direct = block.header.previous == expected_tip;
     WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
     try {
         state.require_tip(expected_tip);
@@ -881,19 +876,20 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
         const WriteViewScope parent_scope(transaction, WritePhase::parent);
         const SqliteCoinView stored_parent(state.database, parent_scope);
         const MirroredCoinView parent(stored_parent, resident_parent, state.failed);
-        const auto change = chain.add_persistent_tip(block, now, expected_tip, parent,
+        const auto change = chain.add_from_selected(block, now, expected_tip, parent,
             [&](const ChainUpdate& update) {
                 transaction.require_phase(WritePhase::parent);
-                if (!update.tip_changed || update.previous_tip != expected_tip ||
-                    !update.disconnect.empty() || !update.connect.empty()) {
+                if (update.previous_tip != expected_tip ||
+                    (direct && (!update.tip_changed || !update.disconnect.empty() || !update.connect.empty()))) {
                     state.failed = true;
-                    throw CoinViewError("active-tip chain update is inconsistent; reopen the node");
+                    throw CoinViewError("persistent chain update is inconsistent; reopen the node");
                 }
-                check_mirror_delta(chain.ledger(), update.entry.delta, state.failed);
+                if (direct) check_mirror_delta(chain.ledger(), update.entry.delta, state.failed);
                 transaction.begin_apply();
                 state.update(chain, update);
                 transaction.begin_selected();
-                state.require_tip(update.id);
+                const auto& selected_tip = update.tip_changed ? update.id : expected_tip;
+                state.require_tip(selected_tip);
                 {
                     const WriteViewScope selected_scope(transaction, WritePhase::selected);
                     const SqliteCoinView stored_selected(state.database, selected_scope);
@@ -905,7 +901,7 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                     }
                 }
                 transaction.require_phase(WritePhase::selected);
-                state.require_tip(update.id);
+                state.require_tip(selected_tip);
                 transaction.commit();
             });
         // A defensive known-block return cannot leave an outer transaction open.
@@ -917,22 +913,6 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
         // If that invariant is ever broken, the durable state still wins on reopen.
         if (transaction.committed()) state.failed = true;
         transaction.close();
-        throw;
-    }
-}
-
-void Chainstate::commit(const Chain& chain, const ChainUpdate& update) {
-    auto& state = *impl_;
-    if (state.operation_active) throw CoinViewError("cannot commit chainstate while an operation is active");
-    if (!state.loaded || state.failed) throw Error("chainstate is unavailable; reopen the node");
-    try {
-        TransactionScope transaction(state.database);
-        state.update(chain, update);
-        transaction.commit();
-    } catch (...) {
-        // Disk errors can make commit acknowledgement ambiguous. Reopening lets
-        // SQLite recover before the caller uses any further in-memory state.
-        state.failed = true;
         throw;
     }
 }
