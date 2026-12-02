@@ -52,6 +52,17 @@ void native_known_answers(const Vectors& vectors) {
               label + " failed");
         check(public_key == vector.public_key, label + " public key differs");
         check(private_key == vector.private_key, label + " private key differs");
+        const MldsaSeed seed(vector.seed);
+        const auto production = KeyPair::from_seed(seed, key_commitment(vector.public_key));
+        check(production.public_key() == public_key,
+              label + " production seed import differs from the independent implementation");
+        const auto retained = production.recovery_seed();
+        check(retained && std::equal(retained->bytes().begin(), retained->bytes().end(), vector.seed.begin()),
+              label + " production seed export differs");
+        const Bytes message{'s','e','e','d','-','r','e','c','o','v','e','r','y',0,0xff};
+        const auto signature = production.sign(message);
+        check(native_verify({vector.id, true, public_key, message, application_context(), signature}),
+              label + " production restored-key signature rejected independently");
     }
     for (const auto& vector : vectors.signing) {
         const auto signature = native_sign(vector.private_key, vector.message, vector.context, vector.randomness);
@@ -172,7 +183,7 @@ int main(int argc, char** argv) {
         production_interoperability(vectors.keygen.front());
         transaction_interoperability(vectors.keygen.front());
         std::cout << "ML-DSA-65 independent tests: 70 NIST and 210 Wycheproof cases, "
-                     "11 bidirectional message lengths and consensus transcript; "
+                     "25 production seed imports, 11 bidirectional message lengths and consensus transcript; "
                   << mldsa_test::checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {
