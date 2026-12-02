@@ -178,12 +178,28 @@ ChainChange Chain::add(const Block& b, std::uint64_t now,
 
 ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
                                   const std::function<void(const ChainUpdate&)>& persist) {
+    return add_impl(b, now, persist, nullptr);
+}
+
+ChainChange Chain::add_persistent_tip(const Block& b, std::uint64_t now,
+                                      const Hash& expected_tip, const CoinView& parent,
+                                      const std::function<void(const ChainUpdate&)>& persist) {
+    if (expected_tip != tip_) throw CoinViewError("persistent parent does not match the selected tip");
+    if (!persist) throw Error("persistent parent validation requires a persistence callback");
+    return add_impl(b, now, persist, &parent);
+}
+
+ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
+                            const std::function<void(const ChainUpdate&)>& persist,
+                            const CoinView* tip_parent) {
     const auto id = block_id(b.header);
     if (const auto known = entries_.find(id); known != entries_.end()) {
         if (known->second.body_hash != block_body_checksum(encode_block(b)))
             throw Error("known block header has a different body");
         return {};
     }
+    if (tip_parent && b.header.previous != tip_)
+        throw CoinViewError("persistent parent view requires an active-tip extension");
     const auto parent = entries_.find(b.header.previous);
     if (parent == entries_.end()) throw Error("unknown parent block");
     const auto headers = validation_ancestry(b.header.previous);
@@ -197,7 +213,8 @@ ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
         fork_state = state_at(paths);
         parent_state = &fork_state;
     }
-    auto delta = validate_block_delta(b, headers, *parent_state, params_, now);
+    const LedgerCoinView resident_parent(*parent_state);
+    auto delta = validate_block_delta(b, headers, tip_parent ? *tip_parent : resident_parent, params_, now);
     const auto work = add_work(parent->second.work, block_work(b.header.bits));
     ChainChange change;
     change.added = true;

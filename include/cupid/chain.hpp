@@ -82,6 +82,16 @@ public:
      */
     void restore_cached(const CachedBlockSource& source, const Hash& tip, Ledger ledger);
 private:
+    friend class Chainstate;
+    /** Only Chainstate supplies a parent view bound to its owned write transaction.
+     * The shared implementation still validates and publishes every update.
+     */
+    ChainChange add_persistent_tip(const Block& block, std::uint64_t now,
+                                  const Hash& expected_tip, const CoinView& parent,
+                                  const std::function<void(const ChainUpdate&)>& persist);
+    ChainChange add_impl(const Block& block, std::uint64_t now,
+                         const std::function<void(const ChainUpdate&)>& persist,
+                         const CoinView* tip_parent);
     struct BranchPaths {
         std::vector<Hash> disconnect; // tip to common ancestor (exclusive)
         std::vector<Hash> connect; // common ancestor (exclusive) to new parent

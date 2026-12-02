@@ -20,7 +20,17 @@ public:
     Chainstate(const Chainstate&) = delete;
     Chainstate& operator=(const Chainstate&) = delete;
     void load(Chain& chain, BlockLog& legacy, ChainstateMode mode);
-    void commit(const Chain& chain, const ChainUpdate& update);
+    /** Validate, persist and publish one block using the store's parameter set.
+     * A direct extension reads one owned SQLite write transaction. The synchronous
+     * callback prepares policy state before commit; it must not mutate the Chain,
+     * start another state-changing or coin-view operation, or retain update
+     * references. Reading owned blocks is allowed. Its selected view is immutable
+     * for that callback. No caller-supplied delta can bypass validation.
+     * A failed commit acknowledgement, lost write ownership on continuation, or
+     * a SQL/mirror disagreement requires reopen.
+     */
+    ChainChange accept_block(Chain& chain, const Block& block, std::uint64_t now,
+                            const std::function<void(const ChainUpdate&)>& prepare_policy = {});
     /** Read one snapshot whose persisted tip must equal expected_tip. The callback
      * runs synchronously and must not retain the view, destroy the store, mutate
      * it, or perform blocking work. Owned Coin results may outlive the callback.
@@ -40,6 +50,7 @@ public:
     bool loaded_cache() const;
     std::size_t replayed_blocks() const;
 private:
+    void commit(const Chain& chain, const ChainUpdate& update);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
