@@ -6,8 +6,10 @@
 #include <openssl/crypto.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
+#include <openssl/kdf.h>
 #include <openssl/params.h>
 #include <openssl/pem.h>
+#include <openssl/rand.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -28,18 +30,43 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#endif
 #endif
 
 namespace cupid {
 namespace {
 constexpr std::size_t MAX_PRIVATE_PEM_BYTES = 65'536;
 constexpr char KEY_NAME[] = "ML-DSA-65";
+// v1: magic/version (8), salt (16), nonce (12), ciphertext length (u32 LE),
+// ciphertext (PKCS8 PEM), GCM tag (16). All 40 header bytes are authenticated.
+// Fixed Argon2id parameters prevent untrusted headers from choosing resource costs.
+constexpr std::array<Byte, 8> WALLET_MAGIC{'C','U','P','W','L','T',1,0};
+constexpr std::size_t WALLET_SALT = 8;
+constexpr std::size_t WALLET_NONCE = 24;
+constexpr std::size_t WALLET_LENGTH = 36;
+constexpr std::size_t WALLET_HEADER = 40;
+constexpr std::size_t WALLET_TAG = 16;
 
 using Pkey = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
 using PkeyContext = std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)>;
 using Digest = std::unique_ptr<EVP_MD, decltype(&EVP_MD_free)>;
 using DigestContext = std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)>;
 using Signature = std::unique_ptr<EVP_SIGNATURE, decltype(&EVP_SIGNATURE_free)>;
+using Kdf = std::unique_ptr<EVP_KDF, decltype(&EVP_KDF_free)>;
+using KdfContext = std::unique_ptr<EVP_KDF_CTX, decltype(&EVP_KDF_CTX_free)>;
+using Cipher = std::unique_ptr<EVP_CIPHER, decltype(&EVP_CIPHER_free)>;
+using CipherContext = std::unique_ptr<EVP_CIPHER_CTX, decltype(&EVP_CIPHER_CTX_free)>;
+
+struct WalletKey {
+    std::array<Byte, 32> bytes{};
+    ~WalletKey() { OPENSSL_cleanse(bytes.data(), bytes.size()); }
+    WalletKey() = default;
+    WalletKey(const WalletKey&) = delete;
+    WalletKey& operator=(const WalletKey&) = delete;
+};
 
 struct BioDeleter {
     void operator()(BIO* bio) const noexcept { BIO_free(bio); }
@@ -123,6 +150,125 @@ void validate_private(EVP_PKEY* key) {
 }
 
 int no_password(char*, int, int, void*) { return 0; }
+
+Pkey decode_private(std::span<const Byte> bytes) {
+    constexpr std::string_view header = "-----BEGIN PRIVATE KEY-----";
+    if (bytes.size() <= header.size() ||
+        !std::equal(header.begin(), header.end(), bytes.begin()) ||
+        (bytes[header.size()] != '\n' && bytes[header.size()] != '\r')) {
+        throw Error("Wallet must contain one unencrypted PKCS8 private key");
+    }
+    Bio input(BIO_new_mem_buf(bytes.data(), static_cast<int>(bytes.size())));
+    if (!input) crypto_error("Cannot read private key encoding");
+    Pkey key(PEM_read_bio_PrivateKey_ex(input.get(), nullptr, no_password, nullptr, nullptr, nullptr), EVP_PKEY_free);
+    if (!key) crypto_error("Malformed or unsupported private key encoding");
+    char* tail = nullptr;
+    const auto remaining = BIO_get_mem_data(input.get(), &tail);
+    if (remaining < 0 || (remaining > 0 &&
+        !std::all_of(tail, tail + remaining,
+                     [](unsigned char value) { return std::isspace(value) != 0; }))) {
+        crypto_error("Unexpected data after private key");
+    }
+    validate_private(key.get());
+    return key;
+}
+
+std::span<const Byte> encode_private(EVP_PKEY* key, BIO* output) {
+    if (!output || PEM_write_bio_PKCS8PrivateKey(output, key, nullptr,
+                                                nullptr, 0, nullptr, nullptr) != 1) {
+        crypto_error("Cannot encode ML-DSA-65 private key");
+    }
+    char* data = nullptr;
+    const auto size = BIO_get_mem_data(output, &data);
+    if (size <= 0 || static_cast<std::size_t>(size) > MAX_PRIVATE_PEM_BYTES) {
+        crypto_error("Unexpected private key encoding size");
+    }
+    return {reinterpret_cast<const Byte*>(data), static_cast<std::size_t>(size)};
+}
+
+void derive_wallet_key(std::span<const Byte> passphrase, std::span<const Byte> salt, WalletKey& key) {
+    if (passphrase.empty() || passphrase.size() > MAX_WALLET_PASSPHRASE_BYTES)
+        throw Error("Wallet passphrase must contain 1 to 1024 bytes");
+    // RFC 9106 section 7.4, second recommendation. One worker thread
+    // computes all four lanes without changing the derived key.
+    std::uint32_t lanes = 4, threads = 1, memory = 65536, iterations = 3, version = 0x13, clean = 1;
+    OSSL_PARAM parameters[] = {
+        OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_PASSWORD,
+                                          const_cast<Byte*>(passphrase.data()), passphrase.size()),
+        OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_SALT,
+                                          const_cast<Byte*>(salt.data()), salt.size()),
+        OSSL_PARAM_construct_uint32(OSSL_KDF_PARAM_ARGON2_LANES, &lanes),
+        OSSL_PARAM_construct_uint32(OSSL_KDF_PARAM_THREADS, &threads),
+        OSSL_PARAM_construct_uint32(OSSL_KDF_PARAM_ARGON2_MEMCOST, &memory),
+        OSSL_PARAM_construct_uint32(OSSL_KDF_PARAM_ITER, &iterations),
+        OSSL_PARAM_construct_uint32(OSSL_KDF_PARAM_ARGON2_VERSION, &version),
+        OSSL_PARAM_construct_uint32(OSSL_KDF_PARAM_EARLY_CLEAN, &clean),
+        OSSL_PARAM_construct_end()
+    };
+    Kdf algorithm(EVP_KDF_fetch(nullptr, "ARGON2ID", nullptr), EVP_KDF_free);
+    KdfContext context(algorithm ? EVP_KDF_CTX_new(algorithm.get()) : nullptr, EVP_KDF_CTX_free);
+    if (!context || EVP_KDF_derive(context.get(), key.bytes.data(), key.bytes.size(), parameters) != 1)
+        crypto_error("Cannot derive Argon2id wallet encryption key");
+}
+
+Bytes encrypt_wallet(std::span<const Byte> plaintext, std::span<const Byte> passphrase) {
+    if (plaintext.empty() || plaintext.size() > MAX_PRIVATE_PEM_BYTES - WALLET_HEADER - WALLET_TAG)
+        throw Error("Invalid encrypted wallet payload size");
+    Bytes output(WALLET_HEADER + plaintext.size() + WALLET_TAG);
+    std::copy(WALLET_MAGIC.begin(), WALLET_MAGIC.end(), output.begin());
+    if (RAND_bytes(output.data() + WALLET_SALT, 16) != 1 ||
+        RAND_bytes(output.data() + WALLET_NONCE, 12) != 1)
+        crypto_error("Cannot generate wallet salt and nonce");
+    for (unsigned int i = 0; i < 4; ++i)
+        output[WALLET_LENGTH + i] = static_cast<Byte>(plaintext.size() >> (8 * i));
+    WalletKey key;
+    derive_wallet_key(passphrase, std::span<const Byte>(output).subspan(WALLET_SALT, 16), key);
+    Cipher cipher(EVP_CIPHER_fetch(nullptr, "AES-256-GCM", nullptr), EVP_CIPHER_free);
+    CipherContext context(EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free);
+    int aad_size = 0, written = 0, final = 0;
+    if (!cipher || !context ||
+        EVP_EncryptInit_ex2(context.get(), cipher.get(), key.bytes.data(), output.data() + WALLET_NONCE, nullptr) != 1 ||
+        EVP_EncryptUpdate(context.get(), nullptr, &aad_size, output.data(), WALLET_HEADER) != 1 ||
+        EVP_EncryptUpdate(context.get(), output.data() + WALLET_HEADER, &written,
+                          plaintext.data(), static_cast<int>(plaintext.size())) != 1 ||
+        written != static_cast<int>(plaintext.size()) ||
+        EVP_EncryptFinal_ex(context.get(), output.data() + WALLET_HEADER + plaintext.size(), &final) != 1 ||
+        final != 0 ||
+        EVP_CIPHER_CTX_ctrl(context.get(), EVP_CTRL_AEAD_GET_TAG, WALLET_TAG,
+                            output.data() + WALLET_HEADER + plaintext.size()) != 1)
+        crypto_error("Cannot encrypt wallet");
+    return output;
+}
+
+std::size_t decrypt_wallet(std::span<const Byte> input, std::span<const Byte> passphrase,
+                           PrivateBytes& plaintext) {
+    if (input.size() <= WALLET_HEADER + WALLET_TAG ||
+        input.size() > MAX_PRIVATE_PEM_BYTES ||
+        !std::equal(WALLET_MAGIC.begin(), WALLET_MAGIC.end(), input.begin()))
+        throw Error("Invalid or unsupported encrypted wallet format");
+    std::uint32_t size = 0;
+    for (unsigned int i = 0; i < 4; ++i)
+        size |= static_cast<std::uint32_t>(input[WALLET_LENGTH + i]) << (8 * i);
+    if (size != input.size() - WALLET_HEADER - WALLET_TAG)
+        throw Error("Invalid encrypted wallet payload length");
+    WalletKey key;
+    derive_wallet_key(passphrase, input.subspan(WALLET_SALT, 16), key);
+    Cipher cipher(EVP_CIPHER_fetch(nullptr, "AES-256-GCM", nullptr), EVP_CIPHER_free);
+    CipherContext context(EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free);
+    int aad_size = 0, written = 0, final = 0;
+    if (!cipher || !context ||
+        EVP_DecryptInit_ex2(context.get(), cipher.get(), key.bytes.data(), input.data() + WALLET_NONCE, nullptr) != 1 ||
+        EVP_DecryptUpdate(context.get(), nullptr, &aad_size, input.data(), WALLET_HEADER) != 1 ||
+        EVP_DecryptUpdate(context.get(), plaintext.data.data(), &written,
+                          input.data() + WALLET_HEADER, static_cast<int>(size)) != 1 ||
+        written != static_cast<int>(size) ||
+        EVP_CIPHER_CTX_ctrl(context.get(), EVP_CTRL_AEAD_SET_TAG, WALLET_TAG,
+                            const_cast<Byte*>(input.data() + WALLET_HEADER + size)) != 1 ||
+        EVP_DecryptFinal_ex(context.get(), plaintext.data.data() + size, &final) != 1 ||
+        final != 0)
+        crypto_error("Wallet authentication failed (wrong passphrase or damaged wallet)");
+    return size;
+}
 
 #ifdef _WIN32
 class Handle {
@@ -258,7 +404,7 @@ void check_private_file(int file) {
 }
 
 std::size_t read_private_file(const std::filesystem::path& path, PrivateBytes& bytes) {
-    FileDescriptor file(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
+    FileDescriptor file(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
     if (file.get() < 0) throw Error("Cannot open wallet file");
     check_private_file(file.get());
     std::size_t size = 0;
@@ -274,23 +420,53 @@ std::size_t read_private_file(const std::filesystem::path& path, PrivateBytes& b
 }
 
 void write_private_file(const std::filesystem::path& path, std::span<const Byte> bytes) {
-    FileDescriptor file(::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
-    if (file.get() < 0) throw Error("Cannot create wallet file; existing files are never overwritten");
+    const auto parent = path.parent_path().empty() ? std::filesystem::path(".") : path.parent_path();
+    const auto name = path.filename().native();
+    if (name.empty() || name == "." || name == "..") throw Error("Invalid wallet filename");
+    FileDescriptor directory(::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (directory.get() < 0) throw Error("Cannot open wallet directory");
+    struct stat directory_status{};
+    if (::fstat(directory.get(), &directory_status) != 0 ||
+        directory_status.st_uid != ::geteuid() || (directory_status.st_mode & 0022) != 0)
+        throw Error("Wallet directory must be owned by the current user and not writable by others");
+    std::array<Byte, 16> random{};
+    if (RAND_bytes(random.data(), static_cast<int>(random.size())) != 1)
+        crypto_error("Cannot generate temporary wallet filename");
+    const auto temporary = ".cupid-wallet-" + hex(random);
+    FileDescriptor file(::openat(directory.get(), temporary.c_str(),
+                                O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
+    if (file.get() < 0) throw Error("Cannot create temporary wallet file");
+    struct Cleanup {
+        int directory;
+        const std::string& name;
+        bool active = true;
+        ~Cleanup() { if (active) (void)::unlinkat(directory, name.c_str(), 0); }
+    } cleanup{directory.get(), temporary};
     if (::fchmod(file.get(), 0600) != 0) throw Error("Cannot restrict wallet permissions");
     check_private_file(file.get());
     std::size_t offset = 0;
     while (offset < bytes.size()) {
         const auto count = ::write(file.get(), bytes.data() + offset, bytes.size() - offset);
         if (count < 0 && errno == EINTR) continue;
-        if (count <= 0) throw Error("Cannot finish writing wallet file; inspect the incomplete file before retrying");
+        if (count <= 0) throw Error("Cannot finish writing temporary wallet file");
         offset += static_cast<std::size_t>(count);
     }
     if (::fsync(file.get()) != 0) {
-        throw Error("Cannot flush wallet file; inspect the incomplete file before retrying");
+        throw Error("Cannot flush temporary wallet file");
     }
-    const auto parent = path.parent_path().empty() ? std::filesystem::path(".") : path.parent_path();
-    FileDescriptor directory(::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    if (directory.get() < 0 || ::fsync(directory.get()) != 0) {
+#if defined(__linux__) && defined(SYS_renameat2)
+    if (::syscall(SYS_renameat2, directory.get(), temporary.c_str(),
+                  directory.get(), name.c_str(), RENAME_NOREPLACE) != 0)
+        throw Error("Cannot publish wallet file; existing files are never overwritten");
+#else
+    // POSIX fallback. A crash between these calls may leave an extra hard link.
+    if (::linkat(directory.get(), temporary.c_str(), directory.get(), name.c_str(), 0) != 0)
+        throw Error("Cannot publish wallet file; existing files are never overwritten");
+    if (::unlinkat(directory.get(), temporary.c_str(), 0) != 0)
+        throw Error("Wallet was published but temporary link cleanup failed");
+#endif
+    cleanup.active = false;
+    if (::fsync(directory.get()) != 0) {
         throw Error("Wallet was written, but its directory could not be flushed; preserve the file before retrying");
     }
 }
@@ -362,39 +538,30 @@ KeyPair KeyPair::load(const std::filesystem::path& file) {
     require_crypto();
     PrivateBytes bytes;
     const auto size = read_private_file(file, bytes);
-    constexpr std::string_view header = "-----BEGIN PRIVATE KEY-----";
-    if (size <= header.size() ||
-        !std::equal(header.begin(), header.end(), bytes.data.begin()) ||
-        (bytes.data[header.size()] != '\n' && bytes.data[header.size()] != '\r')) {
-        throw Error("Wallet must contain one unencrypted PKCS8 private key");
-    }
-    Bio input(BIO_new_mem_buf(bytes.data.data(), static_cast<int>(size)));
-    if (!input) crypto_error("Cannot read private key encoding");
-    Pkey key(PEM_read_bio_PrivateKey_ex(input.get(), nullptr, no_password, nullptr, nullptr, nullptr), EVP_PKEY_free);
-    if (!key) crypto_error("Malformed or unsupported private key encoding");
-    char* tail = nullptr;
-    const auto remaining = BIO_get_mem_data(input.get(), &tail);
-    if (remaining < 0 || (remaining > 0 &&
-        !std::all_of(tail, tail + remaining,
-                     [](unsigned char value) { return std::isspace(value) != 0; }))) {
-        crypto_error("Unexpected data after private key");
-    }
-    validate_private(key.get());
+    auto key = decode_private(std::span<const Byte>(bytes.data).first(size));
     return KeyPair(std::shared_ptr<void>(key.release(), [](void* value) { EVP_PKEY_free(static_cast<EVP_PKEY*>(value)); }));
 }
 
 void KeyPair::save(const std::filesystem::path& file) const {
     PrivateBio output(BIO_new(BIO_s_mem()));
-    if (!output || PEM_write_bio_PKCS8PrivateKey(output.get(), native_key(key_), nullptr,
-                                                nullptr, 0, nullptr, nullptr) != 1) {
-        crypto_error("Cannot encode ML-DSA-65 private key");
-    }
-    char* data = nullptr;
-    const auto size = BIO_get_mem_data(output.get(), &data);
-    if (size <= 0 || static_cast<std::size_t>(size) > MAX_PRIVATE_PEM_BYTES) {
-        crypto_error("Unexpected private key encoding size");
-    }
-    write_private_file(file, std::span<const Byte>(reinterpret_cast<const Byte*>(data), static_cast<std::size_t>(size)));
+    write_private_file(file, encode_private(native_key(key_), output.get()));
+}
+
+KeyPair KeyPair::load_encrypted(const std::filesystem::path& file, std::span<const Byte> passphrase) {
+    require_crypto();
+    PrivateBytes input, plaintext;
+    const auto size = read_private_file(file, input);
+    const auto length = decrypt_wallet(std::span<const Byte>(input.data).first(size), passphrase, plaintext);
+    auto key = decode_private(std::span<const Byte>(plaintext.data).first(length));
+    return KeyPair(std::shared_ptr<void>(key.release(), [](void* value) { EVP_PKEY_free(static_cast<EVP_PKEY*>(value)); }));
+}
+
+void KeyPair::save_encrypted(const std::filesystem::path& file, std::span<const Byte> passphrase) const {
+    if (passphrase.size() < MIN_NEW_WALLET_PASSPHRASE_BYTES)
+        throw Error("New wallet passphrase must contain at least 12 bytes");
+    PrivateBio output(BIO_new(BIO_s_mem()));
+    const auto encrypted = encrypt_wallet(encode_private(native_key(key_), output.get()), passphrase);
+    write_private_file(file, encrypted);
 }
 
 Bytes KeyPair::public_key() const { return export_public(native_key(key_)); }

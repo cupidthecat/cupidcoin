@@ -233,6 +233,80 @@ void wallet_tests() {
 #endif
 }
 
+void encrypted_wallet_tests() {
+    TemporaryDirectory directory;
+    const auto path = directory.path / "wallet.cpw";
+    const auto backup = directory.path / "backup.cpw";
+    const Bytes passphrase{'t','e','s','t',' ','p','a','s','s','p','h','r','a','s','e'};
+    const Bytes wrong{'w','r','o','n','g'};
+    auto key = KeyPair::generate();
+    rejects([&] { key.save_encrypted(path, wrong); }, "Short new passphrase accepted");
+    check(!std::filesystem::exists(path), "Short passphrase created an encrypted wallet");
+    key.save_encrypted(path, passphrase);
+    key.save_encrypted(backup, passphrase);
+    auto read = [](const auto& file) {
+        std::ifstream input(file, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input), {});
+    };
+    const auto original = read(path);
+    const auto second = read(backup);
+    check(original.size() > 56 && original.substr(0, 6) == "CUPWLT", "Encrypted wallet header");
+    check(original.substr(8, 16) != second.substr(8, 16) &&
+          original.substr(24, 12) != second.substr(24, 12), "Wallet salt or nonce reused");
+    check(original.find("BEGIN PRIVATE KEY") == std::string::npos, "Plaintext key exposed");
+    auto loaded = KeyPair::load_encrypted(path, passphrase);
+    check(loaded.owner() == key.owner(), "Encrypted wallet changed owner");
+    const Bytes message{'p','a','y'};
+    check(verify_signature(key.public_key(), loaded.sign(message), message), "Encrypted wallet cannot sign");
+    check(KeyPair::load_encrypted(backup, passphrase).owner() == key.owner(), "Backup changed wallet owner");
+    rejects([&] { (void)KeyPair::load_encrypted(path, wrong); }, "Wrong passphrase accepted");
+    rejects([&] { (void)KeyPair::load_encrypted(path, {}); }, "Empty passphrase accepted");
+    rejects([&] { (void)KeyPair::load_encrypted(path, Bytes(MAX_WALLET_PASSPHRASE_BYTES + 1, 'x')); },
+            "Oversized passphrase accepted");
+    rejects([&] { (void)KeyPair::load(path); }, "Encrypted wallet accepted as plaintext");
+    rejects([&] { key.save_encrypted(path, passphrase); }, "Encrypted wallet overwritten");
+    check(read(path) == original, "Failed overwrite changed encrypted wallet");
+    for (auto offset : {std::size_t{0}, std::size_t{6}, std::size_t{8}, std::size_t{24},
+                        std::size_t{36}, std::size_t{40}, original.size() - 1}) {
+        auto changed = original;
+        changed[offset] ^= 1;
+        replace_file(path, changed);
+        rejects([&] { (void)KeyPair::load_encrypted(path, passphrase); }, "Tampered wallet accepted");
+    }
+    replace_file(path, original.substr(0, original.size() - 1));
+    rejects([&] { (void)KeyPair::load_encrypted(path, passphrase); }, "Truncated encrypted wallet accepted");
+    replace_file(path, original + 'x');
+    rejects([&] { (void)KeyPair::load_encrypted(path, passphrase); }, "Trailing encrypted wallet data accepted");
+    replace_file(path, std::string(65'537, 'x'));
+    rejects([&] { (void)KeyPair::load_encrypted(path, passphrase); }, "Oversized encrypted wallet accepted");
+    replace_file(path, original);
+#ifndef _WIN32
+    struct stat status{};
+    check(::stat(path.c_str(), &status) == 0 && (status.st_mode & 0777) == 0600,
+          "Encrypted wallet permissions are not 0600");
+    check(::chmod(path.c_str(), 0644) == 0, "Cannot change encrypted wallet permissions");
+    rejects([&] { (void)KeyPair::load_encrypted(path, passphrase); }, "World-readable encrypted wallet accepted");
+    check(::chmod(path.c_str(), 0600) == 0, "Cannot restore encrypted wallet permissions");
+    const auto symlink = directory.path / "link.cpw";
+    std::filesystem::create_symlink(path, symlink);
+    rejects([&] { (void)KeyPair::load_encrypted(symlink, passphrase); }, "Encrypted wallet symlink accepted");
+    rejects([&] { key.save_encrypted(symlink, passphrase); }, "Encrypted save followed a symlink");
+    check(read(path) == original, "Encrypted save changed symlink target");
+    const auto fifo = directory.path / "fifo.cpw";
+    check(::mkfifo(fifo.c_str(), 0600) == 0, "Cannot create FIFO fixture");
+    rejects([&] { (void)KeyPair::load_encrypted(fifo, passphrase); }, "Wallet FIFO accepted");
+    const auto shared = directory.path / "shared";
+    std::filesystem::create_directory(shared);
+    check(::chmod(shared.c_str(), 0777) == 0, "Cannot set shared directory fixture permissions");
+    rejects([&] { key.save_encrypted(shared / "wallet.cpw", passphrase); },
+            "Wallet creation accepted an unsafe parent directory");
+    check(!std::filesystem::exists(shared / "wallet.cpw"), "Wallet created in shared directory");
+#endif
+    for (const auto& entry : std::filesystem::directory_iterator(directory.path))
+        check(!entry.path().filename().string().starts_with(".cupid-wallet-"),
+              "Temporary wallet file leaked after publication or rejection");
+}
+
 void nist_vector_tests() {
     // NIST ACVP-Server, commit c719d09ba78c58c8a2083f0967c23fafb2e088bc.
     // gen-val/json-files/ML-DSA-sigVer-FIPS204/internalProjection.json, tgId 3, tcId 32.
@@ -376,6 +450,7 @@ int main() {
         hash_tests();
         signature_tests();
         wallet_tests();
+        encrypted_wallet_tests();
         nist_vector_tests();
         std::cout << "crypto tests: " << checks << " checks passed\n";
         return 0;

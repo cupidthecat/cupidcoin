@@ -18,10 +18,15 @@ def check(condition, reason):
     checks += 1
 
 
-def run(directory, *arguments, success=True, environment=None):
+PASSWORD = "regtest-only passphrase"
+
+
+def run(directory, *arguments, success=True, environment=None, legacy=False,
+        passphrase=PASSWORD + "\n"):
+    options = ["--plaintext-regtest"] if legacy else ["--passphrase-fd", "0"]
     result = subprocess.run(
-        [binary, "--datadir", str(directory), *map(str, arguments)],
-        text=True, capture_output=True, timeout=30, env=environment,
+        [binary, "--datadir", str(directory), *options, *map(str, arguments)],
+        text=True, capture_output=True, timeout=30, env=environment, input=passphrase,
     )
     if success and result.returncode:
         raise AssertionError(f"{arguments[0]} failed: {result.stderr.strip()}")
@@ -36,12 +41,43 @@ with tempfile.TemporaryDirectory(prefix="cupid-cli-") as root:
     clean_environment = os.environ.copy()
     clean_environment.pop("HOME", None)
     clean_environment.pop("XDG_DATA_HOME", None)
-    alice_address = run(alice, "init", environment=clean_environment)
-    bob_address = run(bob, "init")
+    alice_address = run(alice, "init", environment=clean_environment,
+                        passphrase=(PASSWORD + "\n") * 2)
+    bob_address = run(bob, "init", legacy=True)
     check(len(alice_address) == 112 and alice_address.startswith("cpr1"), "address form")
     check(run(alice, "init") == alice_address, "init preserves the existing key")
     check(run(alice, "address") == alice_address, "wallet reload")
-    check((alice / "wallet.pem").stat().st_mode & 0o077 == 0, "wallet permissions")
+    check((alice / "wallet.cpw").stat().st_mode & 0o077 == 0, "wallet permissions")
+    check(not (alice / "wallet.pem").exists(), "default init created plaintext wallet")
+    check((bob / "wallet.pem").stat().st_mode & 0o077 == 0, "legacy wallet permissions")
+    check(run(bob, "address", legacy=True) == bob_address, "explicit legacy wallet reload")
+    run(bob, "init", success=False)
+    run(alice, "address", passphrase="wrong passphrase\n", success=False)
+    run(alice, "init", legacy=True, success=False)
+    bad = Path(root) / "bad-confirm"
+    run(bad, "init", passphrase=PASSWORD + "\nwrong passphrase\n", success=False)
+    run(bad, "init", passphrase="short\nshort\n", success=False)
+    run(bad, "init", passphrase="x" * 1025 + "\n", success=False)
+    run(bad, "init", passphrase="invalid\x00passphrase\n", success=False)
+    check(not (bad / "wallet.cpw").exists(), "invalid passphrase created a wallet")
+    original_pem = (bob / "wallet.pem").read_bytes()
+    check(run(bob, "wallet-migrate", passphrase=(PASSWORD + "\n") * 2) == bob_address,
+          "migration preserves wallet address")
+    check((bob / "wallet.pem").read_bytes() == original_pem, "migration changed plaintext source")
+    run(bob, "wallet-migrate", success=False)
+    run(bob, "address", legacy=True, success=False)
+    check(run(bob, "address") == bob_address, "migrated wallet reload")
+    backup = Path(root) / "backup.cpw"
+    check(run(alice, "wallet-backup", backup) == alice_address, "encrypted backup address")
+    original_backup = backup.read_bytes()
+    run(alice, "wallet-backup", backup, success=False)
+    check(backup.read_bytes() == original_backup, "backup overwrite refused")
+    restored = Path(root) / "restored"
+    run(restored, "wallet-restore", backup, passphrase="wrong passphrase\n", success=False)
+    check(not (restored / "wallet.cpw").exists(), "wrong passphrase created restored wallet")
+    check(run(restored, "wallet-restore", backup) == alice_address, "restore preserves address")
+    run(restored, "wallet-restore", backup, success=False)
+    check(run(restored, "address") == alice_address, "restored wallet reload")
     check(json.loads(run(alice, "info"))["height"] == 0, "initial genesis")
     mined = json.loads(run(alice, "mine", "101"))
     check(mined["height"] == 101, "mine command count")
