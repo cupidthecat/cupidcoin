@@ -47,6 +47,11 @@ public:
      */
     void for_owner_coins(const Chain& selected, const Hash& owner,
                          const std::function<void(const OutPoint&, const Coin&)>& consume) const;
+    /** Visit in ascending OutPoint order until the visitor returns false.
+     * The same tip, row checks and transaction cleanup apply to a partial read.
+     */
+    void visit_owner_coins_while(const Chain& selected, const Hash& owner,
+                                 const std::function<bool(const OutPoint&, const Coin&)>& visit) const;
     /** Read one canonical block as an owning value. Its checksum must match both
      * the stored checksum and the digest retained in the caller's loaded index.
      * Genesis has no stored row and is supplied by Node from its parameters.

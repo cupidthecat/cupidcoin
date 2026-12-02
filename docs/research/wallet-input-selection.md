@@ -25,4 +25,25 @@ On SQLite 3.54.1, a payment from an owner with one spendable output used one own
 
 Run `chainstate_bench 1000` and `chainstate_bench 10000` in a Release build configured with `CUPID_BENCHMARKS=ON`. Both runs used one wallet, signed self-payments and durable regtest blocks. At 10,000 blocks all 2,475 submitted payments confirmed with one input each. The serialized blocks occupied 15,748,146 bytes. The ledger retained 8,687 UTXOs. Three cached opens, full verification and full reindex recovered the expected state. [Recorded samples](../benchmarks/indexed-wallet-2026-12-02.json).
 
-The earlier 10,000-block run under the same workload policy used 6,720 input signatures, encoded 38,338,619 block bytes and retained 4,198 UTXOs. Consuming fewer inputs per payment left more outputs unspent. Total ingestion took 146.24 seconds in the new run and 104.67 seconds in the earlier one. The runs used different keys and software revisions under uncontrolled host load. They do not isolate the cost of scanning a heavily funded owner's range. Measuring that cost directly and comparing the extra space and write cost of an amount-ordered index remain open. [Earlier samples](../benchmarks/chainstate-10000-2026-12-02.json).
+The earlier 10,000-block run under the same workload policy used 6,720 input signatures, encoded 38,338,619 block bytes and retained 4,198 UTXOs. Consuming fewer inputs per payment left more outputs unspent. Total ingestion took 146.24 seconds in the new run and 104.67 seconds in the earlier one. The runs used different keys and software revisions under uncontrolled host load. They do not isolate the cost of scanning a heavily funded owner's range. [Earlier samples](../benchmarks/chainstate-10000-2026-12-02.json).
+
+## Cost of searching one owner's outputs
+
+Run `python3 contrib/study-owner-selection.py` with Python linked to SQLite 3.54.1. The recorded run used Python 3.12.3 and the project's pinned SQLite source compiled as a shared library for Python. The fixture uses Core's coin table layout and SHA3-384 row checksums. Each database has two owners with equal numbers of outputs. The script bulk-builds each index on a copy of the same funded database. It rolls back a trial replacement, commits the replacement, runs SQL REINDEX, closes and reopens the file, then checks the selected outpoints against an independent full sort. Core's full reindex also revalidates stored blocks. [Raw samples and plans](../benchmarks/owner-selection-2026-12-02.json), [SQLite REINDEX](https://sqlite.org/lang_reindex.html).
+
+The candidate index orders each owner's outputs by descending amount, then ascending outpoint. It reverses the eight little-endian amount bytes into a big-endian BLOB using built-in functions. A reverse scan finds the smallest sufficient eligible amount. A forward scan at that amount finds the first eligible outpoint. If no sufficient coin is eligible, the selector takes smaller coins in descending value order. All three queries sought into the index and avoided a temporary sort. Reservations and maturity still require a check on each visited row. [SQLite expression indexes](https://sqlite.org/expridx.html), [SQLite query planning](https://sqlite.org/queryplanner.html).
+
+| Payment on the 8,192-output wallet | Inputs | Full owner scan, rows | Amount index, rows | Amount index, VM steps |
+| --- | ---: | ---: | ---: | ---: |
+| Exact amount | 1 | 8,192 | 3 | 68 |
+| One coin with change | 1 | 8,192 | 2 | 60 |
+| Two large coins | 2 | 8,192 | 2 | 53 |
+| Sum of the 32 largest eligible coins | 32 | 8,192 | 32 | 293 |
+| Above the 128-input budget | 0 | 8,192 | 128 | 1,061 |
+| Larger coins reserved | 3 | 8,192 | 4,981 | 39,885 |
+
+The full scan used 65,551 SQLite VM instructions in each case. Its median time for the exact payment was 45.67 ms across seven warm Python samples. The amount index took 0.022 ms. The raw file includes individual samples, peak Python allocations, retained candidates and the smaller fixtures. The timings include Python decoding, hashing and dictionary lookups. They exclude signing, SQLite's native allocations and the C++ ledger.
+
+At 16,384 total outputs the coin database occupied 1,246 live 4,096-byte pages with the owner index and 1,283 with the amount index. Replacing the same 256 outputs with updated amounts in one durable transaction wrote 1,882,872 and 2,270,152 WAL bytes respectively. These figures depend on page occupancy and transaction boundaries. Nodes that only validate blocks would also pay the write cost. The next comparison should include a wallet-maintained index and a mixed-owner block workload before adopting a different chainstate format.
+
+Core can stop early using the existing owner index when an eligible coin exactly covers the amount and fee. The first such coin in outpoint order wins every tie. All other targets still require a full owner scan, and balances continue to check every matching output.

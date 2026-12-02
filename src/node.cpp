@@ -326,17 +326,24 @@ Transaction Node::payment(const KeyPair& wallet, const Hash& recipient, Amount a
     // A single sufficient coin wins. Otherwise the k largest values cover
     // at least as much as any other k inputs for the same explicit fee.
     std::vector<Candidate> candidates;
-    chainstate_.for_owner_coins(chain_, owner, [&](const OutPoint& point, const Coin& coin) {
+    chainstate_.visit_owner_coins_while(chain_, owner, [&](const OutPoint& point, const Coin& coin) {
         if (pending_.reserved.contains(point) ||
-            (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)) return;
+            (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)) return true;
         Candidate candidate{point, coin.output};
+        // With a fixed fee the first exact coin wins every ranking criterion,
+        // including the outpoint tie. No later row can change the selection.
+        if (coin.output.amount == target) {
+            candidates.assign(1, candidate);
+            return false;
+        }
         if (candidates.size() == MAX_INPUTS) {
-            if (!preferred(candidate, candidates.front())) return;
+            if (!preferred(candidate, candidates.front())) return true;
             std::pop_heap(candidates.begin(), candidates.end(), preferred);
             candidates.pop_back();
         }
         candidates.push_back(candidate);
         std::push_heap(candidates.begin(), candidates.end(), preferred);
+        return true;
     });
     std::sort_heap(candidates.begin(), candidates.end(), preferred);
     const auto public_key = wallet.public_key();

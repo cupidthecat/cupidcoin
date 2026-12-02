@@ -841,8 +841,11 @@ amount plus the fee. If any coin covers $T$, it takes the smallest such
 coin. Otherwise it takes the largest values first, with ties ordered by
 outpoint. The sum of the $k$ largest eligible values bounds the sum of
 any $k$ eligible coins, so the first prefix that covers $T$ has minimum
-input count. The wallet retains at most 128 candidates and signs after the
-owner snapshot closes. It checks the signed payment against a fresh snapshot.
+input count. The owner index visits coins in outpoint order. The first
+eligible coin worth exactly $T$ wins both the amount and outpoint comparison,
+so the wallet can close the cursor there. Otherwise it searches the whole
+owner range. It retains at most 128 candidates, signs after the snapshot
+closes and checks the signed payment against a fresh snapshot.
 This policy leaves multi-input change minimization, privacy grouping and
 fee estimation open.
 
@@ -1157,6 +1160,18 @@ left more outputs unspent. Ingestion took 146.24\,s and the median cached
 open took 670.01\,ms. The runs used different keys and host load was
 uncontrolled. These timings do not isolate the cost of a single operation.
 See \path{docs/benchmarks/indexed-wallet-2026-12-02.json}.
+
+An offline study compared the earlier full owner scan with a candidate
+amount-ordered SQLite index. Both queried copies of the same funded coin
+table and matched a full-sort reference for each payment. With 8,192 outputs
+per owner and two owners, the candidate decoded three rows for an exact
+payment, 32 for a 32-input payment and 4,981 when larger coins were reserved.
+The full scan decoded 8,192 in every case. Both indexes were bulk-built.
+The coin database grew from 1,246 to 1,283 live 4,096-byte pages with the
+candidate. Replacing the same 256 outputs in a single transaction wrote
+1,882,872 and 2,270,152 write-ahead log bytes respectively. These
+measurements apply to the fixture. The running node uses the owner index.
+See \path{docs/benchmarks/owner-selection-2026-12-02.json}.
 
 The sparse-validation report,
 \path{docs/benchmarks/block-validation-2026-12-01.md}, records its later
