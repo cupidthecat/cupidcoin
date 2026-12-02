@@ -2,6 +2,8 @@
 import json
 import os
 from pathlib import Path
+import select
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -118,5 +120,47 @@ with tempfile.TemporaryDirectory(prefix="cupid-cli-") as root:
     check(export.exists(), "block export")
     run(alice, "export-block", info["tip"], export, success=False)
     check(json.loads(run(alice, "import-block", export))["tip"] == info["tip"], "duplicate import")
+
+    # Synchronization reports deliberate limits as resumable progress. Each call
+    # starts a new process, exercising durable resume through the command line.
+    run(bob, "mine", "3")
+    with socket.socket() as available:
+        available.bind(("127.0.0.1", 0))
+        port = available.getsockname()[1]
+    server = subprocess.Popen([binary, "--datadir", str(bob), "serve", str(port)],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        readable, _, _ = select.select([server.stdout], [], [], 10)
+        check(bool(readable) and server.stdout.readline().startswith("Serving local regtest peers"),
+              "local sync server starts")
+        synced = Path(root) / "synced"
+        partial = json.loads(run(synced, "sync", port, "--max-blocks", "1"))
+        check(partial["new_blocks"] == 1 and partial["height"] == 1 and
+              partial["stop"] == "block_limit" and partial["charged_bytes"] > 0,
+              "sync exposes block-limited progress")
+        complete = json.loads(run(synced, "sync", port))
+        check(complete["new_blocks"] == 2 and complete["height"] == 3 and complete["stop"] == "complete",
+              "sync resumes saved progress in a new process")
+        duplicate = json.loads(run(synced, "sync", port))
+        check(duplicate["new_blocks"] == 0 and duplicate["stop"] == "complete", "sync skips known bodies")
+        for option, reason in (("--max-blocks", "block_limit"), ("--max-bytes", "byte_limit"),
+                               ("--max-time-ms", "time_limit")):
+            stopped = json.loads(run(synced, "sync", port, option, "0"))
+            check(stopped["stop"] == reason and stopped["new_blocks"] == 0 and stopped["charged_bytes"] == 0,
+                  f"zero {option} yields a normal limit result")
+        synced_snapshot = chain_snapshot(synced)
+        for arguments in (("--unknown", "1"), ("--max-blocks",), ("--max-bytes", "-1"),
+                          ("--max-time-ms", "9223372036854775807"),
+                          ("--max-blocks", "1", "--max-blocks", "2")):
+            run(synced, "sync", port, *arguments, success=False)
+            check(chain_snapshot(synced) == synced_snapshot, "invalid sync options preserve accepted state")
+        run(synced, "sync", "0", "--max-blocks", "0", success=False)
+    finally:
+        server.terminate()
+        try:
+            server.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.communicate(timeout=5)
 
 print(f"cli: {checks} checks passed; mined 102 blocks and confirmed a 1.25000000-coin payment")

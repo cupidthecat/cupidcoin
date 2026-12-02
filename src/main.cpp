@@ -138,7 +138,8 @@ void usage() {
         "export-block HASH FILE            Export an accepted block to a new file\n"
         "import-block FILE                 Validate and store a block\n"
         "serve PORT                        Serve blocks/transactions on 127.0.0.1\n"
-        "sync PORT                         Fetch and validate blocks from localhost\n"
+        "sync PORT [--max-blocks N] [--max-bytes N] [--max-time-ms N]\n"
+        "                                  Fetch a bounded batch from localhost; repeat to resume\n"
         "relay PORT FILE                   Send a transaction to a localhost node\n"
         "verify                            Fully validate stored blocks and compare chainstate\n"
         "reindex                           Rebuild chainstate by validating stored blocks\n"
@@ -154,6 +155,42 @@ std::uint16_t port_number(std::string_view value) {
     const auto port = integer(value);
     if (port == 0 || port > 65535) throw Error("port must be in 1..65535");
     return static_cast<std::uint16_t>(port);
+}
+
+SyncLimits sync_limits(int argc, char** argv, int index) {
+    SyncLimits limits;
+    unsigned seen = 0;
+    while (index < argc) {
+        const std::string_view option(argv[index++]);
+        unsigned flag = 0;
+        if (option == "--max-blocks") flag = 1;
+        else if (option == "--max-bytes") flag = 2;
+        else if (option == "--max-time-ms") flag = 4;
+        else throw Error("unknown sync option");
+        if (index == argc || (seen & flag) != 0) throw Error("sync option needs one value and cannot repeat");
+        seen |= flag;
+        const auto value = integer(argv[index++]);
+        if (flag == 4) {
+            if (value > static_cast<std::uint64_t>(std::chrono::milliseconds::max().count()))
+                throw Error("sync duration is outside the supported range");
+            limits.max_duration = std::chrono::milliseconds(static_cast<std::chrono::milliseconds::rep>(value));
+        } else {
+            if (value > std::numeric_limits<std::size_t>::max()) throw Error("sync count is too large");
+            if (flag == 1) limits.max_blocks = static_cast<std::size_t>(value);
+            else limits.max_bytes = static_cast<std::size_t>(value);
+        }
+    }
+    return limits;
+}
+
+const char* sync_stop_name(SyncStop stop) {
+    switch (stop) {
+    case SyncStop::complete: return "complete";
+    case SyncStop::block_limit: return "block_limit";
+    case SyncStop::byte_limit: return "byte_limit";
+    case SyncStop::time_limit: return "time_limit";
+    }
+    throw Error("unknown synchronization result");
 }
 
 void print_info(const Node& node) {
@@ -312,10 +349,11 @@ int main(int argc, char** argv) {
             std::cout << "Serving local regtest peers on 127.0.0.1:" << port << std::endl;
             serve(node,port);
         } else if (command == "sync") {
-            need(1,1);
-            const auto imported = sync_peer(node,port_number(argv[index]));
-            std::cout << "{\"new_blocks\":" << imported << ",\"height\":"
-                      << node.chain().tip_header().height << "}\n";
+            need(1,7);
+            const auto result = sync_peer(node, port_number(argv[index]), sync_limits(argc, argv, index + 1));
+            std::cout << "{\"new_blocks\":" << result.new_blocks << ",\"height\":"
+                      << node.chain().tip_header().height << ",\"stop\":\"" << sync_stop_name(result.stop)
+                      << "\",\"charged_bytes\":" << result.charged_bytes << "}\n";
         } else {
             throw Error("unknown command or network option; use --help");
         }

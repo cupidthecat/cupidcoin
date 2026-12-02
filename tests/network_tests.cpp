@@ -8,6 +8,8 @@
 #include <csignal>
 #include <filesystem>
 #include <iostream>
+#include <limits>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <thread>
@@ -32,6 +34,12 @@ template <typename Action> void rejects(Action&& action, const char* what) {
     bool failed = false;
     try { action(); } catch (const Error&) { failed = true; }
     check(failed, what);
+}
+
+std::size_t complete_sync(Node& node, std::uint16_t port) {
+    const auto result = sync_peer(node, port);
+    check(result.stop == SyncStop::complete, "ordinary synchronization stopped at a limit");
+    return result.new_blocks;
 }
 
 class Directory {
@@ -300,10 +308,10 @@ void integration() {
         if (source.pending().size() != 1) throw Error("server mempool has the wrong accepted transaction count");
     });
     Node client(directory.path / "client", params);
-    check(sync_peer(client, port) == 2, "peer did not transfer two blocks");
+    check(complete_sync(client, port) == 2, "peer did not transfer two blocks");
     check(client.chain().tip() == expected_tip, "peer tip mismatch");
     check(client.balance(alice.owner()) == 100 * COIN, "synced UTXO balance mismatch");
-    check(sync_peer(client, port) == 0, "duplicate blocks were counted as new");
+    check(complete_sync(client, port) == 0, "duplicate blocks were counted as new");
     const auto payment = client.payment(alice, bob.owner(), COIN, 1000);
     check(relay_transaction(payment, port) == transaction_id(payment), "transaction relay acknowledgement mismatch");
     auto modified = payment;
@@ -427,12 +435,14 @@ void competing_fork() {
     }
 
     // The latest stored side-branch block belongs in the initial locator
-    // after restart. The remaining 46 blocks take exactly three pages.
+    // after restart. Stop again after 17 bodies, while the fork is still losing,
+    // then restart and resume without downloading any previously stored body.
+    constexpr std::size_t limited_blocks = 17;
     const auto port = free_port();
     Child server([&] {
         Node source(source_path, params);
         check_indexed_blocks(source.chain(), remote);
-        serve(source, port, 10);
+        serve(source, port, 11);
     });
     {
         Node client(client_path, params);
@@ -442,14 +452,29 @@ void competing_fork() {
         check_indexed_blocks(client.chain(), local);
         check(!client.chain().is_active(block_id(remote[common_blocks].header)),
               "restored side branch became active before it accumulated enough work");
-        check(sync_peer(client, port) == remote_fork - received_before_interrupt,
+        SyncLimits limits;
+        limits.max_blocks = limited_blocks;
+        const auto partial = sync_peer(client, port, limits);
+        check(partial.stop == SyncStop::block_limit && partial.new_blocks == limited_blocks,
+              "whole-sync block limit did not stop within the second page");
+        check(client.chain().tip() == local_tip, "limited side branch replaced the stronger local chain");
+        const auto next = common_blocks + received_before_interrupt + limited_blocks;
+        check(client.chain().contains(block_id(remote[next - 1].header)) &&
+              !client.chain().contains(block_id(remote[next].header)),
+              "block-limited sync stored too many or too few side-branch blocks");
+    }
+    {
+        Node client(client_path, params);
+        check(client.loaded_chainstate() && client.chain().tip() == local_tip,
+              "restart lost the block-limited side branch or selected tip");
+        check(complete_sync(client, port) == remote_fork - received_before_interrupt - limited_blocks,
               "resumed sync did not download the remaining competing branch");
         check(client.chain().tip() == remote_tip, "greater competing work did not win");
         check_indexed_blocks(client.chain(), remote);
         check(!client.chain().is_active(local_tip), "synchronized index retains the replaced tip");
         check(client.balance(bob.owner()) == remote_fork * 50 * COIN, "fork UTXO balance mismatch");
         check(client.balance(alice.owner()) == common_blocks * 50 * COIN, "old fork UTXOs survived reorganization");
-        check(sync_peer(client, port) == 0, "repeat paged sync added duplicate blocks");
+        check(complete_sync(client, port) == 0, "repeat paged sync added duplicate blocks");
     }
     {
         Node client(client_path, params);
@@ -608,7 +633,7 @@ void rejects_bad_pages() {
         Node source(directory.path / "source", params);
         serve(source, port, 1);
     });
-    check(sync_peer(client, port) == 2 && client.chain().tip() == block_id(second.header),
+    check(complete_sync(client, port) == 2 && client.chain().tip() == block_id(second.header),
           "rejected responses prevented later valid synchronization");
     server.finish();
 }
@@ -658,11 +683,269 @@ void retarget_pages() {
         Node source(source_path, params);
         serve(source, port, 5);
     });
-    check(sync_peer(client, port) == blocks.size() - PAGE_HEADERS,
+    check(complete_sync(client, port) == blocks.size() - PAGE_HEADERS,
           "paged synchronization failed across difficulty adjustments");
     check(client.chain().tip() == block_id(blocks.back().header), "retarget sync tip mismatch");
-    check(sync_peer(client, port) == 0, "retarget sync requested duplicate bodies");
+    check(complete_sync(client, port) == 0, "retarget sync requested duplicate bodies");
     server.finish();
+}
+
+std::vector<BlockHeader> headers_of(std::span<const Block> blocks) {
+    std::vector<BlockHeader> headers;
+    for (const auto& block : blocks) headers.push_back(block.header);
+    return headers;
+}
+
+std::size_t page_charge(const ConsensusParams& params, const Hash& anchor, bool more,
+                        std::span<const Block> blocks) {
+    auto bytes = 2 * frame(HELLO, hello(params)).size() +
+                 frame(GETHEADERS, locator_payload({anchor})).size() +
+                 frame(HEADERS, page_payload(anchor, more, headers_of(blocks))).size();
+    for (const auto& block : blocks)
+        bytes += frame(GETBLOCK, hash_bytes(block_id(block.header))).size() + frame(BLOCK, encode_block(block)).size();
+    return bytes + frame(DONE, {}).size();
+}
+
+bool done_or_closed(int fd) {
+    Byte next{};
+    ssize_t received = -1;
+    do { received = ::recv(fd, &next, 1, MSG_PEEK); } while (received < 0 && errno == EINTR);
+    if (received == 0 || (received < 0 && errno == ECONNRESET)) return false;
+    if (received < 0) throw Error("test peer did not finish or disconnect");
+    expect_frame(fd, DONE);
+    return true;
+}
+
+void byte_limits_and_deadlines() {
+    Directory directory;
+    ConsensusParams params;
+    Hash owner{};
+    owner.back() = 1;
+    const auto genesis = block_id(genesis_block(params).header);
+    std::vector<Block> blocks;
+    const auto source_path = directory.path / "source";
+    const auto client_path = directory.path / "client";
+    {
+        Node source(source_path, params);
+        for (std::size_t i = 0; i < 33; ++i) blocks.push_back(source.mine(owner));
+    }
+    const auto first_page = std::span<const Block>(blocks).first(PAGE_HEADERS);
+    const auto first_charge = page_charge(params, genesis, true, first_page);
+    const auto port = free_port();
+    Child server([&] {
+        Node source(source_path, params);
+        serve(source, port, 3);
+    });
+    {
+        Node client(client_path, params);
+        SyncLimits limits;
+        limits.max_bytes = first_charge;
+        const auto partial = sync_peer(client, port, limits);
+        check(partial.stop == SyncStop::byte_limit && partial.new_blocks == PAGE_HEADERS &&
+              partial.charged_bytes == first_charge,
+              "whole-sync byte budget did not include the complete first page and framing");
+        check(client.chain().tip() == block_id(blocks[PAGE_HEADERS - 1].header),
+              "byte-limited sync accepted a block from a later page");
+    }
+    {
+        Node client(client_path, params);
+        check(client.loaded_chainstate(), "byte-limited progress did not survive restart");
+        check(complete_sync(client, port) == blocks.size() - PAGE_HEADERS,
+              "resumed byte-limited sync did not fetch exactly the missing blocks");
+        check(client.chain().tip() == block_id(blocks.back().header), "byte-limited resume selected the wrong tip");
+    }
+    server.finish();
+
+    // Completion at an exact cap is allowed only if the closing DONE frame fits.
+    const auto one_block = std::span<const Block>(blocks).first(1);
+    const auto complete_charge = page_charge(params, genesis, false, one_block);
+    for (const bool omit_done : {false, true}) {
+        const auto single_port = free_port();
+        const auto suffix = omit_done ? "short-done" : "exact";
+        Child single([&] {
+            Node source(directory.path / (std::string(suffix) + "-source"), params);
+            source.accept_block(blocks.front());
+            serve(source, single_port, 1);
+        });
+        Node client(directory.path / suffix, params);
+        SyncLimits limits;
+        limits.max_blocks = 1;
+        limits.max_bytes = complete_charge - (omit_done ? 1 : 0);
+        const auto result = sync_peer(client, single_port, limits);
+        check(result.new_blocks == 1 && result.stop == (omit_done ? SyncStop::byte_limit : SyncStop::complete),
+              "exact block/byte limit completion or DONE reservation is incorrect");
+        check(result.charged_bytes == complete_charge - (omit_done ? frame(DONE, {}).size() : 0),
+              "rejected DONE bytes were counted as admitted");
+        single.finish();
+    }
+
+    // A peer can offer old, valid headers. They still consume the operation's
+    // byte allowance even though none of their bodies need downloading.
+    {
+        Node client(client_path, params);
+        const auto known_port = free_port();
+        Child known([&] {
+            auto listener = listen_raw(known_port);
+            for (std::size_t offset = 0; offset < blocks.size(); offset += PAGE_HEADERS) {
+                auto socket = accept_raw(listener.get());
+                begin_mock_sync(socket.get(), params);
+                const auto count = std::min(PAGE_HEADERS, blocks.size() - offset);
+                const auto anchor = offset == 0 ? genesis : block_id(blocks[offset - 1].header);
+                const auto headers = headers_of(std::span<const Block>(blocks).subspan(offset, count));
+                send_all(socket.get(), frame(HEADERS, page_payload(anchor, offset + count < blocks.size(), headers)));
+                if (!done_or_closed(socket.get())) return;
+            }
+        });
+        SyncLimits limits;
+        limits.max_bytes = 4000;
+        const auto result = sync_peer(client, known_port, limits);
+        check(result.stop == SyncStop::byte_limit && result.new_blocks == 0 && result.charged_bytes <= limits.max_bytes,
+              "known header pages bypassed the shared byte allowance");
+        check(client.chain().tip() == block_id(blocks.back().header), "known header pages changed the selected chain");
+        known.finish();
+    }
+
+    // Neither page individually reaches 800 ms. Their combined waits do.
+    // Bind before starting the clock so process startup is not the tested delay.
+    {
+        Node client(client_path, params);
+        const auto slow_port = free_port();
+        auto listener = listen_raw(slow_port);
+        Child slow([&] {
+            {
+                auto socket = accept_raw(listener.get());
+                begin_mock_sync(socket.get(), params);
+                std::this_thread::sleep_for(std::chrono::milliseconds(450));
+                send_all(socket.get(), frame(HEADERS, page_payload(genesis, true, headers_of(first_page))));
+                expect_frame(socket.get(), DONE);
+            }
+            auto socket = accept_raw(listener.get());
+            begin_mock_sync(socket.get(), params);
+            std::this_thread::sleep_for(std::chrono::milliseconds(450));
+            Byte next{};
+            const auto received = ::recv(socket.get(), &next, 1, MSG_PEEK | MSG_DONTWAIT);
+            if (received == 0 || (received < 0 && errno == ECONNRESET)) return;
+            if (received >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK))
+                throw Error("unexpected client state during deadline test");
+            // A client that reset its deadline gets a valid final page, allowing
+            // the parent assertion to distinguish that bug from a normal stop.
+            send_all(socket.get(), frame(HEADERS, page_payload(block_id(blocks[15].header), false,
+                headers_of(std::span<const Block>(blocks).subspan(16, 1)))));
+            expect_frame(socket.get(), DONE);
+        });
+        SyncLimits limits;
+        limits.max_duration = std::chrono::milliseconds(800);
+        const auto result = sync_peer(client, slow_port, limits);
+        check(result.stop == SyncStop::time_limit && result.new_blocks == 0,
+              "operation deadline restarted at the next page");
+        slow.finish();
+    }
+}
+
+void budget_frame_boundaries() {
+    Directory directory;
+    ConsensusParams params;
+    Hash owner{};
+    owner.back() = 1;
+    Block block;
+    {
+        Node source(directory.path / "source", params);
+        block = source.mine(owner);
+    }
+    const auto genesis = block_id(genesis_block(params).header);
+    const auto prefix = 2 * frame(HELLO, hello(params)).size() +
+                        frame(GETHEADERS, locator_payload({genesis})).size() +
+                        frame(HEADERS, page_payload(genesis, false, {block.header})).size() +
+                        frame(GETBLOCK, hash_bytes(block_id(block.header))).size() + 29;
+    for (const bool malformed : {false, true}) {
+        Node client(directory.path / (malformed ? "malformed" : "unaffordable"), params);
+        const auto port = free_port();
+        Child peer([&] {
+            auto listener = listen_raw(port);
+            auto socket = accept_raw(listener.get());
+            begin_mock_sync(socket.get(), params);
+            send_all(socket.get(), frame(HEADERS, page_payload(genesis, false, {block.header})));
+            expect_frame(socket.get(), GETBLOCK);
+            auto header = frame(BLOCK, encode_block(block));
+            const auto advertised = static_cast<std::uint32_t>(MAX_BLOCK_BYTES + (malformed ? 1 : 0));
+            for (unsigned i = 0; i < 4; ++i) header[9 + i] = static_cast<Byte>(advertised >> (8U * i));
+            header.resize(29);
+            send_all(socket.get(), header);
+            // No payload is sent: admission must stop at its size, before an
+            // allocation or blocking read of the advertised maximum-size body.
+            expect_disconnect(socket.get());
+        });
+        SyncLimits limits;
+        limits.max_bytes = prefix + 1;
+        if (malformed) {
+            rejects([&] { (void)sync_peer(client, port, limits); },
+                    "malformed advertised size was converted to a byte-limit result");
+        } else {
+            const auto result = sync_peer(client, port, limits);
+            check(result.stop == SyncStop::byte_limit && result.new_blocks == 0 && result.charged_bytes == prefix,
+                  "unaffordable body was read or charged before rejecting its reservation");
+        }
+        check(client.chain().tip() == genesis, "rejected body changed the selected ledger");
+        peer.finish();
+    }
+
+    // Admit a valid HELLO payload, read its first byte, then wait for the deadline.
+    Node client(directory.path / "partial-frame", params);
+    const auto port = free_port();
+    auto listener = listen_raw(port);
+    Child stalled([&] {
+        auto socket = accept_raw(listener.get());
+        expect_frame(socket.get(), HELLO);
+        auto response = frame(HELLO, hello(params));
+        response.resize(30);
+        send_all(socket.get(), response);
+        expect_disconnect(socket.get());
+    });
+    SyncLimits limits;
+    limits.max_duration = std::chrono::milliseconds(250);
+    const auto start = std::chrono::steady_clock::now();
+    const auto result = sync_peer(client, port, limits);
+    check(result.stop == SyncStop::time_limit && result.new_blocks == 0 &&
+          result.charged_bytes == 2 * frame(HELLO, hello(params)).size(),
+          "partial admitted frame did not retain its reservation at the time limit");
+    check(std::chrono::steady_clock::now() - start < std::chrono::seconds(3),
+          "socket receive ignored the shorter operation deadline");
+    stalled.finish();
+}
+
+void budget_options() {
+    Directory directory;
+    Node client(directory.path / "client");
+    const auto port = free_port();
+    auto listener = listen_raw(port);
+    for (const auto stop : {SyncStop::block_limit, SyncStop::byte_limit, SyncStop::time_limit}) {
+        SyncLimits limits;
+        if (stop == SyncStop::block_limit) limits.max_blocks = 0;
+        if (stop == SyncStop::byte_limit) limits.max_bytes = 0;
+        if (stop == SyncStop::time_limit) limits.max_duration = std::chrono::milliseconds::zero();
+        const auto result = sync_peer(client, port, limits);
+        check(result.stop == stop && result.new_blocks == 0 && result.charged_bytes == 0,
+              "zero allowance did not stop before peer work");
+    }
+    SyncLimits zero{0, 0, std::chrono::milliseconds::zero()};
+    check(sync_peer(client, port, zero).stop == SyncStop::time_limit, "zero-limit precedence changed");
+    rejects([&] { (void)sync_peer(client, 0, zero); }, "zero allowance masked an invalid peer port");
+    for (const auto duration : {std::chrono::milliseconds(-1), std::chrono::milliseconds::max()}) {
+        auto invalid = zero;
+        invalid.max_duration = duration;
+        rejects([&] { (void)sync_peer(client, port, invalid); }, "invalid duration reached deadline arithmetic");
+    }
+    pollfd pending{listener.get(), POLLIN, 0};
+    check(::poll(&pending, 1, 0) == 0, "zero or invalid allowances opened a peer connection");
+
+    SyncLimits limits;
+    limits.max_duration = std::chrono::milliseconds(100);
+    const auto start = std::chrono::steady_clock::now();
+    const auto result = sync_peer(client, free_port(), limits);
+    check(result.stop == SyncStop::time_limit && result.new_blocks == 0 && result.charged_bytes == 0,
+          "connection retries did not respect the operation deadline");
+    check(std::chrono::steady_clock::now() - start < std::chrono::seconds(3),
+          "connection retries used their full independent timeout");
 }
 } // namespace
 
@@ -672,6 +955,9 @@ int main() {
         competing_fork();
         rejects_bad_pages();
         retarget_pages();
+        byte_limits_and_deadlines();
+        budget_frame_boundaries();
+        budget_options();
         std::cout << "network checks passed: " << checks << '\n';
         return 0;
     } catch (const std::exception& error) {
