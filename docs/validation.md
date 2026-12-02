@@ -143,3 +143,9 @@ python3 contrib/make-chainstate-corpus.py build-clang/chainstate-fuzz-corpus
 The signature measurements, raw samples and build identities are recorded in [the cryptographic benchmark report](benchmarks/crypto-2026-12-01.md). The storage measurements and their narrower timing scope are recorded in [the chainstate benchmark report](benchmarks/chainstate-2026-12-01.md). These local results do not establish public-network operation, bounded total memory, pruning, production wallet recovery, cross-platform reproducibility, or independent cryptographic and consensus review.
 
 The updated whitepaper compiled with Tectonic 0.17.0. Its 11 pages were rendered with Poppler at 110 dpi and inspected individually. The build reported no missing references or overfull/underfull boxes, and the rendered equations, tables, citations and page boundaries were readable without clipping.
+
+## Confirmed-input mempool fee policy
+
+The GCC 13.3 Release build passed all eight CTest suites in 21.28 seconds. The Clang 18.1 Debug build with AddressSanitizer and UndefinedBehaviorSanitizer passed all eight in 36.10 seconds. Both used the existing pinned OpenSSL 3.5.10 and SQLite 3.54.1 libraries under WSL. The node suite reported 164 checks in each build. New cases exercise count and byte limits, equal-rate rejection, invalid signatures, conflicting spends, atomic rejection when only some needed evictions are permissible, multiple evictions, persisted restart, fee ordering and exact miner fee collection. These checks use small local policy limits and disposable regtest funds; they do not measure public-network relay capacity or bound the cost of a deep reorganization.
+
+Tectonic 0.17.0 rebuilt the 11-page whitepaper without box or citation warnings. Poppler renders of pages 1 through 5 were unchanged; the six changed pages were inspected for clipping, readability and page breaks.

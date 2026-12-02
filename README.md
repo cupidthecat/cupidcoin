@@ -76,7 +76,7 @@ In another terminal:
 
 The server binds only to `127.0.0.1`. Wire version 2 exchanges a locator of at most 80 known hashes and pages of at most 16 active-chain headers. The client checks every header before requesting unknown block bodies, and every body passes independent consensus validation. Accepted side-branch progress survives disconnects and restarts, and known bodies are reused. Per-message bounds, checksums and socket deadlines limit individual exchanges. Downloads remain sequential; public peer discovery, gossip and encrypted transport are unfinished. Version 1 peers must upgrade to synchronize. Stop the server before opening the same data directory with another command.
 
-Use `create-payment ADDRESS AMOUNT FEE FILE` to save a signed transaction and `relay PORT FILE` to submit it to a running local server. A recipient node must first synchronize the blocks containing its funds. The mempool accepts spends of confirmed outputs; unconfirmed transaction chains are rejected by policy.
+Use `create-payment ADDRESS AMOUNT FEE FILE` to save a signed transaction and `relay PORT FILE` to submit it to a running local server. A recipient node must first synchronize the blocks containing its funds. The mempool accepts spends of confirmed outputs; unconfirmed transaction chains and replacements of conflicting payments are rejected by policy. When the pool reaches its 256-transaction or 8 MiB serialized limit, a payment may displace lower fee-rate payments. Mining selects higher fee rates first, including the full size of each signature and transaction length prefix in the calculation. Equal rates retain arrival order.
 
 ## Protocol choices
 

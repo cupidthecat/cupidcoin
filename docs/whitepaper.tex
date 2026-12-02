@@ -362,9 +362,20 @@ The mempool is policy rather than consensus. It holds at most 256
 transactions in an 8,388,608-byte length-prefixed representation. Admission
 accepts confirmed inputs only, reserves those inputs against conflicting
 pending transactions, and evaluates maturity at the next block height.
+Let $f_i$ be the validated fee in integer units and $s_i$ the canonical
+serialized transaction length including its four-byte length prefix.
+The node compares rates $f_i/s_i$ exactly. If a payment would exceed the
+pool's limits, it may displace the lowest-rate entries only when its rate
+strictly exceeds each displaced entry's rate. Equal rates favor earlier
+arrivals. Mining examines entries in descending rate order, subject to
+the independent block size and signature limits. The fee ordering draws
+on Bitcoin Core's mempool policy~\cite{bitcoincore}, but the current
+confirmed-input pool does not require dependency-cluster ordering.
 Blocks can still contain ordered normal transactions that consume outputs
 created earlier in that block. Reorganization filters pending transactions
 against the new ledger, including any rewards that have become immature.
+The same bounded admission policy applies during recovery. The node has
+no dynamic relay fee floor, fee estimator, or transaction replacement rule.
 
 \section{Durable chainstate and recovery}
 

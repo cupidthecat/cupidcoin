@@ -2,6 +2,7 @@
 #include "cupid/node.hpp"
 #include <algorithm>
 #include <limits>
+#include <numeric>
 
 namespace cupid {
 namespace {
@@ -22,9 +23,13 @@ std::uint64_t next_height(const Chain& chain) {
 }
 }
 
-Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMode mode)
+Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMode mode,
+           MempoolLimits limits)
     : directory_(std::move(directory)), chain_(params),
-      log_(directory_, chain_.tip(), params.network), chainstate_(directory_, params) {
+      log_(directory_, chain_.tip(), params.network), chainstate_(directory_, params), limits_(limits) {
+    if (limits_.max_transactions == 0 || limits_.max_transactions > MAX_MEMPOOL_TXS ||
+        limits_.max_bytes < 4 || limits_.max_bytes > MAX_MEMPOOL_BYTES)
+        throw Error("invalid mempool policy limits");
     chainstate_.load(chain_, log_, mode);
     load_pending();
 }
@@ -45,36 +50,79 @@ void Node::verify() const {
         throw Error("cached chainstate differs from full validation");
 }
 
-std::set<OutPoint> Node::reserved_inputs() const {
+std::set<OutPoint> Node::reserved_inputs(const PendingState& state) {
     std::set<OutPoint> result;
-    for (const auto& tx : pending_)
+    for (const auto& tx : state.transactions)
         for (const auto& input : tx.inputs) result.insert(input.previous);
     return result;
 }
 
-std::vector<Transaction> Node::filter_pending(const std::vector<Transaction>& candidates) const {
-    std::vector<Transaction> result;
-    std::set<OutPoint> reserved;
-    std::set<Hash> ids;
-    std::size_t bytes = 4;
+std::set<OutPoint> Node::reserved_inputs() const { return reserved_inputs(pending_); }
+
+bool Node::higher_fee_rate(const PendingScore& left, const PendingScore& right) {
+    // Compare exact rational rates without overflowing Amount when multiplying a fee by a size.
+    // The remainder products are bounded by (MAX_TX_BYTES + 4)^2.
+    static_assert(MAX_TX_BYTES + 4 <= std::numeric_limits<Amount>::max() / (MAX_TX_BYTES + 4));
+    const auto a = static_cast<Amount>(left.bytes);
+    const auto b = static_cast<Amount>(right.bytes);
+    const auto whole_left = left.fee / a;
+    const auto whole_right = right.fee / b;
+    if (whole_left != whole_right) return whole_left > whole_right;
+    return (left.fee % a) * b > (right.fee % b) * a;
+}
+
+bool Node::admit_pending(PendingState& state, const Transaction& tx, const Hash& id, Amount fee) const {
+    const PendingScore incoming{id, fee, encode_transaction(tx).size() + 4};
+    if (incoming.bytes > limits_.max_bytes - 4) return false;
+    auto count = state.transactions.size();
+    auto bytes = state.bytes;
+    const auto fits = [&] {
+        return count < limits_.max_transactions && incoming.bytes <= limits_.max_bytes - bytes;
+    };
+    if (!fits()) {
+        std::vector<std::size_t> order(count);
+        std::iota(order.begin(), order.end(), 0);
+        std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+            if (higher_fee_rate(state.scores[b], state.scores[a])) return true;
+            if (higher_fee_rate(state.scores[a], state.scores[b])) return false;
+            return a > b; // Among equal rates, retain the earlier arrival.
+        });
+        std::vector<bool> evict(count, false);
+        for (const auto index : order) {
+            if (!higher_fee_rate(incoming, state.scores[index])) return false;
+            evict[index] = true;
+            bytes -= state.scores[index].bytes;
+            --count;
+            if (fits()) break;
+        }
+        if (!fits()) return false;
+        for (std::size_t i = evict.size(); i-- > 0;) {
+            if (!evict[i]) continue;
+            state.transactions.erase(state.transactions.begin() + static_cast<std::ptrdiff_t>(i));
+            state.scores.erase(state.scores.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    }
+    state.transactions.push_back(tx);
+    state.scores.push_back(incoming);
+    state.bytes = bytes + incoming.bytes;
+    return true;
+}
+
+Node::PendingState Node::filter_pending(const std::vector<Transaction>& candidates) const {
+    PendingState result;
     for (const auto& tx : candidates) {
-        if (result.size() == MAX_MEMPOOL_TXS) break;
         try {
             const auto id = transaction_id(tx);
-            if (ids.contains(id)) continue;
+            if (std::any_of(result.scores.begin(), result.scores.end(),
+                            [&](const auto& score) { return score.id == id; })) continue;
+            const auto reserved = reserved_inputs(result);
             bool conflict = false;
             for (const auto& input : tx.inputs)
                 if (reserved.contains(input.previous)) conflict = true;
             if (conflict) continue;
-            // Policy accepts confirmed inputs only; unconfirmed chains are not
-            // needed for the first regtest node and are rejected consistently.
-            check_transaction(tx, chain_.ledger(), next_height(chain_), chain_.params());
-            const auto size = encode_transaction(tx).size() + 4;
-            if (size > MAX_MEMPOOL_BYTES - bytes) continue;
-            bytes += size;
-            ids.insert(id);
-            for (const auto& input : tx.inputs) reserved.insert(input.previous);
-            result.push_back(tx);
+            // Only confirmed inputs are eligible for this policy.
+            const auto fee = check_transaction(tx, chain_.ledger(), next_height(chain_), chain_.params());
+            (void)admit_pending(result, tx, id, fee);
         } catch (const Error&) {
             // A new tip can spend an input or make a reward immature again.
         }
@@ -110,7 +158,8 @@ void Node::load_pending() {
         cursor=cursor.subspan(length);
     }
     if (!cursor.empty()) throw Error("trailing mempool bytes");
-    pending_=filter_pending(candidates);
+    pending_ = filter_pending(candidates);
+    if (pending_.transactions.size() != candidates.size()) save_pending(pending_.transactions);
 }
 
 ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
@@ -118,10 +167,10 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
     auto change = chain_.add_persistent(block, now,
         [this](const ChainUpdate& update) { chainstate_.commit(chain_, update); });
     if (change.tip_changed) {
-        auto candidates = pending_;
+        auto candidates = pending_.transactions;
         candidates.insert(candidates.end(), change.disconnected.begin(), change.disconnected.end());
         pending_ = filter_pending(candidates);
-        try { save_pending(pending_); }
+        try { save_pending(pending_.transactions); }
         catch (const Error& e) {
             throw Error(std::string("block was saved, but mempool persistence failed: ") + e.what());
         }
@@ -132,16 +181,15 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
 Hash Node::submit(const Transaction& tx) {
     chainstate_.require_usable();
     const auto id = transaction_id(tx);
-    check_transaction(tx, chain_.ledger(), next_height(chain_), chain_.params());
-    for (const auto& pending : pending_)
-        if (transaction_id(pending) == id) return id;
+    const auto fee = check_transaction(tx, chain_.ledger(), next_height(chain_), chain_.params());
+    for (const auto& score : pending_.scores)
+        if (score.id == id) return id;
     const auto reserved = reserved_inputs();
     for (const auto& input : tx.inputs)
         if (reserved.contains(input.previous)) throw Error("input already reserved by a pending transaction");
-    if (pending_.size() >= MAX_MEMPOOL_TXS) throw Error("mempool transaction limit reached");
     auto candidate = pending_;
-    candidate.push_back(tx);
-    save_pending(candidate);
+    if (!admit_pending(candidate, tx, id, fee)) throw Error("mempool limit or insufficient fee rate");
+    save_pending(candidate.transactions);
     pending_ = std::move(candidate);
     return id;
 }
@@ -168,8 +216,14 @@ Block Node::mine(const Hash& reward_owner, std::uint64_t now) {
     Amount fees = 0;
     std::size_t bytes = 512;
     std::size_t signatures = 0;
-    for (const auto& tx : pending_) {
-        const auto size = encode_transaction(tx).size() + 4;
+    std::vector<std::size_t> order(pending_.transactions.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        return higher_fee_rate(pending_.scores[a], pending_.scores[b]);
+    });
+    for (const auto index : order) {
+        const auto& tx = pending_.transactions[index];
+        const auto size = pending_.scores[index].bytes;
         if (size > MAX_BLOCK_BYTES - bytes || tx.inputs.size() > MAX_BLOCK_SIGNATURES - signatures)
             continue;
         const auto fee = apply_transaction(tx, view, height, chain_.params());

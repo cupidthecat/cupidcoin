@@ -87,6 +87,101 @@ void remine(Block& block, const ConsensusParams& params) {
     mine_header(block.header, params);
 }
 
+void mempool_fee_test(const std::filesystem::path& base, const KeyPair& alice, const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    const auto directory = base / "mempool-fees";
+    const MempoolLimits limits{2, MAX_MEMPOOL_BYTES};
+    Transaction low, middle, high;
+    {
+        Node node(directory, params, ChainstateMode::normal, limits);
+        std::vector<OutPoint> rewards;
+        for (std::uint64_t i = 0; i < 5; ++i) {
+            const auto block = node.mine(alice.owner(), now + i);
+            rewards.push_back({transaction_id(block.transactions.front()), 0});
+        }
+        const auto spend = [&](std::size_t i, Amount fee) {
+            return spend_coin(rewards[i], node.chain().ledger().coins.at(rewards[i]), alice, bob.owner(), fee);
+        };
+        low = spend(0, 100);
+        middle = spend(1, 200);
+        high = spend(2, 300);
+        node.submit(low);
+        node.submit(middle);
+        const auto equal = spend(3, 100);
+        rejects("equal fee rate cannot displace an existing payment", [&] { node.submit(equal); });
+        auto invalid = high;
+        invalid.inputs[0].signature[0] ^= 1;
+        rejects("invalid signature cannot evict existing payments", [&] { node.submit(invalid); }, "signature");
+        const auto conflict = spend(0, 10'000);
+        rejects("higher fee does not enable conflicting replacement", [&] { node.submit(conflict); }, "reserved");
+        require(node.pending().size() == 2 && transaction_id(node.pending()[0]) == transaction_id(low) &&
+                transaction_id(node.pending()[1]) == transaction_id(middle), "rejections preserve the full mempool");
+        node.submit(high);
+        require(node.pending().size() == 2 && transaction_id(node.pending()[0]) == transaction_id(middle) &&
+                transaction_id(node.pending()[1]) == transaction_id(high), "higher fee rate evicts the lowest rate");
+        require(node.submit(high) == transaction_id(high) && node.pending().size() == 2,
+                "duplicate at capacity does not evict another transaction");
+    }
+    {
+        Node node(directory, params, ChainstateMode::normal, limits);
+        require(node.pending().size() == 2 && transaction_id(node.pending()[0]) == transaction_id(middle) &&
+                transaction_id(node.pending()[1]) == transaction_id(high), "eviction survives restart");
+        const auto block = node.mine(alice.owner(), now + 5);
+        require(block.transactions.size() == 3 && transaction_id(block.transactions[1]) == transaction_id(high) &&
+                transaction_id(block.transactions[2]) == transaction_id(middle), "miner orders by descending fee rate");
+        require(block.transactions[0].outputs[0].amount == subsidy(block.header.height, params) + 500,
+                "miner claims exactly the selected fees");
+        require(node.pending().empty(), "mining clears selected payments");
+        require(node.submit(low) == transaction_id(low), "eviction releases reserved inputs");
+    }
+
+    const auto byte_directory = base / "mempool-byte-fees";
+    const auto single_bytes = encode_transaction(low).size() + 4;
+    const MempoolLimits byte_limits{MAX_MEMPOOL_TXS, 4 + 2 * single_bytes};
+    Node node(byte_directory, params, ChainstateMode::normal, byte_limits);
+    std::vector<OutPoint> rewards;
+    for (std::uint64_t i = 0; i < 5; ++i) {
+        const auto block = node.mine(alice.owner(), now + i);
+        rewards.push_back({transaction_id(block.transactions.front()), 0});
+    }
+    const auto& ledger = node.chain().ledger();
+    const auto small = spend_coin(rewards[0], ledger.coins.at(rewards[0]), alice, bob.owner(), 100);
+    const auto best = spend_coin(rewards[1], ledger.coins.at(rewards[1]), alice, bob.owner(), 300);
+    const auto large = [&](Amount fee) {
+        Transaction tx;
+        std::vector<TxOutput> prevouts;
+        Amount total = 0;
+        for (const auto i : {2U, 3U}) {
+            const auto& output = ledger.coins.at(rewards[i]).output;
+            prevouts.push_back(output);
+            total += output.amount;
+            tx.inputs.push_back({rewards[i], 0xffffffffU, alice.public_key(), {}});
+        }
+        tx.outputs = {{total - fee, ML_DSA_65, bob.owner()}};
+        for (std::size_t i = 0; i < tx.inputs.size(); ++i)
+            tx.inputs[i].signature = alice.sign(signing_message(tx, i, prevouts));
+        return tx;
+    };
+    node.submit(small);
+    node.submit(best);
+    const auto insufficient = large(400);
+    const auto large_bytes = encode_transaction(insufficient).size() + 4;
+    require(large_bytes > single_bytes && large_bytes <= 2 * single_bytes,
+            "two-input payment needs both existing slots under the byte limit");
+    rejects("larger absolute fee but lower fee rate cannot evict all required entries",
+            [&] { node.submit(insufficient); });
+    require(node.pending().size() == 2 && transaction_id(node.pending()[0]) == transaction_id(small) &&
+            transaction_id(node.pending()[1]) == transaction_id(best), "failed multi-eviction is atomic");
+    const auto valuable = large(1000);
+    node.submit(valuable);
+    require(node.pending().size() == 1 && transaction_id(node.pending()[0]) == transaction_id(valuable),
+            "higher fee rate can evict multiple entries to satisfy the byte limit");
+    require(read_file(byte_directory / "mempool.dat", MAX_MEMPOOL_BYTES).size() <= byte_limits.max_bytes,
+            "persisted mempool respects its serialized byte budget");
+}
+
 void lifecycle_test(const std::filesystem::path& base, const KeyPair& alice, const KeyPair& bob) {
     ConsensusParams params;
     params.coinbase_maturity = 2;
@@ -506,6 +601,7 @@ int main() {
                 KeyPair::load(temporary.path / "bob.pem").owner() == bob.owner(),
                 "wallet keys save and load with private filesystem permissions");
         lifecycle_test(temporary.path, alice, bob);
+        mempool_fee_test(temporary.path, alice, bob);
         chain_reorg_test(alice, bob);
         node_reorg_test(temporary.path, alice, bob);
         delta_reorg_test(temporary.path, alice, bob);
