@@ -59,6 +59,19 @@ Chain::Chain(ConsensusParams params) : params_(params) {
     const auto genesis = genesis_block(params_);
     tip_ = block_id(genesis.header);
     entries_.emplace(tip_, ChainEntry{genesis, block_work(genesis.header.bits), {}});
+    active_.push_back(tip_);
+}
+
+Hash Chain::active_id(std::uint64_t height) const {
+    if (height >= active_.size()) throw Error("height is outside the active chain");
+    return active_[static_cast<std::size_t>(height)];
+}
+
+bool Chain::is_active(const Hash& id) const {
+    const auto entry = entries_.find(id);
+    if (entry == entries_.end()) return false;
+    const auto height = entry->second.block.header.height;
+    return height < active_.size() && active_[static_cast<std::size_t>(height)] == id;
 }
 
 std::vector<Hash> Chain::path(const Hash& tip) const {
@@ -180,12 +193,35 @@ ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
         if (size == limit) throw Error("block index capacity exhausted");
         arrival_order_.reserve(size > limit / 2 ? limit : std::max<std::size_t>(1, size * 2));
     }
+    std::size_t active_size = 0;
+    std::size_t shared_size = 0;
+    if (change.tip_changed) {
+        const auto limit = active_.max_size();
+        if (b.header.height >= limit) throw Error("active-chain index capacity exhausted");
+        active_size = static_cast<std::size_t>(b.header.height) + 1;
+        if (paths.disconnect.size() >= active_.size())
+            throw Error("active-chain reorganization would disconnect genesis");
+        shared_size = active_.size() - paths.disconnect.size();
+        if (shared_size > active_size - 1 || paths.connect.size() != active_size - shared_size - 1)
+            throw Error("active-chain reorganization length is inconsistent");
+        if (active_size > active_.capacity()) {
+            const auto capacity = active_.capacity();
+            const auto grown = capacity > limit / 2 ? limit : capacity * 2;
+            active_.reserve(std::max(active_size, grown));
+        }
+    }
     // Complete all consensus checks before any durable or visible state change.
     if (persist) persist(ChainUpdate{id, entry.mapped(), tip_, change.tip_changed,
                                     paths.disconnect, paths.connect});
     entries_.insert(std::move(entry));
     arrival_order_.push_back(id);
     if (change.tip_changed) {
+        // Capacity was reserved before persistence. Only the changed suffix is
+        // written, and no allocation or throwing element operation remains.
+        active_.resize(active_size);
+        std::copy(paths.connect.begin(), paths.connect.end(),
+                  active_.begin() + static_cast<std::ptrdiff_t>(shared_size));
+        active_.back() = id;
         tip_ = id;
         ledger_ = std::move(state);
     }
@@ -246,8 +282,9 @@ void Chain::restore_cached(std::vector<ChainEntry> entries, const Hash& tip, Led
         restored.arrival_order_.push_back(id);
     }
     if (restored.tip_ != tip) throw Error("cached selected tip disagrees with cumulative work");
+    restored.active_ = restored.path(tip);
     Ledger expected;
-    for (const auto& id : restored.path(tip)) {
+    for (const auto& id : restored.active_) {
         if (restored.entry(id).block.header.height != 0)
             connect(expected, restored.entry(id).delta);
     }

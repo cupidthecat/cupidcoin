@@ -252,26 +252,24 @@ void client_handshake(Channel& channel, std::span<const Byte> hello) {
 }
 
 Bytes node_greeting(const Node& node) {
-    return greeting(node.chain().params().network,
-                    node.chain().path(node.chain().tip()).front());
+    return greeting(node.chain().params().network, node.chain().genesis_id());
 }
 
 std::vector<Hash> make_locator(const Chain& chain) {
-    const auto path = chain.path(chain.tip());
     std::vector<Hash> result;
     auto add = [&](const Hash& id) {
         if (std::find(result.begin(), result.end(), id) == result.end()) result.push_back(id);
     };
-    add(path.back());
+    add(chain.tip());
     // A previous interrupted sync may have left a fully validated side branch.
     // Offer its most recently accepted block before older active-chain ancestors.
     if (!chain.arrival_order().empty()) add(chain.arrival_order().back());
-    std::size_t index = path.size() - 1;
-    std::size_t step = 1;
-    while (index != 0) {
-        index -= std::min(index, step);
-        add(path[index]);
-        if (result.size() >= 10 && step <= std::numeric_limits<std::size_t>::max() / 2)
+    auto height = chain.tip_header().height;
+    std::uint64_t step = 1;
+    while (height != 0) {
+        height -= std::min(height, step);
+        add(chain.active_id(height));
+        if (result.size() >= 10 && step <= std::numeric_limits<std::uint64_t>::max() / 2)
             step *= 2;
     }
     if (result.size() > MAX_LOCATORS) throw Error("block locator exceeds limit");
@@ -358,26 +356,22 @@ void check_page(const Chain& chain, const HeaderPage& page, const std::vector<Ha
 
 void serve_page(const Chain& chain, Channel& channel, std::span<const Byte> payload) {
     const auto locator = decode_locator(payload);
-    const auto active = chain.path(chain.tip());
-    auto anchor = active.end();
-    for (const auto& id : locator) {
-        anchor = std::find(active.begin(), active.end(), id);
-        if (anchor != active.end()) break;
-    }
-    if (anchor == active.end()) throw Error("no common active-chain locator");
-    const auto available = static_cast<std::size_t>(active.end() - anchor - 1);
-    const auto count = std::min(available, PAGE_HEADERS);
-    const auto first = anchor + 1;
-    const auto last = first + static_cast<std::ptrdiff_t>(count);
+    const auto anchor = std::find_if(locator.begin(), locator.end(),
+                                    [&](const Hash& id) { return chain.is_active(id); });
+    if (anchor == locator.end()) throw Error("no common active-chain locator");
+    const auto height = chain.block(*anchor).header.height;
+    const auto available = chain.tip_header().height - height;
+    const auto count = std::min<std::uint64_t>(available, PAGE_HEADERS);
     Bytes response;
     put_hash(response, *anchor);
     response.push_back(available > count ? 1 : 0);
     put32(response, static_cast<std::uint32_t>(count));
     std::set<Hash> offered;
-    for (auto it = first; it != last; ++it) {
-        const auto bytes = encode_header(chain.block(*it).header);
+    for (std::uint64_t i = 1; i <= count; ++i) {
+        const auto id = chain.active_id(height + i);
+        const auto bytes = encode_header(chain.block(id).header);
         response.insert(response.end(), bytes.begin(), bytes.end());
-        offered.insert(*it);
+        offered.insert(id);
     }
     channel.send(HEADERS, response);
     for (;;) {

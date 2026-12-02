@@ -284,6 +284,16 @@ Cumulative work uses a checked 512-bit representation. The selected chain
 has the greatest valid accumulated work; an equal-work arrival leaves the
 current tip unchanged.
 
+The selected branch also has a height index $A$, with $A[0]$ equal to the
+configured genesis identifier and $A[H]$ equal to the selected tip at height
+$H$. An active-membership query looks up a block's stored height and compares
+its identifier with that index entry. A reorganization preserves the common
+prefix and replaces only the changed suffix. Any required capacity is reserved
+before the durability callback; index publication follows successful persistence
+together with the tip and ledger. Cached startup reconstructs the index from
+the checked selected branch. The index retains one 48-byte identifier per
+active height, plus allocation capacity; it does not bound total node memory.
+
 Regtest fixes the easy target \texttt{0x300fffff} and disables retargeting.
 The library also implements an integer adjustment routine for parameterized
 tests: every interval, it scales the previous target by elapsed time divided
@@ -403,9 +413,25 @@ There is no cross-file commit ordering between a new journal append and a
 database update. The import records the frozen journal length, and a durable
 marker requires SQLite on subsequent opens. A missing database or later journal
 append is an error, preventing silent recovery from stale legacy history.
+The marker also requires a recognized database schema and completed import.
+An empty SQLite schema is not evidence that initialization is permitted.
+Required schema and migration metadata are checked before journal-mode changes
+or schema creation. While that preflight is incomplete, SQLite's automatic
+checkpoint on close is disabled so a rejected uncheckpointed WAL remains
+available with its original database~\cite{sqlitedbconfig}. Normal checkpoint
+behavior resumes after preflight succeeds.
 Older executables must use separate data directories after migration.
 Pending transactions remain separately replaceable policy
 data and are revalidated after loading.
+
+Let $M$ denote the presence of a valid authoritative marker and $R$ the
+database's completed-import flag. An accepted marked store requires
+$M\Rightarrow R=1$ together with the supported schema and matching frozen
+journal length. Before authority is published, $M=0,R=0$ permits import only
+from an empty initialized store. The crash interval $M=0,R=1$ permits loading
+the completed database and republishing the marker. This distinction prevents
+an unfinished replacement database from becoming an implicit rollback path.
+The selected tip is derived state and remains repairable by reindex.
 
 For a validated block, write its reversible changes as
 $D_b=(R_b,A_b,T_b)$: removed coins, added coins, and introduced transaction
@@ -476,8 +502,13 @@ finds the new common ancestor.
 
 Message-specific lengths are checked before payload allocation. Each
 connection permits at most 128 MiB of combined traffic and one header page;
-body downloads and connections remain sequential. Locator construction and
-serving still traverse retained active-chain paths. There is no public peer
+body downloads and connections remain sequential. Greetings use the indexed
+genesis identifier. Locator construction reads selected heights directly, and
+page serving checks at most 80 candidates against active membership before
+copying at most 16 headers. These operations do not allocate a temporary path
+proportional to chain height. The accepted-block map still incurs lookup costs,
+and connection budgets restart for each page; a complete synchronization has
+no overall time, byte or accepted-work budget. There is no public peer
 discovery, automatic gossip, encrypted transport, compact-block relay, or
 eclipse-resistance claim. Bounded frames do not bound total accepted history
 or supply the peer diversity required by a public network.
@@ -490,7 +521,22 @@ secure old funds. Owners must move them while the old rule remains safe,
 unless an earlier output already committed to another reviewed spending
 condition. Recovery powers or automatic reassignment are not specified.
 
+The development proposal process records changes to consensus, authorization,
+network identity and migration behavior in linked repository issues and
+specifications. Review must state old and new acceptance rules, exact wire
+bytes, independent vectors, resource costs and activation assumptions. Mempool
+or cache policy is distinguished from block validity. No public activation
+mechanism is implemented, and merging source does not approve permanent
+economic or genesis parameters. The repository's threat model records the
+trusted host and local-storage assumptions, and its protocol-change document
+records the review and disclosure process. Independent operators must remain
+able to validate without a required developer service or administrative key.
+
 \section{Synthetic measurements}
+
+The measurements below describe the source revisions recorded with their raw
+results. They precede the indexed-request and recovery-preflight changes;
+they are retained as reproducible historical observations.
 
 A standalone OpenSSL benchmark compares the current parameter set with
 ML-DSA-87 and SLH-DSA-SHAKE-192s. It signs 1,024-byte synthetic messages with
@@ -563,31 +609,59 @@ The complete method, raw outputs and hashes are retained in
 
 The repository contains tests for encoding, monetary and target boundaries,
 signature failure, invalid spends, fork selection, persistence, and local
-network operation, together with protocol and chainstate parser fuzz targets. The cryptographic
-suite embeds public data from a pinned NIST ACVP ML-DSA-65 verification
-case and independently computed SHA3-384 commitments~\cite{acvp}.
-An external-context NIST signature is also required to fail under the
-CupidCoin signing context. These checks exercise concrete failure modes;
-they do not constitute a proof of consensus correctness or a cryptographic
-audit.
+network operation, together with protocol and chainstate parser fuzz targets.
+The ML-DSA-65 known-answer suite checks 25 NIST seeded key-generation cases,
+30 external pure-signature generation cases, and 15 external pure-verification
+cases~\cite{acvp}. Signing includes 15 deterministic and 15 explicitly
+randomized cases. Key generation compares exact public and expanded private
+key bytes; signing compares the complete expected signature. Test-only
+deterministic inputs do not change production signing policy.
+
+The same finite fixture includes all 210 verification cases from a pinned
+Wycheproof ML-DSA-65 file: 79 valid and 131 invalid cases~\cite{wycheproof}.
+Original source hashes, modes and group identifiers are recorded beside the
+fixture. A deterministic generator reproduces its 1,808,803 bytes, and the
+test loader requires its exact digest and case counts. Corrupt or truncated
+data cannot silently reduce the selected coverage.
+
+Optional interoperability tests compile the portable C arithmetic and SHAKE
+implementation from mldsa-native v2.1.0, pinned to a checked source
+archive~\cite{mldsanative}. CMake verifies extracted source bytes at configuration
+and before building the test library. This library is linked only into the
+independent test executable. Both implementations are checked against the
+official vectors. Actual CupidCoin signatures are independently verified at
+eleven message lengths, and independent signatures must pass the production
+verifier under the fixed application context. Wrong or empty contexts,
+modified messages and selected noncanonical signature encodings must fail.
+An independently signed transaction must pass consensus; altered outputs,
+previous-output amounts and network-bound transcripts must fail. These checks
+do not constitute exhaustive conformance, FIPS validation, side-channel
+analysis, a proof of consensus correctness or an external security audit.
 
 A fixed 184-byte wallet compatibility fixture uses the reference Argon2
 implementation and Libgcrypt for independently assembled Argon2id/AES-GCM
 encryption. Tests require its exact recovered public identity, signing ability,
 and rejection of tampering or a tag that omitted header authentication.
-The disposable ML-DSA key still comes from OpenSSL, so the fixture does not
-establish cross-implementation signature verification. Its generator and
+The disposable ML-DSA key still comes from OpenSSL, so this wallet fixture's
+independence concerns its encryption format. Its generator and
 dependency provenance are retained under \path{tests/data/}.
 
-The December 1, 2026 integrated validation passed all eight CTest suites with
+The December 1, 2026 recovery, indexing and cryptographic integration passed
+all ten CTest suites with
 GCC 13.3.0 in Release mode and Clang 18.1.3 in Debug mode with address and
 undefined-behavior sanitizers. Both builds used OpenSSL 3.5.10 and SQLite
-3.54.1; those dependencies were not sanitizer-instrumented. Each seeded
-Clang libFuzzer target completed 20,000 executions without a reported
-sanitizer failure. The command-line test mined 102 blocks, confirmed a
+3.54.1; those dependencies were not sanitizer-instrumented. The independent
+ML-DSA implementation was enabled in both builds. At the earlier durable
+chainstate revision, each seeded Clang libFuzzer target completed 20,000
+executions without a reported sanitizer failure. The command-line test used
+disposable regtest data, mined 102 blocks, confirmed a
 1.25000000-coin payment, and checked cached restart, full verification and
 reindex equivalence. SQLite VFS fault tests injected write, synchronization
 and process failures and required recovery to a complete old or new state.
+Additional regressions require rejected authoritative databases and their
+uncheckpointed WAL files to retain their original bytes. Active-height
+index checks cover deep reorganizations, shorter chains with greater work,
+cached restoration and persistence failure before publication.
 Those storage checks do not establish wallet publication crash safety or
 cover every filesystem and power-loss behavior. The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
@@ -618,6 +692,7 @@ transfer recipient. Automated regtest activity does not advance that sequence.
 
 \begin{thebibliography}{99}
 \small
+\setlength{\itemsep}{0.2em}
 \bibitem{bitcoinpaper}
 Satoshi Nakamoto. \emph{Bitcoin: A Peer-to-Peer Electronic Cash System}.
 2008. \url{https://bitcoin.org/bitcoin.pdf}
@@ -698,12 +773,24 @@ Eric Lombrozo, Johnson Lau, and Pieter Wuille.
 \url{https://github.com/bitcoin/bips/blob/master/bip-0141.mediawiki}
 
 \bibitem{acvp}
-NIST. ACVP-Server ML-DSA verification vectors.
+NIST. ACVP-Server ML-DSA key-generation, signature-generation and verification vectors.
 Revision \path{c719d09ba78c58c8a2083f0967c23fafb2e088bc},
-\path{ML-DSA-sigVer-FIPS204/internalProjection.json},
-test group 3, test case 32.
+\path{ML-DSA-*-FIPS204/internalProjection.json};
+ML-DSA-65 key-generation group 2, external pure signing groups 3 and 15,
+and external pure verification group 3.
 \url{https://github.com/usnistgov/ACVP-Server}
 \url{https://pages.nist.gov/ACVP/draft-celi-acvp-ml-dsa.html}
+
+\bibitem{wycheproof}
+The Wycheproof contributors. \emph{ML-DSA-65 verification test vectors}.
+Revision \path{c0cfeee0654850a5f407628a00381e6e685227cd},
+\path{testvectors_v1/mldsa_65_verify_test.json}.
+\url{https://github.com/C2SP/wycheproof}
+
+\bibitem{mldsanative}
+The mldsa-native project authors. \emph{mldsa-native v2.1.0}, November 2026.
+Revision \path{c9999d77599a9f0f0281ad745ad59a83f177b22c}.
+\url{https://github.com/pq-code-package/mldsa-native/releases/tag/v2.1.0}
 
 \bibitem{rfc9106}
 A. Biryukov, D. Dinu, D. Khovratovich, and S. Josefsson.
@@ -717,5 +804,10 @@ and its fixed versions. \url{https://www.sqlite.org/wal.html}
 \bibitem{sqlitepragma}
 SQLite developers. \emph{PRAGMA statements}, synchronous policy and integrity
 checks. \url{https://www.sqlite.org/pragma.html}
+
+\bibitem{sqlitedbconfig}
+SQLite developers. \emph{Database Connection Configuration Options},
+\texttt{SQLITE\_DBCONFIG\_NO\_CKPT\_ON\_CLOSE}.
+\url{https://www.sqlite.org/c3ref/c_dbconfig_defensive.html}
 \end{thebibliography}
 \end{document}

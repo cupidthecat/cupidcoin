@@ -40,4 +40,8 @@ SQLite supplies the embedded chainstate database. The pinned build uses SQLite 3
 
 ## Standards and vectors
 
-The whitepaper cites NIST FIPS 202, 204 and 205. The cryptography test contains a public NIST ACVP verification fixture with its source revision and case identifiers. These references do not imply endorsement or certification of CupidCoin by the original authors or standards bodies.
+The whitepaper cites NIST FIPS 202, 204 and 205. The ML-DSA tests contain selected public NIST ACVP key-generation, signature-generation and verification cases, together with the ML-DSA-65 verification set from [C2SP Wycheproof](https://github.com/C2SP/wycheproof). Source revisions, hashes and case selections are recorded in [the fixture manifest](tests/data/mldsa65_vectors.json). The generator re-encodes the selected data into a finite binary fixture; it does not alter expected cryptographic values. The NIST data were selected and re-encoded on December 1, 2026. The complete [NIST notice](tests/data/LICENSE.NIST) and [Wycheproof Apache 2.0 license](tests/data/LICENSE.Wycheproof) accompany the fixture.
+
+The optional interoperability tests compile [mldsa-native v2.1.0](https://github.com/pq-code-package/mldsa-native/tree/c9999d77599a9f0f0281ad745ad59a83f177b22c) from a checked source archive. Its implementation uses the public-domain Dilithium reference as a starting point; library files carry their applicable Apache-2.0, ISC or MIT license options. The preparation script preserves the upstream license and file notices beside the fetched source. Test-binary distribution must preserve the applicable notices. This dependency is not linked into the node or core library.
+
+These references do not imply endorsement or certification of CupidCoin by the original authors or standards bodies.

@@ -196,6 +196,9 @@ struct Chainstate::Impl {
             throw error;
         }
         try {
+            // A failed preflight must not checkpoint the WAL while closing SQLite.
+            if (sqlite3_db_config(database, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1, nullptr) != SQLITE_OK)
+                database_error(database, "defer chainstate close checkpoints");
             sqlite3_extended_result_codes(database, 1);
             sqlite3_busy_timeout(database, 0);
             sqlite3_limit(database, SQLITE_LIMIT_LENGTH, static_cast<int>(MAX_SQL_BLOB));
@@ -203,6 +206,11 @@ struct Chainstate::Impl {
             if (sqlite3_db_config(database, SQLITE_DBCONFIG_DEFENSIVE, 1, nullptr) != SQLITE_OK)
                 database_error(database, "enable defensive chainstate mode");
             execute(database, "PRAGMA trusted_schema=OFF");
+            // Validate an existing store before persistent pragmas can change it.
+            // Once the marker exists, only a completed database is authoritative.
+            const bool initialize_database = needs_initialization();
+            if (sqlite3_db_config(database, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 0, nullptr) != SQLITE_OK)
+                database_error(database, "restore chainstate close checkpoints");
             execute(database, "PRAGMA foreign_keys=ON");
             execute(database, "PRAGMA cache_size=-8192");
             execute(database, "PRAGMA temp_store=MEMORY");
@@ -216,7 +224,7 @@ struct Chainstate::Impl {
                 throw Error("chainstate requires full commit synchronization");
             if (sqlite3_wal_autocheckpoint(database, 1000) != SQLITE_OK)
                 database_error(database, "configure chainstate checkpointing");
-            initialize();
+            if (initialize_database) initialize();
         } catch (...) {
             sqlite3_close(database);
             database = nullptr;
@@ -245,41 +253,74 @@ struct Chainstate::Impl {
         query.bytes(2, value);
         query.done();
     }
-    void initialize() {
+    void require_empty_import() const {
+        if (scalar(database, "SELECT count(*) FROM blocks") != 0 ||
+            scalar(database, "SELECT count(*) FROM coins") != 0 ||
+            scalar(database, "SELECT count(*) FROM transaction_ids") != 0 ||
+            fixed<48>(metadata("tip", 48)) != genesis ||
+            decode_size(metadata("legacy_size", 8)) != 0)
+            throw Error("incomplete chainstate import is inconsistent");
+    }
+    /** Permit schema creation only before migration becomes authoritative.
+     * Read format metadata first so rejection does not change journal mode.
+     */
+    bool needs_initialization() const {
         const auto version = scalar(database, "PRAGMA user_version");
         if (version == 0) {
-            if (scalar(database, "SELECT count(*) FROM sqlite_schema") != 0)
+            if (marker_present)
+                throw Error("required chainstate database has no committed schema; restore a complete backup or resynchronize");
+            if (scalar(database, "SELECT count(*) FROM sqlite_schema") != 0 ||
+                scalar(database, "PRAGMA application_id") != 0)
                 throw Error("unrecognized chainstate database schema");
-            TransactionScope transaction(database);
-            execute(database,
-                "CREATE TABLE metadata(key TEXT PRIMARY KEY NOT NULL,value BLOB NOT NULL) WITHOUT ROWID;"
-                "CREATE TABLE blocks(arrival INTEGER PRIMARY KEY NOT NULL CHECK(arrival>0),"
-                "id BLOB UNIQUE NOT NULL CHECK(length(id)=48),"
-                "body BLOB NOT NULL CHECK(length(body)>=136 AND length(body)<=4194304),"
-                "body_hash BLOB NOT NULL CHECK(length(body_hash)=48),"
-                "work BLOB NOT NULL CHECK(length(work)=64),"
-                "undo BLOB NOT NULL CHECK(length(undo)<=16777216),"
-                "state_hash BLOB NOT NULL CHECK(length(state_hash)=48));"
-                "CREATE TABLE coins(outpoint BLOB PRIMARY KEY NOT NULL CHECK(length(outpoint)=52),"
-                "value BLOB NOT NULL CHECK(length(value)=67),"
-                "checksum BLOB NOT NULL CHECK(length(checksum)=48)) WITHOUT ROWID;"
-                "CREATE TABLE transaction_ids(id BLOB PRIMARY KEY NOT NULL CHECK(length(id)=48)) WITHOUT ROWID;"
-                "PRAGMA application_id=1129664579; PRAGMA user_version=1;");
-            metadata("parameters", codec::parameters(params));
-            metadata("genesis", genesis);
-            metadata("tip", genesis);
-            metadata("ready", Bytes{0});
-            metadata("legacy_size", encode_size(0));
-            transaction.commit();
+            return true;
         }
-        if (scalar(database, "PRAGMA user_version") != SCHEMA_VERSION ||
+        if (version != SCHEMA_VERSION ||
             scalar(database, "PRAGMA application_id") != APPLICATION_ID)
             throw Error("unsupported chainstate database version");
+        // Resolve required tables and columns without reading derived cache rows;
+        // reindex must still be able to repair corrupt values in those rows.
+        execute(database,
+            "SELECT arrival,id,body,body_hash,work,undo,state_hash FROM blocks LIMIT 0;"
+            "SELECT outpoint,value,checksum FROM coins LIMIT 0;"
+            "SELECT id FROM transaction_ids LIMIT 0;");
         if (metadata("parameters") != codec::parameters(params) ||
             fixed<48>(metadata("genesis", 48)) != genesis)
             throw Error("chainstate belongs to another network or consensus parameter set");
         if (scalar(database, "SELECT count(*) FROM metadata") != 5)
             throw Error("chainstate metadata schema is inconsistent");
+        const auto ready = metadata("ready", 1);
+        if (marker_present && ready != Bytes{1})
+            throw Error("required chainstate database has no completed import; restore a complete backup or resynchronize");
+        const auto legacy_size = decode_size(metadata("legacy_size", 8));
+        if (marker_present && legacy_size !=
+                decode_size(std::span(marker_bytes).subspan(MARKER_PREFIX_BYTES)))
+            throw Error("required chainstate legacy journal length disagrees with its marker");
+        if (ready == Bytes{0}) require_empty_import();
+        else if (ready != Bytes{1}) throw Error("chainstate import marker is invalid");
+        return false;
+    }
+    void initialize() {
+        TransactionScope transaction(database);
+        execute(database,
+            "CREATE TABLE metadata(key TEXT PRIMARY KEY NOT NULL,value BLOB NOT NULL) WITHOUT ROWID;"
+            "CREATE TABLE blocks(arrival INTEGER PRIMARY KEY NOT NULL CHECK(arrival>0),"
+            "id BLOB UNIQUE NOT NULL CHECK(length(id)=48),"
+            "body BLOB NOT NULL CHECK(length(body)>=136 AND length(body)<=4194304),"
+            "body_hash BLOB NOT NULL CHECK(length(body_hash)=48),"
+            "work BLOB NOT NULL CHECK(length(work)=64),"
+            "undo BLOB NOT NULL CHECK(length(undo)<=16777216),"
+            "state_hash BLOB NOT NULL CHECK(length(state_hash)=48));"
+            "CREATE TABLE coins(outpoint BLOB PRIMARY KEY NOT NULL CHECK(length(outpoint)=52),"
+            "value BLOB NOT NULL CHECK(length(value)=67),"
+            "checksum BLOB NOT NULL CHECK(length(checksum)=48)) WITHOUT ROWID;"
+            "CREATE TABLE transaction_ids(id BLOB PRIMARY KEY NOT NULL CHECK(length(id)=48)) WITHOUT ROWID;"
+            "PRAGMA application_id=1129664579; PRAGMA user_version=1;");
+        metadata("parameters", codec::parameters(params));
+        metadata("genesis", genesis);
+        metadata("tip", genesis);
+        metadata("ready", Bytes{0});
+        metadata("legacy_size", encode_size(0));
+        transaction.commit();
     }
 
     void insert_entry(const Hash& id, const ChainEntry& entry, std::size_t arrival) {
@@ -427,11 +468,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
         throw Error("legacy journal changed after migration; an older binary cannot share this data directory");
     if (ready == Bytes{0}) {
         state.check_integrity();
-        if (scalar(state.database, "SELECT count(*) FROM blocks") != 0 ||
-            scalar(state.database, "SELECT count(*) FROM coins") != 0 ||
-            scalar(state.database, "SELECT count(*) FROM transaction_ids") != 0 ||
-            fixed<48>(state.metadata("tip", 48)) != state.genesis)
-            throw Error("incomplete chainstate import is inconsistent");
+        state.require_empty_import();
         TransactionScope transaction(state.database);
         legacy.replay([&](const Block& block) {
             chain.add_persistent(block, std::max(unix_time(), block.header.timestamp),

@@ -19,7 +19,7 @@ using namespace cupid;
 namespace {
 std::size_t checks = 0;
 constexpr std::array<Byte, 8> MAGIC{'C','P','R','P','2','P','0','1'};
-constexpr Byte HELLO = 1, GETHEADERS = 2, BLOCK = 3;
+constexpr Byte HELLO = 1, GETHEADERS = 2, BLOCK = 3, DONE = 4;
 constexpr Byte HEADERS = 7, GETBLOCK = 8, FAILURE = 255;
 constexpr std::size_t PAGE_HEADERS = 16;
 
@@ -268,6 +268,16 @@ void rejects_frame(std::uint16_t port, const Bytes& wire, bool half_close = fals
     check(response[8] == 255, "malformed request was not rejected");
 }
 
+void check_indexed_blocks(const Chain& chain, std::span<const Block> blocks) {
+    check(chain.genesis_id() == block_id(genesis_block(chain.params()).header),
+          "indexed chain has the configured genesis");
+    for (const auto& block : blocks) {
+        const auto id = block_id(block.header);
+        check(chain.active_id(block.header.height) == id && chain.is_active(id),
+              "active index differs from the expected persisted branch");
+    }
+}
+
 void integration() {
     Directory directory;
     ConsensusParams params;
@@ -421,14 +431,22 @@ void competing_fork() {
     const auto port = free_port();
     Child server([&] {
         Node source(source_path, params);
-        serve(source, port, 9);
+        check_indexed_blocks(source.chain(), remote);
+        serve(source, port, 10);
     });
     {
         Node client(client_path, params);
         check(client.chain().tip() == local_tip, "restart lost the local best chain");
+        check(client.loaded_chainstate(), "interrupted client did not restore its cached chain");
+        check_indexed_blocks(client.chain(), std::span<const Block>(remote).first(common_blocks));
+        check_indexed_blocks(client.chain(), local);
+        check(!client.chain().is_active(block_id(remote[common_blocks].header)),
+              "restored side branch became active before it accumulated enough work");
         check(sync_peer(client, port) == remote_fork - received_before_interrupt,
               "resumed sync did not download the remaining competing branch");
         check(client.chain().tip() == remote_tip, "greater competing work did not win");
+        check_indexed_blocks(client.chain(), remote);
+        check(!client.chain().is_active(local_tip), "synchronized index retains the replaced tip");
         check(client.balance(bob.owner()) == remote_fork * 50 * COIN, "fork UTXO balance mismatch");
         check(client.balance(alice.owner()) == common_blocks * 50 * COIN, "old fork UTXOs survived reorganization");
         check(sync_peer(client, port) == 0, "repeat paged sync added duplicate blocks");
@@ -436,9 +454,28 @@ void competing_fork() {
     {
         Node client(client_path, params);
         check(client.chain().tip() == remote_tip, "restarted client lost synchronized chain");
+        check(client.loaded_chainstate(), "synchronized client did not restore its cached chain");
+        check_indexed_blocks(client.chain(), remote);
+        check(!client.chain().is_active(local_tip), "cached index restored a losing branch as active");
     }
 
     // Exercise the serving side's page state and active-chain restrictions.
+    {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        std::vector<Hash> locator{local_tip};
+        for (Byte i = 0; i < 78; ++i)
+            locator.push_back(tagged_hash("CupidCoin/test/unknown-locator", Bytes{i}));
+        const auto anchor = block_id(remote[common_blocks - 1].header);
+        locator.push_back(anchor);
+        send_all(socket.get(), frame(GETHEADERS, locator_payload(locator)));
+        std::vector<BlockHeader> headers;
+        for (std::size_t i = common_blocks; i < common_blocks + PAGE_HEADERS; ++i)
+            headers.push_back(remote[i].header);
+        check(expect_frame(socket.get(), HEADERS) == page_payload(anchor, true, headers),
+              "maximum locator failed to skip unknown and inactive entries");
+        send_all(socket.get(), frame(DONE, {}));
+    }
     {
         auto socket = connect_raw(port);
         begin_raw_request(socket.get(), params);
