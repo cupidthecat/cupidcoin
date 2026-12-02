@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <new>
+#include <source_location>
 #include <string_view>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -26,6 +28,39 @@ template<class Function> void rejects(std::string_view label, Function function,
         return;
     }
     throw Error("accepted invalid case: " + std::string(label));
+}
+template<class Function> void operational_rejection(std::string_view label, Function function) {
+    try { function(); }
+    catch (const CoinViewError&) { ++checks; return; }
+    catch (const Error& error) {
+        throw Error("untyped storage failure for " + std::string(label) + ": " + error.what());
+    }
+    throw Error("accepted failed lookup: " + std::string(label));
+}
+template<class Function> void consensus_rejection(std::string_view label, Function function) {
+    try { function(); }
+    catch (const CoinViewError& error) {
+        throw Error("invalidity became a storage failure for " + std::string(label) + ": " + error.what());
+    }
+    catch (const Error&) { ++checks; return; }
+    throw Error("accepted invalid consensus case: " + std::string(label));
+}
+void append_integer(Bytes& bytes, std::uint64_t value, std::size_t width) {
+    for (std::size_t i = 0; i < width; ++i) bytes.push_back(static_cast<Byte>(value >> (8 * i)));
+}
+Bytes stored_point(const OutPoint& point) {
+    Bytes bytes(point.txid.begin(), point.txid.end());
+    append_integer(bytes, point.index, 4);
+    return bytes;
+}
+Bytes stored_coin(const Coin& coin) {
+    Bytes bytes;
+    append_integer(bytes, coin.output.amount, 8);
+    append_integer(bytes, coin.output.scheme, 2);
+    bytes.insert(bytes.end(), coin.output.owner.begin(), coin.output.owner.end());
+    append_integer(bytes, coin.height, 8);
+    append_integer(bytes, coin.coinbase ? 1 : 0, 1);
+    return bytes;
 }
 class TemporaryDirectory {
 public:
@@ -89,6 +124,35 @@ public:
         sqlite3_finalize(statement);
         if (result != SQLITE_DONE || sqlite3_changes(handle) != 1) throw Error("cannot replace body fixture");
     }
+    void put_coin_bytes(const OutPoint& point, std::span<const Byte> value) {
+        const auto key = stored_point(point);
+        Bytes committed = key;
+        committed.insert(committed.end(), value.begin(), value.end());
+        const auto checksum = tagged_hash("CupidCoin/chainstate-coin/v1", committed);
+        const auto sql = "INSERT OR REPLACE INTO coins(outpoint,value,checksum) VALUES(X'" + hex(key) +
+            "',X'" + hex(value) + "',X'" + hex(checksum) + "')";
+        execute(sql.c_str());
+    }
+    void put_coin(const OutPoint& point, const Coin& coin) { put_coin_bytes(point, stored_coin(coin)); }
+    void set_tip(const Hash& tip) {
+        execute(("UPDATE metadata SET value=X'" + hex(tip) + "' WHERE key='tip'").c_str());
+    }
+    void checkpoint(bool blocked, const std::source_location& location = std::source_location::current()) {
+        // A new connection must open its pager before the checkpoint API can
+        // distinguish WAL from its initial, unopened journal mode.
+        (void)scalar("SELECT count(*) FROM sqlite_schema");
+        int frames = -1;
+        int completed = -1;
+        const auto result = sqlite3_wal_checkpoint_v2(handle, "main", SQLITE_CHECKPOINT_TRUNCATE,
+                                                     &frames, &completed);
+        const auto detail = " at line " + std::to_string(location.line()) +
+            " (rc=" + std::to_string(result) + ", frames=" + std::to_string(frames) +
+            ", completed=" + std::to_string(completed) + ")";
+        if (blocked) require(result == SQLITE_BUSY && frames > 0,
+                             "active view pins the earlier WAL snapshot" + detail);
+        else require(result == SQLITE_OK && frames == 0 && completed == 0,
+                     "finished view releases all WAL readers and statements" + detail);
+    }
     sqlite3* handle = nullptr;
 };
 
@@ -115,6 +179,346 @@ Block candidate(const Chain& chain, const Hash& parent, const Hash& owner,
     block.header.merkle = merkle_root(block.transactions);
     mine_header(block.header, chain.params());
     return block;
+}
+
+class StoredChain {
+public:
+    StoredChain(const std::filesystem::path& directory, const ConsensusParams& params)
+        : chain(params), legacy(directory, chain.tip(), params.network), storage(directory, params) {
+        storage.load(chain, legacy, ChainstateMode::normal);
+    }
+    void add(const Block& block, std::uint64_t now) {
+        chain.add_persistent(block, now, [&](const ChainUpdate& update) { storage.commit(chain, update); });
+    }
+    Chain chain;
+    BlockLog legacy;
+    Chainstate storage;
+};
+
+Transaction signed_spend(const OutPoint& point, const Coin& coin, const KeyPair& key,
+                         const Hash& owner, Amount fee) {
+    Transaction transaction;
+    transaction.inputs.push_back({point, 0xffffffffU, key.public_key(), {}});
+    transaction.outputs.push_back({coin.output.amount - fee, ML_DSA_65, owner});
+    transaction.inputs.front().signature = key.sign(signing_message(transaction, 0, {coin.output}));
+    return transaction;
+}
+
+void remine(Block& block, const ConsensusParams& params) {
+    block.header.merkle = merkle_root(block.transactions);
+    block.header.nonce = 0;
+    mine_header(block.header, params);
+}
+
+void persistent_consensus_view(const std::filesystem::path& directory, const KeyPair& alice,
+                               const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    std::optional<Coin> retained;
+    Coin retained_expected;
+    {
+        StoredChain fixture(directory, params);
+        fixture.storage.with_coin_view(fixture.chain.tip(), [&](const CoinView& view) {
+            require(view.empty() && !view.coin({Hash{}, 0}) && !view.contains_transaction(Hash{}),
+                    "fresh SQL view has neither coins nor historical identifiers");
+            require(validate_block_delta(genesis_block(params), {}, view, params, now) == LedgerDelta{},
+                    "configured genesis validates against an empty SQL view");
+        });
+        const auto funding = candidate(fixture.chain, fixture.chain.tip(), alice.owner(), 1, 2);
+        fixture.add(funding, now);
+        const auto funding_id = transaction_id(funding.transactions.front());
+        const OutPoint spent{funding_id, 0};
+        const OutPoint untouched{funding_id, 1};
+        const Coin input{{25 * COIN, ML_DSA_65, alice.owner()}, 1, true};
+        retained_expected = input;
+        auto payment = signed_spend(spent, input, alice, bob.owner(), 1000);
+        payment.outputs = {{10 * COIN, ML_DSA_65, bob.owner()},
+                           {15 * COIN - 1000, ML_DSA_65, alice.owner()}};
+        payment.inputs.front().signature = alice.sign(signing_message(payment, 0, {input.output}));
+        const auto payment_id = transaction_id(payment);
+        const OutPoint intermediate{payment_id, 0};
+        const Coin intermediate_coin{{10 * COIN, ML_DSA_65, bob.owner()}, 2, false};
+        const auto child = signed_spend(intermediate, intermediate_coin, bob, alice.owner(), 2000);
+        const auto child_id = transaction_id(child);
+        auto block = candidate(fixture.chain, fixture.chain.tip(), alice.owner(), 2);
+        block.transactions.front().outputs.front().amount = 50 * COIN + 3000;
+        block.transactions.push_back(payment);
+        block.transactions.push_back(child);
+        remine(block, params);
+        const auto reward_id = transaction_id(block.transactions.front());
+        LedgerDelta expected;
+        expected.spent.emplace(spent, input);
+        expected.created.emplace(OutPoint{reward_id, 0},
+                                 Coin{{50 * COIN + 3000, ML_DSA_65, alice.owner()}, 2, true});
+        expected.created.emplace(OutPoint{payment_id, 1},
+                                 Coin{{15 * COIN - 1000, ML_DSA_65, alice.owner()}, 2, false});
+        expected.created.emplace(OutPoint{child_id, 0},
+                                 Coin{{10 * COIN - 2000, ML_DSA_65, alice.owner()}, 2, false});
+        expected.transaction_ids = {reward_id, payment_id, child_id};
+        const auto ancestry = fixture.chain.validation_ancestry(fixture.chain.tip());
+        fixture.storage.with_coin_view(fixture.chain.tip(), [&](const CoinView& view) {
+            retained = view.coin(untouched);
+            require(retained == input && view.coin(spent) == input && !view.coin({funding_id, 2}),
+                    "SQL coin lookup returns complete owned metadata and explicit absence");
+            require(view.contains_transaction(funding_id) && !view.contains_transaction(payment_id) && !view.empty(),
+                    "SQL history queries distinguish confirmed and new transactions");
+            require(check_transaction(payment, view, 2, params) == 1000,
+                    "real signed SQL-backed payment returns its independently specified fee");
+            require(validate_block_delta(block, ancestry, view, params, now) == expected,
+                    "SQL-backed chained spends produce the independently specified net delta");
+            consensus_rejection("unconfirmed child has no confirmed parent", [&] {
+                (void)check_transaction(child, view, 2, params);
+            });
+            auto reversed = block;
+            std::swap(reversed.transactions[1], reversed.transactions[2]);
+            remine(reversed, params);
+            consensus_rejection("SQL-backed block rejects forward references", [&] {
+                (void)validate_block_delta(reversed, ancestry, view, params, now);
+            });
+            auto invalid = block;
+            invalid.transactions.back().inputs.front().signature.front() ^= 1;
+            remine(invalid, params);
+            consensus_rejection("SQL-backed block rejects a late invalid signature", [&] {
+                (void)validate_block_delta(invalid, ancestry, view, params, now);
+            });
+            require(view.coin(spent) == input && !view.coin(intermediate) &&
+                    !view.contains_transaction(child_id) && retained == input,
+                    "successful and failed validation leave the SQL parent and owned result unchanged");
+        });
+        fixture.add(block, now);
+        fixture.storage.with_coin_view(fixture.chain.tip(), [&](const CoinView& view) {
+            require(!view.coin(spent) && !view.coin(intermediate) && view.coin(untouched) == input,
+                    "persisted delta consumes only the parent input and cancels the in-block output");
+            for (const auto& [point, coin] : expected.created)
+                require(view.coin(point) == coin, "persisted SQL output matches the specified coin");
+            for (const auto& id : expected.transaction_ids)
+                require(view.contains_transaction(id), "persisted SQL history includes every block transaction");
+            consensus_rejection("persisted transaction cannot be accepted twice", [&] {
+                (void)check_transaction(payment, view, 3, params);
+            });
+        });
+    }
+    require(retained == retained_expected, "returned coin survives the view, store and database connection");
+}
+
+void history_only_view(const std::filesystem::path& directory, const KeyPair& alice) {
+    ConsensusParams params;
+    const auto now = params.genesis_timestamp + 100'000;
+    StoredChain fixture(directory, params);
+    auto block = candidate(fixture.chain, fixture.chain.tip(), alice.owner(), 1);
+    block.transactions.front().outputs.clear();
+    remine(block, params);
+    fixture.add(block, now);
+    const auto id = transaction_id(block.transactions.front());
+    fixture.storage.with_coin_view(fixture.chain.tip(), [&](const CoinView& view) {
+        require(!view.coin({id, 0}) && view.contains_transaction(id) && !view.empty(),
+                "valid empty coinbase leaves history without coins and is not an empty ledger");
+        consensus_rejection("history-only parent cannot masquerade as empty genesis state", [&] {
+            (void)validate_block_delta(genesis_block(params), {}, view, params, now);
+        });
+    });
+}
+
+struct CallerFailure { const void* identity; };
+
+void snapshot_view(const std::filesystem::path& directory, const KeyPair& alice) {
+    ConsensusParams params;
+    const auto now = params.genesis_timestamp + 100'000;
+    StoredChain fixture(directory, params);
+    const auto funding = candidate(fixture.chain, fixture.chain.tip(), alice.owner(), 1);
+    fixture.add(funding, now);
+    const auto tip = fixture.chain.tip();
+    const auto id = transaction_id(funding.transactions.front());
+    const OutPoint point{id, 0};
+    const Coin original{funding.transactions.front().outputs.front(), 1, true};
+    auto changed = original;
+    --changed.output.amount;
+    Hash later_tip = tip;
+    later_tip.front() ^= 1;
+    Hash later_id = id;
+    later_id.front() ^= 1;
+    Database writer(directory);
+    writer.execute("PRAGMA wal_autocheckpoint=0");
+    bool called = false;
+    operational_rejection("wrong expected tip prevents a callback", [&] {
+        fixture.storage.with_coin_view(later_tip, [&](const CoinView&) { called = true; });
+    });
+    require(!called, "tip mismatch is rejected before exposing a view");
+    std::optional<Coin> retained;
+    fixture.storage.with_coin_view(tip, [&](const CoinView& view) {
+        // The first coin lookup follows an external commit: the metadata read
+        // must already have established the snapshot before invoking this callback.
+        writer.execute("BEGIN IMMEDIATE");
+        writer.put_coin(point, changed);
+        writer.execute(("DELETE FROM transaction_ids WHERE id=X'" + hex(id) + "'").c_str());
+        writer.execute(("INSERT INTO transaction_ids(id) VALUES(X'" + hex(later_id) + "')").c_str());
+        writer.set_tip(later_tip);
+        writer.execute("COMMIT");
+        retained = view.coin(point);
+        require(retained == original && view.contains_transaction(id) &&
+                !view.contains_transaction(later_id) && !view.empty(),
+                "tip, coin and history reads share the snapshot established before the callback");
+        --changed.output.amount;
+        writer.put_coin(point, changed);
+        require(view.coin(point) == original && retained == original,
+                "further WAL commits cannot change a scoped view or its owned result");
+        writer.checkpoint(true);
+    });
+    writer.checkpoint(false);
+    operational_rejection("old expected tip is stale in a later scope", [&] {
+        fixture.storage.with_coin_view(tip, [](const CoinView&) {});
+    });
+    fixture.storage.with_coin_view(later_tip, [&](const CoinView& view) {
+        require(view.coin(point) == changed && !view.contains_transaction(id) &&
+                view.contains_transaction(later_id),
+                "a fresh scope observes the later committed coin, history and tip");
+    });
+    int marker = 0;
+    try {
+        fixture.storage.with_coin_view(later_tip, [&](const CoinView& view) {
+            require(view.coin(point) == changed, "exception fixture starts in the current snapshot");
+            --changed.output.amount;
+            writer.put_coin(point, changed);
+            writer.checkpoint(true);
+            throw CallerFailure{&marker};
+        });
+        throw Error("callback exception was swallowed");
+    } catch (const CallerFailure& error) {
+        require(error.identity == &marker, "callback exception retains its type and identity");
+    }
+    writer.checkpoint(false);
+    try {
+        fixture.storage.with_coin_view(later_tip, [](const CoinView&) { throw std::bad_alloc(); });
+        throw Error("allocation exception was swallowed");
+    } catch (const std::bad_alloc&) { ++checks; }
+    writer.checkpoint(false);
+    writer.execute("BEGIN IMMEDIATE");
+    writer.put_coin(point, original);
+    writer.execute(("DELETE FROM transaction_ids WHERE id=X'" + hex(later_id) + "'").c_str());
+    writer.execute(("INSERT INTO transaction_ids(id) VALUES(X'" + hex(id) + "')").c_str());
+    writer.set_tip(tip);
+    writer.execute("COMMIT");
+    const auto next = candidate(fixture.chain, tip, alice.owner(), 2);
+    fixture.storage.with_coin_view(tip, [&](const CoinView& view) {
+        rejects("nested view is rejected", [&] {
+            fixture.storage.with_coin_view(tip, [](const CoinView&) {});
+        });
+        rejects("commit cannot mutate an active view", [&] { fixture.add(next, now); });
+        rejects("load cannot mutate an active view", [&] {
+            fixture.storage.load(fixture.chain, fixture.legacy, ChainstateMode::normal);
+        });
+        require(view.coin(point) == original && view.contains_transaction(id) && fixture.chain.tip() == tip,
+                "caught reentrant operations preserve the active snapshot and unpoisoned store");
+    });
+    fixture.add(next, now);
+    require(fixture.chain.tip() == block_id(next.header), "normal commit succeeds after the read scope closes");
+    writer.checkpoint(false);
+}
+
+void corrupt_coin_view(const std::filesystem::path& directory, const KeyPair& alice) {
+    ConsensusParams params;
+    const auto now = params.genesis_timestamp + 100'000;
+    StoredChain fixture(directory, params);
+    const auto funding = candidate(fixture.chain, fixture.chain.tip(), alice.owner(), 1);
+    fixture.add(funding, now);
+    const OutPoint point{transaction_id(funding.transactions.front()), 0};
+    const Coin original{funding.transactions.front().outputs.front(), 1, true};
+    Database writer(directory);
+    writer.execute("PRAGMA ignore_check_constraints=ON");
+    const auto lookup = [&] {
+        fixture.storage.with_coin_view(fixture.chain.tip(), [&](const CoinView& view) { (void)view.coin(point); });
+    };
+    for (const char* sql : {"UPDATE coins SET checksum=zeroblob(48)",
+                            "UPDATE coins SET checksum=zeroblob(47)",
+                            "UPDATE coins SET checksum=printf('%048d',0)",
+                            "UPDATE coins SET value=printf('%067d',0)",
+                            "UPDATE coins SET value=1"}) {
+        writer.execute(sql);
+        operational_rejection("coin storage type, checksum and length are checked", lookup);
+        writer.put_coin(point, original);
+    }
+    auto invalid = stored_coin(original);
+    invalid.pop_back();
+    writer.put_coin_bytes(point, invalid);
+    operational_rejection("checksummed truncated coin encoding", lookup);
+    invalid = stored_coin(original);
+    invalid.push_back(0);
+    writer.put_coin_bytes(point, invalid);
+    operational_rejection("checksummed oversized coin encoding", lookup);
+    for (const auto field : {0, 8, 10, 66}) {
+        invalid = stored_coin(original);
+        if (field == 0) std::fill_n(invalid.begin(), 8, Byte{0});
+        else if (field == 10) std::fill_n(invalid.begin() + 10, 48, Byte{0});
+        else invalid[static_cast<std::size_t>(field)] = 2;
+        writer.put_coin_bytes(point, invalid);
+        operational_rejection("checksummed invalid coin fields", lookup);
+    }
+    writer.put_coin(point, original);
+    for (const char* sql : {"UPDATE metadata SET value=zeroblob(47) WHERE key='tip'",
+                            "UPDATE metadata SET value=printf('%048d',0) WHERE key='tip'"}) {
+        writer.execute(sql);
+        bool called = false;
+        operational_rejection("malformed persisted tip is operational", [&] {
+            fixture.storage.with_coin_view(fixture.chain.tip(), [&](const CoinView&) { called = true; });
+        });
+        require(!called, "malformed tip is rejected before the callback");
+        writer.set_tip(fixture.chain.tip());
+    }
+    fixture.storage.with_coin_view(fixture.chain.tip(), [&](const CoinView& view) {
+        require(view.coin(point) == original, "corrected rows can be read after nonpoisoning failures");
+    });
+    writer.checkpoint(false);
+}
+
+void submission_view_failure(const std::filesystem::path& directory, const KeyPair& alice,
+                             const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    Hash retry_id{};
+    {
+        Node node(directory, params);
+        const auto first = node.mine(alice.owner(), now);
+        const auto second = node.mine(alice.owner(), now + 1);
+        const OutPoint first_point{transaction_id(first.transactions.front()), 0};
+        const OutPoint second_point{transaction_id(second.transactions.front()), 0};
+        const Coin first_coin{first.transactions.front().outputs.front(), 1, true};
+        const Coin second_coin{second.transactions.front().outputs.front(), 2, true};
+        const auto pending = signed_spend(first_point, first_coin, alice, bob.owner(), 1000);
+        const auto retry = signed_spend(second_point, second_coin, alice, bob.owner(), 2000);
+        node.submit(pending);
+        const auto saved = read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES);
+        const auto pending_bytes = encode_transaction(pending);
+        const auto tip = node.chain().tip();
+        const auto ledger = node.chain().ledger();
+        Database writer(directory);
+        const auto unchanged = [&] {
+            require(node.pending().size() == 1 && encode_transaction(node.pending().front()) == pending_bytes &&
+                    read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES) == saved &&
+                    node.chain().tip() == tip && node.chain().ledger() == ledger,
+                    "failed SQL-backed submission preserves memory, pending file and selected ledger");
+        };
+        writer.execute(("UPDATE coins SET checksum=zeroblob(48) WHERE outpoint=X'" +
+                        hex(stored_point(second_point)) + "'").c_str());
+        operational_rejection("submission reads persistent coin checksums", [&] { node.submit(retry); });
+        unchanged();
+        writer.put_coin(second_point, second_coin);
+        writer.set_tip(Hash{});
+        operational_rejection("submission rejects an unexpected persisted tip", [&] { node.submit(retry); });
+        unchanged();
+        writer.set_tip(tip);
+        retry_id = node.submit(retry);
+        require(retry_id == transaction_id(retry) && node.pending().size() == 2,
+                "valid submission can be retried after a recoverable lookup failure");
+        writer.checkpoint(false);
+    }
+    Node reopened(directory, params);
+    require(reopened.pending().size() == 2 &&
+            std::any_of(reopened.pending().begin(), reopened.pending().end(),
+                        [&](const Transaction& tx) { return transaction_id(tx) == retry_id; }),
+            "successful retry persists alongside the earlier pending payment");
+    reopened.verify();
 }
 
 void restart_and_reorg(const std::filesystem::path& directory, const KeyPair& alice,
@@ -707,9 +1111,9 @@ void frozen_legacy_source(const std::filesystem::path& base, const KeyPair& alic
     }
 }
 
-// A test VFS forwards every SQLite operation except a selected WAL write/sync.
-// This exercises actual pager rollback and crash recovery, not a mocked commit.
-enum class Fault { none, disk_full, sync_error, crash_write, crash_sync };
+// A test VFS forwards SQLite operations except a selected read or WAL write/sync.
+// This exercises actual pager failures, rollback and crash recovery.
+enum class Fault { none, disk_full, sync_error, crash_write, crash_sync, read_error };
 struct FaultState {
     Fault fault = Fault::none;
     std::size_t target = 0;
@@ -726,10 +1130,15 @@ struct WrappedFile {
 WrappedFile* wrap(sqlite3_file* file) { return reinterpret_cast<WrappedFile*>(file); }
 int close_file(sqlite3_file* file) { return wrap(file)->real->pMethods->xClose(wrap(file)->real); }
 int read_file(sqlite3_file* file, void* bytes, int size, sqlite3_int64 offset) {
+    if (injection.active && injection.fault == Fault::read_error &&
+        ++injection.calls == injection.target) {
+        injection.fired = true;
+        return SQLITE_IOERR_READ;
+    }
     return wrap(file)->real->pMethods->xRead(wrap(file)->real, bytes, size, offset);
 }
 bool fault(sqlite3_file* file, bool sync) {
-    if (!injection.active || !wrap(file)->wal) return false;
+    if (!injection.active || injection.fault == Fault::read_error || !wrap(file)->wal) return false;
     const bool wants_sync = injection.fault == Fault::sync_error || injection.fault == Fault::crash_sync;
     if (sync != wants_sync) return false;
     if (++injection.calls != injection.target) return false;
@@ -807,6 +1216,203 @@ private:
     sqlite3_vfs vfs_{};
 };
 
+// SQLite invokes an auto-extension for new connections. Capture only the first
+// fixture connection; production code exposes no raw handle or fault controls.
+sqlite3* captured_connection = nullptr;
+int capture_connection(sqlite3* database, char**, const sqlite3_api_routines*) {
+    if (!captured_connection) captured_connection = database;
+    return SQLITE_OK;
+}
+class ConnectionCapture {
+public:
+    ConnectionCapture() {
+        if (captured_connection) throw Error("overlapping test connection captures");
+        if (sqlite3_auto_extension(reinterpret_cast<void (*)()>(capture_connection)) != SQLITE_OK)
+            throw Error("cannot register test connection capture");
+    }
+    ~ConnectionCapture() {
+        sqlite3_cancel_auto_extension(reinterpret_cast<void (*)()>(capture_connection));
+        captured_connection = nullptr;
+    }
+    sqlite3* get() const {
+        if (!captured_connection) throw Error("test database connection was not captured");
+        return captured_connection;
+    }
+};
+struct DisableInjection {
+    ~DisableInjection() { injection.active = false; }
+};
+struct CleanupDenial {
+    bool active = false;
+    std::size_t attempts = 0;
+};
+int deny_transaction_end(void* context, int action, const char* first,
+                         const char*, const char*, const char*) {
+    auto& denial = *static_cast<CleanupDenial*>(context);
+    if (denial.active && action == SQLITE_TRANSACTION && first &&
+        (std::string_view(first) == "ROLLBACK" || std::string_view(first) == "COMMIT")) {
+        ++denial.attempts;
+        return SQLITE_DENY;
+    }
+    return SQLITE_OK;
+}
+void require_closed(sqlite3* database) {
+    require(sqlite3_get_autocommit(database) != 0 &&
+            sqlite3_txn_state(database, nullptr) == SQLITE_TXN_NONE,
+            "read scope leaves neither an explicit transaction nor an active schema snapshot");
+}
+
+void view_read_errors(const std::filesystem::path& directory, const KeyPair& alice) {
+    ConsensusParams params;
+    const auto now = params.genesis_timestamp + 100'000;
+    FaultVfs faults;
+    ConnectionCapture capture;
+    StoredChain fixture(directory, params);
+    const auto funding = candidate(fixture.chain, fixture.chain.tip(), alice.owner(), 1);
+    fixture.add(funding, now);
+    const auto id = transaction_id(funding.transactions.front());
+    const OutPoint point{id, 0};
+    const Coin expected{funding.transactions.front().outputs.front(), 1, true};
+    const auto query = [&](const CoinView& view, int kind) {
+        if (kind == 0) (void)view.coin(point);
+        else if (kind == 1) (void)view.contains_transaction(id);
+        else (void)view.empty();
+    };
+    for (int kind = 0; kind < 3; ++kind) {
+        operational_rejection("actual pager read failure is not coin or history absence", [&] {
+            fixture.storage.with_coin_view(fixture.chain.tip(), [&](const CoinView& view) {
+                require(sqlite3_db_release_memory(capture.get()) == SQLITE_OK,
+                        "read-fault fixture releases idle cached pages");
+                injection = {Fault::read_error, 1, 0, true, false};
+                DisableInjection reset;
+                query(view, kind);
+            });
+        });
+        require(injection.fired, "lookup reaches the injected SQLite xRead failure");
+        require_closed(capture.get());
+        fixture.storage.with_coin_view(fixture.chain.tip(), [&](const CoinView& view) {
+            require(view.coin(point) == expected && view.contains_transaction(id) && !view.empty(),
+                    "rolled-back read failure permits a new valid snapshot");
+        });
+    }
+    for (int kind = 0; kind < 3; ++kind) {
+        operational_rejection("lost snapshot cannot silently start a fresh lookup transaction", [&] {
+            fixture.storage.with_coin_view(fixture.chain.tip(), [&](const CoinView& view) {
+                require(sqlite3_exec(capture.get(), "ROLLBACK", nullptr, nullptr, nullptr) == SQLITE_OK,
+                        "lost-snapshot fixture ends its transaction");
+                query(view, kind);
+            });
+        });
+        require_closed(capture.get());
+    }
+    operational_rejection("swallowed lookup failure cannot make an ended snapshot successful", [&] {
+        fixture.storage.with_coin_view(fixture.chain.tip(), [&](const CoinView& view) {
+            require(sqlite3_exec(capture.get(), "ROLLBACK", nullptr, nullptr, nullptr) == SQLITE_OK,
+                    "swallowed-error fixture ends its transaction");
+            operational_rejection("ended snapshot reports an operational error", [&] { query(view, 0); });
+        });
+    });
+    require_closed(capture.get());
+    fixture.storage.with_coin_view(fixture.chain.tip(), [&](const CoinView& view) {
+        require(view.coin(point) == expected, "known closed snapshots do not poison the store");
+    });
+    Database writer(directory);
+    writer.checkpoint(false);
+}
+
+void view_cleanup_errors(const std::filesystem::path& base) {
+    ConsensusParams params;
+    for (const bool callback_fails : {false, true}) {
+        const auto directory = base / (callback_fails ? "throwing-callback" : "successful-callback");
+        {
+            ConnectionCapture capture;
+            CleanupDenial denial;
+            StoredChain fixture(directory, params);
+            require(sqlite3_set_authorizer(capture.get(), deny_transaction_end, &denial) == SQLITE_OK,
+                    "cleanup fixture installs the SQLite authorizer");
+            int marker = 0;
+            const auto consume = [&](const CoinView& view) {
+                require(view.empty(), "cleanup fixture observes its valid empty ledger");
+                denial.active = true;
+                if (callback_fails) throw CallerFailure{&marker};
+            };
+            if (callback_fails) {
+                try {
+                    fixture.storage.with_coin_view(fixture.chain.tip(), consume);
+                    throw Error("cleanup failure swallowed the caller exception");
+                } catch (const CallerFailure& error) {
+                    require(error.identity == &marker, "cleanup failure preserves a pending caller exception");
+                }
+            } else {
+                operational_rejection("successful callback cannot hide failed transaction cleanup", [&] {
+                    fixture.storage.with_coin_view(fixture.chain.tip(), consume);
+                });
+            }
+            require(denial.attempts > 0 && sqlite3_get_autocommit(capture.get()) == 0 &&
+                    sqlite3_txn_state(capture.get(), "main") == SQLITE_TXN_READ,
+                    "denied cleanup leaves a real unresolved SQLite read transaction");
+            rejects("unresolved cleanup poisons ordinary store operations", [&] {
+                fixture.storage.require_usable();
+            }, "reopen");
+            operational_rejection("unresolved cleanup refuses another view", [&] {
+                fixture.storage.with_coin_view(fixture.chain.tip(), [](const CoinView&) {});
+            });
+            require(sqlite3_set_authorizer(capture.get(), nullptr, nullptr) == SQLITE_OK &&
+                    sqlite3_exec(capture.get(), "ROLLBACK", nullptr, nullptr, nullptr) == SQLITE_OK,
+                    "test removes its denial and releases the unresolved transaction");
+            require_closed(capture.get());
+            rejects("manual test cleanup does not clear the poisoned-store flag", [&] {
+                fixture.storage.require_usable();
+            }, "reopen");
+        }
+        Node reopened(directory, params);
+        require(reopened.chain().tip() == block_id(genesis_block(params).header),
+                "reopen recovers the unchanged selected state after failed read cleanup");
+        reopened.verify();
+    }
+}
+
+void submission_cleanup_error(const std::filesystem::path& directory, const KeyPair& alice,
+                              const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    {
+        ConnectionCapture capture;
+        CleanupDenial denial;
+        Node node(directory, params);
+        const auto first = node.mine(alice.owner(), now);
+        const auto second = node.mine(alice.owner(), now + 1);
+        const Coin first_coin{first.transactions.front().outputs.front(), 1, true};
+        const Coin second_coin{second.transactions.front().outputs.front(), 2, true};
+        const auto pending = signed_spend({transaction_id(first.transactions.front()), 0},
+                                          first_coin, alice, bob.owner(), 1000);
+        const auto proposed = signed_spend({transaction_id(second.transactions.front()), 0},
+                                           second_coin, alice, bob.owner(), 2000);
+        node.submit(pending);
+        const auto& held_pending = node.pending();
+        const auto pending_bytes = encode_transaction(pending);
+        const auto saved = cupid::read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES);
+        require(sqlite3_set_authorizer(capture.get(), deny_transaction_end, &denial) == SQLITE_OK,
+                "submission fixture installs the SQLite cleanup denial");
+        denial.active = true;
+        operational_rejection("completed validation still requires successful snapshot cleanup", [&] {
+            node.submit(proposed);
+        });
+        require(denial.attempts > 0 && held_pending.size() == 1 &&
+                encode_transaction(held_pending.front()) == pending_bytes &&
+                cupid::read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES) == saved,
+                "failed cleanup happens before pending memory or file publication");
+        rejects("node refuses use after unresolved read cleanup", [&] { (void)node.chain(); }, "reopen");
+        require(sqlite3_set_authorizer(capture.get(), nullptr, nullptr) == SQLITE_OK &&
+                sqlite3_exec(capture.get(), "ROLLBACK", nullptr, nullptr, nullptr) == SQLITE_OK,
+                "submission fixture releases its denied read transaction");
+    }
+    Node reopened(directory, params);
+    require(reopened.pending().size() == 1, "reopen retains only the payment published before cleanup failure");
+    reopened.verify();
+}
+
 void storage_faults(const std::filesystem::path& base, const KeyPair& alice) {
     ConsensusParams params;
     const auto now = params.genesis_timestamp + 100'000;
@@ -880,6 +1486,14 @@ int main() {
         TemporaryDirectory temporary;
         const auto alice = KeyPair::generate();
         const auto bob = KeyPair::generate();
+        persistent_consensus_view(temporary.path / "persistent-consensus", alice, bob);
+        history_only_view(temporary.path / "history-only", alice);
+        snapshot_view(temporary.path / "snapshot", alice);
+        corrupt_coin_view(temporary.path / "corrupt-coins", alice);
+        submission_view_failure(temporary.path / "submission-failure", alice, bob);
+        view_read_errors(temporary.path / "read-faults", alice);
+        view_cleanup_errors(temporary.path / "cleanup-faults");
+        submission_cleanup_error(temporary.path / "submission-cleanup", alice, bob);
         restart_and_reorg(temporary.path / "restart", alice, bob);
         owned_body_reads(temporary.path / "owned-bodies", alice, bob);
         live_body_corruption(temporary.path / "live-corruption", alice);
