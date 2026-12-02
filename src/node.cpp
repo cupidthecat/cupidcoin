@@ -22,13 +22,27 @@ std::uint64_t next_height(const Chain& chain) {
 }
 }
 
-Node::Node(std::filesystem::path directory, ConsensusParams params)
+Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMode mode)
     : directory_(std::move(directory)), chain_(params),
-      log_(directory_, chain_.tip(), params.network) {
-    log_.replay([this](const Block& block) {
-        chain_.add(block, std::max(unix_time(), block.header.timestamp));
-    });
+      log_(directory_, chain_.tip(), params.network), chainstate_(directory_, params) {
+    chainstate_.load(chain_, log_, mode);
     load_pending();
+}
+
+void Node::verify() const {
+    chainstate_.require_usable();
+    Chain verified(chain_.params());
+    for (const auto& id : chain_.arrival_order()) {
+        const auto& block = chain_.block(id);
+        verified.add(block, std::max(unix_time(), block.header.timestamp));
+        const auto& original = chain_.entry(id);
+        const auto& checked = verified.entry(id);
+        if (original.work != checked.work || original.delta != checked.delta)
+            throw Error("cached side-branch work or ledger delta differs from full validation");
+    }
+    if (verified.tip() != chain_.tip() || verified.work() != chain_.work() ||
+        verified.ledger() != chain_.ledger())
+        throw Error("cached chainstate differs from full validation");
 }
 
 std::set<OutPoint> Node::reserved_inputs() const {
@@ -100,7 +114,9 @@ void Node::load_pending() {
 }
 
 ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
-    auto change = chain_.add(block, now, [this](const Block& valid) { log_.append(valid); });
+    chainstate_.require_usable();
+    auto change = chain_.add_persistent(block, now,
+        [this](const ChainUpdate& update) { chainstate_.commit(chain_, update); });
     if (change.tip_changed) {
         auto candidates = pending_;
         candidates.insert(candidates.end(), change.disconnected.begin(), change.disconnected.end());
@@ -114,6 +130,7 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
 }
 
 Hash Node::submit(const Transaction& tx) {
+    chainstate_.require_usable();
     const auto id = transaction_id(tx);
     check_transaction(tx, chain_.ledger(), next_height(chain_), chain_.params());
     for (const auto& pending : pending_)
@@ -130,6 +147,7 @@ Hash Node::submit(const Transaction& tx) {
 }
 
 Block Node::mine(const Hash& reward_owner, std::uint64_t now) {
+    chainstate_.require_usable();
     if (is_zero(reward_owner)) throw Error("reward owner must be nonzero");
     const auto height = next_height(chain_);
     const auto headers = chain_.validation_ancestry(chain_.tip());
@@ -172,6 +190,7 @@ Block Node::mine(const Hash& reward_owner, std::uint64_t now) {
 }
 
 Amount Node::balance(const Hash& owner, bool mature_only) const {
+    chainstate_.require_usable();
     Amount result = 0;
     const auto height = next_height(chain_);
     for (const auto& [outpoint, coin] : chain_.ledger().coins) {
@@ -186,6 +205,7 @@ Amount Node::balance(const Hash& owner, bool mature_only) const {
 }
 
 Transaction Node::payment(const KeyPair& wallet, const Hash& recipient, Amount amount, Amount fee) const {
+    chainstate_.require_usable();
     if (amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient))
         throw Error("invalid payment amount, fee or recipient");
     Transaction tx;

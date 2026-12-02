@@ -8,6 +8,7 @@ if(WIN32)
     message(FATAL_ERROR "The initial node uses POSIX storage and sockets. Build in WSL or Linux.")
 endif()
 find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto)
+find_package(SQLite3 3.51.3 REQUIRED)
 find_package(Threads REQUIRED)
 
 option(CUPID_SANITIZERS "Enable address and undefined-behavior sanitizers" OFF)
@@ -19,9 +20,10 @@ endif()
 
 add_library(cupid_core
     src/codec.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp
-    src/chain.cpp src/storage.cpp src/node.cpp src/network.cpp)
+    src/chain.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
+    src/node.cpp src/network.cpp)
 target_include_directories(cupid_core PUBLIC include)
-target_link_libraries(cupid_core PUBLIC OpenSSL::Crypto Threads::Threads ${CMAKE_DL_LIBS})
+target_link_libraries(cupid_core PUBLIC OpenSSL::Crypto SQLite::SQLite3 Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_options(cupid_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
 add_executable(cupidcoin src/main.cpp)
 target_link_libraries(cupidcoin PRIVATE cupid_core)
@@ -30,7 +32,7 @@ target_compile_options(cupidcoin PRIVATE -Wall -Wextra -Wpedantic -Wconversion -
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    foreach(suite crypto codec consensus node network)
+    foreach(suite crypto codec consensus node network storage)
         add_executable(${suite}_tests tests/${suite}_tests.cpp)
         target_link_libraries(${suite}_tests PRIVATE cupid_core)
         target_compile_options(${suite}_tests PRIVATE -Wall -Wextra -Wpedantic)

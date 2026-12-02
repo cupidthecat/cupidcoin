@@ -131,6 +131,13 @@ Ledger Chain::state_at(const BranchPaths& paths) const {
 
 ChainChange Chain::add(const Block& b, std::uint64_t now,
                        const std::function<void(const Block&)>& persist) {
+    return add_persistent(b, now, [&](const ChainUpdate& update) {
+        if (persist) persist(update.entry.block);
+    });
+}
+
+ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
+                                  const std::function<void(const ChainUpdate&)>& persist) {
     const auto id = block_id(b.header);
     if (const auto known = entries_.find(id); known != entries_.end()) {
         if (encode_block(known->second.block) != encode_block(b))
@@ -174,7 +181,8 @@ ChainChange Chain::add(const Block& b, std::uint64_t now,
         arrival_order_.reserve(size > limit / 2 ? limit : std::max<std::size_t>(1, size * 2));
     }
     // Complete all consensus checks before any durable or visible state change.
-    if (persist) persist(b);
+    if (persist) persist(ChainUpdate{id, entry.mapped(), tip_, change.tip_changed,
+                                    paths.disconnect, paths.connect});
     entries_.insert(std::move(entry));
     arrival_order_.push_back(id);
     if (change.tip_changed) {
@@ -182,5 +190,69 @@ ChainChange Chain::add(const Block& b, std::uint64_t now,
         ledger_ = std::move(state);
     }
     return change;
+}
+
+void Chain::restore_cached(std::vector<ChainEntry> entries, const Hash& tip, Ledger ledger) {
+    Chain restored(params_);
+    restored.arrival_order_.reserve(entries.size());
+    for (auto& value : entries) {
+        const auto& block = value.block;
+        const auto id = block_id(block.header);
+        if (restored.contains(id) || !restored.contains(block.header.previous))
+            throw Error("cached block order or parent is inconsistent");
+        const auto headers = restored.validation_ancestry(block.header.previous);
+        validate_header(block.header, headers, params_,
+                        std::max(unix_time(), block.header.timestamp));
+        if (value.work != add_work(restored.entry(block.header.previous).work,
+                                   block_work(block.header.bits)))
+            throw Error("cached cumulative work is inconsistent");
+        if (block.transactions.empty() || !block.transactions.front().coinbase ||
+            block.header.merkle != merkle_root(block.transactions))
+            throw Error("cached block commitment is inconsistent");
+
+        std::set<Hash> ids;
+        Utxos outputs;
+        std::set<OutPoint> inputs;
+        for (const auto& tx : block.transactions) {
+            const auto txid = transaction_id(tx);
+            if (!ids.insert(txid).second) throw Error("cached transaction identifier is duplicated");
+            for (const auto& input : tx.inputs)
+                if (!inputs.insert(input.previous).second)
+                    throw Error("cached block spends an output twice");
+            for (std::size_t index = 0; index < tx.outputs.size(); ++index) {
+                const auto& output = tx.outputs[index];
+                if (output.amount == 0 || output.amount > MAX_MONEY ||
+                    output.scheme != ML_DSA_65 || is_zero(output.owner))
+                    throw Error("cached output is invalid");
+                outputs.emplace(OutPoint{txid, static_cast<std::uint32_t>(index)},
+                                Coin{output, block.header.height, tx.coinbase});
+            }
+        }
+        for (auto it = inputs.begin(); it != inputs.end();) {
+            if (outputs.erase(*it) != 0) it = inputs.erase(it);
+            else ++it;
+        }
+        if (value.delta.created != outputs || value.delta.transaction_ids != ids ||
+            value.delta.spent.size() != inputs.size())
+            throw Error("cached ledger delta does not match its block");
+        for (const auto& [point, coin] : value.delta.spent) {
+            if (!inputs.contains(point) || coin.height >= block.header.height ||
+                coin.output.amount == 0 || coin.output.amount > MAX_MONEY ||
+                coin.output.scheme != ML_DSA_65 || is_zero(coin.output.owner))
+                throw Error("cached spent output is invalid");
+        }
+        if (value.work > restored.work()) restored.tip_ = id;
+        restored.entries_.emplace(id, std::move(value));
+        restored.arrival_order_.push_back(id);
+    }
+    if (restored.tip_ != tip) throw Error("cached selected tip disagrees with cumulative work");
+    Ledger expected;
+    for (const auto& id : restored.path(tip)) {
+        if (restored.entry(id).block.header.height != 0)
+            connect(expected, restored.entry(id).delta);
+    }
+    if (ledger != expected) throw Error("cached UTXO or transaction history is inconsistent");
+    restored.ledger_ = std::move(ledger);
+    *this = std::move(restored);
 }
 } // namespace cupid
