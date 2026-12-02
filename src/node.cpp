@@ -289,17 +289,21 @@ Block Node::mine(const Hash& reward_owner, std::uint64_t now) {
 }
 
 Amount Node::balance(const Hash& owner, bool mature_only) const {
+    const auto funds = balances(owner);
+    return mature_only ? funds.mature_next_block : funds.confirmed;
+}
+
+WalletBalance Node::balances(const Hash& owner) const {
     chainstate_.require_usable();
-    Amount result = 0;
+    WalletBalance result;
     const auto height = next_height(chain_);
-    for (const auto& [outpoint, coin] : chain_.ledger().coins) {
-        (void)outpoint;
-        if (coin.output.owner != owner) continue;
-        if (mature_only && coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)
-            continue;
-        if (coin.output.amount > MAX_MONEY - result) throw Error("balance exceeds money range");
-        result += coin.output.amount;
-    }
+    chainstate_.for_owner_coins(chain_, owner, [&](const OutPoint&, const Coin& coin) {
+        if (coin.height >= height) throw CoinViewError("owner coin height exceeds selected tip");
+        if (coin.output.amount > MAX_MONEY - result.confirmed) throw Error("balance exceeds money range");
+        result.confirmed += coin.output.amount;
+        if (!coin.coinbase || height - coin.height >= chain_.params().coinbase_maturity)
+            result.mature_next_block += coin.output.amount;
+    });
     return result;
 }
 

@@ -40,6 +40,12 @@ public:
      */
     void with_coin_view(const Hash& expected_tip,
                         const std::function<void(const CoinView&)>& consume) const;
+    /** Visit the owner's selected unspent outputs within one tip-bound read.
+     * Rows are checksum-checked. Callback references expire at return and the
+     * same snapshot lifetime and cleanup rules as with_coin_view apply.
+     */
+    void for_owner_coins(const Chain& selected, const Hash& owner,
+                         const std::function<void(const OutPoint&, const Coin&)>& consume) const;
     /** Read one canonical block as an owning value. Its checksum must match both
      * the stored checksum and the digest retained in the caller's loaded index.
      * Genesis has no stored row and is supplied by Node from its parameters.

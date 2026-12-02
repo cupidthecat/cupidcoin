@@ -716,8 +716,9 @@ int main(int argc, char** argv) {
         } else if (command == "balance") {
             need(0,1);
             const auto owner = index == argc ? load_wallet().owner() : parse_address(argv[index]);
-            std::cout << "{\"confirmed\":\"" << format_amount(node.balance(owner))
-                      << "\",\"mature_next_block\":\"" << format_amount(node.balance(owner,true)) << "\"}\n";
+            const auto funds = node.balances(owner);
+            std::cout << "{\"confirmed\":\"" << format_amount(funds.confirmed)
+                      << "\",\"mature_next_block\":\"" << format_amount(funds.mature_next_block) << "\"}\n";
         } else if (command == "mine") {
             need(1,2);
             const auto count = integer(argv[index]);

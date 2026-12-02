@@ -571,6 +571,25 @@ Unresolved cleanup makes the store unusable until
 reopen while preserving an existing caller exception. These point reads
 retain the full startup comparison and do not remove the resident ledger.
 
+The balance query reads an owner's unspent outputs once at the selected tip.
+For each output it adds the amount to the confirmed balance. It also adds the
+amount to the next-block balance if the output meets the coinbase maturity
+rule or comes from an ordinary transaction. Pending input reservations affect
+coin selection separately. Schema version 2 indexes the 48 owner bytes at
+offset 10 in each encoded coin. SQLite maintains this expression index as
+outputs enter or leave the active chain~\cite{sqliteexpression}. Core verifies
+each returned row's checksum and compares its decoded value with the selected
+ledger. On opening a version 1 cache, Core builds and checks the index in
+the transaction that advances the schema version. On a normal version 2 open
+it checks the index definition and its agreement with the coin table.
+
+With SQLite 3.54.1 the query for one matching output used 16 virtual-machine
+instructions. Adding 4,096 unrelated outputs gave 16 or 17 instructions
+depending on key order, with zero full-scan steps in either case. A control
+that scanned the same table took 4,096 full-scan steps~\cite{sqlitestmtstatus}.
+These counts cover the coin query. They exclude startup, B-tree page reads,
+row decoding, and the comparison against the in-memory ledger.
+
 For a new direct extension, the high-level acceptance coordinator compares
 the complete canonical parameter encodings of the Chain and store before acquiring
 one \texttt{BEGIN IMMEDIATE} transaction. Matching genesis and selected-tip
@@ -1591,6 +1610,14 @@ RFC 9881, October 2025. \url{https://www.rfc-editor.org/rfc/rfc9881.html}
 \bibitem{sqlitewal}
 SQLite developers. \emph{Write-Ahead Logging}, including the WAL-reset bug
 and its fixed versions. \url{https://www.sqlite.org/wal.html}
+
+\bibitem{sqliteexpression}
+SQLite developers. \emph{Indexes on expressions}.
+\url{https://www.sqlite.org/expridx.html}.
+
+\bibitem{sqlitestmtstatus}
+SQLite developers. \emph{Status parameters for prepared statements}.
+\url{https://www.sqlite.org/c3ref/c_stmtstatus_counter.html}.
 
 \bibitem{sqlitepragma}
 SQLite developers. \emph{PRAGMA statements}, synchronous policy and integrity

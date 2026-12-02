@@ -62,7 +62,9 @@ Every encrypted save reopens the published file and verifies its public key befo
 
 The C++ key API can restore an ML-DSA-65 key from its original 32-byte seed and a trusted expected owner. It exports a retained seed only after reproducing the complete public key. Expanded-only keys still need their full encrypted backup. The CLI recovery workflow uses encrypted backups, and a wallet hierarchy and recovery phrase remain under design. [Seed recovery design and tests](docs/research/mldsa-seed-recovery-2026-12-02.md).
 
-`balance` reports confirmed funds and funds mature for the next block. The latter can include inputs already reserved by pending payments; coin selection excludes those reservations. Coinbase outputs mature after 100 blocks. Regtest halves its 50-coin initial subsidy every 150 heights, and uses an easy fixed target. These values support tests and do not define a public launch.
+`balance` reports confirmed funds and funds mature for the next block. The node computes both totals from one indexed read at the selected tip. Both totals include confirmed inputs reserved by pending payments. Coin selection excludes those reservations. Coinbase outputs mature after 100 blocks. Regtest halves its 50-coin initial subsidy every 150 heights and uses an easy fixed target. These parameters apply to regtest.
+
+The first open of a version 1 SQLite chainstate builds the owner index and advances the local schema to version 2. Stop the node and back up the complete data directory before upgrading if you need to run the older binary again. A version 1 binary requires its own pre-upgrade copy. The [storage research record](docs/research.md#indexing-owner-balances) covers the migration and its disk cost.
 
 ## Synchronize two local nodes
 

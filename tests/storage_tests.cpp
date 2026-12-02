@@ -827,7 +827,7 @@ void corruption_and_reindex(const std::filesystem::path& directory, const KeyPai
         database.execute("PRAGMA user_version=999");
     }
     rejects("unknown schema version is rejected", [&] { Node bad(directory, params); }, "version");
-    { Database database(directory); database.execute("PRAGMA user_version=1"); }
+    { Database database(directory); database.execute("PRAGMA user_version=2"); }
     {
         Database database(directory);
         database.execute("UPDATE blocks SET body_hash=zeroblob(48) WHERE arrival=2");

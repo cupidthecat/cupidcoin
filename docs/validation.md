@@ -527,3 +527,13 @@ Both namespace suites ran. The witness suite checked 269 recursive reference vec
 The two Clang parser fuzzers completed 20,000 executions each. The GCC block-validation and block-residency benchmark smoke checks passed. The verified ASERT inputs, native interval comparisons and seeded partition-model results are recorded in the [difficulty study](research/difficulty-response-2026-12-02.md). The [issuance study](research/miner-budget-2026-12-02.md) checks the C++ subsidy and codec against independent integer expectations. These experiments used synthetic inputs. Production economic parameters, public-testnet operation and independent security reviews remain open.
 
 Two builds of the 26-page paper using Tectonic 0.17.0, the same cached bundle and `SOURCE_DATE_EPOCH=1796169600` produced identical PDF bytes (SHA-256 `d0f43db77b5b410e625f21e514bc2c1828f9899e766be6ad210439d6357809b3`).
+
+## Owner balances and schema version 2
+
+GCC 13.3 Release passed 27 of 27 CTest suites in 65.63 seconds. Clang 18.1.3 Debug with AddressSanitizer and UndefinedBehaviorSanitizer passed the same 27 in 100.55 seconds. Both runs used SQLite 3.54.1 and OpenSSL 3.5.10, enabled the independent ML-DSA test implementation and executed the IPv4/IPv6 namespace tests in WSL.
+
+The owner suite exercised both directions of a reorganization, mixed coinbase maturity, an absent owner, the schema upgrade and explicit index repair. A separate writer committed during owner enumeration. The open snapshot returned the original coins and the next read detected the checksum failure. Nested queries, callback exceptions and a stale tip released the read transaction. A checksummed row that disagreed with the selected ledger made the store require reopening.
+
+The migration fixture ran against a 4,097-output version 1 database. Denying the schema version write rolled back the new index. A child process also exited in SQLite's commit hook and, in a separate run, in the post-commit WAL hook. The parent checked the persisted schema and selected tip before reopening the node. The first exit left version 1 recoverable. The second left version 2 recoverable. These tests cover process termination with the OS and storage still running. The [research record](research.md#indexing-owner-balances) gives the scan control and disk-page measurements.
+
+Two cached Tectonic builds of the updated 26-page paper used the same epoch as the previous revision and produced SHA-256 `1a393e136c8c1921114ae09f146208c8f7ce16bd50bf53211d3eeabefe8d5078`.
