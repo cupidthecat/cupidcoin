@@ -233,13 +233,14 @@ Hash Node::submit(const Transaction& tx) {
 Block Node::mine(const Hash& reward_owner, std::uint64_t now) {
     chainstate_.require_usable();
     if (is_zero(reward_owner)) throw Error("reward owner must be nonzero");
+    const auto parent = chain_.tip();
     const auto height = next_height(chain_);
-    const auto headers = chain_.validation_ancestry(chain_.tip());
+    const auto headers = chain_.validation_ancestry(parent);
     const auto median = median_time(headers);
     if (median == std::numeric_limits<std::uint64_t>::max()) throw Error("timestamp exhausted");
     Block block;
     block.header.network = chain_.params().network;
-    block.header.previous = chain_.tip();
+    block.header.previous = parent;
     block.header.height = height;
     block.header.timestamp = std::max(now, median + 1);
     block.header.bits = required_bits(headers, chain_.params());
@@ -248,27 +249,45 @@ Block Node::mine(const Hash& reward_owner, std::uint64_t now) {
     reward.coinbase = true;
     reward.coinbase_height = height;
     block.transactions.push_back(reward);
-    auto view = chain_.ledger();
     Amount fees = 0;
-    std::size_t bytes = 512;
-    std::size_t signatures = 0;
-    std::vector<std::size_t> order(pending_.transactions.size());
-    std::iota(order.begin(), order.end(), 0);
-    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
-        return higher_fee_rate(pending_.scores[a], pending_.scores[b]);
+    chainstate_.with_coin_view(parent, [&](const CoinView& view) {
+        // Derive mining order and fees from validated transactions in one snapshot.
+        std::vector<PendingScore> scores;
+        scores.reserve(pending_.transactions.size());
+        for (const auto& tx : pending_.transactions) {
+            const auto fee = check_transaction(tx, view, height, chain_.params());
+            scores.push_back({transaction_id(tx), fee, encode_transaction(tx).size() + 4});
+        }
+        std::vector<std::size_t> order(scores.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+            return higher_fee_rate(scores[a], scores[b]);
+        });
+        // Pending policy permits only confirmed inputs. These sets track conflicts
+        // between selected transactions without materializing a resulting ledger.
+        std::set<OutPoint> selected_inputs;
+        std::set<Hash> selected_ids;
+        std::size_t bytes = 512;
+        std::size_t signatures = 0;
+        for (const auto index : order) {
+            if (block.transactions.size() >= MAX_BLOCK_TXS) break;
+            const auto& tx = pending_.transactions[index];
+            const auto& score = scores[index];
+            if (score.bytes > MAX_BLOCK_BYTES - bytes ||
+                tx.inputs.size() > MAX_BLOCK_SIGNATURES - signatures) continue;
+            if (!selected_ids.insert(score.id).second)
+                throw Error("duplicate transaction selected for mining");
+            for (const auto& input : tx.inputs)
+                if (!selected_inputs.insert(input.previous).second)
+                    throw Error("mining transactions spend the same input");
+            if (score.fee > MAX_MONEY - fees) throw Error("block fees exceed money range");
+            fees += score.fee;
+            bytes += score.bytes;
+            signatures += tx.inputs.size();
+            block.transactions.push_back(tx);
+        }
     });
-    for (const auto index : order) {
-        const auto& tx = pending_.transactions[index];
-        const auto size = pending_.scores[index].bytes;
-        if (size > MAX_BLOCK_BYTES - bytes || tx.inputs.size() > MAX_BLOCK_SIGNATURES - signatures)
-            continue;
-        const auto fee = apply_transaction(tx, view, height, chain_.params());
-        if (fee > MAX_MONEY - fees) throw Error("block fees exceed money range");
-        fees += fee;
-        bytes += size;
-        signatures += tx.inputs.size();
-        block.transactions.push_back(tx);
-    }
+    // Snapshot cleanup must finish before proof of work or persistent acceptance.
     const auto reward_amount = subsidy(height, chain_.params());
     if (fees > MAX_MONEY - reward_amount) throw Error("reward exceeds money range");
     if (reward_amount + fees != 0)
