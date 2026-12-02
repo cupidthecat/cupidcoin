@@ -1150,6 +1150,14 @@ source revision. Differences from the preceding table cannot isolate the cost
 of the owner index. The raw samples are in
 \path{docs/benchmarks/chainstate-10000-2026-12-02.json}.
 
+With indexed wallet selection, a later 10,000-block run confirmed all
+2,475 self-payments using 2,475 input signatures. The blocks encoded to
+15,748,146 bytes and the ledger retained 8,687 UTXOs. Using fewer inputs
+left more outputs unspent. Ingestion took 146.24\,s and the median cached
+open took 670.01\,ms. The runs used different keys and host load was
+uncontrolled. These timings do not isolate the cost of a single operation.
+See \path{docs/benchmarks/indexed-wallet-2026-12-02.json}.
+
 The sparse-validation report,
 \path{docs/benchmarks/block-validation-2026-12-01.md}, records its later
 integration revision. The benchmark compares the

@@ -1,0 +1,49 @@
+{
+  "core_revision": "36afbf002d2543f2979c3e015d5040fc1a04e184",
+  "executable": "chainstate_bench",
+  "system": "WSL2 x86-64 Ubuntu, GCC Release, guest ext4",
+  "samples": [
+    {
+      "profile": "synthetic regtest, maturity 2, one self-payment every fourth block after 100",
+      "compiler": "13.3.0",
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "blocks": 1000,
+      "signed_payments": 225,
+      "confirmed_payments": 225,
+      "input_signatures": 225,
+      "encoded_block_bytes": 1473350,
+      "database_bytes": 2781184,
+      "utxos": 1225,
+      "initial_ingest_ms": 9991.21,
+      "cached_open_ms": [
+        55.804,
+        60.936,
+        60.349
+      ],
+      "full_verify_ms": 133.683,
+      "reindex_ms": 175.295
+    },
+    {
+      "profile": "synthetic regtest, maturity 2, one self-payment every fourth block after 100",
+      "compiler": "13.3.0",
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "blocks": 10000,
+      "signed_payments": 2475,
+      "confirmed_payments": 2475,
+      "input_signatures": 2475,
+      "encoded_block_bytes": 15748146,
+      "database_bytes": 26316800,
+      "utxos": 8687,
+      "initial_ingest_ms": 146237.251,
+      "cached_open_ms": [
+        697.598,
+        670.007,
+        629.425
+      ],
+      "full_verify_ms": 1757.709,
+      "reindex_ms": 1889.671
+    }
+  ]
+}
