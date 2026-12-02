@@ -19,6 +19,9 @@ using namespace cupid;
 namespace {
 std::size_t checks = 0;
 constexpr std::array<Byte, 8> MAGIC{'C','P','R','P','2','P','0','1'};
+constexpr Byte HELLO = 1, GETHEADERS = 2, BLOCK = 3;
+constexpr Byte HEADERS = 7, GETBLOCK = 8, FAILURE = 255;
+constexpr std::size_t PAGE_HEADERS = 16;
 
 void check(bool condition, const char* what) {
     ++checks;
@@ -136,14 +139,14 @@ Bytes frame(Byte type, const Bytes& payload) {
 
 Bytes hello(const ConsensusParams& params) {
     Bytes result;
-    put32(result, 1);
+    put32(result, 2);
     put32(result, params.network);
     const auto genesis = block_id(genesis_block(params).header);
     result.insert(result.end(), genesis.begin(), genesis.end());
     return result;
 }
 
-void discard_frame(int fd) {
+Bytes expect_frame(int fd, Byte type) {
     std::array<Byte, 29> header{};
     receive_all(fd, header);
     std::uint32_t size = 0;
@@ -152,6 +155,70 @@ void discard_frame(int fd) {
     if (size > MAX_BLOCK_BYTES) throw Error("test peer frame too large");
     Bytes payload(size);
     receive_all(fd, payload);
+    if (header[8] != type) throw Error("unexpected test peer message type");
+    const auto expected = frame(type, payload);
+    if (!std::equal(header.begin(), header.end(), expected.begin()))
+        throw Error("invalid test peer frame header or checksum");
+    return payload;
+}
+
+Bytes hash_bytes(const Hash& hash) {
+    return Bytes(hash.begin(), hash.end());
+}
+
+Bytes locator_payload(const std::vector<Hash>& ids) {
+    Bytes payload;
+    put32(payload, static_cast<std::uint32_t>(ids.size()));
+    for (const auto& id : ids) payload.insert(payload.end(), id.begin(), id.end());
+    return payload;
+}
+
+Bytes page_payload(const Hash& anchor, bool more, const std::vector<BlockHeader>& headers) {
+    Bytes payload = hash_bytes(anchor);
+    payload.push_back(more ? 1 : 0);
+    put32(payload, static_cast<std::uint32_t>(headers.size()));
+    for (const auto& header : headers) {
+        const auto bytes = encode_header(header);
+        payload.insert(payload.end(), bytes.begin(), bytes.end());
+    }
+    return payload;
+}
+
+Fd listen_raw(std::uint16_t port) {
+    Fd listener(::socket(AF_INET, SOCK_STREAM, 0));
+    const int reuse = 1;
+    const auto local = endpoint(port);
+    if (::setsockopt(listener.get(), SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) != 0 ||
+        ::bind(listener.get(), reinterpret_cast<const sockaddr*>(&local), sizeof(local)) != 0 ||
+        ::listen(listener.get(), 1) != 0) throw Error("test peer listen failed");
+    return listener;
+}
+
+Fd accept_raw(int listener) {
+    Fd socket(::accept(listener, nullptr, nullptr));
+    set_timeout(socket.get());
+    return socket;
+}
+
+Bytes begin_mock_sync(int fd, const ConsensusParams& params) {
+    if (expect_frame(fd, HELLO) != hello(params)) throw Error("wrong client greeting");
+    send_all(fd, frame(HELLO, hello(params)));
+    return expect_frame(fd, GETHEADERS);
+}
+
+void begin_raw_request(int fd, const ConsensusParams& params) {
+    send_all(fd, frame(HELLO, hello(params)));
+    if (expect_frame(fd, HELLO) != hello(params)) throw Error("wrong server greeting");
+}
+
+void expect_disconnect(int fd) {
+    Byte value{};
+    for (;;) {
+        const auto count = ::recv(fd, &value, 1, 0);
+        if (count < 0 && errno == EINTR) continue;
+        if (count == 0 || (count < 0 && errno == ECONNRESET)) return;
+        throw Error("client sent another message or did not disconnect");
+    }
 }
 
 class Child {
@@ -219,7 +286,7 @@ void integration() {
     const auto port = free_port();
     Child server([&] {
         Node source(source_path, params);
-        serve(source, port, 8);
+        serve(source, port, 10);
         if (source.pending().size() != 1) throw Error("server mempool has the wrong accepted transaction count");
     });
     Node client(directory.path / "client", params);
@@ -235,15 +302,23 @@ void integration() {
 
     auto wrong_network = hello(params);
     wrong_network[4] ^= 1;
-    rejects_frame(port, frame(1, wrong_network));
-    auto oversized = frame(1, {});
+    rejects_frame(port, frame(HELLO, wrong_network));
+    auto legacy = hello(params);
+    legacy[0] = 1;
+    rejects_frame(port, frame(HELLO, legacy));
+    auto oversized = frame(HELLO, {});
     const auto size = static_cast<std::uint32_t>(MAX_BLOCK_BYTES + 1);
     for (unsigned i = 0; i < 4; ++i) oversized[9 + i] = static_cast<Byte>(size >> (8U * i));
     rejects_frame(port, oversized);
-    auto bad_checksum = frame(1, hello(params));
+    // This is smaller than a block, but too large for HELLO. Send only the
+    // header; the server must reject without waiting for the claimed payload.
+    auto wrong_length = frame(HELLO, Bytes(57));
+    wrong_length.resize(29);
+    rejects_frame(port, wrong_length);
+    auto bad_checksum = frame(HELLO, hello(params));
     bad_checksum[13] ^= 1;
     rejects_frame(port, bad_checksum);
-    const auto complete = frame(1, hello(params));
+    const auto complete = frame(HELLO, hello(params));
     rejects_frame(port, Bytes(complete.begin(), complete.begin() + 10), true);
     server.finish();
 
@@ -259,18 +334,16 @@ void integration() {
     invalid.transactions.front().outputs.front().owner.front() ^= 1;
     const auto bad_port = free_port();
     Child malicious([&] {
-        Fd listener(::socket(AF_INET, SOCK_STREAM, 0));
-        const int reuse = 1;
-        ::setsockopt(listener.get(), SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-        const auto local = endpoint(bad_port);
-        if (::bind(listener.get(), reinterpret_cast<const sockaddr*>(&local), sizeof(local)) != 0 ||
-            ::listen(listener.get(), 1) != 0) throw Error("malicious test peer listen failed");
-        Fd socket(::accept(listener.get(), nullptr, nullptr));
-        set_timeout(socket.get());
-        discard_frame(socket.get());
-        send_all(socket.get(), frame(1, hello(params)));
-        discard_frame(socket.get());
-        send_all(socket.get(), frame(3, encode_block(invalid)));
+        auto listener = listen_raw(bad_port);
+        auto socket = accept_raw(listener.get());
+        const auto genesis = block_id(genesis_block(params).header);
+        if (begin_mock_sync(socket.get(), params) != locator_payload({genesis}))
+            throw Error("unexpected initial locator");
+        send_all(socket.get(), frame(HEADERS, page_payload(genesis, false, {invalid.header})));
+        if (expect_frame(socket.get(), GETBLOCK) != hash_bytes(block_id(invalid.header)))
+            throw Error("invalid block was not requested by its valid header");
+        send_all(socket.get(), frame(BLOCK, encode_block(invalid)));
+        expect_disconnect(socket.get());
     });
     Node victim(directory.path / "victim", params);
     const auto original_tip = victim.chain().tip();
@@ -279,11 +352,236 @@ void integration() {
           "invalid incoming block altered the ledger");
     malicious.finish();
 }
+
+void competing_fork() {
+    Directory directory;
+    ConsensusParams params;
+    const auto alice = KeyPair::generate();
+    const auto bob = KeyPair::generate();
+    const auto source_path = directory.path / "fork-source";
+    const auto client_path = directory.path / "fork-client";
+    std::vector<Block> remote, local;
+    constexpr std::size_t common_blocks = 3;
+    constexpr std::size_t local_fork = 37;
+    constexpr std::size_t remote_fork = 53;
+    constexpr std::size_t received_before_interrupt = 7;
+    const auto genesis = block_id(genesis_block(params).header);
+    Hash remote_tip{}, local_tip{};
+    {
+        Node source(source_path, params);
+        Node client(client_path, params);
+        for (std::size_t i = 0; i < common_blocks; ++i) {
+            remote.push_back(source.mine(alice.owner()));
+            client.accept_block(remote.back());
+        }
+        for (std::size_t i = 0; i < local_fork; ++i)
+            local.push_back(client.mine(alice.owner()));
+        for (std::size_t i = 0; i < remote_fork; ++i)
+            remote.push_back(source.mine(bob.owner()));
+        local_tip = client.chain().tip();
+        remote_tip = source.chain().tip();
+        for (const auto& block : local) source.accept_block(block);
+        check(source.chain().contains(local_tip) && source.chain().tip() == remote_tip,
+              "source must retain a losing side branch");
+
+        // Simulate an interruption before the competing fork overtakes the
+        // local tip. Include known common blocks in the page and check every
+        // request so a count of new imports cannot hide duplicate downloads.
+        const auto port = free_port();
+        Child interrupted([&] {
+            auto listener = listen_raw(port);
+            auto socket = accept_raw(listener.get());
+            const auto locator = begin_mock_sync(socket.get(), params);
+            if (locator.size() < 52 ||
+                !std::equal(genesis.begin(), genesis.end(), locator.end() - 48))
+                throw Error("locator omitted genesis");
+            std::vector<BlockHeader> headers;
+            for (std::size_t i = 0; i < PAGE_HEADERS; ++i)
+                headers.push_back(remote[i].header);
+            send_all(socket.get(), frame(HEADERS, page_payload(genesis, true, headers)));
+            for (std::size_t i = common_blocks; i <= common_blocks + received_before_interrupt; ++i) {
+                if (expect_frame(socket.get(), GETBLOCK) != hash_bytes(block_id(remote[i].header)))
+                    throw Error("client requested a known or out-of-order block");
+                if (i < common_blocks + received_before_interrupt)
+                    send_all(socket.get(), frame(BLOCK, encode_block(remote[i])));
+            }
+            // Disconnect without returning the last requested block.
+        });
+        rejects([&] { sync_peer(client, port); }, "interrupted sync unexpectedly succeeded");
+        interrupted.finish();
+        check(client.chain().tip() == local_tip, "short competing fork replaced local chain");
+        for (std::size_t i = common_blocks; i < common_blocks + received_before_interrupt; ++i)
+            check(client.chain().contains(block_id(remote[i].header)), "partial side branch was lost");
+        check(!client.chain().contains(block_id(remote[common_blocks + received_before_interrupt].header)),
+              "unreceived block was added");
+    }
+
+    // The latest stored side-branch block belongs in the initial locator
+    // after restart. The remaining 46 blocks take exactly three pages.
+    const auto port = free_port();
+    Child server([&] {
+        Node source(source_path, params);
+        serve(source, port, 9);
+    });
+    {
+        Node client(client_path, params);
+        check(client.chain().tip() == local_tip, "restart lost the local best chain");
+        check(sync_peer(client, port) == remote_fork - received_before_interrupt,
+              "resumed sync did not download the remaining competing branch");
+        check(client.chain().tip() == remote_tip, "greater competing work did not win");
+        check(client.balance(bob.owner()) == remote_fork * 50 * COIN, "fork UTXO balance mismatch");
+        check(client.balance(alice.owner()) == common_blocks * 50 * COIN, "old fork UTXOs survived reorganization");
+        check(sync_peer(client, port) == 0, "repeat paged sync added duplicate blocks");
+    }
+    {
+        Node client(client_path, params);
+        check(client.chain().tip() == remote_tip, "restarted client lost synchronized chain");
+    }
+
+    // Exercise the serving side's page state and active-chain restrictions.
+    {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        auto bad = locator_payload({genesis});
+        bad[0] = 2;
+        send_all(socket.get(), frame(GETHEADERS, bad));
+        expect_frame(socket.get(), FAILURE);
+    }
+    {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        send_all(socket.get(), frame(GETHEADERS, locator_payload({local_tip})));
+        expect_frame(socket.get(), FAILURE);
+    }
+    {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        auto unsolicited = frame(GETBLOCK, hash_bytes(local_tip));
+        unsolicited.resize(29);
+        send_all(socket.get(), unsolicited);
+        expect_frame(socket.get(), FAILURE);
+    }
+    {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        send_all(socket.get(), frame(GETHEADERS, locator_payload({genesis})));
+        std::vector<BlockHeader> headers;
+        for (std::size_t i = 0; i < PAGE_HEADERS; ++i)
+            headers.push_back(remote[i].header);
+        check(expect_frame(socket.get(), HEADERS) == page_payload(genesis, true, headers),
+              "server did not offer the bounded active-chain page");
+        send_all(socket.get(), frame(GETBLOCK, hash_bytes(local_tip)));
+        expect_frame(socket.get(), FAILURE);
+    }
+    {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        send_all(socket.get(), frame(GETHEADERS, locator_payload({genesis})));
+        expect_frame(socket.get(), HEADERS);
+        const auto request = frame(GETBLOCK, hash_bytes(block_id(remote.front().header)));
+        send_all(socket.get(), request);
+        check(expect_frame(socket.get(), BLOCK) == encode_block(remote.front()),
+              "server returned wrong requested body");
+        send_all(socket.get(), request);
+        expect_frame(socket.get(), FAILURE);
+    }
+    server.finish();
+}
+
+void rejects_bad_pages() {
+    Directory directory;
+    ConsensusParams params;
+    const auto owner = KeyPair::generate().owner();
+    const auto genesis_header = genesis_block(params).header;
+    const auto genesis = block_id(genesis_header);
+    Block first, second;
+    {
+        Node source(directory.path / "source", params);
+        first = source.mine(owner);
+        second = source.mine(owner);
+    }
+    Node client(directory.path / "client", params);
+
+    auto reject_response = [&](const Bytes& response) {
+        const auto port = free_port();
+        Child peer([&] {
+            auto listener = listen_raw(port);
+            auto socket = accept_raw(listener.get());
+            begin_mock_sync(socket.get(), params);
+            send_all(socket.get(), response);
+            expect_disconnect(socket.get()); // No GETBLOCK for any header in this page.
+        });
+        rejects([&] { sync_peer(client, port); }, "client accepted invalid header response");
+        peer.finish();
+        check(client.chain().tip() == genesis && client.chain().arrival_order().empty(),
+              "invalid header response altered the chain");
+    };
+
+    auto oversized = frame(HEADERS, Bytes(53 + (PAGE_HEADERS + 1) * BLOCK_HEADER_BYTES));
+    oversized.resize(29);
+    reject_response(oversized);
+    auto malformed = page_payload(genesis, false, {first.header});
+    malformed[49] = 2;
+    reject_response(frame(HEADERS, malformed));
+    reject_response(frame(HEADERS, page_payload(genesis, true, {first.header})));
+    reject_response(frame(HEADERS, page_payload(Hash{}, false, {})));
+    auto bad = second.header;
+    bad.previous.front() ^= 1;
+    mine_header(bad, params);
+    reject_response(frame(HEADERS, page_payload(genesis, false, {first.header, bad})));
+    bad = second.header;
+    while (valid_proof(bad, params)) ++bad.nonce;
+    reject_response(frame(HEADERS, page_payload(genesis, false, {first.header, bad})));
+    bad = second.header;
+    bad.bits = 0x3000ffffU;
+    mine_header(bad, params);
+    reject_response(frame(HEADERS, page_payload(genesis, false, {first.header, bad})));
+    bad = first.header;
+    bad.timestamp = genesis_header.timestamp;
+    mine_header(bad, params);
+    reject_response(frame(HEADERS, page_payload(genesis, false, {bad})));
+    bad = first.header;
+    ++bad.network;
+    mine_header(bad, params);
+    reject_response(frame(HEADERS, page_payload(genesis, false, {bad})));
+    auto unsolicited = frame(BLOCK, encode_block(first));
+    unsolicited.resize(29);
+    reject_response(unsolicited);
+
+    // A valid block with a different header cannot satisfy a request.
+    {
+        const auto port = free_port();
+        Child peer([&] {
+            auto listener = listen_raw(port);
+            auto socket = accept_raw(listener.get());
+            begin_mock_sync(socket.get(), params);
+            send_all(socket.get(), frame(HEADERS, page_payload(genesis, false, {first.header})));
+            if (expect_frame(socket.get(), GETBLOCK) != hash_bytes(block_id(first.header)))
+                throw Error("client requested the wrong block");
+            send_all(socket.get(), frame(BLOCK, encode_block(second)));
+            expect_disconnect(socket.get());
+        });
+        rejects([&] { sync_peer(client, port); }, "client accepted an unrequested body");
+        peer.finish();
+        check(client.chain().tip() == genesis, "unrequested body altered the chain");
+    }
+
+    const auto port = free_port();
+    Child server([&] {
+        Node source(directory.path / "source", params);
+        serve(source, port, 1);
+    });
+    check(sync_peer(client, port) == 2 && client.chain().tip() == block_id(second.header),
+          "rejected responses prevented later valid synchronization");
+    server.finish();
+}
 } // namespace
 
 int main() {
     try {
         integration();
+        competing_fork();
+        rejects_bad_pages();
         std::cout << "network checks passed: " << checks << '\n';
         return 0;
     } catch (const std::exception& error) {

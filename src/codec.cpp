@@ -11,7 +11,6 @@
 
 namespace cupid {
 namespace {
-constexpr std::size_t HEADER_BYTES = 132;
 constexpr std::size_t INPUT_BASE_BYTES = 56;
 constexpr std::size_t OUTPUT_BYTES = 58;
 
@@ -250,7 +249,7 @@ Transaction decode_transaction(std::span<const Byte> bytes) {
 }
 
 Bytes encode_header(const BlockHeader& value) {
-    Writer writer(HEADER_BYTES);
+    Writer writer(BLOCK_HEADER_BYTES);
     writer.integer(value.version);
     writer.integer(value.network);
     writer.bytes(value.previous);
@@ -260,6 +259,14 @@ Bytes encode_header(const BlockHeader& value) {
     writer.integer(value.height);
     writer.integer(value.nonce);
     return writer.finish();
+}
+
+BlockHeader decode_header(std::span<const Byte> bytes) {
+    if (bytes.size() != BLOCK_HEADER_BYTES) throw Error("invalid block header length");
+    Reader reader(bytes);
+    const auto result = header(reader);
+    reader.finish();
+    return result;
 }
 
 Bytes encode_block(const Block& block) {

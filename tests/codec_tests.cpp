@@ -93,6 +93,16 @@ void fixed_vectors() {
     check(hex(std::span<const Byte>(bytes).subspan(104)) ==
         "0807060504030201ffff0f3018171615141312112827262524232221",
         "fixed header tail encoding");
+    check(encode_header(decode_header(bytes)) == bytes, "standalone header round trip");
+    for (std::size_t size = 0; size < bytes.size(); ++size)
+        rejects([&] { decode_header(std::span<const Byte>(bytes).first(size)); },
+                "truncated standalone header accepted");
+    auto bad_header = bytes;
+    bad_header.push_back(0);
+    rejects([&] { decode_header(bad_header); }, "trailing standalone header byte accepted");
+    bad_header = bytes;
+    put_u32(bad_header, 0, 2);
+    rejects([&] { decode_header(bad_header); }, "unknown standalone header version accepted");
     Block empty;
     empty.header = header;
     const auto block = decode_block(encode_block(empty));
