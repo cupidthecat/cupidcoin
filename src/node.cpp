@@ -205,7 +205,11 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
 Hash Node::submit(const Transaction& tx) {
     chainstate_.require_usable();
     const auto id = transaction_id(tx);
-    const auto fee = check_transaction(tx, chain_.ledger(), next_height(chain_), chain_.params());
+    Amount fee = 0;
+    chainstate_.with_coin_view(chain_.tip(), [&](const CoinView& view) {
+        fee = check_transaction(tx, view, next_height(chain_), chain_.params());
+    });
+    // A failed read or snapshot cleanup must precede every pending-state change.
     for (const auto& score : pending_.scores)
         if (score.id == id) return id;
     const auto reserved = reserved_inputs();
