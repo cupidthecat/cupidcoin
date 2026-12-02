@@ -1,0 +1,17 @@
+{
+  "profile": "synthetic regtest, maturity 2, one self-payment every fourth block after 100",
+  "compiler": "13.3.0",
+  "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+  "sqlite": "3.54.1",
+  "blocks": 10000,
+  "signed_payments": 2475,
+  "confirmed_payments": 2475,
+  "input_signatures": 6720,
+  "encoded_block_bytes": 38338619,
+  "database_bytes": 51027968,
+  "utxos": 4198,
+  "initial_ingest_ms": 104671.312,
+  "cached_open_ms": [793.813, 794.304, 770.196],
+  "full_verify_ms": 2579.432,
+  "reindex_ms": 2816.287
+}
