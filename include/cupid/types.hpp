@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <stdexcept>
@@ -103,6 +104,12 @@ struct Ledger {
     bool operator==(const Ledger&) const = default;
 };
 
+struct AsertSchedule {
+    // Seconds of schedule error that double or halve the target.
+    std::uint64_t half_life{};
+    std::uint32_t initial_bits{};
+};
+
 // Defaults are the existing regtest profile. Other parameter sets must be explicit.
 struct ConsensusParams {
     std::uint32_t network = REGTEST_NETWORK;
@@ -114,6 +121,11 @@ struct ConsensusParams {
     std::uint64_t genesis_timestamp = 1'796'169'600;
     std::uint64_t max_future_seconds = 7200;
     bool no_retarget = true;
+    std::optional<AsertSchedule> asert;
+
+    constexpr bool uses_interval_retarget() const noexcept {
+        return !no_retarget && !asert;
+    }
 };
 
 /** Fixed, deliberately easy private integration profile. No economic or launch

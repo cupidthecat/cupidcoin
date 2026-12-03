@@ -95,6 +95,12 @@ if(BUILD_TESTING)
     add_test(NAME compact_target COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/compact_target_vectors.py $<TARGET_FILE:compact_target_tests>)
     set_tests_properties(compact_target PROPERTIES TIMEOUT 90)
+    add_executable(asert_target_tests tests/asert_target_tests.cpp)
+    target_link_libraries(asert_target_tests PRIVATE cupid_core)
+    target_compile_options(asert_target_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME asert_target COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/asert_vectors.py $<TARGET_FILE:asert_target_tests>)
+    set_tests_properties(asert_target PROPERTIES TIMEOUT 90)
     add_library(mldsa_test_support STATIC tests/mldsa_vectors.cpp)
     target_link_libraries(mldsa_test_support PUBLIC cupid_core)
     target_compile_options(mldsa_test_support PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)

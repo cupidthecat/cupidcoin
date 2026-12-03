@@ -416,6 +416,16 @@ one-hour ASERT the taller branch had less work in four of 64 seeded trials.
 The 60\% branch had more work in all 64. The experiment stops at reunion
 and does not model subsequent block delivery or settlement.
 
+The core now has a parameterized ASERT candidate for test fixtures.
+Height one uses the configured initial target, and the anchor time is its
+parent's timestamp. For a parent at height $h \ge 1$, the schedule error is
+$t_h-t_0-hs$, where $s$ is the configured spacing in seconds. The calculation
+uses a signed fixed-point exponent, the published cubic and the 384-bit
+target bounds. The fixed anchor lets header validation use the ordinary
+median-time window. The chainstate records the half-life and initial target
+so a cache cannot be reused under a changed schedule. The named test profiles
+keep their fixed targets. Public testnet settings remain under review.
+
 A non-genesis block must extend a known parent at the next height. Its
 timestamp must exceed the median of up to eleven ancestors and may be at
 most 7,200 seconds ahead of the node's admission clock. These checks do not
