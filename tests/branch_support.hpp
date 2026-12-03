@@ -130,6 +130,41 @@ public:
     Chainstate storage;
 };
 
+/** Interrupt one exact bound SQL lookup without changing stored rows or counters. */
+class PointReadInterruption {
+public:
+    PointReadInterruption(sqlite3* database, std::string statement)
+        : database_(database), statement_(std::move(statement)) {
+        if (sqlite3_trace_v2(database_, SQLITE_TRACE_STMT, invoke, this) != SQLITE_OK)
+            throw Error("cannot install point-read interruption");
+    }
+    ~PointReadInterruption() { stop(); }
+    void stop() noexcept {
+        if (database_) sqlite3_trace_v2(database_, 0, nullptr, nullptr);
+        database_ = nullptr;
+    }
+    std::size_t calls = 0;
+    bool expansion_failed = false;
+private:
+    static int invoke(unsigned, void* context, void* statement, void*) noexcept {
+        auto& self = *static_cast<PointReadInterruption*>(context);
+        char* expanded = sqlite3_expanded_sql(static_cast<sqlite3_stmt*>(statement));
+        if (!expanded) {
+            self.expansion_failed = true;
+            return 0;
+        }
+        const bool match = sqlite3_stricmp(expanded, self.statement_.c_str()) == 0;
+        sqlite3_free(expanded);
+        if (match) {
+            ++self.calls;
+            sqlite3_interrupt(self.database_);
+        }
+        return 0;
+    }
+    sqlite3* database_;
+    std::string statement_;
+};
+
 /** The amounts and per-block changes below are specified independently of validation.
  * The same P/Q transactions occur on A at height 2 and B at height 3. A surviving
  * P output therefore keeps its key while its Coin height changes in both reorgs.
@@ -256,10 +291,14 @@ struct Forks {
         }
         return chain;
     }
-    void before_win(Node& node) const {
+    void before_losing(Node& node) const {
         for (const auto* block : {&funding, &a2, &a3, &a4}) node.accept_block(*block, now);
         node.submit(t);
-        for (const auto* block : {&b2, &b3, &b4}) node.accept_block(*block, now);
+        node.accept_block(b2, now);
+    }
+    void before_win(Node& node) const {
+        before_losing(node);
+        for (const auto* block : {&b3, &b4}) node.accept_block(*block, now);
     }
 };
 } // namespace branch_test

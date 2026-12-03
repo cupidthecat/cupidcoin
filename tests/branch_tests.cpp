@@ -640,6 +640,198 @@ void fork_reuse_limit(const std::filesystem::path& path, const Hash& owner) {
     }
 }
 
+void warm_losing_read_failures(const std::filesystem::path& base, const Forks& fixture) {
+    for (const bool history : {false, true}) {
+        const auto directory = base / (history ? "history" : "coin");
+        ConnectionCapture capture;
+        Node node(directory, params);
+        fixture.before_losing(node);
+        const Snapshot old(node);
+        Database owned(capture.get());
+        Database observer(directory);
+        const auto version = owned.scalar("PRAGMA data_version");
+        const auto changes = sqlite3_total_changes64(capture.get());
+        // B2 disconnected P and its funding spend from the selected A branch.
+        // B3 requests both cached keys again when validating the same P payment.
+        const auto query = history ?
+            "SELECT id FROM transaction_ids WHERE id=" + blob(transaction_id(fixture.p)) :
+            "SELECT outpoint,value,checksum FROM coins WHERE outpoint=" +
+                blob(stored_point(point(fixture.funding.transactions.front())));
+        SqlAudit audit(capture.get());
+        PointReadInterruption fault(capture.get(), query);
+        operational_rejection("a requested cached base key propagates its SQL read failure", [&] {
+            node.accept_block(fixture.b3, now);
+        });
+        fault.stop();
+        audit.stop();
+        require(fault.calls == 1 && !fault.expansion_failed && audit.begins == 1 &&
+                    audit.writes == 0 && audit.commits == 0,
+                "the exact cached-key query fails before any losing block is written");
+        require(owned.scalar("PRAGMA data_version") == version &&
+                    sqlite3_total_changes64(capture.get()) == changes,
+                "read interruption does not invalidate reuse through either SQLite change counter");
+        require_closed(capture.get());
+        old.unchanged(node.chain(), node.pending(), directory, id(fixture.b3));
+        require(observer.tip() == id(fixture.a4) && observer.scalar("SELECT count(*) FROM blocks") == 5,
+                "failed cached-key lookup leaves every accepted block durable and the candidate absent");
+        observer.ledger(old.chain.ledger());
+        const auto retried = node.accept_block(fixture.b3, now);
+        require(retried.added && !retried.tip_changed &&
+                    node.chain().entry(id(fixture.b3)).delta == fixture.deltas.at(id(fixture.b3)),
+                "the discarded warm overlay can be reconstructed for a valid losing-block retry");
+        require(!node.accept_block(fixture.b4, now).tip_changed &&
+                    node.accept_block(fixture.b5, now).tip_changed &&
+                    node.chain().ledger() == fixture.states.at(id(fixture.b5)),
+                "recovered cached-key reads preserve the later signed spend and winning branch");
+        node.verify();
+    }
+}
+
+void warm_losing_commit_failures(const std::filesystem::path& base, const Forks& fixture) {
+    for (const bool after_commit : {false, true}) {
+        const auto directory = base / (after_commit ? "wal-acknowledgement" : "commit-veto");
+        {
+            ConnectionCapture capture;
+            Node node(directory, params);
+            fixture.before_losing(node);
+            const auto& held_chain = node.chain();
+            const auto& held_pending = node.pending();
+            const Snapshot old(node);
+            std::size_t reached = 0;
+            if (after_commit) {
+                WalHook hook(capture.get(), WalAction::fail_acknowledgement);
+                rejects("warm losing-block WAL acknowledgement failure", [&] {
+                    node.accept_block(fixture.b3, now);
+                });
+                reached = hook.calls;
+            } else {
+                CommitHook hook(capture.get(), true);
+                rejects("warm losing-block COMMIT veto", [&] { node.accept_block(fixture.b3, now); });
+                reached = hook.calls;
+            }
+            require(reached == 1, "warm losing candidate reaches the intended commit boundary");
+            old.unchanged(held_chain, held_pending, directory, id(fixture.b3));
+            require_closed(capture.get());
+            rejects("failed losing acknowledgement prevents chain access", [&] { (void)node.chain(); }, "reopen");
+            rejects("failed losing acknowledgement prevents pending access", [&] { (void)node.pending(); }, "reopen");
+            rejects("known side-block retry cannot bypass uncertain storage", [&] {
+                node.accept_block(fixture.b2, now);
+            }, "reopen");
+            Database database(directory);
+            require(database.tip() == id(fixture.a4) && database.scalar("SELECT count(*) FROM blocks") ==
+                        (after_commit ? 6 : 5),
+                    "both failures preserve selection while only failed acknowledgement may retain the candidate");
+            database.ledger(old.chain.ledger());
+            if (after_commit) {
+                require(database.bytes("SELECT body FROM blocks WHERE id=" + blob(id(fixture.b3))) ==
+                            encode_block(fixture.b3) &&
+                            database.bytes("SELECT undo FROM blocks WHERE id=" + blob(id(fixture.b3))) ==
+                                stored_delta(fixture.deltas.at(id(fixture.b3))),
+                        "the unacknowledged losing body and undo are complete in SQLite");
+            }
+        }
+        Node reopened(directory, params);
+        require(reopened.chain().tip() == id(fixture.a4) &&
+                    reopened.chain().ledger() == fixture.states.at(id(fixture.a4)) &&
+                    reopened.chain().contains(id(fixture.b3)) == after_commit,
+                "restart recovers the exact durable losing-branch outcome");
+        pending_is(reopened.pending(), {transaction_id(fixture.t)});
+        const auto retried = reopened.accept_block(fixture.b3, now);
+        require(retried.added == !after_commit && !retried.tip_changed &&
+                    reopened.chain().entry(id(fixture.b3)).delta == fixture.deltas.at(id(fixture.b3)),
+                "losing retry distinguishes a persisted candidate from a vetoed commit");
+        require(!reopened.accept_block(fixture.b4, now).tip_changed &&
+                    reopened.accept_block(fixture.b5, now).tip_changed &&
+                    reopened.chain().ledger() == fixture.states.at(id(fixture.b5)),
+                "reopened losing branch still reorganizes to the independently specified ledger");
+        pending_is(reopened.pending(), {transaction_id(fixture.t), transaction_id(fixture.s)});
+        reopened.verify();
+    }
+}
+
+void warm_losing_allocation_sweep(const std::filesystem::path& base, const Forks& fixture) {
+    const auto source = base / "closed-source";
+    {
+        Node node(source, params);
+        for (const auto* block : {&fixture.funding, &fixture.a2, &fixture.a3, &fixture.a4})
+            node.accept_block(*block, now);
+        node.submit(fixture.t);
+    }
+    bool acknowledged = false;
+    std::size_t failures = 0;
+    for (std::size_t budget = 0; budget < 4096 && !acknowledged; ++budget) {
+        const auto directory = base / ("trial-" + std::to_string(budget));
+        std::filesystem::copy(source, directory, std::filesystem::copy_options::recursive);
+        {
+            ConnectionCapture capture;
+            Node node(directory, params);
+            // Reopening never warms reuse. Accept B2 in this same live instance.
+            const auto warm = node.accept_block(fixture.b2, now);
+            require(warm.added && !warm.tip_changed, "allocation trial starts with a live losing-parent overlay");
+            const Snapshot old(node);
+            WalHook hook(capture.get(), WalAction::deny_allocation);
+            bool failed = false;
+            ChainChange result;
+            {
+                allocation_fault::Scope scope(budget);
+                try { result = node.accept_block(fixture.b3, now); }
+                catch (const std::bad_alloc&) { failed = true; }
+            }
+            hook.stop();
+            acknowledged = hook.calls == 1;
+            require(hook.calls <= 1 && failed != acknowledged,
+                    "every warm allocation trial either fails before commit or publishes without further allocation");
+            require_closed(capture.get());
+            Database database(directory);
+            if (acknowledged) {
+                require(result.added && !result.tip_changed && node.chain().tip() == old.chain.tip() &&
+                            node.chain().ledger() == old.chain.ledger() &&
+                            node.chain().arrival_order().size() == old.chain.arrival_order().size() + 1 &&
+                            node.chain().entry(id(fixture.b3)).delta == fixture.deltas.at(id(fixture.b3)),
+                        "acknowledged losing publication installs its complete entry without changing selection");
+                require(encoded(node.pending()) == old.pending &&
+                            read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES) == old.file,
+                        "losing publication needs no pending-state allocation or file write");
+            } else {
+                ++failures;
+                old.unchanged(node.chain(), node.pending(), directory, id(fixture.b3));
+            }
+            require(database.tip() == id(fixture.a4) && database.scalar("SELECT count(*) FROM blocks") ==
+                        (acknowledged ? 6 : 5),
+                    "warm allocation failure has one complete durable losing-branch outcome");
+            database.ledger(old.chain.ledger());
+            const auto retried = node.accept_block(fixture.b3, now);
+            require(retried.added == !acknowledged && !retried.tip_changed &&
+                        node.chain().entry(id(fixture.b3)).delta == fixture.deltas.at(id(fixture.b3)),
+                    "every failed warm allocation permits exact retry without duplicate publication");
+            const auto next = node.accept_block(fixture.b4, now);
+            require(next.added && !next.tip_changed &&
+                        node.chain().entry(id(fixture.b4)).delta == fixture.deltas.at(id(fixture.b4)),
+                    "the next signed spend validates after failed or acknowledged cache publication");
+            pending_is(node.pending(), {transaction_id(fixture.t)});
+        }
+        {
+            Node reopened(directory, params);
+            require(reopened.chain().tip() == id(fixture.a4) &&
+                        reopened.chain().ledger() == fixture.states.at(id(fixture.a4)) &&
+                        reopened.chain().entry(id(fixture.b3)).delta == fixture.deltas.at(id(fixture.b3)) &&
+                        reopened.chain().entry(id(fixture.b4)).delta == fixture.deltas.at(id(fixture.b4)),
+                    "each allocation trial reopens with both exact losing-block deltas");
+            pending_is(reopened.pending(), {transaction_id(fixture.t)});
+            if (acknowledged) reopened.verify();
+        }
+        std::filesystem::remove_all(directory);
+    }
+    require(acknowledged && failures != 0, "warm losing sweep reaches acknowledgement after testing allocation failures");
+    std::cout << "warm losing branch: " << failures << " precommit allocation failures checked\n";
+}
+
+void warm_losing_failures(const std::filesystem::path& base, const Forks& fixture) {
+    warm_losing_read_failures(base / "reads", fixture);
+    warm_losing_commit_failures(base / "commit", fixture);
+    warm_losing_allocation_sweep(base / "allocation", fixture);
+}
+
 void disconnected_body_failure(const std::filesystem::path& directory, const Forks& fixture) {
     {
         ConnectionCapture capture;
@@ -1034,9 +1226,16 @@ int main(int argc, char** argv) {
             fork_lookup_cost(temporary.path, alice.owner());
             return 0;
         }
-        if (argc != 1) throw Error("usage: branch_tests [--allocation-bound | --fork-reads]");
+        const bool warm_only = argc == 2 && std::string_view(argv[1]) == "--warm-fork";
+        if (argc != 1 && !warm_only)
+            throw Error("usage: branch_tests [--allocation-bound | --fork-reads | --warm-fork]");
         const auto bob = KeyPair::generate();
         const Forks fixture(alice, bob);
+        if (warm_only) {
+            warm_losing_failures(temporary.path / "warm", fixture);
+            std::cout << "warm losing branch: " << checks << " checks passed\n";
+            return 0;
+        }
         expected_forks(temporary.path / "expected", fixture);
         fork_parent_reads(temporary.path / "disk-parent", alice, bob);
         fork_selected_reads(temporary.path / "disk-selected", alice, bob);
@@ -1044,6 +1243,7 @@ int main(int argc, char** argv) {
         warmed_fork_parent_reads(temporary.path / "warmed-parent", fixture);
         fork_reuse_invalidation(temporary.path / "reuse-invalidation", fixture);
         fork_reuse_limit(temporary.path / "reuse-limit", alice.owner());
+        warm_losing_failures(temporary.path / "warm", fixture);
         genesis_forks(alice.owner());
         node_recovery(temporary.path / "node", fixture, alice.owner());
         invalid_and_callback_failures(fixture, bob);
