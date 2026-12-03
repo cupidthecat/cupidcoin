@@ -140,6 +140,38 @@ sudo -u cupidcoin-testnet /opt/cupidcoin-testnet-v1/bin/cupidcoin \
 sudo systemctl start cupidcoin-testnet-v1.service
 ```
 
+## Compare public peer views
+
+From a source checkout on Linux or WSL, use a trusted node executable and
+one to eight explicitly selected numeric endpoints:
+
+```sh
+python3 contrib/check-testnet-peers.py /path/to/cupidcoin 45.56.117.237:39454
+```
+
+Add other independently operated endpoints to compare their views. The
+probe creates a separate temporary node directory for each address, resumes
+bounded `sync` passes in fresh processes, and runs `verify` before reporting
+the selected height, tip and accumulated work. It never opens your running
+node's data directory or creates a wallet. Scratch data is removed when the
+probe exits normally. Use a Linux filesystem with enough temporary disk space.
+
+By default each peer receives up to eight passes of 64 blocks, 16 MiB of
+protocol charges and ten seconds each. Set `--max-passes`, `--max-blocks`,
+`--max-bytes` or `--max-time-ms` to adjust these finite budgets. Each child
+process also has a 60-second timeout, including the final full verification.
+A limited pass with no newly accepted blocks ends the attempt early. The
+report includes timestamps, per-pass progress and any incomplete reason.
+
+Exit code 0 means all requested peers supplied a complete synchronization
+view and the verified selected tips agree, or a single peer completed.
+Exit code 2 means at least one view was incomplete or failed. Exit code 3
+means all completed but their verified views differed. Each observation is
+limited to the history obtained from that endpoint during its own time
+window. A peer may withhold newer blocks; different valid tips can also
+reflect normal block production or a reorganization between probes. See
+[peer probe design](../research/testnet-peer-probe.md) for interpretation.
+
 See the source checkout's `docs/test-node-guide.md` for creating a separate
 wallet and running a mining worker on your own node. Add `--announce-blocks`
 alongside `--connect` to offer accepted blocks to a reachable peer. This works

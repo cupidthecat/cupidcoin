@@ -752,3 +752,9 @@ encrypted backup. A separate process replayed the chain in four bounded
 sync passes and independently checked all 14 header IDs and ASERT targets.
 The [public testnet record](research/public-testnet-wallet-2026-12-03.md)
 includes the source revision, transaction ID and machine-readable results.
+
+The [peer probe](research/testnet-peer-probe.md) subsequently downloaded and
+verified the attested Linux x86-64 preview 5 and used it to replay the same
+public seed in four bounded passes. A fresh process fully verified height
+14. The result was `single_peer`; the regression test separately covers
+agreement and divergence with real local peers, including IPv6.

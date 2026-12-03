@@ -127,6 +127,12 @@ public:
     static HdWalletPreparedPayment prepare_payment(const std::filesystem::path& file,
         std::span<const Byte> passphrase, const Node& node, const Hash& recipient,
         Amount amount, Amount fee, std::uint32_t network = REGTEST_NETWORK);
+    /** Reserve change and prepare an unsigned request with the exact quoted
+     * fee for its selected input/output counts. Review the returned absolute
+     * fee and transaction ID before calling sign_payment. */
+    static HdWalletPreparedPayment prepare_payment_at_rate(const std::filesystem::path& file,
+        std::span<const Byte> passphrase, const Node& node, const Hash& recipient,
+        Amount amount, Amount rate_per_kb, std::uint32_t network = REGTEST_NETWORK);
     /** Sign only the authenticated previous outputs and independently derived
      * change owner. Supplied input locators must cover exactly the distinct
      * input owners and match the issued keys. Without locators, find the
