@@ -11,10 +11,13 @@ inline constexpr std::uint32_t MAX_HD_EXPORT_PAGE = 128;
 inline constexpr std::uint32_t MAX_HD_SPEND_OWNERS = 256;
 inline constexpr std::uint32_t MAX_HD_MANIFEST_OWNERS = 1024;
 
-/** Authenticated next indices for the account-zero regtest derivation profile. */
+/** Authenticated next indices for the selected account-zero derivation profile.
+ * Private-test backups suspend issuance until the operator establishes safe bounds.
+ */
 struct HdWalletState {
     std::uint32_t receive_count = 0;
     std::uint32_t change_count = 0;
+    bool issuance_suspended = false;
     bool operator==(const HdWalletState&) const = default;
 };
 
@@ -75,47 +78,54 @@ struct HdRecoveryScan {
     HdWalletState observed;
 };
 
-/** File-backed deterministic regtest wallet. Each operation unlocks one vault
+/** File-backed deterministic test wallet. Each operation unlocks one vault
  * and releases its directory lock before returning. No chainstate is required.
  * Publication and updates are supported on validated Linux filesystems only.
  * Callers must keep separate paths for independent wallets.
  */
-class RegtestHdWallet {
+class TestHdWallet {
 public:
     /** Generate a random 48-byte root and publish an empty encrypted vault. */
-    static void create(const std::filesystem::path& file, std::span<const Byte> passphrase);
+    static void create(const std::filesystem::path& file, std::span<const Byte> passphrase,
+                       std::uint32_t network = REGTEST_NETWORK);
     /** Import an independently protected root and known issuance counts.
      * The caller must erase its input and authenticate its provenance.
-     * An existing destination is never replaced.
+     * An existing destination is never replaced. Private-test root imports
+     * suspend issuance until separately authorized with resume_issuance().
      */
     static void recover(const std::filesystem::path& file, std::span<const Byte> passphrase,
-                        std::span<const Byte> root, HdWalletState state);
-    static HdWalletState load(const std::filesystem::path& file, std::span<const Byte> passphrase);
+                        std::span<const Byte> root, HdWalletState state,
+                        std::uint32_t network = REGTEST_NETWORK);
+    static HdWalletState load(const std::filesystem::path& file, std::span<const Byte> passphrase,
+                              std::uint32_t network = REGTEST_NETWORK);
     /** Return a newly issued owner only after its next index has been persisted. */
     static HdWalletAddress issue(const std::filesystem::path& file, std::span<const Byte> passphrase,
-                                 WalletPurpose purpose);
+                                 WalletPurpose purpose, std::uint32_t network = REGTEST_NETWORK);
     /** Derive the signing key for an already issued address. */
     static KeyPair key(const std::filesystem::path& file, std::span<const Byte> passphrase,
-                       WalletPurpose purpose, std::uint32_t index);
+                       WalletPurpose purpose, std::uint32_t index,
+                       std::uint32_t network = REGTEST_NETWORK);
     /** Authenticate one snapshot, derive every issued key and reserve one new
      * change key. Reject if the resulting total exceeds MAX_HD_SPEND_OWNERS.
      * Return only after persisting the incremented change counter. The
      * reservation remains consumed even if transaction construction fails.
      */
     static HdWalletSpendSession begin_spend(const std::filesystem::path& file,
-                                            std::span<const Byte> passphrase);
+                                            std::span<const Byte> passphrase,
+                                            std::uint32_t network = REGTEST_NETWORK);
     /** Derive a bounded issued-key snapshot including an independently chosen,
      * already issued change index. Does not advance counters or establish that
      * the index is unused. Use a freshly issued change address for each request. */
     static HdWalletSpendSession resume_spend(const std::filesystem::path& file,
-                                             std::span<const Byte> passphrase, std::uint32_t change_index);
+                                             std::span<const Byte> passphrase, std::uint32_t change_index,
+                                             std::uint32_t network = REGTEST_NETWORK);
     /** Reserve change durably and select across all issued owners in bounded
      * pages. Caller serializes Node access. No input is reserved until submit.
      * No private keys are returned and the change index remains consumed if
      * preparation fails after publication. */
     static HdWalletPreparedPayment prepare_payment(const std::filesystem::path& file,
         std::span<const Byte> passphrase, const Node& node, const Hash& recipient,
-        Amount amount, Amount fee);
+        Amount amount, Amount fee, std::uint32_t network = REGTEST_NETWORK);
     /** Sign only the authenticated previous outputs and independently derived
      * change owner. Supplied input locators must cover exactly the distinct
      * input owners and match the issued keys. Without locators, find the
@@ -123,20 +133,24 @@ public:
     static Transaction sign_payment(const std::filesystem::path& file, std::span<const Byte> passphrase,
         const PaymentRequest& request, std::uint32_t change_index, const Hash& expected_txid,
         const Hash& recipient, Amount amount, Amount fee,
-        std::span<const HdWalletAddress> input_owners = {});
+        std::span<const HdWalletAddress> input_owners = {},
+        std::uint32_t network = REGTEST_NETWORK);
     /** Export a finite page of issued owner commitments; no private data leaves the vault. */
     static std::vector<HdWalletAddress> export_owners(const std::filesystem::path& file,
-        std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count);
+        std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count,
+        std::uint32_t network = REGTEST_NETWORK);
     /** Export a complete finite manifest from one authenticated vault snapshot.
      * Check the expected counters and receive-index-zero identity anchor before
      * deriving owners. Never truncate larger vaults or retain their private keys. */
     static std::vector<HdWalletAddress> export_issued_manifest(const std::filesystem::path& file,
-        std::span<const Byte> passphrase, HdWalletState expected_state, const Hash& expected_anchor);
+        std::span<const Byte> passphrase, HdWalletState expected_state, const Hash& expected_anchor,
+        std::uint32_t network = REGTEST_NETWORK);
     /** Preview a bounded page for recovery scanning, including unissued indices.
      * These owners are not reserved for receiving payments.
      */
     static std::vector<HdWalletAddress> recovery_owners(const std::filesystem::path& file,
-        std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count);
+        std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count,
+        std::uint32_t network = REGTEST_NETWORK);
     /** Scan receive/change indices [0, bounds) against all verified selected
      * blocks and checked UTXOs at one tip, including spent-only addresses.
      * Report each completed page; a failed scan returns no completion report.
@@ -144,18 +158,30 @@ public:
      * changed. Runtime scales with the explicit ranges and chain length. */
     static HdRecoveryScan scan_recovery(const std::filesystem::path& file, std::span<const Byte> passphrase,
         const Node& node, HdWalletState bounds, const std::function<void(const HdRecoveryPage&)>& visit = {},
-        std::optional<Hash> expected_tip = std::nullopt);
+        std::optional<Hash> expected_tip = std::nullopt, std::uint32_t network = REGTEST_NETWORK);
     /** Advance both counters after recovering their safe upper bounds. No counter
-     * may decrease. A chain scan cannot discover addresses that were never funded.
+     * may decrease or resume suspended issuance. A chain scan cannot discover
+     * addresses that were never funded.
      */
     static void advance_recovery(const std::filesystem::path& file, std::span<const Byte> passphrase,
-                                 HdWalletState state);
+                                 HdWalletState state, std::uint32_t network = REGTEST_NETWORK);
+    /** Resume a suspended private-test vault only after the operator confirms
+     * independent upper bounds for both purposes and retires other issuing copies.
+     * These bounds cannot be authenticated by blockchain history alone.
+     */
+    static void resume_issuance(const std::filesystem::path& file, std::span<const Byte> passphrase,
+                               HdWalletState state, std::uint32_t network);
     /** Publish an authenticated snapshot under a new passphrase without changing
-     * the source or an occupied destination. Restores use the same operation.
+     * the source or an occupied destination. Private-test backups and restores
+     * suspend issuance and reviewed signing in the destination.
      */
     static void backup(const std::filesystem::path& source, std::span<const Byte> source_passphrase,
-                       const std::filesystem::path& destination, std::span<const Byte> destination_passphrase);
+                       const std::filesystem::path& destination, std::span<const Byte> destination_passphrase,
+                       std::uint32_t network = REGTEST_NETWORK);
     static void restore(const std::filesystem::path& backup_file, std::span<const Byte> backup_passphrase,
-                        const std::filesystem::path& destination, std::span<const Byte> destination_passphrase);
+                        const std::filesystem::path& destination, std::span<const Byte> destination_passphrase,
+                        std::uint32_t network = REGTEST_NETWORK);
 };
+/** Source compatibility for existing regtest wallet callers. */
+using RegtestHdWallet = TestHdWallet;
 } // namespace cupid

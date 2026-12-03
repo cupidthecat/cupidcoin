@@ -24,14 +24,14 @@ std::uint64_t positive_integer(std::string_view text) {
     return value;
 }
 
-WatchOwners parse_owners(std::span<const std::string_view> addresses) {
+WatchOwners parse_owners(std::span<const std::string_view> addresses, std::uint32_t network) {
     if (addresses.empty() || addresses.size() > MAX_WATCH_OWNERS)
-        throw Error("watch commands require 1..256 distinct regtest addresses");
+        throw Error("watch commands require 1..256 distinct addresses on the selected network");
     std::vector<Hash> owners;
     owners.reserve(addresses.size());
     for (const auto address : addresses) {
         if (address.size() > MAX_ADDRESS_LENGTH) throw Error("invalid watch address length");
-        owners.push_back(parse_address(std::string(address), REGTEST_NETWORK));
+        owners.push_back(parse_address(std::string(address), network));
     }
     return WatchOwners(owners);
 }
@@ -181,8 +181,10 @@ bool is_watch_command(std::string_view command) noexcept {
 }
 
 void run_watch_command(const std::filesystem::path& directory, std::string_view command,
-                       std::span<const std::string_view> args, std::ostream& output, bool rpc) {
+                       std::span<const std::string_view> args, std::ostream& output, bool rpc,
+                       ConsensusParams params) {
     if (!is_watch_command(command)) throw Error("unknown watch command");
+    if (rpc && params.network != REGTEST_NETWORK) throw Error("local RPC is regtest only");
     std::optional<Cursor> cursor;
     std::optional<WatchUtxoCursor> utxo_cursor;
     std::uint64_t first_height = 0, count = 0;
@@ -213,7 +215,7 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
         if (count > MAX_WATCH_UTXOS) throw Error("watch UTXO count must be in 1..128");
         args = args.subspan(1);
     }
-    const auto owners = parse_owners(args);
+    const auto owners = parse_owners(args, params.network);
     const auto owner_set = owners.commitment();
     if (cursor && cursor->owner_set != owner_set)
         throw Error("watch history cursor owner set changed; restart the scan");
@@ -237,7 +239,7 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
             print_history(record, owner_set, client.watch_history(owners, first_height, count, tip).history);
         }
     } else {
-        const Node node(directory);
+        const Node node(directory, params);
         if (command == "watch-balance") {
             print_balance(record, owner_set, node.watch_balance(owners));
         } else if (command == "watch-pending") {
