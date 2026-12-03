@@ -1,0 +1,393 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#include "cupid/history_archive.hpp"
+#include "history_archive_hooks.hpp"
+#include "branch_support.hpp"
+#include <iostream>
+#include <sys/stat.h>
+#include <sys/wait.h>
+
+namespace {
+using namespace branch_test;
+namespace fs = std::filesystem;
+using history_archive_testing::Event;
+constexpr std::size_t HEADER = 224;
+constexpr std::size_t PREFIX = 52;
+constexpr std::size_t FOOTER = 56;
+constexpr std::size_t FIXTURE_LIMIT = 1'048'576;
+constexpr std::array<Byte, 8> FOOTER_MAGIC{'C','U','P','H','E','N','D','1'};
+
+void compare_nodes(const Node& source, const Node& restored) {
+    const auto& expected = source.chain();
+    const auto& actual = restored.chain();
+    require(actual.tip() == expected.tip() && actual.work() == expected.work() &&
+                actual.ledger() == expected.ledger() &&
+                actual.arrival_order() == expected.arrival_order(),
+            "restored complete index and selected ledger match the source");
+    for (const auto& id : expected.arrival_order()) {
+        require(encode_block(restored.block(id)) == encode_block(source.block(id)) &&
+                    actual.entry(id).delta == expected.entry(id).delta &&
+                    actual.entry(id).work == expected.entry(id).work,
+                "every active and inactive body and reversible state matches");
+    }
+}
+
+HistoryArchiveReport signed_forks(const fs::path& root, const KeyPair& alice, const KeyPair& bob) {
+    const auto archive = root / "complete.archive";
+    const auto target = root / "restored";
+    const Forks fixture(alice, bob);
+    Node source(root / "source", params);
+    fixture.before_win(source);
+    source.accept_block(fixture.b5, now);
+    const auto before = source.chain().ledger();
+    const auto pending = encoded(source.pending());
+    require(!pending.empty(), "source contains pending transactions outside chain archive");
+    write_file_new(source.directory() / "wallet-fixture", Bytes{1, 2, 3});
+    const auto report = export_history_archive(source, archive);
+    require(report.block_records == 8 && report.tip == id(fixture.b5) &&
+                report.block_records > source.chain().tip_header().height,
+            "archive identity includes inactive branches and selected cumulative work");
+    std::uint64_t body_bytes = 0, largest = 0;
+    for (const auto& block : source.chain().arrival_order()) {
+        const auto size = encode_block(source.block(block)).size();
+        body_bytes += size;
+        largest = std::max(largest, static_cast<std::uint64_t>(size));
+    }
+    require(report.body_bytes == body_bytes && report.largest_body_bytes == largest &&
+                report.archive_bytes == fs::file_size(archive) &&
+                report.archive_bytes == HEADER + FOOTER + 8 * PREFIX + body_bytes,
+            "archive byte accounting agrees with actual canonical bodies and file length");
+    require(source.chain().ledger() == before && encoded(source.pending()) == pending,
+            "export preserves live selected and pending state");
+    require(verify_history_archive(archive, params, report.commitment) == report,
+            "independent full replay reproduces the exported commitment");
+    require(restore_history_archive(archive, target, params, report.commitment) == report,
+            "restore independently verifies the archive and staged store");
+    {
+        Node restored(target, params);
+        compare_nodes(source, restored);
+        require(restored.pending().empty() && !fs::exists(target / "wallet-fixture") &&
+                    !fs::exists(target / "mempool.dat") &&
+                    fs::file_size(target / "blocks.log") == 64,
+                "restore excludes wallets and pending state and retains no duplicate legacy body log");
+        restored.verify();
+        for (const auto* block : {&fixture.a5, &fixture.a6}) {
+            source.accept_block(*block, now);
+            restored.accept_block(*block, now);
+        }
+        require(restored.chain().tip() == id(fixture.a6),
+                "restored inactive history remains eligible to become selected");
+        compare_nodes(source, restored);
+        restored.verify();
+    }
+    const auto bytes = read_file(archive, FIXTURE_LIMIT);
+    rejects("existing archive is never replaced", [&] { export_history_archive(source, archive); },
+            "already exists");
+    rejects("existing restore directory is never replaced", [&] {
+        restore_history_archive(archive, target, params, report.commitment);
+    }, "already exists");
+    require(read_file(archive, FIXTURE_LIMIT) == bytes, "existing archive survives failed replacement");
+
+    // A valid archive can intentionally omit losing history yet retain the same
+    // selected tip and work. Only an independently saved commitment identifies
+    // the exact source history, including all inactive records and arrival order.
+    const auto subset = root / "subset.archive";
+    {
+        Node incomplete(root / "subset-source", params);
+        for (const auto* block : {&fixture.funding, &fixture.b2, &fixture.b3, &fixture.b4, &fixture.b5})
+            incomplete.accept_block(*block, now);
+        const auto smaller = export_history_archive(incomplete, subset);
+        require(smaller.tip == report.tip && smaller.work == report.work &&
+                    smaller.commitment != report.commitment &&
+                    verify_history_archive(subset, params) == smaller,
+                "valid selected history alone does not establish source completeness");
+    }
+    rejects("valid omitted branches fail source binding", [&] {
+        verify_history_archive(subset, params, report.commitment);
+    }, "expected export commitment");
+    rejects("restore cannot publish a valid but wrong source", [&] {
+        restore_history_archive(subset, root / "subset-target", params, report.commitment);
+    }, "expected export commitment");
+    require(!fs::exists(root / "subset-target"), "wrong commitment leaves no published directory");
+    return report;
+}
+
+void corruptions(const fs::path& root, const HistoryArchiveReport& report) {
+    const auto archive = root / "complete.archive";
+    const auto original = read_file(archive, FIXTURE_LIMIT);
+    const auto corrupt = [&](std::string_view name, Bytes bytes, std::string_view reason) {
+        const auto path = root / (std::string(name) + ".archive");
+        write_file_new(path, bytes);
+        rejects(name, [&] { verify_history_archive(path, params); }, reason);
+        const auto target = root / (std::string(name) + "-target");
+        rejects(name, [&] { restore_history_archive(path, target, params, report.commitment); }, reason);
+        require(!fs::exists(target) && read_file(path, FIXTURE_LIMIT) == bytes,
+                "failed verification/restore preserves input and publishes nothing");
+    };
+    auto damaged = original;
+    damaged[0] ^= 1;
+    corrupt("bad-magic", damaged, "version");
+    damaged = original;
+    std::fill_n(damaged.begin() + 104, 8, 0xff);
+    corrupt("untrusted-count", damaged, "record count");
+    damaged = original;
+    std::fill_n(damaged.begin() + HEADER, 4, 0xff);
+    corrupt("untrusted-length", damaged, "body length");
+    damaged = original;
+    damaged[HEADER + PREFIX + 20] ^= 1;
+    corrupt("body-corruption", damaged, "checksum");
+    damaged = original;
+    damaged.back() ^= 1;
+    corrupt("footer-corruption", damaged, "final commitment");
+    damaged = original;
+    damaged.pop_back();
+    corrupt("short-footer", damaged, "body length");
+    damaged = original;
+    damaged.push_back(0);
+    corrupt("trailing-data", damaged, "trailing");
+    auto different = params;
+    ++different.coinbase_maturity;
+    rejects("same genesis different maturity", [&] { verify_history_archive(archive, different); },
+            "different consensus parameters");
+    rejects("wrong network", [&] { verify_history_archive(archive, private_test_params()); },
+            "different consensus parameters");
+    fs::create_symlink(archive, root / "linked.archive");
+    rejects("symlink archive input", [&] { verify_history_archive(root / "linked.archive", params); });
+    require(::mkfifo((root / "fifo.archive").c_str(), 0600) == 0, "create nonregular archive fixture");
+    rejects("nonregular archive input", [&] { verify_history_archive(root / "fifo.archive", params); },
+            "regular file");
+    require(read_file(archive, FIXTURE_LIMIT) == original, "all failing operations preserve original history");
+}
+
+// Deliberately reframe a consensus-invalid block with correct length, digest,
+// header commitment and trailer. Framing checks alone must not accept it.
+void forged_signature(const fs::path& root, const KeyPair& alice, const KeyPair& bob) {
+    const Forks fixture(alice, bob);
+    const auto good = root / "signed.archive";
+    {
+        Node node(root / "signed-source", params);
+        node.accept_block(fixture.funding, now);
+        node.accept_block(fixture.a2, now);
+        export_history_archive(node, good);
+    }
+    auto invalid = fixture.a2;
+    invalid.transactions[1].inputs[0].signature[0] ^= 1;
+    remine(invalid);
+    auto frame = read_file(good, FIXTURE_LIMIT);
+    frame.resize(HEADER);
+    const auto invalid_id = id(invalid);
+    std::copy(invalid_id.begin(), invalid_id.end(), frame.begin() + 112);
+    auto commitment = tagged_hash("CupidCoin/history-header/v1", frame);
+    for (const auto* block : std::array<const Block*, 2>{&fixture.funding, &invalid}) {
+        const auto body = encode_block(*block);
+        Bytes prefix;
+        append_integer(prefix, body.size(), 4);
+        const auto hash = block_body_checksum(body);
+        prefix.insert(prefix.end(), hash.begin(), hash.end());
+        commitment = tagged_hash_parts("CupidCoin/history-record/v1", {commitment, prefix});
+        frame.insert(frame.end(), prefix.begin(), prefix.end());
+        frame.insert(frame.end(), body.begin(), body.end());
+    }
+    frame.insert(frame.end(), FOOTER_MAGIC.begin(), FOOTER_MAGIC.end());
+    frame.insert(frame.end(), commitment.begin(), commitment.end());
+    const auto bad = root / "forged.archive";
+    write_file_new(bad, frame);
+    rejects("fully checksummed invalid signature", [&] { verify_history_archive(bad, params, commitment); },
+            "signature");
+    rejects("restore validates signatures before publication", [&] {
+        restore_history_archive(bad, root / "forged-target", params, commitment);
+    }, "signature");
+    require(!fs::exists(root / "forged-target"), "invalid signed history remains unpublished");
+
+    // Even trusted local cache damage that survives normal structural checks
+    // cannot be exported as a verified source when replay differs.
+    Node source(root / "signed-source", params);
+    auto& delta = const_cast<LedgerDelta&>(source.chain().entry(id(fixture.a2)).delta);
+    delta.spent.begin()->second.height = 0;
+    rejects("source undo disagreement", [&] {
+        export_history_archive(source, root / "bad-source.archive");
+    }, "source block index");
+    require(!fs::exists(root / "bad-source.archive"), "invalid source never gets a published archive");
+}
+
+Event stop_at = Event::before_publish;
+void interrupt(Event event) {
+    if (event == stop_at) ::_exit(77);
+}
+template<class Action> void crash(Event event, Action action) {
+    const auto pid = ::fork();
+    if (pid < 0) throw Error("cannot fork crash fixture");
+    if (pid == 0) {
+        stop_at = event;
+        history_archive_testing::set_event_hook(interrupt);
+        try { action(); }
+        catch (...) { ::_exit(78); }
+        ::_exit(79);
+    }
+    int status = 0;
+    require(::waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 77,
+            "child reached exact interrupted-publication boundary");
+}
+void interruptions(const fs::path& root, const HistoryArchiveReport& report) {
+    const auto original = root / "complete.archive";
+    const auto source_path = root / "source";
+    for (const auto event : {Event::archive_written, Event::before_publish, Event::after_publish}) {
+        const auto name = root / ("crash-export-" + std::to_string(static_cast<int>(event)));
+        crash(event, [&] {
+            Node source(source_path, params);
+            export_history_archive(source, name);
+        });
+        require(fs::exists(name) == (event == Event::after_publish),
+                "export final name appears only after verified exclusive publication");
+        if (fs::exists(name)) (void)verify_history_archive(name, params);
+    }
+    for (const auto event : {Event::restore_block_committed, Event::before_publish, Event::after_publish}) {
+        const auto name = root / ("crash-restore-" + std::to_string(static_cast<int>(event)));
+        crash(event, [&] { restore_history_archive(original, name, params, report.commitment); });
+        require(fs::exists(name) == (event == Event::after_publish),
+                "restore final name appears only after verified exclusive publication");
+        if (fs::exists(name)) {
+            Node restored(name, params);
+            require(restored.chain().tip() == report.tip &&
+                        restored.chain().arrival_order().size() == report.block_records,
+                    "published interrupted restore contains complete accepted history");
+            restored.verify();
+        }
+    }
+    require(verify_history_archive(original, params, report.commitment) == report,
+            "interruptions do not change the authoritative archive");
+}
+
+fs::path collision;
+bool collide_directory = false;
+void race_destination(Event event) {
+    if (event != Event::before_publish) return;
+    if (collide_directory) {
+        require(::mkdir(collision.c_str(), 0700) == 0, "simulate concurrent empty destination");
+    } else {
+        write_file_new(collision, Bytes{9, 8, 7});
+    }
+}
+class HookScope {
+public:
+    explicit HookScope(void (*hook)(Event)) { history_archive_testing::set_event_hook(hook); }
+    ~HookScope() { history_archive_testing::set_event_hook(nullptr); }
+};
+void publication_races(const fs::path& root, const HistoryArchiveReport& report) {
+    {
+        Node source(root / "source", params);
+        collision = root / "race-export.archive";
+        collide_directory = false;
+        HookScope hook(race_destination);
+        rejects("archive publication collision after preflight", [&] {
+            export_history_archive(source, collision);
+        }, "exclusively publish");
+        require(read_file(collision, 3) == Bytes{9, 8, 7},
+                "exclusive publication preserves concurrently created archive");
+    }
+    {
+        collision = root / "race-restore";
+        collide_directory = true;
+        HookScope hook(race_destination);
+        rejects("restore publication collision after preflight", [&] {
+            restore_history_archive(root / "complete.archive", collision, params, report.commitment);
+        }, "exclusively publish");
+        require(fs::is_empty(collision), "exclusive publication preserves concurrently created empty directory");
+    }
+}
+
+fs::path damaged_stage_parent;
+Hash damaged_branch{};
+LedgerDelta damaged_undo;
+void damage_readback(Event event) {
+    if (event != Event::restore_replay_finished) return;
+    fs::path stage;
+    for (const auto& entry : fs::directory_iterator(damaged_stage_parent)) {
+        if (entry.is_directory() && entry.path().filename().string().starts_with(".cupid-history-")) {
+            require(stage.empty(), "only one active restore staging directory");
+            stage = entry.path();
+        }
+    }
+    require(!stage.empty(), "restore reached closed staging database");
+    {
+        Database database(stage);
+        const auto undo = stored_delta(damaged_undo);
+        const auto work = database.bytes("SELECT work FROM blocks WHERE id=" + blob(damaged_branch));
+        const auto checksum = tagged_hash_parts("CupidCoin/chainstate-record/v1",
+                                                {damaged_branch, work, undo});
+        database.execute("UPDATE blocks SET undo=" + blob(undo) + ",state_hash=" + blob(checksum) +
+                         " WHERE id=" + blob(damaged_branch));
+    }
+    // Demonstrate that the altered inactive undo is structurally acceptable to
+    // ordinary cached startup. The restore's independently captured digest
+    // must still reject it before publishing the directory.
+    Node reopened(stage, params);
+    require(reopened.chain().entry(damaged_branch).delta == damaged_undo,
+            "checksummed inactive undo survives ordinary cached load");
+}
+void persisted_readback_damage(const fs::path& root, const HistoryArchiveReport& report) {
+    // Recover the actual losing branch from the original source. It has since
+    // extended A, so use the recorded archive's restored B-tip fixture instead.
+    const auto base = root / "readback-source";
+    restore_history_archive(root / "complete.archive", base, params, report.commitment);
+    {
+        Node source(base, params);
+        for (const auto& id : source.chain().arrival_order()) {
+            if (!source.chain().is_active(id) && !source.chain().entry(id).delta.spent.empty()) {
+                damaged_branch = id;
+                damaged_undo = source.chain().entry(id).delta;
+                break;
+            }
+        }
+    }
+    require(!damaged_undo.spent.empty(), "inactive signed undo is available for readback fault");
+    ++damaged_undo.spent.begin()->second.output.amount;
+    damaged_stage_parent = root;
+    const auto target = root / "damaged-readback-target";
+    HookScope hook(damage_readback);
+    rejects("checksummed derived state changed between replay and readback", [&] {
+        restore_history_archive(root / "complete.archive", target, params, report.commitment);
+    }, "readback disagrees");
+    require(!fs::exists(target), "readback damage cannot publish a restore");
+}
+
+void empty_and_private(const fs::path& root, const KeyPair& key) {
+    for (const auto& profile : {ConsensusParams{}, private_test_params()}) {
+        const auto suffix = std::to_string(profile.network);
+        const auto path = root / ("profile-" + suffix + ".archive");
+        Node node(root / ("profile-source-" + suffix), profile);
+        if (profile.network == PRIVATE_TEST_NETWORK)
+            node.mine(key.owner(), profile.genesis_timestamp + 100);
+        const auto report = export_history_archive(node, path);
+        require(report.block_records == (profile.network == PRIVATE_TEST_NETWORK ? 1U : 0U),
+                "archive supports an empty genesis-only chain and private profile");
+        const auto target = root / ("profile-target-" + suffix);
+        require(restore_history_archive(path, target, profile, report.commitment) == report,
+                "restore preserves selected profile and genesis");
+        Node reopened(target, profile);
+        compare_nodes(node, reopened);
+        if (report.block_records == 0)
+            require(report.body_bytes == 0 && report.largest_body_bytes == 0 &&
+                        report.archive_bytes == HEADER + FOOTER, "empty archive has only framing");
+    }
+}
+}
+
+int main() {
+    try {
+        require_crypto();
+        const TemporaryDirectory temporary;
+        const auto alice = KeyPair::generate(), bob = KeyPair::generate();
+        const auto report = signed_forks(temporary.path, alice, bob);
+        corruptions(temporary.path, report);
+        forged_signature(temporary.path, alice, bob);
+        publication_races(temporary.path, report);
+        persisted_readback_damage(temporary.path, report);
+        interruptions(temporary.path, report);
+        empty_and_private(temporary.path, alice);
+        std::cout << "history archive: " << checks << " checks passed\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}
