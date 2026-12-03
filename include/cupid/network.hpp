@@ -103,7 +103,8 @@ struct RunOptions {
     std::vector<PeerEndpoint> connect;
     /** max_peers limits inbound peers; max_buffer_bytes covers both directions.
      * Each effective outbound slot retains a fixed entitlement before the
-     * remaining frame credit becomes available to inbound sessions.
+     * remaining frame credit becomes available to inbound sessions. Sync and
+     * best-effort pending transaction relay share these outbound slots.
      */
     ServeLimits service;
     SyncLimits sync;
@@ -190,6 +191,10 @@ private:
  * manual connectivity, not address discovery or independent-peer guarantees.
  * Opt-in local RPC has its own one-connection transport bound and shares the
  * sole synchronous Node owner, without blocking socket waits.
+ * Pending transactions are offered to configured outbound peers using the
+ * existing TX/ACK protocol. Acknowledgements suppress repeat offers to that
+ * endpoint for five minutes unless a reconnect or selected-chain reorg
+ * invalidates the observation. Relay failure does not undo local admission.
  */
 void run_peers(Node& node, RunOptions options, RunControl& control,
                RunCallbacks callbacks = {});

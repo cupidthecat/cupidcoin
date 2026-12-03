@@ -207,6 +207,13 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
     return change;
 }
 
+const Transaction* Node::pending_transaction(const Hash& id) const {
+    chainstate_.require_usable();
+    for (std::size_t i = 0; i < pending_.scores.size(); ++i)
+        if (pending_.scores[i].id == id) return &pending_.transactions[i];
+    return nullptr;
+}
+
 Hash Node::submit(const Transaction& tx) {
     chainstate_.require_usable();
     const auto id = transaction_id(tx);
