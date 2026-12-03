@@ -48,8 +48,87 @@ std::uint64_t decode_size(std::span<const Byte> bytes) {
     return value;
 }
 
+// The commitment is computed only from locally validated index entries when
+// exported. During restoration it authenticates the ordered prefix before any
+// suffix validation can use its roots. Every record has fixed-width fields.
+class RestartCommitment {
+public:
+    explicit RestartCommitment(const ConsensusParams& params) {
+        const auto genesis = genesis_block(params);
+        tip_ = block_id(genesis.header);
+        work_ = block_work(genesis.header.bits);
+        const auto encoded = codec::parameters(params);
+        digest_ = tagged_hash_parts("CupidCoin/restart-prefix/start/v1", {encoded, tip_});
+    }
+    void add(const AnchoredIndexRecord& record, const Hash& root) {
+        const auto header = encode_header(record.header);
+        const auto items = encode_size(record.undo_items);
+        digest_ = tagged_hash_parts("CupidCoin/restart-prefix/record/v1",
+            {digest_, record.id, header, record.body_hash, record.work, record.undo_hash, items, root});
+        ++count_;
+        if (record.work > work_) { tip_ = record.id; work_ = record.work; }
+    }
+    RestartAnchor finish() const {
+        const auto count = encode_size(count_);
+        return {count_, tagged_hash_parts("CupidCoin/restart-prefix/end/v1", {digest_, count, tip_})};
+    }
+private:
+    Hash digest_{}, tip_{};
+    Work work_{};
+    std::uint64_t count_ = 0;
+};
+
 [[noreturn]] void database_error(sqlite3* database, const char* action) {
     throw Error(std::string(action) + ": " + sqlite3_errmsg(database));
+}
+
+/** Read small fixed fields from the existing BLOBs without allocating their
+ * payloads. The caller owns a pinned read transaction and checks row types. */
+class ReadBlob {
+public:
+    ReadBlob(sqlite3* db, const char* column, sqlite3_int64 row) : database_(db) {
+        if (sqlite3_blob_open(db, "main", "blocks", column, row, 0, &blob_) != SQLITE_OK)
+            database_error(db, "open anchored index BLOB");
+    }
+    ~ReadBlob() { if (blob_) sqlite3_blob_close(blob_); }
+    ReadBlob(const ReadBlob&) = delete;
+    ReadBlob& operator=(const ReadBlob&) = delete;
+    int size() const { return sqlite3_blob_bytes(blob_); }
+    void read(std::span<Byte> bytes, int offset) const {
+        if (offset < 0 || offset > size() || bytes.size() > static_cast<std::size_t>(size() - offset) ||
+            sqlite3_blob_read(blob_, bytes.data(), static_cast<int>(bytes.size()), offset) != SQLITE_OK)
+            throw Error("cannot read anchored index BLOB field");
+    }
+    std::uint32_t integer(int offset) const {
+        std::array<Byte, 4> value{};
+        read(value, offset);
+        std::uint32_t result = 0;
+        for (unsigned i = 0; i < value.size(); ++i) result |= std::uint32_t{value[i]} << (8 * i);
+        return result;
+    }
+    void close() {
+        auto* handle = blob_;
+        blob_ = nullptr;
+        if (sqlite3_blob_close(handle) != SQLITE_OK) database_error(database_, "close anchored index BLOB");
+    }
+private:
+    sqlite3* database_;
+    sqlite3_blob* blob_ = nullptr;
+};
+
+std::size_t anchored_undo_items(const ReadBlob& blob) {
+    if (blob.size() < 16 || static_cast<std::size_t>(blob.size()) > codec::MAX_DELTA_BYTES || blob.integer(0) != 1)
+        throw Error("invalid anchored undo framing");
+    const auto spent = blob.integer(4);
+    if (spent > MAX_BLOCK_BYTES / 58) throw Error("anchored spent count exceeds bound");
+    const auto created_offset = 8 + static_cast<int>(spent) * 119;
+    const auto created = blob.integer(created_offset);
+    if (created > MAX_BLOCK_BYTES / 58) throw Error("anchored created count exceeds bound");
+    const auto history_offset = created_offset + 4 + static_cast<int>(created) * 119;
+    const auto history = blob.integer(history_offset);
+    if (history > MAX_BLOCK_TXS || history_offset + 4 + static_cast<int>(history) * 48 != blob.size())
+        throw Error("anchored undo length or history count differs");
+    return static_cast<std::size_t>(spent) + created + history;
 }
 void execute(sqlite3* database, const char* sql) {
     if (sqlite3_exec(database, sql, nullptr, nullptr, nullptr) != SQLITE_OK)
@@ -1010,9 +1089,14 @@ struct Chainstate::Impl {
      * before a reindex can begin writing repaired derived state.
      */
     void entries(bool include_state, const CachedBlockConsumer& consume,
-                 StartupStorageReport* report = nullptr) const {
-        Statement query(database, "SELECT arrival,id,body,body_hash,work,undo,state_hash FROM blocks ORDER BY arrival");
-        sqlite3_int64 arrival = 0;
+                 StartupStorageReport* report = nullptr, std::uint64_t skip = 0) const {
+        if (skip > static_cast<std::uint64_t>(std::numeric_limits<sqlite3_int64>::max()))
+            throw Error("anchored prefix count exceeds arrival range");
+        Statement query(database, skip == 0
+            ? "SELECT arrival,id,body,body_hash,work,undo,state_hash FROM blocks ORDER BY arrival"
+            : "SELECT arrival,id,body,body_hash,work,undo,state_hash FROM blocks WHERE arrival>?1 ORDER BY arrival");
+        sqlite3_int64 arrival = static_cast<sqlite3_int64>(skip);
+        if (skip != 0) query.number(1, arrival);
         while (query.row()) {
             if (arrival == std::numeric_limits<sqlite3_int64>::max() || query.number(0) != ++arrival)
                 throw Error("chainstate arrival order is incomplete");
@@ -1040,6 +1124,42 @@ struct Chainstate::Impl {
             }
             consume(std::move(value));
         }
+    }
+    /** Read the bounded metadata fields of the prefix. Its roots cannot be used
+     * until the complete commitment matches the independently retained anchor. */
+    void anchored_entries(const RestartAnchor& anchor, Roots& verified,
+                          const std::function<void(const AnchoredIndexRecord&)>& consume) const {
+        if (anchor.blocks > static_cast<std::uint64_t>(std::numeric_limits<sqlite3_int64>::max()))
+            throw Error("anchored prefix count exceeds arrival range");
+        RestartCommitment commitment(params);
+        Statement query(database, "SELECT arrival,id,body_hash,work,state_hash,typeof(body),typeof(undo) "
+                                  "FROM blocks WHERE arrival<=?1 ORDER BY arrival");
+        query.number(1, static_cast<sqlite3_int64>(anchor.blocks));
+        sqlite3_int64 arrival = 0;
+        while (query.row()) {
+            if (arrival == std::numeric_limits<sqlite3_int64>::max() || query.number(0) != ++arrival ||
+                query.text(5) != "blob" || query.text(6) != "blob")
+                throw Error("anchored block order or storage type is inconsistent");
+            const auto id = fixed<48>(query.bytes(1, 48));
+            ReadBlob body(database, "body", arrival);
+            if (body.size() < static_cast<int>(BLOCK_HEADER_BYTES + 4) ||
+                body.size() > static_cast<int>(MAX_BLOCK_BYTES))
+                throw Error("anchored block body length is invalid");
+            std::array<Byte, BLOCK_HEADER_BYTES> header{};
+            body.read(header, 0);
+            body.close();
+            ReadBlob undo(database, "undo", arrival);
+            const auto items = anchored_undo_items(undo);
+            undo.close();
+            const AnchoredIndexRecord record{id, decode_header(header), fixed<48>(query.bytes(2, 48)),
+                fixed<64>(query.bytes(3, 64)), fixed<48>(query.bytes(4, 48)), items};
+            consume(record);
+            const auto root = stored_root(id);
+            commitment.add(record, root);
+            if (!verified.emplace(id, root).second) throw Error("duplicate anchored branch root");
+        }
+        if (commitment.finish() != anchor)
+            throw CoinViewError("local restart anchor does not match the stored history prefix");
     }
     void check_ledger(const Ledger& expected) const {
         // Outpoint keys end in a four-byte little-endian index. For valid
@@ -1129,7 +1249,8 @@ Chainstate::Chainstate(const std::filesystem::path& directory, const ConsensusPa
     : impl_(std::make_unique<Impl>(directory, params)) {}
 Chainstate::~Chainstate() = default;
 
-void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
+void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
+                      std::optional<RestartAnchor> anchor) {
     auto& state = *impl_;
     if (state.operation_active) throw CoinViewError("cannot load chainstate while an operation is active");
     if (state.failed) throw CoinViewError("chainstate is unavailable; reopen the node");
@@ -1147,6 +1268,9 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
     StartupStorageReport report;
     const auto version = scalar(state.database, "PRAGMA user_version");
     const auto ready = state.metadata("ready", 1);
+    if (anchor && (mode != ChainstateMode::normal || version != BRANCH_SCHEMA_VERSION ||
+                   ready != Bytes{1} || !state.marker_present))
+        throw Error("a local restart anchor requires an existing activated branch-state database");
     if (ready == Bytes{1} && legacy.size() != decode_size(state.metadata("legacy_size", 8)))
         throw Error("legacy journal changed after migration; an older binary cannot share this data directory");
     if (ready == Bytes{0}) {
@@ -1182,16 +1306,25 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
             Impl::Roots verified;
             SqliteBranchNodes nodes(state.database, false);
             Chain::CachedRecordVerifier verify;
+            Chain::AnchoredIndexSource prefix;
+            std::function<Ledger(const Hash&)> selected;
             if (version == BRANCH_SCHEMA_VERSION) {
                 state.check_branch_tables();
                 verify = [&](const Hash& id, const CachedBlock& record,
                              const std::vector<BlockHeader>& headers) {
                     state.replay_root(verified, nodes, id, record.block, headers, record.delta, false);
                 };
+                if (anchor) {
+                    prefix = [&](const auto& consume) { state.anchored_entries(*anchor, verified, consume); };
+                    selected = [&](const Hash& selected_tip) {
+                        return detail::read_branch_ledger(nodes, state.require_root(verified, selected_tip));
+                    };
+                    report.anchored_blocks = anchor->blocks;
+                }
             }
             restored.emplace(chain.reconstruct_cached([&](const CachedBlockConsumer& consume) {
-                state.entries(true, consume, &report);
-            }, tip, state.undo_source, verify));
+                state.entries(true, consume, &report, anchor ? anchor->blocks : 0);
+            }, tip, state.undo_source, verify, prefix, selected));
             nodes.release_statements();
             state.check_ledger(restored->ledger());
             if (version == BRANCH_SCHEMA_VERSION) {
@@ -1236,7 +1369,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
         chain = std::move(*restored);
         if (restored_cache) {
             state.cached = true;
-            if (state.persistent) report.branch_roots_verified = chain.arrival_order().size();
+            if (state.persistent) report.branch_roots_verified = report.block_records;
             state.startup_report = report;
         }
     }
@@ -1564,6 +1697,22 @@ std::size_t Chainstate::replayed_blocks() const { return impl_->replayed; }
 bool Chainstate::persistent_branches() const {
     require_usable();
     return impl_->persistent;
+}
+RestartAnchor Chainstate::restart_anchor(const Chain& chain) const {
+    require_usable();
+    if (!impl_->persistent) throw Error("local restart anchors require activated branch state");
+    RestartCommitment commitment(chain.params());
+    impl_->read_snapshot(chain.tip(), [&](const ReadTransactionScope&) {
+        impl_->check_branch_tables();
+        impl_->check_root_count(impl_->roots);
+        for (const auto& id : chain.arrival_order()) {
+            const auto& entry = chain.entry(id);
+            if (!entry.undo_hash()) throw Error("validated entry lacks persistent undo commitment");
+            commitment.add({id, entry.header, entry.body_hash, entry.work, *entry.undo_hash(), entry.undo_items()},
+                           impl_->require_root(impl_->roots, id));
+        }
+    });
+    return commitment.finish();
 }
 void Chainstate::verify_branch_state(const Chain& verified) const {
     require_usable();

@@ -933,15 +933,46 @@ pending policy before publication. The body, undo, root, nodes and selected
 changes share the SQLite transaction; in-memory roots become visible only
 after COMMIT acknowledgement.
 
-Version-3 startup streams the accepted history, revalidates each block and
+Ordinary version-3 startup streams the accepted history, revalidates each block and
 its delta and independently derives the canonical tree and root mappings.
 The selected materialization is compared against a reconstructed ledger.
 Explicit verification independently replays the reference chain, while
 reindex can rebuild derived tables from valid canonical bodies in a
 transaction. Authentication of a requested path does not check every
-unrelated stored row. The full history replay remains necessary in the
-current version; the implementation does not trust a stored root on startup
-merely because its hash is well formed.
+unrelated stored row. Without a previously validated local anchor, full history
+replay remains necessary; a well-formed stored root alone is not evidence of
+consensus validity.
+
+An optional operator-held restart commitment authenticates the local arrival
+prefix, including losing branches. Let $H_t$ denote the domain-separated
+SHA3-384 encoding, $P$ the canonical consensus parameters and $g$ the genesis
+identifier. With $e_i$ the fixed-width concatenation of a block identifier,
+canonical header, body digest, cumulative work, undo digest, little-endian
+64-bit undo item count and branch root, define
+\[
+ c_0=H_{\mathrm{start}}(P\concat g),\qquad
+ c_i=H_{\mathrm{record}}(c_{i-1}\concat e_i),\qquad
+ a_n=H_{\mathrm{end}}(c_n\concat\uLE{64}(n)\concat s_n),
+\]
+where $s_n$ is the selected tip of the prefix. The operator must retain
+$(n,a_n)$ independently of the database, using their own validated history.
+No peer or centralized checkpoint supplies authority. Startup reads bounded
+header and undo framing fields, checks header rules and cumulative work, and
+matches the complete prefix commitment before using its roots. It independently
+validates the appended suffix, traverses the selected authenticated tree, and
+compares the complete selected ledger. Historical bodies and undo records are
+checked against their committed digests when read; unread corruption can be
+detected later by explicit full verification. An older anchor does not prove
+that every later accepted block remains present.
+
+In three fresh-process trials on a 1,024-block signed fixture with eight
+spends per regular block, median constructor latency was 2,830 ms for ordinary
+startup, 1,523 ms with a half-history anchor and 136 ms with a current anchor.
+At 256 regular blocks these medians were 652, 363 and 28 ms. The fixture has
+one live UTXO. Resident memory still grows with retained metadata and state;
+SQLite checks still scan storage. Cache conditions were uncontrolled. See
+\path{docs/research/local-restart-anchor.md} for the transcript, trust boundary,
+reproduction commands and raw samples.
 
 In the December 3, 2026 alternating two-fork benchmark at 512 blocks per
 fork, reference storage executed 7,869,440 counted reads including 785,920
@@ -954,10 +985,15 @@ measurements count SQL operations rather than equivalent physical I/O, and
 do not establish a production latency or memory bound. See
 \path{docs/persistent-branch-state.md} and the raw CSV measurements there.
 
-The tree retains all accepted roots and reachable nodes. There is no pruning
-or automatic garbage collection. The root map, index metadata and selected
+The tree retains all accepted roots and reachable nodes. Explicit offline
+collection independently revalidates accepted history, derives the roots,
+and marks all reachable nodes in file-backed SQLite temporary tables before
+atomically deleting only unreachable rows. It preserves every accepted root,
+body and undo record. It does not prune healthy historical versions, compact
+the physical database or run automatically. See
+\path{docs/research/verified-branch-gc.md}. The root map, index metadata and selected
 ledger still grow; reorganization cost depends on the winning suffix.
-Startup still scans history and SQLite checks database rows~\cite{sqlitepragma}.
+Even anchored startup scans retained metadata and SQLite checks database rows~\cite{sqlitepragma}.
 Production qualification requires measured long-history operation, bounded
 resident state, a recoverable pruning or archival design, migration recovery
 and independent review. SQLite's transaction policy establishes an atomic

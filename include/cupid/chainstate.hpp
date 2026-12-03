@@ -11,6 +11,15 @@ namespace cupid {
  */
 enum class ChainstateMode { normal, reindex, persistent_branches };
 
+/** The operator must retain this commitment independently of the database.
+ * It identifies a previously validated prefix of local block arrival order,
+ * including accepted inactive branches. It is not a network checkpoint. */
+struct RestartAnchor {
+    std::uint64_t blocks = 0;
+    Hash digest{};
+    bool operator==(const RestartAnchor&) const = default;
+};
+
 struct BranchGcReport {
     std::uint64_t roots_verified = 0;
     std::uint64_t nodes_retained = 0;
@@ -33,6 +42,8 @@ struct StartupStorageReport {
     /** Canonical blocks fully revalidated to establish persistent roots on
      * this open, additional to the cached scan above. */
     std::uint64_t branch_roots_verified = 0;
+    /** Prefix records authenticated against an externally supplied local anchor. */
+    std::uint64_t anchored_blocks = 0;
     bool operator==(const StartupStorageReport&) const = default;
 };
 
@@ -48,7 +59,8 @@ public:
     ~Chainstate();
     Chainstate(const Chainstate&) = delete;
     Chainstate& operator=(const Chainstate&) = delete;
-    void load(Chain& chain, BlockLog& legacy, ChainstateMode mode);
+    void load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
+              std::optional<RestartAnchor> anchor = std::nullopt);
     /** Validate, persist and publish one block using the store's parameter set.
      * Direct extensions and winning forks compare the selected base in one
      * owned SQLite write transaction. In persistent mode, losing forks read
@@ -114,6 +126,9 @@ public:
     /** Absent for initial legacy import or explicit reindex. */
     std::optional<StartupStorageReport> startup_storage_report() const;
     bool persistent_branches() const;
+    /** Commit to the current locally validated index and roots. The caller
+     * must retain the result separately; never trust a digest from the store. */
+    RestartAnchor restart_anchor(const Chain& chain) const;
     /** Compare the persistent roots and reachable nodes with independently
      * replayed canonical history. No writes or repair are performed. */
     void verify_branch_state(const Chain& verified) const;

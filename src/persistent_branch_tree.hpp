@@ -46,6 +46,11 @@ private:
  */
 Hash apply_branch_delta(BranchNodeStore& store, const Hash& parent, const LedgerDelta& delta);
 
+/** Enumerate every leaf under an independently authenticated root, checking
+ * hashes and prefix constraints. Only the resulting selected ledger and the
+ * bounded recursion path are retained. */
+Ledger read_branch_ledger(const BranchNodeStore& store, const Hash& root);
+
 /** Authenticate every reachable node and edge. mark returns true only on the
  * first visit to an ID in this traversal's immutable store. A repeated node
  * still has its incoming prefix checked before its children are skipped.

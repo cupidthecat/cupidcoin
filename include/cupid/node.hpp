@@ -55,7 +55,7 @@ class Node {
 public:
     explicit Node(std::filesystem::path directory, ConsensusParams params = {},
                   ChainstateMode mode = ChainstateMode::normal, MempoolLimits limits = {},
-                  MempoolClock clock = unix_time);
+                  MempoolClock clock = unix_time, std::optional<RestartAnchor> anchor = std::nullopt);
     const Chain& chain() const { chainstate_.require_usable(); return chain_; }
     const std::vector<Transaction>& pending() const { chainstate_.require_usable(); return pending_.transactions; }
     /** Cached base ID at the same index as pending(). Caller serializes access. */
@@ -79,6 +79,7 @@ public:
     bool recovered_tail() const { return log_.recovered_tail(); }
     bool loaded_chainstate() const { return chainstate_.loaded_cache(); }
     bool persistent_branches() const { return chainstate_.persistent_branches(); }
+    RestartAnchor restart_anchor() const { return chainstate_.restart_anchor(chain_); }
     std::size_t replayed_blocks() const { return chainstate_.replayed_blocks(); }
     std::optional<StartupStorageReport> startup_storage_report() const {
         return chainstate_.startup_storage_report();

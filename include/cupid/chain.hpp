@@ -42,6 +42,17 @@ struct CachedBlock {
 using CachedBlockConsumer = std::function<void(CachedBlock)>;
 using CachedBlockSource = std::function<void(const CachedBlockConsumer&)>;
 
+/** Fixed-size index record authenticated by an operator's previously validated
+ * restart commitment. No block body or decoded undo is retained here. */
+struct AnchoredIndexRecord {
+    Hash id;
+    BlockHeader header;
+    Hash body_hash;
+    Work work;
+    Hash undo_hash;
+    std::size_t undo_items;
+};
+
 struct ChainChange {
     bool added = false;
     bool tip_changed = false;
@@ -120,9 +131,12 @@ private:
      */
     using CachedRecordVerifier = std::function<void(const Hash&, const CachedBlock&,
                                                     const std::vector<BlockHeader>&)>;
+    using AnchoredIndexSource = std::function<void(const std::function<void(const AnchoredIndexRecord&)>&)>;
     Chain reconstruct_cached(const CachedBlockSource& source, const Hash& tip,
                              const std::shared_ptr<const detail::UndoSource>& undo = {},
-                             const CachedRecordVerifier& verify = {}) const;
+                             const CachedRecordVerifier& verify = {},
+                             const AnchoredIndexSource& prefix = {},
+                             const std::function<Ledger(const Hash&)>& selected = {}) const;
     void adopt_persistent_undo(const std::shared_ptr<const detail::UndoSource>& undo);
     ChainEntry prepare_entry(const Hash& id, const BlockHeader& header, const Hash& body_hash,
                              const Work& work, LedgerDelta delta) const;
