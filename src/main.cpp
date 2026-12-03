@@ -153,6 +153,8 @@ void usage() {
         "hd-restore BACKUP FILE            Restore an encrypted deterministic wallet\n"
         "hd-send FILE RECIPIENT AMOUNT FEE  Sign and queue a multi-address wallet payment\n"
         "hd-create-payment FILE RECIPIENT AMOUNT FEE TXFILE  Sign a multi-address payment into a file\n"
+        "hd-prepare-payment CHANGE RECIPIENT AMOUNT FEE REQUEST OWNER...  Prepare from public owners\n"
+        "hd-sign-payment FILE CHANGE_INDEX REQUEST TXID RECIPIENT AMOUNT FEE TXFILE  Sign offline\n"
         "hd-migrate-payment CPW HD AMOUNT FEE TXFILE   Sign a transfer to a new HD receiving address\n"
         "address [legacy|bech32m]           Print this wallet's regtest address (default: legacy)\n"
         "info                              Show the persisted accepted chain state\n"
@@ -583,18 +585,24 @@ void print_payment(const PaymentRequest& request) {
     const auto checked = inspect_payment_request(request);
     const auto& intent = checked.intent;
     std::cout << "{\"network\":\"regtest\",\"txid\":\"" << hex(checked.txid)
-              << "\",\"owner\":\"" << address(intent.owner)
-              << "\",\"recipient\":\"" << address(intent.recipient)
+              << "\",\"request_version\":" << static_cast<std::uint32_t>(request.mode) << ",\"owner\":";
+    if (request.mode == PaymentRequestMode::single_owner) std::cout << '"' << address(intent.owner) << '"';
+    else std::cout << "null";
+    std::cout << ",\"recipient\":\"" << address(intent.recipient)
               << "\",\"amount\":\"" << format_amount(intent.amount)
               << "\",\"fee\":\"" << format_amount(intent.fee)
               << "\",\"change\":\"" << format_amount(checked.change)
-              << "\",\"input_total\":\"" << format_amount(checked.input_total)
+              << "\",\"change_owner\":";
+    if (request.transaction.outputs.size() == 2) std::cout << '"' << address(request.transaction.outputs[1].owner) << '"';
+    else std::cout << "null";
+    std::cout << ",\"input_total\":\"" << format_amount(checked.input_total)
               << "\",\"chain_status\":\"unverified\",\"inputs\":[";
     for (std::size_t i = 0; i < request.transaction.inputs.size(); ++i) {
         if (i != 0) std::cout << ',';
         const auto& point = request.transaction.inputs[i].previous;
         std::cout << "{\"txid\":\"" << hex(point.txid) << "\",\"index\":" << point.index
-                  << ",\"amount\":\"" << format_amount(checked.prevouts[i].amount) << "\"}";
+                  << ",\"amount\":\"" << format_amount(checked.prevouts[i].amount)
+                  << "\",\"owner\":\"" << address(checked.prevouts[i].owner) << "\"}";
     }
     std::cout << "]}\n";
 }
@@ -805,6 +813,26 @@ int main(int argc, char** argv) {
             std::cout << hex(transaction_id(request.transaction)) << '\n';
             return 0;
         }
+        if (command == "hd-prepare-payment") {
+            need(6,static_cast<int>(MAX_WATCH_OWNERS + 5));
+            const auto change = parse_address(argv[index], REGTEST_NETWORK);
+            const auto recipient = parse_address(argv[index+1], REGTEST_NETWORK);
+            const auto amount = parse_amount(argv[index+2]);
+            const auto fee = parse_amount(argv[index+3]);
+            const auto destination = hd_path(argv[index+4]);
+            std::vector<Hash> owners;
+            for (int i = index + 5; i < argc; ++i) owners.push_back(parse_address(argv[i], REGTEST_NETWORK));
+            const WatchOwners set(owners);
+            if (!set.contains(change) || amount == 0 || fee > MAX_MONEY - amount || is_zero(recipient))
+                throw Error("invalid payment intent or change owner");
+            if (wallet_exists(destination)) throw Error("payment request destination already exists");
+            if (directory.empty()) directory = default_directory();
+            const Node node(directory);
+            const auto request = node.prepare_payment(set, change, recipient, amount, fee);
+            write_file_new(destination, encode_payment_request(request));
+            std::cout << hex(transaction_id(request.transaction)) << '\n';
+            return 0;
+        }
         if (command == "inspect-payment") {
             need(1,1);
             print_payment(decode_payment_request(read_file(argv[index], MAX_PAYMENT_REQUEST_BYTES)));
@@ -913,6 +941,30 @@ int main(int argc, char** argv) {
                 read_passphrase(passphrase_fd, destination_passphrase, true);
                 RegtestHdWallet::backup(source, source_passphrase.value(), destination, destination_passphrase.value());
                 print_hd_state(RegtestHdWallet::load(destination, destination_passphrase.value()));
+            } else if (command == "hd-sign-payment") {
+                need(8,8);
+                const auto file = hd_path(argv[index]);
+                const auto change_index = hd_index(argv[index+1]);
+                const auto request = decode_payment_request(read_file(argv[index+2], MAX_PAYMENT_REQUEST_BYTES));
+                const auto txid = hash_from_hex(argv[index+3]);
+                const auto recipient = parse_address(argv[index+4], REGTEST_NETWORK);
+                const auto amount = parse_amount(argv[index+5]);
+                const auto fee = parse_amount(argv[index+6]);
+                const auto destination = hd_path(argv[index+7]);
+                const auto checked = inspect_payment_request(request);
+                if (request.mode != PaymentRequestMode::multi_owner || checked.txid != txid ||
+                    checked.intent.recipient != recipient || checked.intent.amount != amount || checked.intent.fee != fee)
+                    throw Error("payment request does not match the reviewed payment intent");
+                if (wallet_exists(destination)) throw Error("transaction destination already exists");
+                Passphrase passphrase;
+                read_passphrase(passphrase_fd, passphrase, false);
+                auto session = RegtestHdWallet::resume_spend(file, passphrase.value(), change_index);
+                std::vector<KeyPair> keys;
+                keys.reserve(session.keys.size());
+                for (auto& item : session.keys) keys.push_back(std::move(item.key));
+                const auto tx = sign_payment_request(request, keys, session.change.owner, txid, recipient, amount, fee);
+                write_file_new(destination, encode_transaction(tx));
+                std::cout << hex(transaction_id(tx)) << '\n';
             } else if (command == "hd-send" || command == "hd-create-payment") {
                 const bool save = command == "hd-create-payment";
                 need(save ? 5 : 4, save ? 5 : 4);

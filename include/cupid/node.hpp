@@ -48,6 +48,10 @@ public:
      */
     PaymentRequest prepare_payment(const Hash& owner, const Hash& recipient,
                                    Amount amount, Amount fee) const;
+    /** Prepare a version-three request using public owners and a designated
+     * change owner in that set. The signer must independently authorize change. */
+    PaymentRequest prepare_payment(const WatchOwners& owners, const Hash& change_owner,
+                                   const Hash& recipient, Amount amount, Amount fee) const;
     Amount balance(const Hash& owner, bool mature_only = false) const;
     /** Confirmed and next-block mature amounts from the same selected tip.
      * Both include confirmed inputs reserved by a pending payment.
@@ -100,6 +104,7 @@ private:
     /** Shared selection at the selected tip; each coin corresponds to one input. */
     PaymentSelection select_payment(const WatchOwners& owners, const Hash& change_owner,
                                     const Hash& recipient, Amount amount, Amount fee) const;
+    PaymentRequest prepare_selected_payment(PaymentSelection selection, PaymentRequestMode mode) const;
     std::filesystem::path directory_;
     Chain chain_;
     BlockLog log_;
