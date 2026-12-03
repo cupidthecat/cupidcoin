@@ -68,6 +68,20 @@ Run `cupidcoin address bech32m` to display the wallet's 89-character regtest add
 
 `balance` reports confirmed funds and funds mature for the next block. The node computes both totals from one indexed read at the selected tip. Both totals include confirmed inputs reserved by pending payments. For a payment and its explicit fee, the wallet excludes reserved and immature coins. It chooses the smallest single coin that covers the total, or the fewest inputs needed by taking the largest eligible coins first. Coinbase outputs mature after 100 blocks. Regtest halves its 50-coin initial subsidy every 150 heights and uses an easy fixed target. These parameters apply to regtest. [Wallet input-selection measurements](docs/research/wallet-input-selection.md).
 
+An encrypted regtest wallet can sign a payment on a separate offline machine. First obtain the wallet's receiving address. On the connected node, prepare a request using that address and the intended recipient, amount and fee. Transfer the request to the offline machine and inspect it there. Check the recipient and amounts against your own payment instructions, review the input outpoints, then record the inspected transaction ID. Supply that ID and the independently established recipient, amount and fee when signing. Transfer only the signed transaction back to the node.
+
+```sh
+# Connected node (no wallet needed)
+cupidcoin --datadir "$NODE_DIR" prepare-payment "$OWNER" "$RECIPIENT" 1.25 0.00001 payment.cprq
+# Offline machine (encrypted wallet, no node required)
+cupidcoin inspect-payment payment.cprq
+cupidcoin --datadir "$WALLET_DIR" sign-payment payment.cprq "$REVIEWED_TXID" "$RECIPIENT" 1.25 0.00001 signed.bin
+# Connected node
+cupidcoin --datadir "$NODE_DIR" submit signed.bin "$REVIEWED_TXID"
+```
+
+The signer authenticates the amount, owner and scheme of each referenced output by hashing its parent transaction's witness-free contents and checking the output index. It accepts only unsigned single-owner regtest payments with change returned to the same owner, and rejects a different transaction ID even if the payment totals agree. Every signature commits to all authenticated previous outputs. Parent hashes establish the contents at those outpoints, not their existence on the selected chain, maturity or unspent status; the connected node independently validates the signed transaction on submission. Preparation does not reserve inputs. The request contains public transaction data and can reveal which coins the wallet holds. The pre-release version 1 request format is rejected; regenerate such files with the current `prepare-payment`. [Offline signing design](docs/research/offline-payment.md).
+
 `history ADDRESS FIRST COUNT [TIP]` reports confirmed activity for either regtest address spelling without unlocking a wallet. Start at height 1, request up to 16 blocks, and pass the returned `next_height` and `tip` to the next call. A null continuation means the scan is complete; if the selected tip changes, restart the scan. Each entry includes its block, confirmations, coinbase flag, and separate gross received and spent amounts (including change). Pending payments are excluded. A page may contain no matching entries and still have a continuation. This reads stored block bodies and undo data; it is not an indexed wallet database. [History design](docs/research/wallet-history.md).
 
 `pending-history ADDRESS` reports gross receipts and spent confirmed outputs for payments currently in the local regtest mempool, with the selected tip hash and height. Change appears in both the receipt and debit calculation as appropriate. These entries are unconfirmed and can disappear after eviction, a conflicting block or confirmation. A reorganization can return an eligible disconnected payment to the pool. The query requires no wallet unlock, resolves inputs through a checked database snapshot and returns no partial result if an input is missing. The tip identifies the selected chain, not a version of the mempool: pending activity can change while the tip stays the same.

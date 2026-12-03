@@ -1,5 +1,7 @@
 # Validation record
 
+The [authenticated offline payment tests](research/offline-payment.md#validation) passed eight focused suites under GCC 13.3 Debug on WSL x86-64 with OpenSSL 3.5.10 and SQLite 3.54.1. After adding the signed-file ID check, GCC passed the CLI, endpoint CLI and offline-payment suites again (121 offline-payment checks). The two-node fixture relays the signed payment, restarts the receiving node, mines and synchronizes its confirmation. The signer rejects parent amount tampering and substituted transaction IDs, while stale authenticated requests still require independent online validation. The 30-page whitepaper rebuilt twice with the same SHA-256 digest.
+
 The pending address-history query was checked on December 3, 2026, under
 WSL x86-64 with GCC 13.3 Release and Clang 18.1 Debug (ASan, UBSan and leak
 detection), using OpenSSL 3.5.10 and SQLite 3.54.1. Both focused CTest runs

@@ -907,6 +907,25 @@ closes and checks the signed payment against a fresh snapshot.
 This policy leaves multi-input change minimization, privacy grouping and
 fee estimation open.
 
+The regtest CLI can prepare a payment from an owner commitment without
+loading a wallet, and sign it on a separate machine without opening node
+storage. Following the role separation described in BIP 174~\cite{bip174},
+the version-two local request contains a canonical unsigned transaction and
+the distinct parent transactions with empty witnesses, in first input-use
+order. It is bounded to 2 MiB and is separate from the wire protocol.
+The signer hashes each parent's base encoding and matches the input's
+transaction identifier, then obtains the output at the specified index.
+It accepts a single input owner, one recipient output and at most one
+change output to the signing owner. It calculates the exact fee from the
+authenticated values, and requires the reviewed transaction identifier,
+recipient, amount and fee before unlocking and signing with the encrypted
+wallet. Matching the identifier prevents substitution of the reviewed
+unsigned transaction, even when its payment totals agree. The transcript
+commits each signature to all referenced outputs. This authenticates output
+contents relative to an outpoint; it supplies no proof of existence on the
+selected chain, maturity or current unspent status. The receiving node
+validates the transaction independently. Preparation does not reserve inputs.
+
 In a regtest wallet holding 254 one-unit coins and two 600-unit coins, a
 99-unit payment with a one-unit fee previously used 100 inputs and occupied
 532,599 bytes. The indexed selector used one input and 5,482 bytes including
@@ -1855,6 +1874,11 @@ Linux man-pages project. \emph{rename(2)}, exclusive publication with
 \bibitem{linuxclose}
 Linux man-pages project. \emph{close(2)}, error reporting and descriptor reuse.
 \url{https://man7.org/linux/man-pages/man2/close.2.html}
+
+\bibitem{bip174}
+Ava Chow. \emph{Partially Signed Bitcoin Transaction Format}.
+BIP 174, assigned July 12, 2017.
+\url{https://github.com/bitcoin/bips/blob/master/bip-0174.mediawiki}
 
 \bibitem{cppcontainers}
 C++ working draft. \emph{Vector overview and allocator-aware container requirements}.

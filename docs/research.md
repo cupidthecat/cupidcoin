@@ -82,6 +82,8 @@ The first [signature measurement](benchmarks/crypto-2026-12-01.md) compares ML-D
 
 Wallet v1 has no network field. The executable supports regtest only, while the transaction transcript already binds its network. A public-network wallet requires an explicit network and recovery design and further secret-memory and publication testing. The [Linux passphrase rotation design](research/wallet-passphrase-rotation.md) preserves the authenticated private-key encoding and uses the existing wallet lock and a verified atomic replacement. Earlier backups remain usable with their original passphrases.
 
+[BIP 174](https://bitcoin.org/bip/174/) describes separate preparation and signing roles, including checking the referenced transaction hash and identifying change. CupidCoin's [offline payment design](research/offline-payment.md) authenticates previous-output contents against the input transaction IDs before computing the fee and uses its existing all-prevout signing transcript. The offline operator reviews the transaction ID, supplies it along with the independently established recipient, amount and fee, and signs only on a match. The format does not establish chain membership, support partial signatures or assign a public-network wallet profile.
+
 The dependency review found that checking an OpenSSL archive was insufficient while its builder reused an existing extracted source directory. The builder now always extracts the checked archive into a fresh temporary directory, preserves unrelated developer sources, and serializes installations with a build lock. CI cache keys include both dependency scripts. Archive provenance and a clean build do not by themselves establish bit-for-bit reproducible releases or an independent audit.
 
 ## Fee-rate policy

@@ -1,5 +1,6 @@
 """Write public, structurally valid parser seeds without wallet secrets."""
 from pathlib import Path
+import hashlib
 import struct
 import sys
 
@@ -20,6 +21,15 @@ header += struct.pack("<QIQQ", 1_796_169_601, 0x300fffff, 1, 0)
 block = header + struct.pack("<II", 1, len(coinbase)) + coinbase
 for name, data in (("coinbase", coinbase), ("payment", payment), ("block", block)):
     (destination / name).write_bytes(data)
+
+# An unsigned one-input payment and its hash-authenticated coinbase parent.
+tag = b"CupidCoin/txid/v1"
+parent_id = hashlib.sha3_384(struct.pack("<I", len(tag)) + tag + coinbase).digest()
+unsigned = struct.pack("<IIBQQQI", 1, network, 0, 0, 0, 0, 1)
+unsigned += parent_id + struct.pack("<II", 0, 0xffffffff)
+unsigned += struct.pack("<I", 1) + output + struct.pack("<II", 0, 0)
+request = b"CPRQ" + struct.pack("<II", 2, len(unsigned)) + unsigned
+(destination / "payment-request").write_bytes(request + struct.pack("<II", 1, len(coinbase)) + coinbase)
 
 # The last leaf of five is promoted twice and has one sibling at the root.
 (destination / "witness-proof").write_bytes(struct.pack("<III", 1, 5, 4) + owner)

@@ -148,7 +148,10 @@ void usage() {
         "mine COUNT [ADDRESS]              Mine local blocks (1..10000)\n"
         "send ADDRESS AMOUNT FEE           Sign and queue a payment; decimal coin units\n"
         "create-payment ADDRESS AMOUNT FEE FILE  Sign a transaction into a new file\n"
-        "submit FILE                       Validate and queue a transaction file\n"
+        "prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare an unsigned payment without a wallet\n"
+        "inspect-payment REQUEST           Check parent hashes and display exact payment details\n"
+        "sign-payment REQUEST TXID RECIPIENT AMOUNT FEE FILE  Sign a reviewed request without a node\n"
+        "submit FILE [TXID]                Validate and queue a transaction file\n"
         "export-block HASH FILE            Export an accepted block to a new file\n"
         "import-block FILE                 Validate and store a block\n"
         "serve ENDPOINT                    Serve blocks and transactions at a numeric address\n"
@@ -156,7 +159,7 @@ void usage() {
         "                                  Serve and repeatedly sync until SIGINT or SIGTERM\n"
         "sync ENDPOINT [--max-blocks N] [--max-bytes N] [--max-time-ms N]\n"
         "                                  Fetch a bounded batch from a peer; repeat to resume\n"
-        "relay ENDPOINT FILE               Send a transaction to a numeric peer\n"
+        "relay ENDPOINT FILE [TXID]        Send a transaction to a numeric peer\n"
         "verify                            Fully validate stored blocks and compare chainstate\n"
         "reindex                           Rebuild chainstate by validating stored blocks\n"
         "--version                         Print the core and dependency versions\n\n"
@@ -554,6 +557,32 @@ void print_pending_history(const PendingHistory& history) {
     }
     std::cout << "]}\n";
 }
+void print_payment(const PaymentRequest& request) {
+    const auto checked = inspect_payment_request(request);
+    const auto& intent = checked.intent;
+    std::cout << "{\"network\":\"regtest\",\"txid\":\"" << hex(checked.txid)
+              << "\",\"owner\":\"" << address(intent.owner)
+              << "\",\"recipient\":\"" << address(intent.recipient)
+              << "\",\"amount\":\"" << format_amount(intent.amount)
+              << "\",\"fee\":\"" << format_amount(intent.fee)
+              << "\",\"change\":\"" << format_amount(checked.change)
+              << "\",\"input_total\":\"" << format_amount(checked.input_total)
+              << "\",\"chain_status\":\"unverified\",\"inputs\":[";
+    for (std::size_t i = 0; i < request.transaction.inputs.size(); ++i) {
+        if (i != 0) std::cout << ',';
+        const auto& point = request.transaction.inputs[i].previous;
+        std::cout << "{\"txid\":\"" << hex(point.txid) << "\",\"index\":" << point.index
+                  << ",\"amount\":\"" << format_amount(checked.prevouts[i].amount) << "\"}";
+    }
+    std::cout << "]}\n";
+}
+
+Transaction read_reviewed_transaction(const std::filesystem::path& path, const std::optional<Hash>& expected) {
+    auto tx = decode_transaction(read_file(path, MAX_TX_BYTES));
+    if (expected && transaction_id(tx) != *expected)
+        throw Error("signed transaction does not match the reviewed transaction ID");
+    return tx;
+}
 }
 
 int main(int argc, char** argv) {
@@ -596,10 +625,11 @@ int main(int argc, char** argv) {
                 throw Error("wrong argument count; use --help");
         };
         if (command == "relay") {
-            need(2,2);
+            need(2,3);
             const auto endpoint = endpoint_argument(argv[index]);
             endpoint.require_peer();
-            const auto tx = decode_transaction(read_file(argv[index+1], MAX_TX_BYTES));
+            const auto expected = argc-index == 3 ? std::optional<Hash>(hash_from_hex(argv[index+2])) : std::nullopt;
+            const auto tx = read_reviewed_transaction(argv[index+1], expected);
             std::cout << hex(relay_transaction(tx, endpoint)) << '\n';
             return 0;
         }
@@ -708,6 +738,33 @@ int main(int argc, char** argv) {
             print_pending_history(node.pending_history(owner));
             return 0;
         }
+        if (command == "prepare-payment") {
+            need(5,5);
+            const auto owner = parse_address(argv[index], REGTEST_NETWORK);
+            const auto recipient = parse_address(argv[index+1], REGTEST_NETWORK);
+            const auto amount = parse_amount(argv[index+2]);
+            const auto fee = parse_amount(argv[index+3]);
+            if (directory.empty()) directory = default_directory();
+            const Node node(directory);
+            const auto request = node.prepare_payment(owner, recipient, amount, fee);
+            write_file_new(argv[index+4], encode_payment_request(request));
+            std::cout << hex(transaction_id(request.transaction)) << '\n';
+            return 0;
+        }
+        if (command == "inspect-payment") {
+            need(1,1);
+            print_payment(decode_payment_request(read_file(argv[index], MAX_PAYMENT_REQUEST_BYTES)));
+            return 0;
+        }
+        if (command == "submit") {
+            need(1,2);
+            const auto expected = argc-index == 2 ? std::optional<Hash>(hash_from_hex(argv[index+1])) : std::nullopt;
+            const auto tx = read_reviewed_transaction(argv[index], expected);
+            if (directory.empty()) directory = default_directory();
+            Node node(directory);
+            std::cout << hex(node.submit(tx)) << '\n';
+            return 0;
+        }
         if (command == "reindex") need(0,0);
         if (directory.empty()) directory = default_directory();
         const auto legacy_path = directory / "wallet.pem";
@@ -724,6 +781,24 @@ int main(int argc, char** argv) {
             read_passphrase(passphrase_fd, passphrase, false);
             return KeyPair::load_encrypted(wallet_path, passphrase.value());
         };
+        if (command == "sign-payment") {
+            need(6,6);
+            if (plaintext) throw Error("Offline payment signing requires an encrypted wallet");
+            const auto txid = hash_from_hex(argv[index+1]);
+            const auto recipient = parse_address(argv[index+2], REGTEST_NETWORK);
+            const auto amount = parse_amount(argv[index+3]);
+            const auto fee = parse_amount(argv[index+4]);
+            const auto request = decode_payment_request(read_file(argv[index], MAX_PAYMENT_REQUEST_BYTES));
+            const auto checked = inspect_payment_request(request);
+            const auto& intent = checked.intent;
+            if (checked.txid != txid || intent.recipient != recipient || intent.amount != amount || intent.fee != fee)
+                throw Error("payment request does not match the reviewed transaction, recipient, amount and fee");
+            const wallet_file::Lock lock(directory);
+            const auto tx = sign_payment_request(request, read_wallet(), txid, recipient, amount, fee);
+            write_file_new(argv[index+5], encode_transaction(tx));
+            std::cout << hex(transaction_id(tx)) << '\n';
+            return 0;
+        }
         const bool wallet_command = command == "init" || command == "address" ||
             command == "wallet-backup" || command == "wallet-restore" || command == "wallet-migrate" ||
             command == "wallet-passphrase-change";
@@ -823,9 +898,6 @@ int main(int argc, char** argv) {
             if (file) write_file_new(argv[index+3], encode_transaction(tx));
             else node.submit(tx);
             std::cout << hex(transaction_id(tx)) << '\n';
-        } else if (command == "submit") {
-            need(1,1);
-            std::cout << hex(node.submit(decode_transaction(read_file(argv[index],MAX_TX_BYTES)))) << '\n';
         } else if (command == "export-block") {
             need(2,2);
             const auto id = hash_from_hex(argv[index]);
