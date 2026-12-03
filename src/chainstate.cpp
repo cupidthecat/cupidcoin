@@ -78,6 +78,12 @@ public:
     void done() {
         if (row()) throw Error("chainstate mutation unexpectedly returned a row");
     }
+    void reset() {
+        if (sqlite3_reset(statement_) != SQLITE_OK)
+            database_error(database_, "reset chainstate query");
+        if (sqlite3_clear_bindings(statement_) != SQLITE_OK)
+            database_error(database_, "clear chainstate query bindings");
+    }
     Bytes bytes(int index, std::size_t maximum) const {
         if (sqlite3_column_type(statement_, index) != SQLITE_BLOB)
             throw Error("chainstate value has the wrong storage type");
@@ -333,17 +339,34 @@ std::pair<OutPoint, Coin> checked_coin_row(const Statement& row) {
     return {codec::outpoint(key), codec::coin(bytes)};
 }
 
-/** Indexed, owning lookups within an already pinned snapshot. Statements are
- * local to each lookup so no SQLite column pointer or cursor escapes a query.
+/** Indexed, owning lookups within an already pinned snapshot. Reuse only the
+ * two point-query programs, never their results. Each lookup steps to completion
+ * and resets its bindings and cursor. No statement crosses a view's lifetime.
  */
 class SqliteCoinView final : public CoinView {
+    template<class Read>
+    auto lookup(std::optional<Statement>& slot, const char* sql, Read&& read) const {
+        return coin_view_read([&] {
+            try {
+                if (!slot) slot.emplace(database_, sql);
+                auto result = read(*slot);
+                slot->reset();
+                return result;
+            } catch (...) {
+                // Finalize on every failure, including allocation failure while
+                // copying a row. A caller that retries must run a fresh query.
+                slot.reset();
+                throw;
+            }
+        });
+    }
 public:
     SqliteCoinView(sqlite3* database, const CoinViewScope& transaction)
         : database_(database), transaction_(transaction) {}
     std::optional<Coin> coin(const OutPoint& point) const override {
         transaction_.require_pinned();
-        return coin_view_read([&]() -> std::optional<Coin> {
-            Statement query(database_, "SELECT outpoint,value,checksum FROM coins WHERE outpoint=?1");
+        return lookup(coin_query_, "SELECT outpoint,value,checksum FROM coins WHERE outpoint=?1",
+                      [&](Statement& query) -> std::optional<Coin> {
             query.bytes(1, codec::outpoint(point));
             if (!query.row()) return std::nullopt;
             const auto key = query.bytes(0, 52);
@@ -357,8 +380,7 @@ public:
     }
     bool contains_transaction(const Hash& id) const override {
         transaction_.require_pinned();
-        return coin_view_read([&] {
-            Statement query(database_, "SELECT id FROM transaction_ids WHERE id=?1");
+        return lookup(history_query_, "SELECT id FROM transaction_ids WHERE id=?1", [&](Statement& query) {
             query.bytes(1, id);
             if (!query.row()) return false;
             const auto stored = fixed<48>(query.bytes(0, 48));
@@ -376,9 +398,15 @@ public:
             return present == 0;
         });
     }
+    void release_statements() const noexcept {
+        coin_query_.reset();
+        history_query_.reset();
+    }
 private:
     sqlite3* database_;
     const CoinViewScope& transaction_;
+    mutable std::optional<Statement> coin_query_;
+    mutable std::optional<Statement> history_query_;
 };
 
 [[noreturn]] void mirror_disagreement(bool& failed) {
@@ -909,6 +937,9 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                     throw CoinViewError("persistent chain update is inconsistent; reopen the node");
                 }
                 if (direct) check_mirror_delta(chain.ledger(), update.entry.delta, state.failed);
+                // Parent statements belong to the validation phase only. Close
+                // them before changing selected rows or acknowledging COMMIT.
+                stored_parent.release_statements();
                 transaction.begin_apply();
                 state.update(chain, update);
                 transaction.begin_selected();

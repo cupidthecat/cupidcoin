@@ -458,14 +458,56 @@ void fork_selected_reads(const std::filesystem::path& path, const KeyPair& alice
 struct BaseReads {
     std::size_t coins = 0;
     std::size_t history = 0;
-    bool operator==(const BaseReads&) const = default;
-    static int count(unsigned, void* context, void* statement, void*) noexcept {
+    std::size_t coin_statements = 0;
+    std::size_t history_statements = 0;
+    std::size_t reprepares = 0;
+    std::size_t peak_statements = 0;
+    std::size_t peak_statement_bytes = 0;
+    bool operator==(const BaseReads& other) const {
+        return coins == other.coins && history == other.history &&
+               coin_statements == other.coin_statements && history_statements == other.history_statements;
+    }
+    static bool point_query(std::string_view sql) noexcept {
+        return sql == "SELECT outpoint,value,checksum FROM coins WHERE outpoint=?1" ||
+               sql == "SELECT id FROM transaction_ids WHERE id=?1";
+    }
+    static int count(unsigned event, void* context, void* statement, void*) noexcept {
         const char* sql = sqlite3_sql(static_cast<sqlite3_stmt*>(statement));
         if (!sql) return 0;
         auto& reads = *static_cast<BaseReads*>(context);
         const std::string_view text(sql);
-        if (text == "SELECT outpoint,value,checksum FROM coins WHERE outpoint=?1") ++reads.coins;
-        if (text == "SELECT id FROM transaction_ids WHERE id=?1") ++reads.history;
+        if (!point_query(text)) return 0;
+        if (event == SQLITE_TRACE_PROFILE) {
+            const auto count = sqlite3_stmt_status(static_cast<sqlite3_stmt*>(statement),
+                                                   SQLITE_STMTSTATUS_REPREPARE, 1);
+            if (count > 0) reads.reprepares += static_cast<std::size_t>(count);
+            return 0;
+        }
+        // A statement's run counter starts at one on its first step. It
+        // distinguishes a fresh statement from a subsequent execution even
+        // when the allocator reuses the same sqlite3_stmt address.
+        const auto first = sqlite3_stmt_status(static_cast<sqlite3_stmt*>(statement),
+                                                SQLITE_STMTSTATUS_RUN, 0) == 1;
+        if (text == "SELECT outpoint,value,checksum FROM coins WHERE outpoint=?1") {
+            ++reads.coins;
+            if (first) ++reads.coin_statements;
+        }
+        if (text == "SELECT id FROM transaction_ids WHERE id=?1") {
+            ++reads.history;
+            if (first) ++reads.history_statements;
+        }
+        std::size_t live = 0, bytes = 0;
+        auto* database = sqlite3_db_handle(static_cast<sqlite3_stmt*>(statement));
+        for (auto* query = sqlite3_next_stmt(database, nullptr); query;
+             query = sqlite3_next_stmt(database, query)) {
+            const auto* query_sql = sqlite3_sql(query);
+            if (!query_sql || !point_query(query_sql)) continue;
+            ++live;
+            const auto memory = sqlite3_stmt_status(query, SQLITE_STMTSTATUS_MEMUSED, 0);
+            if (memory > 0) bytes += static_cast<std::size_t>(memory);
+        }
+        reads.peak_statements = std::max(reads.peak_statements, live);
+        reads.peak_statement_bytes = std::max(reads.peak_statement_bytes, bytes);
         return 0;
     }
 };
@@ -481,11 +523,13 @@ void fork_lookup_cost(const std::filesystem::path& base, const Hash& owner) {
                 stored.add(candidate(stored.chain.tip_header(), owner, 0, {}, 0, std::vector<Amount>(outputs, 1)));
             auto alternate = stored.chain.tip_header();
             for (unsigned i = 0; i < depth; ++i) stored.add(candidate(stored.chain.tip_header(), owner, 1));
-            require(sqlite3_trace_v2(capture.get(), SQLITE_TRACE_STMT, BaseReads::count, &reads) == SQLITE_OK,
+            require(sqlite3_trace_v2(capture.get(), SQLITE_TRACE_STMT | SQLITE_TRACE_PROFILE,
+                                     BaseReads::count, &reads) == SQLITE_OK,
                     "observe persistent base queries");
             for (unsigned i = 0; i < depth; ++i) {
                 const auto block = candidate(alternate, owner, 2);
                 require(!stored.add(block).tip_changed, "shorter and equal-work branches preserve selection");
+                require_closed(capture.get());
                 alternate = block.header;
             }
             const auto losing = reads;
@@ -494,13 +538,232 @@ void fork_lookup_cost(const std::filesystem::path& base, const Hash& owner) {
             sqlite3_trace_v2(capture.get(), 0, nullptr, nullptr);
             require(losing.coins > 0 && losing.history > 0 && reads.coins > 0 && reads.history > 0,
                     "fork imports query both persistent coins and transaction history");
+            // All prefix keys must still be read, including absent keys.
+            // Only SQL compilation work is reused within the pinned view.
+            require(losing.coins == (depth * (3 * depth + 1)) / 2 &&
+                    losing.history == losing.coins + depth &&
+                    reads.coins == 2 * depth + 2 && reads.history == reads.coins + 1,
+                    "each fork import checks the complete persistent read set");
+            require(losing.coin_statements == depth && losing.history_statements == depth &&
+                    reads.coin_statements == 1 && reads.history_statements == 1,
+                    "only one fresh point statement of each kind per parent view");
+            require(losing.peak_statements == 2 && reads.peak_statements == 2,
+                    "point statement retention is bounded independently of fork depth");
+            require_closed(capture.get());
             const auto result = std::pair{losing, reads};
             if (reference) require(result == *reference, "unrelated UTXOs do not add fork base lookups");
             reference = result;
             std::cout << "fork depth " << depth << ", common outputs " << 8 * outputs
                       << ", losing coin/history reads " << losing.coins << "/" << losing.history
-                      << ", winner " << reads.coins << "/" << reads.history << '\n';
+                      << ", winner " << reads.coins << "/" << reads.history
+                      << ", losing coin/history statements " << losing.coin_statements << "/"
+                      << losing.history_statements << ", winner statements " << reads.coin_statements
+                      << "/" << reads.history_statements << ", automatic reprepares "
+                      << losing.reprepares + reads.reprepares << '\n';
         }
+    }
+}
+
+void alternating_fork_lookup_cost(const std::filesystem::path& path, const Hash& owner) {
+    constexpr unsigned depth = 16;
+    Chain reference(params);
+    std::array<BlockHeader, 2> alternate{};
+    BaseReads total;
+    auto run = [&](StoredChain& stored, sqlite3* connection, unsigned first, unsigned last) {
+        for (unsigned i = first; i < last; ++i) {
+            for (unsigned branch = 0; branch < alternate.size(); ++branch) {
+                const auto block = candidate(alternate[branch], owner, 2 + branch);
+                BaseReads reads;
+                require(sqlite3_trace_v2(connection, SQLITE_TRACE_STMT | SQLITE_TRACE_PROFILE,
+                                         BaseReads::count, &reads) == SQLITE_OK,
+                        "observe alternating fork point lookups");
+                const auto change = stored.add(block);
+                sqlite3_trace_v2(connection, 0, nullptr, nullptr);
+                const auto expected = reference.add(block, now);
+                require(change.added && !change.tip_changed && expected.added && !expected.tip_changed &&
+                        stored.chain.ledger() == reference.ledger() && stored.chain.tip() == reference.tip(),
+                        "alternating losing or tied branches preserve selection");
+                require(reads.coins == depth + i + 1 && reads.history == depth + i + 2 &&
+                        reads.coin_statements == 1 && reads.history_statements == 1 && reads.peak_statements == 2,
+                        "branch churn preserves every lookup with bounded statement retention");
+                require_closed(connection);
+                total.coins += reads.coins;
+                total.history += reads.history;
+                total.coin_statements += reads.coin_statements;
+                total.history_statements += reads.history_statements;
+                total.reprepares += reads.reprepares;
+                total.peak_statement_bytes = std::max(total.peak_statement_bytes, reads.peak_statement_bytes);
+                alternate[branch] = block.header;
+            }
+        }
+    };
+    {
+        ConnectionCapture capture;
+        StoredChain stored(path);
+        alternate.fill(stored.chain.tip_header());
+        for (unsigned i = 0; i < depth; ++i) {
+            const auto block = candidate(stored.chain.tip_header(), owner, 1);
+            stored.add(block);
+            reference.add(block, now);
+        }
+        run(stored, capture.get(), 0, depth / 2);
+    }
+    {
+        ConnectionCapture capture;
+        StoredChain stored(path);
+        require(stored.chain.tip() == reference.tip() && stored.chain.ledger() == reference.ledger() &&
+                stored.chain.arrival_order() == reference.arrival_order(),
+                "reopen restores alternating branches without retained statements");
+        run(stored, capture.get(), depth / 2, depth);
+        const auto winner = candidate(alternate.front(), owner, 2);
+        require(stored.add(winner).tip_changed && reference.add(winner, now).tip_changed &&
+                stored.chain.tip() == reference.tip() && stored.chain.ledger() == reference.ledger(),
+                "the next block on a tied branch wins after churn and restart");
+        require_closed(capture.get());
+        Database database(path);
+        database.ledger(reference.ledger());
+    }
+    std::cout << "alternating fork depth " << depth << ", losing coin/history reads "
+              << total.coins << "/" << total.history << ", statements " << total.coin_statements
+              << "/" << total.history_statements << ", peak point statement bytes "
+              << total.peak_statement_bytes << ", automatic reprepares " << total.reprepares << '\n';
+}
+
+/** Interrupt the second execution of a point query. The failure happens while
+ * SQLite is reading, without changing the database or its connection counters.
+ */
+class RepeatedReadFailure {
+public:
+    RepeatedReadFailure(sqlite3* database, bool history) : database_(database),
+        sql_(history ? "SELECT id FROM transaction_ids WHERE id=?1" :
+                       "SELECT outpoint,value,checksum FROM coins WHERE outpoint=?1") {
+        require(sqlite3_trace_v2(database_, SQLITE_TRACE_STMT, observe, this) == SQLITE_OK,
+                "install repeated point query observation");
+        sqlite3_progress_handler(database_, 1, interrupt, this);
+    }
+    ~RepeatedReadFailure() { stop(); }
+    void stop() noexcept {
+        if (!database_) return;
+        sqlite3_progress_handler(database_, 0, nullptr, nullptr);
+        sqlite3_trace_v2(database_, 0, nullptr, nullptr);
+        database_ = nullptr;
+    }
+    bool reused = false, fired = false;
+private:
+    static int observe(unsigned, void* context, void* statement, void*) noexcept {
+        auto& self = *static_cast<RepeatedReadFailure*>(context);
+        auto* query = static_cast<sqlite3_stmt*>(statement);
+        const auto* sql = sqlite3_sql(query);
+        if (sql && self.sql_ == sql && !self.armed_ &&
+            sqlite3_stmt_status(query, SQLITE_STMTSTATUS_RUN, 0) > 1) {
+            self.reused = true;
+            self.armed_ = true;
+        }
+        return 0;
+    }
+    static int interrupt(void* context) noexcept {
+        auto& self = *static_cast<RepeatedReadFailure*>(context);
+        if (!self.armed_ || self.fired) return 0;
+        self.fired = true;
+        return 1;
+    }
+    sqlite3* database_;
+    std::string_view sql_;
+    bool armed_ = false;
+};
+
+void repeated_parent_reads(const std::filesystem::path& path, const Forks& fixture) {
+    ConnectionCapture capture;
+    StoredChain stored(path);
+    for (const auto* block : fixture.order()) {
+        if (block == &fixture.b3) break;
+        stored.add(*block);
+    }
+    const auto old = stored.chain;
+    Database database(path);
+    for (const auto history : {false, true}) {
+        const auto changes = sqlite3_total_changes64(capture.get());
+        RepeatedReadFailure fault(capture.get(), history);
+        try {
+            stored.add(fixture.b3);
+            throw Error("accepted interrupted prefix read");
+        } catch (const CoinViewError& error) {
+            require(std::string_view(error.what()).find("interrupt") != std::string_view::npos,
+                    "reused lookup propagates SQLite interruption as a storage error");
+        }
+        fault.stop();
+        require(fault.reused, "interrupted point statement has already executed once");
+        require(fault.fired, "progress handler interrupts the second point execution");
+        require(sqlite3_total_changes64(capture.get()) == changes,
+                "interrupted prefix read precedes every write");
+        require_closed(capture.get());
+        chain_is(stored.chain, old, id(fixture.b3));
+        require(database.tip() == old.tip() && database.scalar("SELECT count(*) FROM blocks") == 5,
+                "failed warm prefix lookup records no block");
+        database.ledger(old.ledger());
+    }
+
+    // This active-prefix reward was checked on the previous losing import.
+    // The next block does not spend it, but reconstructing its parent must
+    // still discover its damaged checksum before recording the candidate.
+    const auto prefix = point(fixture.a3.transactions.front());
+    const auto original = old.ledger().coins.at(prefix);
+    database.execute("UPDATE coins SET checksum=zeroblob(48) WHERE outpoint=" + blob(stored_point(prefix)));
+    operational_rejection("warm losing import checks untouched prefix keys", [&] {
+        stored.add(fixture.b3);
+    });
+    require_closed(capture.get());
+    chain_is(stored.chain, old, id(fixture.b3));
+    require(database.tip() == old.tip() && database.scalar("SELECT count(*) FROM blocks") == 5,
+            "damaged warm prefix prevents candidate persistence");
+    database.put_coin(prefix, original);
+    const auto retry = stored.add(fixture.b3);
+    require(retry.added && !retry.tip_changed && stored.chain.tip() == old.tip(),
+            "repair allows exact losing candidate retry");
+    require_closed(capture.get());
+    require(!stored.add(fixture.b4).tip_changed && stored.add(fixture.b5).tip_changed,
+            "repaired branch can tie and then win");
+    database.ledger(fixture.states.at(id(fixture.b5)));
+    require_closed(capture.get());
+}
+
+void losing_commit_boundaries(const std::filesystem::path& base, const Forks& fixture) {
+    for (const bool acknowledged : {false, true}) {
+        const auto path = base / (acknowledged ? "wal" : "veto");
+        {
+            ConnectionCapture capture;
+            StoredChain stored(path);
+            for (const auto* block : fixture.order()) {
+                if (block == &fixture.b3) break;
+                stored.add(*block);
+            }
+            const auto old = stored.chain;
+            if (acknowledged) {
+                WalHook hook(capture.get(), WalAction::fail_acknowledgement);
+                rejects("losing block WAL acknowledgement failure", [&] { stored.add(fixture.b3); });
+                require(hook.calls == 1, "losing block reached WAL acknowledgement");
+            } else {
+                CommitHook hook(capture.get(), true);
+                rejects("losing block COMMIT veto", [&] { stored.add(fixture.b3); });
+                require(hook.calls == 1, "losing block reached COMMIT veto");
+            }
+            require_closed(capture.get());
+            chain_is(stored.chain, old, id(fixture.b3));
+            rejects("ambiguous losing commit requires reopening", [&] { stored.storage.require_usable(); }, "reopen");
+            Database database(path);
+            require(database.tip() == old.tip() &&
+                    database.scalar("SELECT count(*) FROM blocks") == (acknowledged ? 6 : 5),
+                    "independent reader distinguishes complete losing commit outcomes");
+            database.ledger(old.ledger());
+        }
+        StoredChain reopened(path);
+        require(reopened.chain.contains(id(fixture.b3)) == acknowledged &&
+                reopened.chain.tip() == id(fixture.a4), "reopen follows the durable losing-block outcome");
+        require(reopened.add(fixture.b3).added != acknowledged &&
+                !reopened.add(fixture.b4).tip_changed && reopened.add(fixture.b5).tip_changed,
+                "retry preserves the known-block result and permits the later winner");
+        require(reopened.chain.ledger() == fixture.states.at(id(fixture.b5)),
+                "winning branch retains the independently specified ledger after reopen");
     }
 }
 
@@ -896,6 +1159,7 @@ int main(int argc, char** argv) {
         const auto alice = KeyPair::generate();
         if (argc == 2 && std::string_view(argv[1]) == "--fork-reads") {
             fork_lookup_cost(temporary.path, alice.owner());
+            alternating_fork_lookup_cost(temporary.path / "alternating", alice.owner());
             return 0;
         }
         if (argc != 1) throw Error("usage: branch_tests [--allocation-bound | --fork-reads]");
@@ -905,6 +1169,9 @@ int main(int argc, char** argv) {
         fork_parent_reads(temporary.path / "disk-parent", alice, bob);
         fork_selected_reads(temporary.path / "disk-selected", alice, bob);
         fork_lookup_cost(temporary.path / "depth", alice.owner());
+        alternating_fork_lookup_cost(temporary.path / "alternating", alice.owner());
+        repeated_parent_reads(temporary.path / "repeated-parent", fixture);
+        losing_commit_boundaries(temporary.path / "losing-commit", fixture);
         genesis_forks(alice.owner());
         node_recovery(temporary.path / "node", fixture, alice.owner());
         invalid_and_callback_failures(fixture, bob);
