@@ -22,25 +22,25 @@ def check(condition, message):
     checks += 1
 
 
-def command(directory, *args):
-    return [binary, "--datadir", str(directory), *map(str, args)]
+def command(directory, *args, network="regtest"):
+    return [binary, "--network", network, "--datadir", str(directory), *map(str, args)]
 
 
-def run(directory, *args, success=True):
-    result = subprocess.run(command(directory, *args), text=True, capture_output=True, timeout=30)
+def run(directory, *args, network="regtest", success=True):
+    result = subprocess.run(command(directory, *args, network=network), text=True, capture_output=True, timeout=30)
     check((result.returncode == 0) == success,
           f"{args[0]} returned {result.returncode}: {result.stderr}")
     return result.stdout.strip()
 
 
 @contextlib.contextmanager
-def service(directory):
-    process = subprocess.Popen(command(directory, "rpc-serve"), stdout=subprocess.PIPE,
+def service(directory, network="regtest"):
+    process = subprocess.Popen(command(directory, "rpc-serve", network=network), stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True)
     try:
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline and process.poll() is None:
-            result = subprocess.run(command(directory, "rpc-info"), capture_output=True,
+            result = subprocess.run(command(directory, "rpc-info", network=network), capture_output=True,
                                     text=True, timeout=7)
             if result.returncode == 0:
                 break
@@ -130,6 +130,17 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-cli-") as temporary:
     with service(directory):
         check(json.loads(run(directory, "rpc-info"))["pending_count"] == 1,
               "RPC CLI restart did not recover pending state")
+
+    for network, other in (("private-test", "testnet-v1"), ("testnet-v1", "private-test")):
+        scoped = root / network
+        with service(scoped, network):
+            selected = json.loads(run(scoped, "rpc-info", network=network))
+            check(selected["tip_height"] == 0 and selected["pending_count"] == 0,
+                  "standalone RPC opened a new profile")
+            run(scoped, "rpc-info", network=other, success=False)
+        verified = json.loads(run(scoped, "verify", network=network))
+        check(verified["network"] == network and verified["tip"] == selected["tip"],
+              "standalone RPC selected the expected profile genesis")
 
     fake = root / "fake"
     fake.mkdir(mode=0o700)

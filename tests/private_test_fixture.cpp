@@ -1,8 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/node.hpp"
 #include "cupid/crypto.hpp"
-#include "cupid/local_rpc.hpp"
-#include "cupid/network.hpp"
 
 #include <iostream>
 
@@ -27,17 +25,6 @@ void prepare(const std::filesystem::path& root, const ConsensusParams& params,
     const auto recipient = KeyPair::generate();
     Node node(root / name, params);
     require(node.chain().tip_header().height == 0, "fixture must begin at genesis");
-    if (params.network == PRIVATE_TEST_NETWORK) {
-        const auto rejected = root / "unsupported-rpc";
-        rejects([&] { LocalRpcServer rpc(rejected, params); });
-        require(!std::filesystem::exists(rejected), "private RPC created a directory");
-        RunOptions options;
-        options.listen.push_back(PeerEndpoint::loopback(18451));
-        options.local_rpc = true;
-        RunControl control;
-        control.request_stop();
-        rejects([&] { run_peers(node, options, control); });
-    }
     for (std::uint64_t i = 0; i < params.coinbase_maturity; ++i) node.mine(payer.owner());
     const auto tx = node.payment(payer, recipient.owner(), COIN, 1000);
     require(tx.network == params.network, "payment was not bound to the selected network");
