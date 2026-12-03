@@ -887,8 +887,13 @@ The owner can serve a nonce-zero header over a same-user Unix socket while
 continuing to synchronize peers. The worker searches in batches of at most
 65,536 nonces and refreshes its job between batches. The node retains the
 template, checks the network, genesis and current parent, and accepts solved
-work through ordinary block validation. The payout stays in the retained
-template. See \path{docs/research/mining-worker.md}.
+work through ordinary block validation. An offline worker can obtain the
+complete canonical block with a zero nonce, recompute its ordered witness
+commitment and review its job, parent and exact payout before searching a
+bounded nonce range. The disclosed block alone cannot establish parent
+validity, transaction authorization, required difficulty or allowed reward;
+those require independent chain state. See
+\path{docs/research/external-mining-work.md}.
 
 \section{Wallet and key-management boundaries}
 

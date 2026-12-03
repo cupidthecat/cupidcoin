@@ -13,8 +13,10 @@ namespace cupid {
 namespace {
 constexpr std::string_view work_magic = "CUPWRK01";
 constexpr std::string_view proof_magic = "CUPPRF01";
+constexpr std::string_view template_magic = "CUPTPL01";
 constexpr std::size_t work_size = 8 + Hash{}.size() + BLOCK_HEADER_BYTES;
 constexpr std::size_t proof_size = 8 + 2 * Hash{}.size() + sizeof(std::uint64_t);
+constexpr std::size_t template_prefix_size = 8 + Hash{}.size();
 constexpr std::uint64_t max_attempts = 10'000'000;
 
 struct MiningWork {
@@ -64,6 +66,48 @@ void check_review(const MiningWork& work, std::string_view expected_job, std::st
         throw Error("mining job or parent differs from reviewed identity");
 }
 
+void check_template(const Block& block, const ConsensusParams& params) {
+    check_header(block.header, params);
+    if (block.transactions.empty() || merkle_root(block.transactions) != block.header.merkle)
+        throw Error("mining template transaction commitment mismatch");
+    const auto& reward = block.transactions.front();
+    if (!reward.coinbase || reward.coinbase_height != block.header.height || !reward.inputs.empty() ||
+        reward.lock_height != 0 || reward.outputs.size() > 1)
+        throw Error("invalid mining template coinbase");
+    if (!reward.outputs.empty()) {
+        const auto& payout = reward.outputs.front();
+        if (payout.amount == 0 || payout.amount > MAX_MONEY || payout.scheme != ML_DSA_65 || is_zero(payout.owner))
+            throw Error("invalid mining template payout");
+    }
+    std::size_t signatures = 0;
+    for (std::size_t i = 0; i < block.transactions.size(); ++i) {
+        const auto& tx = block.transactions[i];
+        if (tx.network != params.network || tx.coinbase != (i == 0) ||
+            tx.inputs.size() > MAX_BLOCK_SIGNATURES - signatures)
+            throw Error("invalid mining template transaction network, kind or signature count");
+        signatures += tx.inputs.size();
+    }
+}
+
+Bytes encode_template(const Block& block, const Hash& genesis) {
+    auto body = encode_block(block);
+    Bytes bytes(template_prefix_size);
+    auto end = std::copy(template_magic.begin(), template_magic.end(), bytes.begin());
+    std::copy(genesis.begin(), genesis.end(), end);
+    bytes.insert(bytes.end(), body.begin(), body.end());
+    return bytes;
+}
+
+Block read_template(const std::filesystem::path& path, const ConsensusParams& params, const Hash& genesis) {
+    const auto bytes = read_file(path, template_prefix_size + MAX_BLOCK_BYTES);
+    if (bytes.size() < template_prefix_size + BLOCK_HEADER_BYTES ||
+        !std::equal(template_magic.begin(), template_magic.end(), bytes.begin()) || read_hash(bytes, 8) != genesis)
+        throw Error("invalid mining template file or genesis mismatch");
+    auto block = decode_block(std::span<const Byte>(bytes).subspan(template_prefix_size));
+    check_template(block, params);
+    return block;
+}
+
 Bytes encode_work(const MiningWork& work) {
     Bytes bytes(work_size);
     auto end = std::copy(work_magic.begin(), work_magic.end(), bytes.begin());
@@ -98,13 +142,35 @@ BlockHeader read_proof(const std::filesystem::path& path, const MiningWork& work
     return solved;
 }
 
-void print_work(std::ostream& out, const MiningWork& work) {
+void print_work_fields(std::ostream& out, const MiningWork& work) {
     const auto& h = work.header;
     out << "{\"genesis\":\"" << hex(work.genesis) << "\",\"job\":\"" << hex(block_id(h))
         << "\",\"parent\":\"" << hex(h.previous) << "\",\"merkle\":\"" << hex(h.merkle)
         << "\",\"height\":" << h.height << ",\"timestamp\":" << h.timestamp
         << ",\"target\":\"" << hex(target_from_bits(h.bits))
-        << "\",\"header\":\"" << hex(encode_header(h)) << "\"}\n";
+        << "\",\"header\":\"" << hex(encode_header(h)) << '"';
+}
+
+void print_work(std::ostream& out, const MiningWork& work) {
+    print_work_fields(out, work);
+    out << "}\n";
+}
+
+void print_template(std::ostream& out, const Block& block, const Hash& genesis) {
+    print_work_fields(out, {genesis, block.header});
+    const auto& outputs = block.transactions.front().outputs;
+    out << ",\"reward_address\":";
+    if (outputs.empty()) out << "null";
+    else out << '"' << address(outputs.front().owner, block.header.network, AddressFormat::bech32m) << '"';
+    out << ",\"reward_atoms\":" << (outputs.empty() ? 0 : outputs.front().amount)
+        << ",\"transactions\":[";
+    bool first = true;
+    for (const auto& tx : block.transactions) {
+        if (!first) out << ',';
+        first = false;
+        out << "{\"txid\":\"" << hex(transaction_id(tx)) << "\",\"wtxid\":\"" << hex(witness_id(tx)) << "\"}";
+    }
+    out << "]}\n";
 }
 } // namespace
 
@@ -122,6 +188,25 @@ void run_mining_work(const std::filesystem::path& directory, const ConsensusPara
         print_work(output, work);
     } else if (args[0] == "inspect" && args.size() == 2) {
         print_work(output, read_work(args[1], params, genesis));
+    } else if (args[0] == "fetch-template" && args.size() == 2) {
+        const LocalRpcClient client(directory);
+        const auto block = client.mining_template(params.network, genesis);
+        check_template(block, params);
+        write_file_new(args[1], encode_template(block, genesis));
+        print_template(output, block, genesis);
+    } else if (args[0] == "inspect-template" && args.size() == 2) {
+        print_template(output, read_template(args[1], params, genesis), genesis);
+    } else if (args[0] == "review-template" && args.size() == 7) {
+        const auto block = read_template(args[1], params, genesis);
+        const MiningWork work{genesis, block.header};
+        check_review(work, args[2], args[3]);
+        const auto owner = parse_address(std::string(args[4]), params.network);
+        const auto amount = integer(args[5]);
+        const auto& outputs = block.transactions.front().outputs;
+        if (outputs.size() != 1 || outputs.front().owner != owner || outputs.front().amount != amount)
+            throw Error("mining template payout differs from reviewed address or amount");
+        write_file_new(args[6], encode_work(work));
+        print_work(output, work);
     } else if (args[0] == "search" && args.size() == 7) {
         const auto work = read_work(args[1], params, genesis);
         check_review(work, args[2], args[3]);

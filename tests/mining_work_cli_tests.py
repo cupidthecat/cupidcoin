@@ -64,6 +64,11 @@ def digest(header):
     return hashlib.sha3_384(prefix + header).digest()
 
 
+def tagged(tag, body):
+    tag = tag.encode("ascii")
+    return hashlib.sha3_384(struct.pack("<I", len(tag)) + tag + body).digest()
+
+
 def solved_hash(header, nonce):
     return digest(header[:-8] + struct.pack("<Q", nonce))
 
@@ -120,6 +125,34 @@ def forged_reply(profile, directory, work, proof, job, parent, reply):
                 process.communicate(timeout=5)
 
 
+def forged_template_reply(profile, directory, destination, genesis, reply):
+    directory.mkdir(mode=0o700)
+    path = directory / "local-rpc.sock"
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(str(path))
+        os.chmod(path, 0o600)
+        listener.listen(1)
+        listener.settimeout(5)
+        process = subprocess.Popen(command(profile, directory, "mining-work", "fetch-template", destination),
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            with listener.accept()[0] as peer:
+                peer.settimeout(5)
+                request = bytearray()
+                while chunk := peer.recv(4096):
+                    request.extend(chunk)
+                check(len(request) == 58 and request[4:6] == b"\x01\x10" and
+                      request[10:] == bytes.fromhex(genesis), "unexpected template request")
+                peer.sendall(reply)
+            out, error = process.communicate(timeout=8)
+            check(process.returncode != 0 and not out and not destination.exists(),
+                  f"unverified template was published: {out} {error}")
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate(timeout=5)
+
+
 with tempfile.TemporaryDirectory(prefix="cupid-work-") as temporary:
     root = Path(temporary)
     offline = root / "never-created"
@@ -127,6 +160,8 @@ with tempfile.TemporaryDirectory(prefix="cupid-work-") as temporary:
         directory = root / profile
         directory.mkdir(mode=0o700)
         work = root / f"{profile}.work"
+        template = root / f"{profile}.template"
+        reviewed = root / f"{profile}.reviewed"
         proof = root / f"{profile}.proof"
         miss = root / f"{profile}.miss"
         external = root / f"{profile}.external"
@@ -144,10 +179,55 @@ with tempfile.TemporaryDirectory(prefix="cupid-work-") as temporary:
                   job == digest(header).hex() and report["target"] == f"{target(header):096x}",
                   "work file disagrees with independent parser")
             check(report["height"] == 1 and parent == genesis, "unexpected parent")
+            disclosed = data(profile, directory, "mining-work", "fetch-template", template)
+            template_bytes = template.read_bytes()
+            check(template_bytes[:8] == b"CUPTPL01" and template_bytes[8:56].hex() == genesis and
+                  template_bytes[56:188] == header and disclosed["job"] == job,
+                  "full disclosure did not return the retained job")
+            count, tx_size = struct.unpack_from("<II", template_bytes, 188)
+            tx = template_bytes[196:]
+            witness = tagged("CupidCoin/wtxid/v1", tx)
+            leaf = tagged("CupidCoin/merkle-leaf/v1", witness)
+            root_hash = tagged("CupidCoin/merkle-root/v1", struct.pack("<I", 1) + leaf)
+            check(count == 1 and len(tx) == tx_size == 99 and tx[8] == 1 and
+                  struct.unpack_from("<Q", tx, 17)[0] == 1 and
+                  struct.unpack_from("<II", tx, 33) == (0, 1) and
+                  struct.unpack_from("<QH", tx, 41) == (5_000_000_000, 1) and tx[51:] == b"\xad" * 48 and
+                  header[56:104] == root_hash and
+                  disclosed["reward_address"] == reward and disclosed["reward_atoms"] == 5_000_000_000 and
+                  disclosed["transactions"] == [{"txid": tagged("CupidCoin/txid/v1", tx).hex(),
+                                                  "wtxid": witness.hex()}],
+                  "template commitment or disclosed payout disagrees with independent parser")
+            check(data(profile, offline, "mining-work", "inspect-template", template) == disclosed,
+                  "offline template inspection disagrees")
+            wrong_reward = invoke(profile, directory, "owner-address", "ae" * 48)
+            for bad_job, bad_parent, bad_reward, bad_amount in (
+                    ("00" * 48, parent, reward, 5_000_000_000),
+                    (job, "00" * 48, reward, 5_000_000_000),
+                    (job, parent, wrong_reward, 5_000_000_000),
+                    (job, parent, reward, 4_999_999_999)):
+                invoke(profile, offline, "mining-work", "review-template", template,
+                       bad_job, bad_parent, bad_reward, bad_amount, reviewed, success=False)
+                check(not reviewed.exists(), "failed review wrote mining work")
+            check(data(profile, offline, "mining-work", "review-template", template,
+                       job, parent, reward, 5_000_000_000, reviewed) == report and
+                  reviewed.read_bytes() == raw, "reviewed template did not produce exact legacy work")
+            invoke(profile, offline, "mining-work", "review-template", template, job, parent,
+                   reward, 5_000_000_000, reviewed, success=False)
+            invoke(profile, directory, "mining-work", "fetch-template", template, success=False)
+            check(template.read_bytes() == template_bytes and reviewed.read_bytes() == raw,
+                  "template or review overwrote an existing file")
+            # Tampering with the body must fail even when the reviewed header remains unchanged.
+            for malformed in (template_bytes[:-1], template_bytes + b"x", b"BADTPL01" + template_bytes[8:],
+                              template_bytes[:8] + bytes(48) + template_bytes[56:],
+                              template_bytes[:-1] + bytes([template_bytes[-1] ^ 1])):
+                corrupt.write_bytes(malformed)
+                invoke(profile, offline, "mining-work", "inspect-template", corrupt, success=False)
             check(data(profile, offline, "mining-work", "inspect", work) == report,
                   "offline inspection disagrees")
             wrong_profile = "private-test" if profile == "regtest" else "regtest"
             invoke(wrong_profile, offline, "mining-work", "inspect", work, success=False)
+            invoke(wrong_profile, offline, "mining-work", "inspect-template", template, success=False)
             invoke(profile, directory, "mining-work", "fetch", work, success=False)
             check(work.read_bytes() == raw, "fetch replaced existing work")
 
@@ -160,7 +240,7 @@ with tempfile.TemporaryDirectory(prefix="cupid-work-") as temporary:
                           job, parent, bad, 1, miss)
             check(missed["found"] is False and missed["attempts"] == 1 and not miss.exists(),
                   "single-nonce miss created a proof")
-            result = data(profile, offline, "mining-work", "search", work,
+            result = data(profile, offline, "mining-work", "search", reviewed,
                           job, parent, hit, 1, proof)
             check(result["found"] and result["attempts"] == 1 and
                   result["nonce"] == str(hit) and result["block"] == solved_hash(header, hit).hex() and
@@ -219,6 +299,12 @@ with tempfile.TemporaryDirectory(prefix="cupid-work-") as temporary:
         invoke(profile, directory, "verify")
 
         if profile == "regtest":
+            changed_body = template_bytes[56:-1] + bytes([template_bytes[-1] ^ 1])
+            changed_reply = b"\x01\x10\x00" + changed_body
+            forged_template_reply(profile, root / "false-template", root / "forged.template", genesis,
+                                  struct.pack("<I", len(changed_reply)) + changed_reply)
+            forged_template_reply(profile, root / "huge-template", root / "oversize.template", genesis,
+                                  struct.pack("<I", 4_194_308))
             forged_reply(profile, root / "false-ack", work, proof, job, parent,
                          b"\x01\x0c\x00\x01" + bytes(48))
             forged_reply(profile, root / "lost-ack", work, proof, job, parent, None)

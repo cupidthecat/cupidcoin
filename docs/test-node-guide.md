@@ -118,7 +118,8 @@ queries and submissions alongside mining.
 
 To divide one job among separate machines, use the
 [`mining-work` file exchange](research/external-mining-work.md). Each worker
-gets a reviewed header and a disjoint nonce range. Return the solved proof to
+can inspect the full template and confirm the agreed payout before creating a
+reviewed header and searching a disjoint nonce range. Return the solved proof to
 the node operator for explicit submission. The continuous `mine-worker`
 command does not coordinate ranges between workers.
 

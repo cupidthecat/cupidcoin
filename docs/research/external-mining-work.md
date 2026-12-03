@@ -6,6 +6,31 @@ search disjoint portions of its 64-bit nonce space, and submits a proof through
 the node's usual acceptance path. No wallet key or RPC credential is in either
 file. It works with the existing regtest, private-test and testnet-v1 profiles.
 
+Workers who need to review the payout and transaction set can export the
+complete block from the same retained job:
+
+```sh
+cupidcoin --network regtest --datadir ./node mining-work fetch-template template.bin
+cupidcoin --network regtest mining-work inspect-template template.bin
+cupidcoin --network regtest mining-work review-template template.bin JOB PARENT ADDRESS ATOMS work.bin
+```
+
+The offline inspector recomputes the Merkle commitment and reports the ordered
+transaction and witness IDs, payout address and integer payout in atomic units.
+Use independently established job and parent hashes and the agreed address and
+amount (for example, 5000000000 atoms for 50 test coins). The review command
+requires one payout to that address for exactly that amount. It creates the
+same header-only work format used by `search` and `submit`. Empty coinbases can
+be inspected, but cannot satisfy a review requiring a payout. No file is
+overwritten. The template discloses public transaction data, not wallet keys.
+
+The review establishes that the disclosed body and payout match the chosen
+header. It does not establish the parent's chainwork, the required difficulty,
+input availability, authorization, or whether the reward is allowed by
+consensus. Those checks require independent chain state. The submitting node
+still validates the complete solved block. Miners selecting transactions
+independently should operate their own full node.
+
 Start a test node using an explicitly selected reward address for its profile:
 
 ```sh
@@ -38,8 +63,8 @@ exact solved block; it does not guarantee that it remains selected after a reorg
 ## File format, version 1
 
 All hashes are 48 bytes in the same byte order as their displayed hex. Integers
-use unsigned little endian. Both formats require exactly the specified size;
-there are no optional or variable length fields.
+use unsigned little endian. Work and proof files require exactly the specified
+size; there are no optional or variable length fields.
 
 | Work file (188 bytes) | Bytes |
 | --- | ---: |
@@ -53,6 +78,20 @@ there are no optional or variable length fields.
 | Genesis block ID | 48 |
 | Job ID (nonce-zero block ID) | 48 |
 | Solved nonce | 8 |
+
+| Full template file (up to 4,194,360 bytes) | Bytes |
+| --- | ---: |
+| ASCII CUPTPL01 | 8 |
+| Genesis block ID | 48 |
+| Canonical nonce-zero block, including all transactions and witnesses | Up to 4,194,304 |
+
+The same-UID RPC version-one operation 16 accepts the existing network and
+genesis request body and returns the canonical block. It shares the cached job
+and refresh rules with operation 11 (header). Only operation 16 can receive a
+block-sized reply; the header and proof limits stay unchanged. The local socket
+serves one request at a time with the existing five-second deadline and
+64 KiB transport quantum. Template encoding and verification are synchronous
+bounded work; the deadline does not interrupt CPU or storage work.
 
 The header layout is version u32, network u32, previous hash, Merkle root,
 timestamp u64, compact target u32, height u64, nonce u64. The job and solved IDs
@@ -77,7 +116,10 @@ Bitcoin's different header, target and coinbase conventions.
 
 This is file interoperability for full-target solo work. It does not allocate
 ranges automatically, implement an authenticated remote transport, distribute
-shares, manage payouts for pools, provide job notifications, or expose full
-templates for independent transaction selection. The same node operator controls
-the payout and transaction selection. Remote pool operation and decentralized
-job selection need separate protocol and security review.
+shares, manage payouts for pools, or provide job notifications. Full template
+disclosure allows workers to reject a job with an unexpected payout or
+transaction set. The node operator still selects the transactions and payout.
+[Stratum V2 job declaration](https://stratumprotocol.org/specification/06-job-declaration-protocol/)
+provides a separate mechanism for miners to propose their own transaction set.
+Remote pool operation and decentralized job selection need separate protocol
+and security review.

@@ -23,16 +23,20 @@ constexpr Byte legacy_version = 1, scoped_version = 2;
 enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history = 5,
                         submit = 6, prepare = 7, prepare_multi = 8, observe_fee = 9,
                         prepare_batches = 10, mining_header = 11, mining_proof = 12, transaction_status = 13,
-                        prepare_batches_rate = 14, estimate_fee = 15 };
+                        prepare_batches_rate = 14, estimate_fee = 15, mining_template = 16 };
 constexpr Byte ok = 0, rejected = 1;
 constexpr auto max_history_entries = MAX_HISTORY_BLOCKS * (MAX_BLOCK_SIGNATURES + 1);
 constexpr auto max_mining_request = 2 + sizeof(std::uint32_t) + 2 * Hash{}.size() + sizeof(std::uint64_t);
-constexpr auto max_mining_reply = 3 + BLOCK_HEADER_BYTES;
 constexpr auto mining_refresh = std::chrono::seconds(30);
 constexpr auto scope_size = sizeof(std::uint32_t) + Hash{}.size();
 
 bool mining_operation(Byte operation) noexcept {
-    return operation == Operation::mining_header || operation == Operation::mining_proof;
+    return operation == Operation::mining_header || operation == Operation::mining_proof ||
+           operation == Operation::mining_template;
+}
+
+std::size_t mining_reply_limit(Byte operation) noexcept {
+    return 3 + (operation == Operation::mining_template ? MAX_BLOCK_BYTES : BLOCK_HEADER_BYTES);
 }
 
 std::size_t wallet_scope_size(const Chain& chain) noexcept {
@@ -644,13 +648,13 @@ public:
     void invalidate() noexcept { current_.reset(); }
 
     void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
-        if (operation != Operation::mining_header && operation != Operation::mining_proof)
+        if (!mining_operation(operation))
             throw Error("Mining socket accepts only mining requests");
         const auto network = reader.integer<std::uint32_t>();
         const auto genesis = reader.hash();
         if (network != node.chain().params().network || genesis != node.chain().genesis_id())
             throw Error("Mining worker network or genesis differs from node");
-        if (operation == Operation::mining_header) {
+        if (operation == Operation::mining_header || operation == Operation::mining_template) {
             reader.finish();
             if (!current_ || current_->header.previous != node.chain().tip() || Clock::now() >= refresh_at_) {
                 auto replacement = node.mining_template(reward_owner_);
@@ -659,7 +663,8 @@ public:
                 id_ = id;
                 refresh_at_ = Clock::now() + mining_refresh;
             }
-            reply.append(encode_header(current_->header));
+            if (operation == Operation::mining_template) reply.append(encode_block(*current_));
+            else reply.append(encode_header(current_->header));
             return;
         }
 
@@ -812,7 +817,9 @@ struct LocalRpcRuntime::Impl {
                 // The complete frame and EOF have been verified before any
                 // state change. The caller is the sole Node owner.
                 auto reply = dispatch_request(node, p.body, wallet_enabled, mining ? &*mining : nullptr);
-                const auto limit = wallet_enabled ? MAX_LOCAL_RPC_REPLY + wallet_scope_size(node.chain()) : max_mining_reply;
+                const auto operation = p.body[1]; // dispatch read both request bytes successfully
+                const auto limit = mining_operation(operation) ? mining_reply_limit(operation)
+                    : wallet_enabled ? MAX_LOCAL_RPC_REPLY + wallet_scope_size(node.chain()) : 3;
                 if (reply.empty() || reply.size() > limit)
                     throw Error("Local RPC reply exceeds limit");
                 Writer length;
@@ -932,7 +939,7 @@ Bytes LocalRpcClient::exchange(Byte operation, std::span<const Byte> body) const
     const auto version = scoped ? scoped_version : legacy_version;
     const auto extra = scoped ? scope_size : 0;
     const auto request_limit = mining ? max_mining_request : MAX_LOCAL_RPC_REQUEST + extra;
-    const auto reply_limit = mining ? max_mining_reply : MAX_LOCAL_RPC_REPLY + extra;
+    const auto reply_limit = mining ? mining_reply_limit(operation) : MAX_LOCAL_RPC_REPLY + extra;
     if (body.size() > request_limit - 2 - extra) throw Error("Local RPC request exceeds limit");
     const auto deadline = Clock::now() + timeout_;
     const Directory directory(directory_, false);
@@ -993,6 +1000,18 @@ BlockHeader LocalRpcClient::mining_header(std::uint32_t network, const Hash& gen
     if (header.network != network || header.nonce != 0 || header.height == 0 || is_zero(header.previous))
         throw Error("Invalid local RPC mining header");
     return header;
+}
+
+Block LocalRpcClient::mining_template(std::uint32_t network, const Hash& genesis) const {
+    Writer request;
+    request.integer(network);
+    request.hash(genesis);
+    auto block = decode_block(exchange(Operation::mining_template, request.data));
+    if (block.header.network != network || block.header.nonce != 0 || block.header.height == 0 ||
+        is_zero(block.header.previous) || block.transactions.empty() ||
+        merkle_root(block.transactions) != block.header.merkle)
+        throw Error("Invalid local RPC mining template");
+    return block;
 }
 
 std::optional<Hash> LocalRpcClient::submit_mining_proof(const BlockHeader& solved, const Hash& genesis) const {
