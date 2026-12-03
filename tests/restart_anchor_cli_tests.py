@@ -57,9 +57,11 @@ with tempfile.TemporaryDirectory(prefix="cupid-restart-anchor-cli-") as temporar
     count, digest = anchor.split(":")
     assert count == "3" and len(bytes.fromhex(digest)) == 48
     assert json.loads(invoke(directory, "info", anchor=anchor)) == initial
+    assert json.loads(invoke(directory, "--disk-selected-state", "info", anchor=anchor)) == initial
     extended = json.loads(invoke(directory, "mine", 2, owner, anchor=anchor))
     assert extended["height"] == 5
     assert json.loads(invoke(directory, "verify", anchor=anchor)) == extended
+    assert json.loads(invoke(directory, "--disk-selected-state", "verify", anchor=anchor)) == extended
     latest = invoke(directory, "restart-anchor", anchor=anchor)
     assert latest.startswith("5:") and latest == invoke(directory, "restart-anchor")
     assert latest == independent_anchor(directory)

@@ -24,7 +24,7 @@ using namespace cupid;
 using Clock = std::chrono::steady_clock;
 constexpr Amount FEE = 1000;
 constexpr std::size_t INITIAL_BLOCKS = 2;
-constexpr std::size_t MAX_REGULAR_BLOCKS = 4096;
+constexpr std::size_t MAX_REGULAR_BLOCKS = 16384;
 constexpr std::size_t MAX_SPENDS = 16;
 constexpr std::string_view MANIFEST_NAME = "block-body-bench.txt";
 constexpr std::string_view MANIFEST_MAGIC = "CUPID-BLOCK-BODY-BENCH-1";
@@ -84,6 +84,7 @@ Options options(int argc, char** argv) {
     require(!result.directory.empty(), "--directory is required");
     require(result.preparing() || result.mode == "open" || result.mode == "verify" ||
             result.mode == "open-anchored" || result.mode == "open-half-anchor" ||
+            result.mode == "open-disk-selected" || result.mode == "open-disk-selected-anchor" ||
             result.mode == "reindex" || result.mode == "retain-control", "invalid or missing --mode");
     require(!shape_option || result.preparing(), "shape options are only valid for preparation");
     return result;
@@ -145,14 +146,25 @@ void check_state(const Node& node, const Fixture& expected) {
     require(chain.tip_header().height == expected.blocks + INITIAL_BLOCKS &&
             chain.arrival_order().size() == expected.blocks + INITIAL_BLOCKS,
             "fixture block count changed");
-    require(chain.ledger().coins.size() == 1, "fixture must retain exactly one UTXO");
-    const auto& [point, coin] = *chain.ledger().coins.begin();
-    require(point == OutPoint{expected.coin_txid, 0} && !coin.coinbase &&
-            coin.height == expected.blocks + INITIAL_BLOCKS &&
-            coin.output == TxOutput{expected.coin_amount, ML_DSA_65, expected.owner},
-            "fixture's final UTXO changed");
-    require(chain.ledger().transaction_ids.size() == expected.history_count &&
-            history_digest(chain) == expected.history_hash && body_digest(chain) == expected.bodies_hash,
+    const auto check_coin = [&](const OutPoint& point, const Coin& coin) {
+        require(point == OutPoint{expected.coin_txid, 0} && !coin.coinbase &&
+                coin.height == expected.blocks + INITIAL_BLOCKS &&
+                coin.output == TxOutput{expected.coin_amount, ML_DSA_65, expected.owner},
+                "fixture's final UTXO changed");
+    };
+    Hash history{};
+    require(chain.selected_counts() == SelectedStateCounts{1, expected.history_count}, "fixture selected counts changed");
+    if (chain.disk_selected()) {
+        const auto counts = node.visit_selected_state(check_coin, [&](const Hash& id) {
+            history = extend_digest(history, id, "CupidCoin/benchmark-history/v1");
+        });
+        require(counts == chain.selected_counts(), "streamed fixture cardinalities changed");
+    } else {
+        const auto& [point, coin] = *chain.ledger().coins.begin();
+        check_coin(point, coin);
+        history = history_digest(chain);
+    }
+    require(history == expected.history_hash && body_digest(chain) == expected.bodies_hash,
             "fixture history or stored-body commitments changed");
     for (const auto& id : chain.arrival_order())
         require(!chain.entry(id).has_resident_delta() && chain.entry(id).undo_hash().has_value(),
@@ -546,6 +558,7 @@ void report(const Options& config, const Fixture& fixture, std::span<const Phase
               << ",\"regular_witness_payload_bytes\":" << fixture.spends * (PUBLIC_KEY_BYTES + SIGNATURE_BYTES)
               << ",\"all_non_genesis_encoded_bytes\":" << 239 + 181 + fixture.blocks * fixture.body_bytes
               << ",\"live_utxos\":1,\"transaction_history_entries\":" << fixture.history_count
+              << ",\"checkpointed_database_bytes\":" << std::filesystem::file_size(config.directory / "chainstate.sqlite")
               << ",\"regular_delta_spent_coins\":1,\"regular_delta_created_coins\":1"
               << ",\"manifest_sha3_commitment\":";
     json_string(std::cout, hex(fixture.manifest_hash));
@@ -572,8 +585,8 @@ void report(const Options& config, const Fixture& fixture, std::span<const Phase
               << "\"The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.\","
               << "\"SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.\","
               << "\"Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.\","
-              << "\"Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.\","
-              << "\"Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.\","
+              << "\"Persistent block entries retain undo commitments and item counts, not decoded undo. Resident header and root indexes grow with history; disk-selected mode streams the transaction history and live state. The fixture has one live UTXO. Explicit independent verify/reindex still build resident validation state.\","
+              << "\"Ordinary cached startup scans historical bodies; resident startup reconstructs selected state from undo, while disk-selected startup independently derives and streams authenticated state. Anchored startup authenticates prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.\","
               << "\"Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload.\"]\n}\n";
 }
 } // namespace
@@ -584,8 +597,8 @@ void report(const Options& config, const Fixture& fixture, std::span<const Phase
 int main(int argc, char** argv) {
     try {
         if (argc == 2 && std::string_view(argv[1]) == "--help") {
-            std::cout << "block_body_bench --mode prepare|prepare-authenticated|open|open-anchored|open-half-anchor|verify|reindex|retain-control --directory PATH\n"
-                         "  prepare requires a new directory; optional --blocks 1..4096 --spends 1..16\n"
+            std::cout << "block_body_bench --mode prepare|prepare-authenticated|open|open-anchored|open-half-anchor|open-disk-selected|open-disk-selected-anchor|verify|reindex|retain-control --directory PATH\n"
+                         "  prepare requires a new directory; optional --blocks 1..16384 --spends 1..16\n"
                          "  optional --source-revision LABEL --source-sha256 HEX\n"
                          "  block_body_alloc_bench adds live C++ request-size observations.\n";
             return 0;
@@ -607,12 +620,13 @@ int main(int argc, char** argv) {
         std::array<Phase, 4> phases{};
         std::size_t phase_count = 0;
         const auto reindex = config.mode == "reindex";
+        const bool disk_selected = config.mode == "open-disk-selected" || config.mode == "open-disk-selected-anchor";
         std::optional<RestartAnchor> anchor;
-        if (config.mode == "open-anchored" || config.mode == "open-half-anchor")
-            anchor = load_benchmark_anchor(config.directory / (config.mode == "open-anchored" ? FULL_ANCHOR : HALF_ANCHOR));
+        if (config.mode == "open-anchored" || config.mode == "open-half-anchor" || config.mode == "open-disk-selected-anchor")
+            anchor = load_benchmark_anchor(config.directory / (config.mode == "open-half-anchor" ? HALF_ANCHOR : FULL_ANCHOR));
         phases[phase_count++] = observe(reindex ? "reindex_constructor" : anchor ? "anchored_constructor" : "cached_constructor", [&] {
             node.emplace(config.directory, parameters(), reindex ? ChainstateMode::reindex : ChainstateMode::normal,
-                         MempoolLimits{}, unix_time, anchor);
+                         MempoolLimits{}, unix_time, anchor, disk_selected);
         });
         require(reindex ? (!node->loaded_chainstate() && node->replayed_blocks() == fixture.blocks + INITIAL_BLOCKS)
                         : (node->loaded_chainstate() && node->replayed_blocks() == 0),

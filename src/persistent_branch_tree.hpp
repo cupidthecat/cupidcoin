@@ -51,6 +51,14 @@ Hash apply_branch_delta(BranchNodeStore& store, const Hash& parent, const Ledger
  * bounded recursion path are retained. */
 Ledger read_branch_ledger(const BranchNodeStore& store, const Hash& root);
 
+/** Walk leaves in canonical key order, without retaining the selected state.
+ * Empty visitors skip that domain; false ends traversal. Charge is called
+ * before every node read, including nodes that do not yield a matching leaf. */
+bool visit_branch_ledger(const BranchNodeStore& store, const Hash& root,
+    const std::function<bool(const OutPoint&, const Coin&)>& coin,
+    const std::function<bool(const Hash&)>& history,
+    const std::function<void()>& charge = {});
+
 /** Authenticate every reachable node and edge. mark returns true only on the
  * first visit to an ID in this traversal's immutable store. A repeated node
  * still has its incoming prefix checked before its children are skipped.

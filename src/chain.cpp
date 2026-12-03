@@ -35,32 +35,38 @@ void connect(Ledger& ledger, const LedgerDelta& delta) {
  */
 class SelectedCoinView final : public CoinView {
 public:
-    SelectedCoinView(const Ledger& ledger, const LedgerDelta* delta) noexcept
-        : ledger_(ledger), delta_(delta) {}
+    SelectedCoinView(const CoinView& base, const LedgerDelta* delta, SelectedStateCounts counts) noexcept
+        : base_(base), delta_(delta), counts_(counts) {}
     std::optional<Coin> coin(const OutPoint& point) const override {
         if (delta_) {
             const auto created = delta_->created.find(point);
             if (created != delta_->created.end()) return created->second;
             if (delta_->spent.contains(point)) return std::nullopt;
         }
-        const auto current = ledger_.coins.find(point);
-        if (current == ledger_.coins.end()) return std::nullopt;
-        return current->second;
+        return base_.coin(point);
     }
     bool contains_transaction(const Hash& id) const override {
-        return (delta_ && delta_->transaction_ids.contains(id)) || ledger_.transaction_ids.contains(id);
+        return (delta_ && delta_->transaction_ids.contains(id)) || base_.contains_transaction(id);
     }
     bool empty() const override {
-        if (!ledger_.transaction_ids.empty()) return false;
-        if (!delta_) return ledger_.coins.empty();
-        // Validation establishes that every removal is a distinct parent coin.
-        return delta_->transaction_ids.empty() && delta_->created.empty() &&
-               ledger_.coins.size() == delta_->spent.size();
+        return counts_.coins == 0 && counts_.transaction_ids == 0;
     }
 private:
-    const Ledger& ledger_;
+    const CoinView& base_;
     const LedgerDelta* delta_;
+    SelectedStateCounts counts_;
 };
+
+SelectedStateCounts updated_counts(SelectedStateCounts counts, const LedgerDelta& delta) {
+    if (counts.coins < delta.spent.size()) throw Error("selected coin count underflow");
+    counts.coins -= delta.spent.size();
+    if (delta.created.size() > std::numeric_limits<std::size_t>::max() - counts.coins ||
+        delta.transaction_ids.size() > std::numeric_limits<std::size_t>::max() - counts.transaction_ids)
+        throw Error("selected state count overflow");
+    counts.coins += delta.created.size();
+    counts.transaction_ids += delta.transaction_ids.size();
+    return counts;
+}
 
 /** The authenticated parent is independent of the legacy selected-state
  * reconstruction. Retain that comparison when the selected state will change.
@@ -276,12 +282,15 @@ ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
 ChainChange Chain::add_from_selected(const Block& b, std::uint64_t now,
                                      const Hash& expected_tip, const CoinView& selected,
                                      const std::function<void(const ChainUpdate&)>& persist,
-                                     const CoinView* authenticated_parent, bool* disagreement) {
+                                     const CoinView* authenticated_parent, bool* disagreement,
+                                     const CoinView* immutable_selected) {
     if (expected_tip != tip_) throw CoinViewError("persistent parent does not match the selected tip");
     if (!persist) throw Error("persistent parent validation requires a persistence callback");
     if (authenticated_parent && !disagreement)
         throw Error("authenticated parent requires a disagreement guard");
-    return add_impl(b, now, persist, &selected, authenticated_parent, disagreement);
+    if (disk_selected_ && (!authenticated_parent || !immutable_selected))
+        throw Error("disk-selected acceptance requires authenticated parent and selected roots");
+    return add_impl(b, now, persist, &selected, authenticated_parent, disagreement, immutable_selected);
 }
 
 void Chain::reserve_arrivals(std::size_t count) {
@@ -377,7 +386,7 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
 ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
                             const std::function<void(const ChainUpdate&)>& persist,
                             const CoinView* selected_base, const CoinView* authenticated_parent,
-                            bool* disagreement) {
+                            bool* disagreement, const CoinView* immutable_selected) {
     const auto id = block_id(b.header);
     if (const auto known = entries_.find(id); known != entries_.end()) {
         if (known->second.body_hash != block_body_checksum(encode_block(b)))
@@ -410,7 +419,8 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     std::optional<ComparedParent> compared;
     const CoinView* parent_view = selected_base ? selected_base : &resident_parent;
     if (!extends_tip && reconstruct) {
-        fork_state.emplace(ledger_, *parent_view);
+        if (disk_selected_) fork_state.emplace(*parent_view, disk_counts_.coins, disk_counts_.transaction_ids);
+        else fork_state.emplace(ledger_, *parent_view);
         for (const auto& old : paths.disconnect) fork_state->disconnect(*delta(old));
         for (const auto& next : paths.connect) fork_state->connect(*delta(next));
         parent_view = &*fork_state;
@@ -423,13 +433,19 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     }
     auto delta = validate_block_delta(b, headers, *parent_view, params_, now);
     Ledger additions;
+    auto prospective_counts = selected_counts();
     if (change.tip_changed) {
         if (fork_state) {
             fork_state->connect(delta);
-            fork_state->prepare_publication();
+            if (disk_selected_) fork_state->prepare_disk_view(*immutable_selected);
+            else fork_state->prepare_publication();
+            prospective_counts = {fork_state->coin_count(), fork_state->history_count()};
         } else {
-            additions.coins = delta.created;
-            additions.transaction_ids = delta.transaction_ids;
+            prospective_counts = updated_counts(prospective_counts, delta);
+            if (!disk_selected_) {
+                additions.coins = delta.created;
+                additions.transaction_ids = delta.transaction_ids;
+            }
         }
     }
     // Allocate before the durability boundary. Moving a prepared map node and
@@ -460,7 +476,8 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     // Complete all consensus checks before any durable or visible state change.
     if (persist) {
         const auto* selected_delta = change.tip_changed && extends_tip ? &entry.mapped().resident_delta() : nullptr;
-        const SelectedCoinView resident_selected(ledger_, selected_delta);
+        const SelectedCoinView resident_selected(disk_selected_ ? *immutable_selected : resident_parent,
+                                                  selected_delta, prospective_counts);
         const CoinView* selected = &resident_selected;
         if (change.tip_changed && fork_state) selected = &*fork_state;
         const auto selected_height = change.tip_changed ? b.header.height : tip_header().height;
@@ -477,7 +494,8 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
                   active_.begin() + static_cast<std::ptrdiff_t>(shared_size));
         active_.back() = id;
         tip_ = id;
-        if (extends_tip) publish_delta(ledger_, installed.position->second.resident_delta(), additions);
+        if (disk_selected_) disk_counts_ = prospective_counts;
+        else if (extends_tip) publish_delta(ledger_, installed.position->second.resident_delta(), additions);
         else fork_state->publish();
     }
     if (persistent_undo_) installed.position->second.resident_.reset();
@@ -496,7 +514,7 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
                                 const AnchoredIndexSource& prefix,
                                 const std::function<Ledger(const Hash&)>& selected) const {
     Chain restored(params_);
-    if (static_cast<bool>(prefix) != static_cast<bool>(selected) || (prefix && (!undo || !verify)))
+    if ((prefix && !selected) || (selected && (!undo || !verify)))
         throw Error("authenticated index restoration requires verified prefix, suffix and selected state");
     if (undo) {
         restored.undo_source_ = undo;

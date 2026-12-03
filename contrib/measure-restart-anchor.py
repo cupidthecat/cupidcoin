@@ -16,8 +16,9 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--spends", type=int, default=8)
     parser.add_argument("--revision", help="source revision for cross-host worktree builds")
+    parser.add_argument("--disk-selected", action="store_true", help="include experimental disk-selected startup")
     args = parser.parse_args()
-    if args.repeats < 1 or not 1 <= args.spends <= 16 or any(not 1 <= n <= 4096 for n in args.blocks):
+    if args.repeats < 1 or not 1 <= args.spends <= 16 or any(not 1 <= n <= 16384 for n in args.blocks):
         parser.error("invalid repeat count or fixture size")
     repo = Path(__file__).resolve().parent.parent
     revision = args.revision or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
@@ -38,8 +39,11 @@ def main():
                 print(f"{count} blocks: {mode}", flush=True)
 
             run("prepare-authenticated", ("--blocks", str(count), "--spends", str(args.spends)))
+            modes = ["open", "open-half-anchor", "open-anchored"]
+            if args.disk_selected:
+                modes += ["open-disk-selected", "open-disk-selected-anchor"]
             for _ in range(args.repeats):
-                for mode in ("open", "open-half-anchor", "open-anchored"):
+                for mode in modes:
                     run(mode)
     with args.output.open("x", encoding="utf-8") as out:
         json.dump({"binary_sha256": binary_hash, "samples": samples}, out, indent=2)

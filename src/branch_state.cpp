@@ -25,15 +25,18 @@ BranchState::BranchState(Ledger& base, const CoinView& selected) noexcept
 BranchState::BranchState(const CoinView& authenticated_parent)
     : read_base_(&authenticated_parent), track_counts_(authenticated_parent.empty()) {}
 
+BranchState::BranchState(const CoinView& selected, std::size_t coins, std::size_t history) noexcept
+    : read_base_(&selected), reversible_disk_(true), coin_count_(coins), history_count_(history) {}
+
 std::optional<Coin> BranchState::coin(const OutPoint& point) const {
-    if (!base_) return touch_coin(point).after;
+    if (!base_ && !reversible_disk_) return touch_coin(point).after;
     const auto changed = coins_.find(point);
     if (changed != coins_.end()) return changed->second.after;
     return read_base_->coin(point);
 }
 
 bool BranchState::contains_transaction(const Hash& id) const {
-    if (!base_) return touch_transaction(id).after;
+    if (!base_ && !reversible_disk_) return touch_transaction(id).after;
     const auto changed = history_.find(id);
     return changed != history_.end() ? changed->second.after : read_base_->contains_transaction(id);
 }
@@ -80,7 +83,7 @@ void BranchState::restore_coins(const Utxos& coins) {
 
 void BranchState::disconnect(const LedgerDelta& delta) {
     require_composing();
-    if (!base_) throw Error("authenticated batch state cannot disconnect");
+    if (!base_ && !reversible_disk_) throw Error("authenticated batch state cannot disconnect");
     remove_coins(delta.created);
     restore_coins(delta.spent);
     for (const auto& id : delta.transaction_ids) {
@@ -110,6 +113,14 @@ bool BranchState::matches_base(const CoinView& selected) const {
     for (const auto& [id, change] : history_)
         if (selected.contains_transaction(id) != change.before) return false;
     return true;
+}
+
+void BranchState::prepare_disk_view(const CoinView& immutable_selected) {
+    require_composing();
+    if (!reversible_disk_ || base_) throw Error("disk-selected overlay is not reversible");
+    if (!matches_base(immutable_selected)) throw CoinViewError("selected state changed during branch preparation");
+    read_base_ = &immutable_selected;
+    phase_ = Phase::prepared;
 }
 
 void BranchState::prepare_publication() {

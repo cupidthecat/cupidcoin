@@ -133,7 +133,7 @@ void usage() {
     std::cout <<
         "CupidCoin Core 0.1.0 (experimental test networks)\n"
         "Usage: cupidcoin [--network regtest|private-test|testnet-v1] [--datadir DIRECTORY]\n"
-        "                 [--restart-anchor BLOCKS:DIGEST]\n"
+        "                 [--restart-anchor BLOCKS:DIGEST] [--disk-selected-state]\n"
         "                 [--passphrase-fd FD | --plaintext-regtest] COMMAND [ARGS]\n\n"
         "init                              Create or unlock an encrypted single-key wallet\n"
         "wallet-migrate                    Encrypt an existing wallet.pem without deleting it\n"
@@ -231,6 +231,7 @@ void usage() {
         "Never use an anchor from a peer or untrusted database. An older anchor cannot\n"
         "detect loss of its unanchored suffix. A mismatch fails; omit --restart-anchor\n"
         "for ordinary startup validation.\n"
+        "--disk-selected-state is experimental and requires an activated schema-v3 database.\n"
         "POLICY is RATE FUTURE_RATE MAX_FEE MAX_EXCESS MAX_INPUTS spend|consolidate.\n"
         "Rates are integer atomic units per 1,000 framed bytes; fee limits are decimal coins.\n"
         "ENDPOINT is PORT (127.0.0.1), IPv4:PORT, or [IPv6]:PORT. Ports are 1..65535.\n"
@@ -671,7 +672,7 @@ void print_info(const Node& node, std::ostream& output = std::cout) {
               << "\",\"height\":" << node.chain().tip_header().height
               << ",\"tip\":\"" << hex(node.chain().tip())
               << "\",\"chainwork\":\"" << hex(node.chain().work())
-              << "\",\"utxos\":" << node.chain().ledger().coins.size()
+              << "\",\"utxos\":" << node.chain().selected_counts().coins
               << ",\"stored_blocks\":" << node.chain().arrival_order().size()
               << ",\"mempool\":" << node.pending().size()
               << ",\"recovered_tail\":" << (node.recovered_tail() ? "true" : "false") << "}\n";
@@ -953,6 +954,7 @@ int main(int argc, char** argv) {
         bool plaintext = false;
         int passphrase_fd = -1;
         std::optional<RestartAnchor> restart_anchor;
+        bool disk_selected = false;
         while (index < argc) {
             const std::string_view option = argv[index];
             if (option == "--network") {
@@ -968,6 +970,10 @@ int main(int argc, char** argv) {
             } else if (option == "--plaintext-regtest") {
                 if (plaintext) throw Error("Duplicate --plaintext-regtest");
                 plaintext = true;
+                ++index;
+            } else if (option == "--disk-selected-state") {
+                if (disk_selected) throw Error("duplicate --disk-selected-state");
+                disk_selected = true;
                 ++index;
             } else if (option == "--restart-anchor") {
                 if (restart_anchor || ++index >= argc) throw Error("--restart-anchor needs BLOCKS:DIGEST");
@@ -996,6 +1002,11 @@ int main(int argc, char** argv) {
             command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
             command != "balance" && command != "export-block" && command != "import-block")
             throw Error("command does not support a local restart anchor");
+        if (disk_selected && command != "run" && command != "serve" && command != "sync" &&
+            command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
+            command != "balance" && command != "export-block" && command != "import-block" &&
+            command != "collect-branch-garbage")
+            throw Error("command does not support experimental disk-selected state");
         if (command == "--version") {
             std::cout << "CupidCoin Core 0.1.0\n" << crypto_version()
                       << "\nSQLite " << sqlite3_libversion() << '\n'; return 0;
@@ -1196,10 +1207,10 @@ int main(int argc, char** argv) {
             // Node is destroyed before signal restoration, and the wake pipe
             // outlives both. A stop during startup stays pending for run_peers.
             try {
-                if (restart_anchor && !std::filesystem::is_regular_file(directory / "chainstate.required"))
-                    throw Error("a local restart anchor requires an existing chainstate directory");
+                if ((restart_anchor || disk_selected) && !std::filesystem::is_regular_file(directory / "chainstate.required"))
+                    throw Error("anchored or disk-selected startup requires an existing chainstate directory");
                 if (options.local_rpc || options.mining_owner) directory = prepare_local_rpc_directory(directory);
-                Node node(directory, params, ChainstateMode::normal, {}, unix_time, restart_anchor);
+                Node node(directory, params, ChainstateMode::normal, {}, unix_time, restart_anchor, disk_selected);
                 std::optional<PeerCache> cache;
                 if (remember_peers) {
                     cache.emplace(node.directory() / "peers.dat", node.chain().params().network,
@@ -1262,7 +1273,7 @@ int main(int argc, char** argv) {
             }
             // Validate all network arguments before Node can create or recover files.
             if (directory.empty()) directory = default_directory(params.network);
-            Node node(directory, params, ChainstateMode::normal, {}, unix_time, restart_anchor);
+            Node node(directory, params, ChainstateMode::normal, {}, unix_time, restart_anchor, disk_selected);
             if (syncing) {
                 const auto result = sync_peer(node, endpoint, limits);
                 std::cout << "{\"new_blocks\":" << result.new_blocks << ",\"height\":"
@@ -1771,7 +1782,7 @@ int main(int argc, char** argv) {
         }
         const auto mode = command == "reindex" ? ChainstateMode::reindex :
             command == "enable-branch-state" ? ChainstateMode::persistent_branches : ChainstateMode::normal;
-        Node node(directory, params, mode, {}, unix_time, restart_anchor);
+        Node node(directory, params, mode, {}, unix_time, restart_anchor, disk_selected);
         const auto load_wallet = [&]() {
             const wallet_file::Lock lock(directory);
             return read_wallet();

@@ -58,6 +58,12 @@ struct ChainChange {
     bool tip_changed = false;
 };
 
+struct SelectedStateCounts {
+    std::size_t coins = 0;
+    std::size_t transaction_ids = 0;
+    bool operator==(const SelectedStateCounts&) const = default;
+};
+
 /** A validated, allocated update. Persistence runs before the Chain changes.
  * All references, including the immutable prospective selected view, are valid
  * only during the synchronous persistence callback and must not be retained.
@@ -91,7 +97,16 @@ public:
     const Hash& tip() const { return tip_; }
     const BlockHeader& tip_header() const { return entries_.at(tip_).header; }
     const Work& work() const { return entries_.at(tip_).work; }
-    const Ledger& ledger() const { return ledger_; }
+    /** The reference representation is available only when the selected ledger
+     * is resident. Persistent callers use transaction-scoped authenticated views. */
+    const Ledger& ledger() const {
+        if (disk_selected_) throw Error("selected ledger is disk-backed; use an authenticated view");
+        return ledger_;
+    }
+    bool disk_selected() const noexcept { return disk_selected_; }
+    SelectedStateCounts selected_counts() const noexcept {
+        return disk_selected_ ? disk_counts_ : SelectedStateCounts{ledger_.coins.size(), ledger_.transaction_ids.size()};
+    }
     const ConsensusParams& params() const { return params_; }
     bool contains(const Hash& id) const { return entries_.contains(id); }
     /** Return the configured genesis identifier without traversing ancestry. */
@@ -148,12 +163,14 @@ private:
                                   const Hash& expected_tip, const CoinView& selected,
                                   const std::function<void(const ChainUpdate&)>& persist,
                                   const CoinView* authenticated_parent = nullptr,
-                                  bool* disagreement = nullptr);
+                                  bool* disagreement = nullptr,
+                                  const CoinView* immutable_selected = nullptr);
     ChainChange add_impl(const Block& block, std::uint64_t now,
                          const std::function<void(const ChainUpdate&)>& persist,
                          const CoinView* selected_base,
                          const CoinView* authenticated_parent = nullptr,
-                         bool* disagreement = nullptr);
+                         bool* disagreement = nullptr,
+                         const CoinView* immutable_selected = nullptr);
     struct StagedForkBody {
         Hash id;
         Bytes body;
@@ -177,6 +194,8 @@ private:
     std::vector<Hash> active_; // Genesis through selected tip, indexed by height.
     Hash tip_{};
     Ledger ledger_;
+    bool disk_selected_ = false;
+    SelectedStateCounts disk_counts_;
     bool persistent_undo_ = false;
     std::weak_ptr<const detail::UndoSource> undo_source_;
 };

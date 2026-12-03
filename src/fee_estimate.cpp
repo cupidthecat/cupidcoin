@@ -53,7 +53,8 @@ private:
     const Utxos& spent_;
 };
 
-void scan_block(const Chain& chain, const Block& block, const Hash& id, FeeObservation& result) {
+void scan_block(const Node& node, const Block& block, const Hash& id, FeeObservation& result) {
+    const auto& chain = node.chain();
     const auto& entry = chain.entry(id);
     const auto undo = chain.delta(id);
     const auto& delta = *undo;
@@ -64,7 +65,8 @@ void scan_block(const Chain& chain, const Block& block, const Hash& id, FeeObser
     // spends cancel from the delta; the consensus overlay reconstructs them.
     for (const auto& [point, coin] : delta.spent) {
         if (coin.height >= block.header.height || delta.transaction_ids.contains(point.txid) ||
-            !chain.ledger().transaction_ids.contains(point.txid))
+            (chain.disk_selected() ? node.transaction_status(point.txid).status != TransactionStatus::confirmed
+                                   : !chain.ledger().transaction_ids.contains(point.txid)))
             throw Error("Fee observation has inconsistent external prevout");
     }
     const SpentCoinView parent(delta.spent);
@@ -113,7 +115,7 @@ FeeObservation observe_fee_rate(const Node& node, std::uint64_t blocks,
     result.scanned_blocks = std::min(blocks, result.tip_height);
     for (std::uint64_t offset = 0; offset < result.scanned_blocks; ++offset) {
         const auto id = chain.active_id(result.tip_height - offset);
-        scan_block(chain, node.block(id), id, result);
+        scan_block(node, node.block(id), id, result);
     }
     if (result.transactions == 0) return result;
     result.rate_per_kb = scaled_ceil(result.total_fee, bytes_per_kb, result.total_bytes, max_integer);

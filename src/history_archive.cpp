@@ -377,7 +377,8 @@ int open_archive(const fs::path& archive) {
     return fd;
 }
 template<class ReadBlock>
-HistoryArchiveReport export_chain(const Chain& source, ReadBlock&& read, const fs::path& archive) {
+HistoryArchiveReport export_chain(const Chain& source, ReadBlock&& read, const fs::path& archive,
+                                  const Node* node = nullptr) {
     Destination destination(archive);
     Descriptor file(destination.create_file());
     const auto written = stream_chain(source, read, file.get());
@@ -394,8 +395,12 @@ HistoryArchiveReport export_chain(const Chain& source, ReadBlock&& read, const f
             throw Error("history archive replay disagrees with source block index");
     }, written.commitment);
     check_selected(replay, checked);
-    if (checked != written || replay.arrival_order() != source.arrival_order() ||
-        replay.ledger() != source.ledger())
+    if (checked != written || replay.arrival_order() != source.arrival_order())
+        throw Error("history archive replay disagrees with source ledger or history");
+    if (source.disk_selected()) {
+        if (!node) throw Error("disk-selected archive export requires the owning node");
+        node->compare_replayed_state(replay);
+    } else if (replay.ledger() != source.ledger())
         throw Error("history archive replay disagrees with source ledger or history");
     file.close_checked();
     destination.publish();
@@ -404,7 +409,7 @@ HistoryArchiveReport export_chain(const Chain& source, ReadBlock&& read, const f
 } // namespace
 
 HistoryArchiveReport export_history_archive(const Node& source, const fs::path& archive) {
-    return export_chain(source.chain(), [&](const Hash& id) { return source.block(id); }, archive);
+    return export_chain(source.chain(), [&](const Hash& id) { return source.block(id); }, archive, &source);
 }
 
 HistoryArchiveReport export_history_archive(const fs::path& source, const ConsensusParams& params,

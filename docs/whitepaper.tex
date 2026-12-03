@@ -965,6 +965,21 @@ checked against their committed digests when read; unread corruption can be
 detected later by explicit full verification. An older anchor does not prove
 that every later accepted block remains present.
 
+An experimental disk-selected operating mode removes the resident selected
+coin map and historical identifier set. It streams the independently
+authenticated tree and ordered SQL materialization at startup, checking
+both streams through exhaustion. It retains cardinalities and uses scoped
+authenticated point views during operation. Before publishing a winning
+transition, it compares each changed key against the old-root-derived
+overlay, new authenticated root and materialized SQL state. The visible
+counts follow the acknowledged database commit. Owner enumeration still
+requires a walk of the coin domain to prove completeness; the request
+charges unrelated nodes and refuses work beyond its finite budget rather
+than returning partial results. This is an interim design: an authenticated
+owner index, bounded chain metadata and reorganization working sets,
+and bounded administrative replay remain necessary. Neither schema v3 nor
+this mode becomes the default.
+
 In three fresh-process trials on a 1,024-block signed fixture with eight
 spends per regular block, median constructor latency was 2,830 ms for ordinary
 startup, 1,523 ms with a half-history anchor and 136 ms with a current anchor.
@@ -991,8 +1006,9 @@ and marks all reachable nodes in file-backed SQLite temporary tables before
 atomically deleting only unreachable rows. It preserves every accepted root,
 body and undo record. It does not prune healthy historical versions, compact
 the physical database or run automatically. See
-\path{docs/research/verified-branch-gc.md}. The root map, index metadata and selected
-ledger still grow; reorganization cost depends on the winning suffix.
+\path{docs/research/verified-branch-gc.md}. The root map and index metadata
+still grow, as does the resident ledger outside disk-selected mode;
+reorganization cost depends on the winning suffix.
 Even anchored startup scans retained metadata and SQLite checks database rows~\cite{sqlitepragma}.
 Production qualification requires measured long-history operation, bounded
 resident state, a recoverable pruning or archival design, migration recovery
