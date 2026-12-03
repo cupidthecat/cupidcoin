@@ -592,13 +592,24 @@ private:
             return Clock::time_point::max();
         return std::max(peer.discover_due, next_discovery_);
     }
+    bool learned_slot_available() const noexcept {
+        // Keep one slot for configured routes even while none of them is due.
+        // A silent learned peer can hold a session for its full lifetime.
+        // Cache-only starts and single-slot configurations retain round-robin.
+        if (slots_ < 2 || options_.connect.empty()) return true;
+        const auto learned = std::ranges::count_if(peers_, [](const PeerState& peer) {
+            return peer.active && peer.reported_by.has_value();
+        });
+        return learned < static_cast<std::ptrdiff_t>(slots_ - 1);
+    }
     void admit_outbound() {
         if (outbound_.size() + exchanges_.size() >= slots_ || peers_.empty()) return;
         const auto now = Clock::now();
+        const bool allow_learned = learned_slot_available();
         for (std::size_t turn = 0; turn < peers_.size(); ++turn) {
             const auto index = (first_candidate_ + turn) % peers_.size();
             auto& peer = peers_[index];
-            if (peer.active || now >= peer.expires) continue;
+            if (peer.active || now >= peer.expires || (!allow_learned && peer.reported_by)) continue;
             const bool sync_due = now >= peer.due;
             const bool discovery_due = now >= discovery_deadline(peer);
             const bool exchange_allowed = !discovery_due && (!sync_due || peer.prefer_relay);
@@ -691,7 +702,9 @@ private:
         for (const auto& exchange : exchanges_) nearest = std::min(nearest, exchange.session->deadline());
         if (outbound_.size() + exchanges_.size() < slots_) {
             const auto now = Clock::now();
-            for (const auto& peer : peers_) if (!peer.active && now < peer.expires) {
+            const bool allow_learned = learned_slot_available();
+            for (const auto& peer : peers_) {
+                if (peer.active || now >= peer.expires || (!allow_learned && peer.reported_by)) continue;
                 nearest = std::min({nearest, peer.due, relay_deadline(peer), discovery_deadline(peer)});
                 if (block_offer_candidate(peer)) nearest = std::min(nearest, peer.block_offer_due);
             }
