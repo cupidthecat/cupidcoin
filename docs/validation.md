@@ -650,3 +650,24 @@ GCC 13.3 Debug passed all seven selected suites in 48.99 s; Clang 18.1.3 with AS
 After integrating the exact #85 main revision, GCC 13.3 Release and Clang 18.1.3 with ASan and UBSan each passed ten of eleven selected suites. The independent Python genesis check initially failed because its empty Merkle encoding included a nonexistent 48-byte top hash. Correcting only that test to encode the four-byte zero count made the private-test CLI suite pass all 96 checks on both unchanged binaries (24.38 s GCC and 25.92 s Clang). The remaining successful suites were consensus, network, storage, address, CLI, network runtime, runtime CLI, local RPC, local RPC CLI and local RPC runtime. These targeted results are not a full hosted matrix.
 
 The [private-network record](research/private-test-network.md) documents the independently reproduced test genesis identifiers, cross-profile rejection and three-node loopback integration fixture, including reorganizations and restart. No public or mainnet activity occurred. Tectonic 0.17.0 compiled the revised whitepaper twice using the cached bundle and `SOURCE_DATE_EPOCH=1796256000`. The resulting 32-page PDFs matched byte for byte, SHA-256 `0c384ae7e60cb22422d0d2814d06f258fb82c31ad5139f7c2ad008776c0a609e`. Pages 1, 4, 6, 7, 14, 16 and 17 were rendered and inspected.
+
+## Wallet history and inbound source limits, December 3, 2026
+
+The combined Git tree `ace434df0fa26c75da6cb49b92db5bd398999add`
+joined the wallet-history head `03308f0` with the inbound-limit head
+`f297f5f`. A clean WSL Ubuntu 24.04 build used GCC 13.3 in Debug mode,
+OpenSSL 3.5.10, SQLite 3.54.1, Qt Widgets and the pinned independent ML-DSA
+test implementation. All 51 ordinary CTest suites passed as an unprivileged
+user in a disposable network namespace. The separate required endpoint and
+runtime namespace suites both passed. The runtime suite reported 169 checks
+across its non-loopback fixtures.
+
+The inbound-only Clang 18.1 ASan/UBSan build also passed five focused CTest
+suites and the two required namespace suites. One earlier parallel GCC run
+hit an IPv6 bind collision in the endpoint fixture. The endpoint retry and
+the clean combined run passed.
+
+These checks exercised the two local test profiles, wallet history and
+reorganization behavior, ML-DSA interoperation, and admission from distinct
+IPv4 and IPv6 prefixes. Public reachability, sustained load across independent
+hosts and independent security review require separate evidence.
