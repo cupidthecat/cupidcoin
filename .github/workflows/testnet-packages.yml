@@ -13,6 +13,8 @@ on:
       - contrib/check-node-rebuild.py
       - contrib/systemd/cupidcoin-testnet-v1.service
       - contrib/testnet_package.py
+      - src/history_archive*
+      - include/cupid/history_archive.hpp
       - docs/deployment/testnet-v1-linux.md
       - docs/source-sbom.cdx.json
 
@@ -49,7 +51,7 @@ jobs:
           target=$("$CXX" -dumpmachine)
           test "${target%%-*}" = "$MACHINE"
           python3 contrib/check-node-rebuild.py --rebuild-dependencies --package-dir build/packages --jobs 4
-      - name: Verify the native executable and genesis identities
+      - name: Verify both native executables, genesis identities and history restore
         env:
           MACHINE: ${{ matrix.machine }}
         run: |

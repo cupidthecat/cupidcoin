@@ -17,6 +17,8 @@ on:
       - docs/deployment/testnet-wallet-ubuntu.md
       - docs/source-sbom.cdx.json
       - src/qt_wallet_*
+      - src/history_archive*
+      - include/cupid/history_archive.hpp
 
 permissions:
   contents: read
