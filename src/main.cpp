@@ -5,6 +5,8 @@
 #include "cupid/wallet_history.hpp"
 #include "cupid/hd_wallet.hpp"
 #include "cupid/fee_estimate.hpp"
+#include "cupid/local_rpc.hpp"
+#include "local_rpc_runtime.hpp"
 #include "watch_cli.hpp"
 #include <openssl/crypto.h>
 #include <openssl/ui.h>
@@ -179,11 +181,19 @@ void usage() {
         "export-block HASH FILE            Export an accepted block to a new file\n"
         "import-block FILE                 Validate and store a block\n"
         "serve ENDPOINT                    Serve blocks and transactions at a numeric address\n"
-        "run [--listen ENDPOINT]... [--connect ENDPOINT]... [--remember-peers]\n"
+        "run [--listen ENDPOINT]... [--connect ENDPOINT]... [--remember-peers] [--local-rpc]\n"
         "                                  Serve and repeatedly sync until SIGINT or SIGTERM\n"
         "sync ENDPOINT [--max-blocks N] [--max-bytes N] [--max-time-ms N]\n"
         "                                  Fetch a bounded batch from a peer; repeat to resume\n"
         "relay ENDPOINT FILE [TXID]        Send a transaction to a numeric peer\n"
+        "rpc-serve                         Own the local node and serve same-UID Unix RPC until SIGINT/SIGTERM\n"
+        "rpc-info                          Query the running local node\n"
+        "rpc-watch-balance|rpc-watch-history|rpc-watch-pending|rpc-watch-utxos\n"
+        "                                  Same arguments and output as corresponding watch commands\n"
+        "rpc-prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare a single-owner request locally\n"
+        "rpc-hd-prepare-payment CHANGE RECIPIENT AMOUNT FEE REQUEST OWNER...  Prepare a multi-owner request\n"
+        "rpc-fee-observe [BLOCKS] [TIP]    Observe recent selected-chain fees over local RPC\n"
+        "rpc-submit FILE TXID              Submit signed transaction with mandatory reviewed ID\n"
         "verify                            Fully validate stored blocks and compare chainstate\n"
         "reindex                           Rebuild chainstate by validating stored blocks\n"
         "--version                         Print the core and dependency versions\n\n"
@@ -192,6 +202,7 @@ void usage() {
         "Hostnames and scoped/link-local IPv6 addresses are unsupported.\n"
         "Run accepts one listener per family and up to 64 distinct peers. Its options are:\n"
         "  --remember-peers (restore previously completed peers from the data directory)\n"
+        "  --local-rpc (serve same-UID Unix RPC alongside peers)\n"
         "  --max-outbound N --max-peers N --max-buffer-bytes N\n"
         "  --max-blocks N --max-bytes N --max-time-ms N (per synchronization pass)\n"
         "  --refresh-ms N --limit-interval-ms N --retry-initial-ms N --retry-max-ms N\n"
@@ -256,6 +267,11 @@ RunOptions run_options(int argc, char** argv, int index, bool& remember_peers) {
     };
     while (index < argc) {
         const std::string_view option(argv[index++]);
+        if (option == "--local-rpc") {
+            if (options.local_rpc) throw Error("--local-rpc cannot repeat");
+            options.local_rpc = true;
+            continue;
+        }
         if (option == "--remember-peers") {
             if (remember_peers) throw Error("--remember-peers cannot repeat");
             remember_peers = true;
@@ -645,6 +661,47 @@ void print_hd_address(const HdWalletAddress& value) {
 void print_hd_state(HdWalletState state) {
     std::cout << "{\"receive_count\":" << state.receive_count << ",\"change_count\":" << state.change_count << "}\n";
 }
+
+void print_fee_observation(const FeeObservation& sample) {
+    const auto status = sample.status == FeeObservationStatus::no_data ? "no_data" :
+        sample.status == FeeObservationStatus::low_sample ? "low_sample" : "observed";
+    std::cout << "{\"tip\":\"" << hex(sample.tip) << "\",\"tip_height\":" << sample.tip_height
+              << ",\"scanned_blocks\":" << sample.scanned_blocks << ",\"sample_blocks\":" << sample.sample_blocks
+              << ",\"transactions\":" << sample.transactions << ",\"total_fee_units\":" << sample.total_fee
+              << ",\"total_bytes\":" << sample.total_bytes << ",\"status\":\"" << status
+              << "\",\"rate_per_kb\":";
+    if (sample.rate_per_kb) std::cout << *sample.rate_per_kb;
+    else std::cout << "null";
+    std::cout << "}\n";
+}
+
+volatile sig_atomic_t rpc_stop = 0;
+void rpc_stop_handler(int) { rpc_stop = 1; }
+
+/** The standalone CLI installs handlers before opening the node, then checks
+ * the stop flag between serial calls. An active call is not interrupted.
+ */
+void run_local_rpc(const std::filesystem::path& directory) {
+    rpc_stop = 0;
+    struct sigaction action{}, old_int{}, old_term{};
+    action.sa_handler = rpc_stop_handler;
+    if (::sigemptyset(&action.sa_mask) != 0 || ::sigaction(SIGINT, &action, &old_int) != 0)
+        throw Error("Cannot install local RPC SIGINT handler");
+    if (::sigaction(SIGTERM, &action, &old_term) != 0) {
+        (void)::sigaction(SIGINT, &old_int, nullptr);
+        throw Error("Cannot install local RPC SIGTERM handler");
+    }
+    struct Restore {
+        struct sigaction& old_int;
+        struct sigaction& old_term;
+        ~Restore() {
+            (void)::sigaction(SIGINT, &old_int, nullptr);
+            (void)::sigaction(SIGTERM, &old_term, nullptr);
+        }
+    } restore{old_int, old_term};
+    LocalRpcServer server(directory);
+    while (!rpc_stop) server.serve_one();
+}
 }
 
 int main(int argc, char** argv) {
@@ -686,6 +743,64 @@ int main(int argc, char** argv) {
             if (argc-index < minimum || argc-index > maximum)
                 throw Error("wrong argument count; use --help");
         };
+        if (command.starts_with("rpc-")) {
+            if (plaintext || passphrase_fd >= 0) throw Error("Local RPC does not accept wallet secrets");
+            if (directory.empty()) directory = default_directory();
+            const LocalRpcClient client(directory);
+            if (command == "rpc-serve") {
+                need(0,0);
+                run_local_rpc(directory);
+            } else if (command == "rpc-info") {
+                need(0,0);
+                const auto info = client.info();
+                std::cout << "{\"tip\":\"" << hex(info.tip) << "\",\"tip_height\":" << info.tip_height
+                          << ",\"pending_count\":" << info.pending_count << "}\n";
+            } else if (command == "rpc-submit") {
+                need(2,2);
+                const auto expected = hash_from_hex(argv[index+1]);
+                const auto tx = read_reviewed_transaction(argv[index], expected);
+                std::cout << hex(client.submit(tx, expected)) << '\n';
+            } else if (command == "rpc-prepare-payment") {
+                need(5,5);
+                const auto owner = parse_address(argv[index], REGTEST_NETWORK);
+                const auto recipient = parse_address(argv[index+1], REGTEST_NETWORK);
+                const auto request = client.prepare_payment(owner, recipient, parse_amount(argv[index+2]),
+                                                            parse_amount(argv[index+3]));
+                write_file_new(argv[index+4], encode_payment_request(request));
+                std::cout << hex(transaction_id(request.transaction)) << '\n';
+            } else if (command == "rpc-hd-prepare-payment") {
+                need(6, static_cast<int>(MAX_WATCH_OWNERS + 5));
+                const auto change = parse_address(argv[index], REGTEST_NETWORK);
+                const auto recipient = parse_address(argv[index+1], REGTEST_NETWORK);
+                const auto amount = parse_amount(argv[index+2]);
+                const auto fee = parse_amount(argv[index+3]);
+                const auto destination = hd_path(argv[index+4]);
+                std::vector<Hash> owners;
+                for (int i = index + 5; i < argc; ++i)
+                    owners.push_back(parse_address(argv[i], REGTEST_NETWORK));
+                const WatchOwners set(owners);
+                if (!set.contains(change) || amount == 0 || fee > MAX_MONEY - amount || is_zero(recipient))
+                    throw Error("invalid payment intent or change owner");
+                if (wallet_exists(destination)) throw Error("payment request destination already exists");
+                const auto request = client.prepare_payment(set, change, recipient, amount, fee);
+                write_file_new(destination, encode_payment_request(request));
+                std::cout << hex(transaction_id(request.transaction)) << '\n';
+            } else if (command == "rpc-fee-observe") {
+                need(0,2);
+                const auto count = argc-index >= 1 ? integer(argv[index]) : MAX_FEE_OBSERVATION_BLOCKS;
+                const auto tip = argc-index == 2 ? std::optional<Hash>(hash_from_hex(argv[index+1])) : std::nullopt;
+                print_fee_observation(client.fee_observe(count, tip));
+            } else if (is_watch_command(std::string_view(command).substr(4))) {
+                if (static_cast<std::size_t>(argc-index) > MAX_WATCH_OWNERS + 3)
+                    throw Error("too many watch command arguments");
+                std::vector<std::string_view> args;
+                for (int i = index; i < argc; ++i) args.emplace_back(argv[i]);
+                run_watch_command(directory, std::string_view(command).substr(4), args, std::cout, true);
+            } else {
+                throw Error("unknown local RPC command; use --help");
+            }
+            return 0;
+        }
         if (command == "relay") {
             need(2,3);
             const auto endpoint = endpoint_argument(argv[index]);
@@ -708,6 +823,7 @@ int main(int argc, char** argv) {
             // Node is destroyed before signal restoration, and the wake pipe
             // outlives both. A stop during startup stays pending for run_peers.
             try {
+                if (options.local_rpc) directory = prepare_local_rpc_directory(directory);
                 Node node(directory);
                 std::optional<PeerCache> cache;
                 if (remember_peers) {
@@ -864,17 +980,7 @@ int main(int argc, char** argv) {
             const auto tip = argc-index == 2 ? std::optional<Hash>(hash_from_hex(argv[index+1])) : std::nullopt;
             if (directory.empty()) directory = default_directory();
             const Node node(directory);
-            const auto sample = observe_fee_rate(node, count, tip);
-            const auto status = sample.status == FeeObservationStatus::no_data ? "no_data" :
-                sample.status == FeeObservationStatus::low_sample ? "low_sample" : "observed";
-            std::cout << "{\"tip\":\"" << hex(sample.tip) << "\",\"tip_height\":" << sample.tip_height
-                      << ",\"scanned_blocks\":" << sample.scanned_blocks << ",\"sample_blocks\":" << sample.sample_blocks
-                      << ",\"transactions\":" << sample.transactions << ",\"total_fee_units\":" << sample.total_fee
-                      << ",\"total_bytes\":" << sample.total_bytes << ",\"status\":\"" << status
-                      << "\",\"rate_per_kb\":";
-            if (sample.rate_per_kb) std::cout << *sample.rate_per_kb;
-            else std::cout << "null";
-            std::cout << "}\n";
+            print_fee_observation(observe_fee_rate(node, count, tip));
             return 0;
         }
         if (is_watch_command(command)) {

@@ -1,0 +1,151 @@
+"""Exercise the standalone CLI and malformed replies over real local sockets."""
+import contextlib
+import json
+from pathlib import Path
+import socket
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+
+binary = str(Path(sys.argv[1]).resolve())
+checks = 0
+
+
+def check(condition, message):
+    global checks
+    if not condition:
+        raise AssertionError(message)
+    checks += 1
+
+
+def command(directory, *args):
+    return [binary, "--datadir", str(directory), *map(str, args)]
+
+
+def run(directory, *args, success=True):
+    result = subprocess.run(command(directory, *args), text=True, capture_output=True, timeout=30)
+    check((result.returncode == 0) == success,
+          f"{args[0]} returned {result.returncode}: {result.stderr}")
+    return result.stdout.strip()
+
+
+@contextlib.contextmanager
+def service(directory):
+    process = subprocess.Popen(command(directory, "rpc-serve"), stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True)
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and process.poll() is None:
+            result = subprocess.run(command(directory, "rpc-info"), capture_output=True,
+                                    text=True, timeout=7)
+            if result.returncode == 0:
+                break
+            time.sleep(0.02)
+        else:
+            raise AssertionError("RPC service did not become ready")
+        yield
+    finally:
+        process.terminate()
+        try:
+            _, error = process.communicate(timeout=7)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate(timeout=5)
+            raise AssertionError("RPC service failed to stop")
+        check(process.returncode == 0, f"RPC shutdown failed: {error}")
+        check(not (directory / "local-rpc.sock").exists(), "RPC shutdown left socket")
+
+
+def frame(payload):
+    return struct.pack("<I", len(payload)) + payload
+
+
+def malformed_reply(directory, wire):
+    path = directory / "local-rpc.sock"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(str(path))
+        path.chmod(0o600)
+        listener.listen(1)
+        listener.settimeout(5)
+        process = subprocess.Popen(command(directory, "rpc-info"), stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True)
+        try:
+            with listener.accept()[0] as peer:
+                peer.settimeout(5)
+                request = bytearray()
+                while part := peer.recv(4096):
+                    request += part
+                check(request == frame(b"\x01\x01"), "client did not send exactly one info frame")
+                peer.sendall(wire)
+            output, _ = process.communicate(timeout=7)
+            check(process.returncode != 0 and not output, "client accepted malformed reply")
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate(timeout=5)
+            path.unlink()
+
+
+with tempfile.TemporaryDirectory(prefix="cupid-rpc-cli-") as temporary:
+    root = Path(temporary)
+    absent = root / "absent"
+    run(absent, "rpc-info", success=False)
+    run(absent, "rpc-submit", "missing", success=False)
+    run(absent, "--passphrase-fd", 0, "rpc-serve", success=False)
+    check(not absent.exists(), "invalid client commands created node directory")
+
+    directory = root / "node"
+    alice = run(directory, "--plaintext-regtest", "init")
+    bob = run(root / "bob", "--plaintext-regtest", "init")
+    run(directory, "mine", 101, alice)
+    payment = root / "payment.bin"
+    txid = run(directory, "--plaintext-regtest", "create-payment", bob, "1", "0.00001", payment)
+    balance = json.loads(run(directory, "watch-balance", alice, bob))
+    history = json.loads(run(directory, "watch-history", 1, 1, alice, bob))
+    with service(directory):
+        path = directory / "local-rpc.sock"
+        check(stat.S_ISSOCK(path.stat().st_mode) and stat.S_IMODE(path.stat().st_mode) == 0o600,
+              "CLI socket permissions")
+        check(json.loads(run(directory, "rpc-info"))["tip_height"] == 101, "RPC CLI info")
+        check(json.loads(run(directory, "rpc-watch-balance", alice, bob)) == balance,
+              "RPC CLI watch balance differs from direct query")
+        check(json.loads(run(directory, "rpc-watch-history", 1, 1, alice, bob)) == history,
+              "RPC CLI watch history differs from direct query")
+        page = json.loads(run(directory, "rpc-watch-utxos", 1, alice, bob))
+        check(page["cursor"] and len(page["entries"]) == 1, "RPC CLI UTXO page")
+        tail = json.loads(run(directory, "rpc-watch-utxos", "--cursor", page["cursor"], 1, alice, bob))
+        check(tail["entries"] != page["entries"], "RPC CLI UTXO continuation")
+        prepared = root / "unsigned.bin"
+        run(directory, "rpc-prepare-payment", alice, bob, "1", "0.00001", prepared)
+        check(prepared.is_file(), "RPC CLI prepare did not publish request")
+        run(directory, "rpc-submit", payment, success=False)
+        run(directory, "rpc-submit", payment, "00" * 48, success=False)
+        check(run(directory, "rpc-submit", payment, txid) == txid, "RPC CLI submit acknowledgement")
+        check(len(json.loads(run(directory, "rpc-watch-pending", alice, bob))["entries"]) == 1,
+              "RPC CLI pending query after submit")
+    with service(directory):
+        check(json.loads(run(directory, "rpc-info"))["pending_count"] == 1,
+              "RPC CLI restart did not recover pending state")
+
+    fake = root / "fake"
+    fake.mkdir(mode=0o700)
+    valid = b"\x01\x01\x00" + b"\x11" * 48 + struct.pack("<QQ", 1, 0)
+    for wire in (
+        frame(b"\x02\x01\x00"),
+        frame(b"\x01\x02\x00"),
+        frame(b"\x01\x01\x02"),
+        frame(b"\x01\x01\x01\x00"),
+        frame(valid + b"\x00"),
+        frame(valid) + b"\x00",
+        frame(valid[:-1]),
+        frame(valid[:-8] + struct.pack("<Q", 257)),
+        struct.pack("<I", 0xffffffff),
+        struct.pack("<I", len(valid)) + valid[:-1],
+    ):
+        malformed_reply(fake, wire)
+
+print(f"{checks} local RPC CLI checks passed")
