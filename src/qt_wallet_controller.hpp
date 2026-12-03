@@ -71,7 +71,7 @@ public:
     bool can_prepare() const noexcept {
         return has_vault() && has_node() && !has_review() && owner_count() != 0 &&
             state_.change_count < MAX_HD_WALLET_COUNT &&
-            (!uses_rpc() || owner_count() < MAX_HD_SPEND_OWNERS);
+            (!uses_rpc() || owner_count() < MAX_LOCAL_RPC_PAYMENT_OWNERS);
     }
 
     /** Preview addresses for manual recovery. This does not issue addresses. */

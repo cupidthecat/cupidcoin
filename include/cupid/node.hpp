@@ -4,6 +4,8 @@
 #include "cupid/crypto.hpp"
 #include "cupid/wallet_history.hpp"
 #include "cupid/wallet_payment.hpp"
+#include <chrono>
+#include <limits>
 
 namespace cupid {
 inline constexpr std::size_t MAX_MEMPOOL_BYTES = 8'388'608;
@@ -24,6 +26,15 @@ struct WalletBalance {
  * The producer must not mutate or reenter the Node. */
 using PaymentOwnerPages = std::function<std::optional<WatchOwners>()>;
 inline constexpr std::size_t MAX_PAYMENT_OWNER_STREAM = 2'000'000;
+
+/** Optional resource budget for bounded synchronous payment preparation.
+ * Exhaustion rejects the whole request; it never returns a partial selection.
+ * The deadline is cooperative: one storage read cannot be preempted. */
+struct PaymentPreparationLimits {
+    std::size_t coin_rows = std::numeric_limits<std::size_t>::max();
+    std::size_t parent_blocks = MAX_INPUTS;
+    std::optional<std::chrono::steady_clock::time_point> deadline;
+};
 
 class Node {
 public:
@@ -69,6 +80,10 @@ public:
      * count the same coin twice. Caller serializes Node access. */
     PaymentRequest prepare_payment_batches(const PaymentOwnerPages& next, const Hash& change_owner,
                                            const Hash& recipient, Amount amount, Amount fee) const;
+    /** Bounded variant for synchronous services; never returns a partial result. */
+    PaymentRequest prepare_payment_batches(const PaymentOwnerPages& next, const Hash& change_owner,
+                                           const Hash& recipient, Amount amount, Amount fee,
+                                           const PaymentPreparationLimits& budget) const;
     /** Check a signed payment against the selected coin snapshot for next-block
      * consensus validity. Does not reserve inputs or apply mempool policy. */
     void validate_payment(const Transaction& tx) const;
@@ -125,8 +140,10 @@ private:
     PaymentSelection select_payment(const WatchOwners& owners, const Hash& change_owner,
                                     const Hash& recipient, Amount amount, Amount fee) const;
     PaymentSelection select_payment(const PaymentOwnerPages& next, const Hash& change_owner,
-                                    const Hash& recipient, Amount amount, Amount fee) const;
-    PaymentRequest prepare_selected_payment(PaymentSelection selection, PaymentRequestMode mode) const;
+                                    const Hash& recipient, Amount amount, Amount fee,
+                                    const PaymentPreparationLimits& budget = {}) const;
+    PaymentRequest prepare_selected_payment(PaymentSelection selection, PaymentRequestMode mode,
+                                            const PaymentPreparationLimits& budget = {}) const;
     std::filesystem::path directory_;
     Chain chain_;
     BlockLog log_;

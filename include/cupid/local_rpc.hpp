@@ -10,6 +10,11 @@ inline constexpr char LOCAL_RPC_SOCKET[] = "local-rpc.sock";
 inline constexpr std::chrono::milliseconds LOCAL_RPC_TIMEOUT{5000};
 inline constexpr std::size_t MAX_LOCAL_RPC_REQUEST = MAX_TX_BYTES + 2 + Hash{}.size();
 inline constexpr std::size_t MAX_LOCAL_RPC_REPLY = MAX_PAYMENT_REQUEST_BYTES + 3;
+/** Independent, deliberately finite limits for operation 10. */
+inline constexpr std::size_t MAX_LOCAL_RPC_PAYMENT_OWNERS = 1024;
+inline constexpr std::size_t MAX_LOCAL_RPC_PAYMENT_COIN_ROWS = 8192;
+inline constexpr std::size_t MAX_LOCAL_RPC_PAYMENT_PARENT_BLOCKS = 16;
+inline constexpr std::chrono::milliseconds LOCAL_RPC_PAYMENT_WORK_TIMEOUT{500};
 
 struct LocalRpcInfo {
     Hash tip;
@@ -60,6 +65,13 @@ public:
      * previous outputs, recipient, fee and designated change before returning. */
     PaymentRequest prepare_payment(const WatchOwners& owners, const Hash& change_owner,
                                    const Hash& recipient, Amount amount, Amount fee) const;
+    /** Prepare using a finite public manifest and a mandatory selected tip.
+     * Owners may be supplied in any order but must be distinct and nonzero.
+     * The server checks the tip before selection and rejects budget exhaustion.
+     * The client verifies the returned tip, manifest, parent hashes, input
+     * membership and exact intent. No inputs are reserved. */
+    PaymentRequest prepare_payment_batches(std::span<const Hash> owners, const Hash& expected_tip,
+        const Hash& change_owner, const Hash& recipient, Amount amount, Amount fee) const;
     /** Historical fee observation at the selected tip, not a confirmation forecast. */
     FeeObservation fee_observe(std::uint64_t blocks = MAX_FEE_OBSERVATION_BLOCKS,
                                std::optional<Hash> expected_tip = std::nullopt) const;

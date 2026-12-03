@@ -120,10 +120,10 @@ Bytes raw_request(const std::filesystem::path& directory, std::span<const Byte> 
 
 class Service {
 public:
-    explicit Service(std::filesystem::path directory)
-        : thread_([this, directory = std::move(directory)](std::stop_token stop) {
+    explicit Service(std::filesystem::path directory, std::chrono::milliseconds timeout = 300ms)
+        : thread_([this, directory = std::move(directory), timeout](std::stop_token stop) {
             try {
-                LocalRpcServer server(directory, params, 300ms);
+                LocalRpcServer server(directory, params, timeout);
                 ready_.set_value();
                 while (!stop.stop_requested()) server.serve_one(25ms);
             } catch (...) {
@@ -247,6 +247,161 @@ void check_queries(const std::filesystem::path& directory, const KeyPair& alice,
     }
 }
 
+Bytes manifest_request(std::span<const Hash> owners, const Hash& tip, const Hash& change,
+                       const Hash& recipient, Amount amount, Amount fee) {
+    Bytes result{1, 10};
+    const auto integer = [&](std::uint64_t value, unsigned width) {
+        for (unsigned i = 0; i < width; ++i) result.push_back(static_cast<Byte>(value >> (8 * i)));
+    };
+    const auto append = [&](const Hash& hash) { result.insert(result.end(), hash.begin(), hash.end()); };
+    integer(owners.size(), 4);
+    for (const auto& owner : owners) append(owner);
+    append(tip);
+    append(change);
+    append(recipient);
+    integer(amount, 8);
+    integer(fee, 8);
+    return result;
+}
+
+void check_manifest(const std::filesystem::path& directory) {
+    const auto alice = KeyPair::generate();
+    auto bob = KeyPair::generate();
+    while (std::abs(static_cast<int>(alice.owner()[0]) - static_cast<int>(bob.owner()[0])) < 2)
+        bob = KeyPair::generate();
+    const auto change = KeyPair::generate();
+    const auto recipient = KeyPair::generate().owner();
+    const auto low = std::min(alice.owner(), bob.owner());
+    const auto high = std::max(alice.owner(), bob.owner());
+    std::vector<Hash> owners{alice.owner(), bob.owner(), change.owner()};
+    for (std::uint32_t i = 0; owners.size() < MAX_LOCAL_RPC_PAYMENT_OWNERS; ++i) {
+        Hash filler{};
+        filler[0] = static_cast<Byte>(low[0] + 1);
+        filler[1] = static_cast<Byte>(i);
+        filler[2] = static_cast<Byte>(i >> 8);
+        if (filler != change.owner()) owners.push_back(filler);
+    }
+    std::sort(owners.begin(), owners.end());
+    require(std::lower_bound(owners.begin(), owners.end(), high) -
+            std::lower_bound(owners.begin(), owners.end(), low) >=
+                static_cast<std::ptrdiff_t>(MAX_WATCH_OWNERS),
+            "funded owners lie in separate selector pages");
+    Hash tip{}, old_tip{};
+    PaymentRequest direct;
+    {
+        Node node(directory, params);
+        node.mine(alice.owner(), now);
+        old_tip = node.chain().tip();
+        node.mine(bob.owner(), now + 1);
+        tip = node.chain().tip();
+        direct = node.prepare_payment(WatchOwners(std::array{alice.owner(), bob.owner(), change.owner()}),
+                                      change.owner(), recipient, 60 * COIN, 1000);
+    }
+    {
+        Service service(directory, 3s);
+        LocalRpcClient client(directory, 3s);
+        const auto start = std::chrono::steady_clock::now();
+        auto reverse = owners;
+        std::reverse(reverse.begin(), reverse.end());
+        const auto request = client.prepare_payment_batches(reverse, tip, change.owner(), recipient, 60 * COIN, 1000);
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - start);
+        std::cout << "1024-owner RPC prepare: " << elapsed.count() << " ms\n";
+        require(encode_payment_request(request) == encode_payment_request(direct),
+                "max-size manifest selects the same funded coins as direct preparation");
+        const auto checked = inspect_payment_request(request);
+        require(checked.prevouts.size() == 2 && checked.change == 40 * COIN - 1000 &&
+                client.info().pending_count == 0, "exact intent and no reservation");
+        rejects("stale real selected tip", [&] {
+            client.prepare_payment_batches(owners, old_tip, change.owner(), recipient, 60 * COIN, 1000);
+        });
+        rejects("zero expected tip", [&] {
+            client.prepare_payment_batches(owners, {}, change.owner(), recipient, 60 * COIN, 1000);
+        }, "tip");
+        auto over = owners;
+        over.push_back(recipient);
+        rejects("client manifest cap", [&] {
+            client.prepare_payment_batches(over, tip, change.owner(), recipient, COIN, 1000);
+        }, "count");
+        auto repeated = owners;
+        repeated[MAX_WATCH_OWNERS] = repeated.front();
+        rejects("duplicate across pages", [&] {
+            client.prepare_payment_batches(repeated, tip, change.owner(), recipient, COIN, 1000);
+        }, "duplicate");
+        check_rejected(raw_request(directory, frame(manifest_request(over, tip, change.owner(), recipient, COIN, 1000))), 10);
+        check_rejected(raw_request(directory, frame(manifest_request(repeated, tip, change.owner(), recipient, COIN, 1000))), 10);
+        check_rejected(raw_request(directory, frame(manifest_request(reverse, tip, change.owner(), recipient, COIN, 1000))), 10);
+        auto zero = owners;
+        zero.front() = {};
+        check_rejected(raw_request(directory, frame(manifest_request(zero, tip, change.owner(), recipient, COIN, 1000))), 10);
+        check_rejected(raw_request(directory, frame(manifest_request(owners, tip, recipient, recipient, COIN, 1000))), 10);
+        auto trailing = manifest_request(owners, tip, change.owner(), recipient, COIN, 1000);
+        trailing.push_back(0);
+        check_rejected(raw_request(directory, frame(trailing)), 10);
+        check_rejected(raw_request(directory, frame(Bytes{1, 10, 0xff, 0xff, 0xff, 0xff})), 10);
+        const auto tx = sign_payment_request(request, std::array{alice, bob, change}, change.owner(),
+                                             checked.txid, recipient, 60 * COIN, 1000);
+        require(client.submit(tx, checked.txid) == checked.txid, "locally signed paged request validates on real node");
+        require(client.info().pending_count == 1, "service survives rejected manifests");
+        service.stop();
+    }
+}
+
+void check_work_budget(const std::filesystem::path& directory) {
+    const auto dense = KeyPair::generate().owner();
+    const auto scattered = KeyPair::generate().owner();
+    const auto recipient = KeyPair::generate().owner();
+    Hash tip{};
+    {
+        Node node(directory, params);
+        for (std::size_t i = 0; i < MAX_LOCAL_RPC_PAYMENT_PARENT_BLOCKS + 1; ++i)
+            node.mine(scattered, now + i);
+        const auto blocks = MAX_LOCAL_RPC_PAYMENT_COIN_ROWS / MAX_OUTPUTS + 1;
+        for (std::size_t i = 0; i < blocks; ++i) {
+            const auto block = candidate(node.chain().tip_header(), dense, 100 + i, {}, 0,
+                                         std::vector<Amount>(MAX_OUTPUTS, 1000));
+            node.accept_block(block, now + 10000);
+        }
+        tip = node.chain().tip();
+        const auto prepare = [&](const Hash& owner, Amount amount, const PaymentPreparationLimits& budget) {
+            bool sent = false;
+            return node.prepare_payment_batches([&]() -> std::optional<WatchOwners> {
+                if (std::exchange(sent, true)) return std::nullopt;
+                return WatchOwners(std::span(&owner, 1));
+            }, owner, recipient, amount, 0, budget);
+        };
+        const PaymentPreparationLimits bounded{MAX_LOCAL_RPC_PAYMENT_COIN_ROWS,
+                                               MAX_LOCAL_RPC_PAYMENT_PARENT_BLOCKS, std::nullopt};
+        const Amount scattered_amount = MAX_LOCAL_RPC_PAYMENT_PARENT_BLOCKS * 50 * COIN + 1;
+        rejects("parent block budget", [&] { prepare(scattered, scattered_amount, bounded); }, "parent-block budget");
+        require(prepare(scattered, scattered_amount, {}).transaction.inputs.size() ==
+                MAX_LOCAL_RPC_PAYMENT_PARENT_BLOCKS + 1, "unbounded direct selection retains existing behavior");
+        rejects("dense owner row budget", [&] { prepare(dense, 1001, bounded); }, "coin-row budget");
+        require(prepare(dense, 1001, {}).transaction.inputs.size() == 2, "dense owner remains usable after rejection");
+        auto expired = bounded;
+        expired.deadline = std::chrono::steady_clock::now();
+        rejects("expired work budget", [&] { prepare(dense, 1001, expired); }, "deadline");
+        require(node.chain().tip() == tip && node.pending().empty(), "budget failures never poison or mutate node");
+    }
+    {
+        Service service(directory, 3s);
+        LocalRpcClient client(directory, 3s);
+        const auto start = std::chrono::steady_clock::now();
+        rejects("server parent block cap", [&] {
+            client.prepare_payment_batches(std::span(&scattered, 1), tip, scattered, recipient,
+                                            MAX_LOCAL_RPC_PAYMENT_PARENT_BLOCKS * 50 * COIN + 1, 0);
+        });
+        rejects("server dense owner work cap", [&] {
+            client.prepare_payment_batches(std::span(&dense, 1), tip, dense, recipient, 1001, 0);
+        });
+        std::cout << "Two capped RPC rejections: " << std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - start).count() << " ms\n";
+        require(client.info().tip == tip && client.info().pending_count == 0,
+                "server remains responsive after work-limit failures");
+        service.stop();
+    }
+}
+
 void check_filesystem(const std::filesystem::path& directory) {
     create_directories_durable(directory);
     const auto socket = directory / LOCAL_RPC_SOCKET;
@@ -318,6 +473,8 @@ int main() {
         TemporaryDirectory temporary;
         check_filesystem(temporary.path / "paths");
         check_queries(temporary.path / "queries", KeyPair::generate(), KeyPair::generate());
+        check_manifest(temporary.path / "manifest");
+        check_work_budget(temporary.path / "work-budget");
         std::cout << checks << " local RPC checks passed\n";
         return 0;
     } catch (const std::exception& error) {

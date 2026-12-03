@@ -23,6 +23,11 @@ std::uint64_t next_height(const Chain& chain) {
         throw Error("block height exhausted");
     return chain.tip_header().height + 1;
 }
+
+void check_preparation_deadline(const PaymentPreparationLimits& budget) {
+    if (budget.deadline && std::chrono::steady_clock::now() >= *budget.deadline)
+        throw Error("payment preparation work deadline exceeded");
+}
 }
 
 Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMode mode,
@@ -331,7 +336,8 @@ Node::PaymentSelection Node::select_payment(const WatchOwners& owners, const Has
 }
 
 Node::PaymentSelection Node::select_payment(const PaymentOwnerPages& next, const Hash& change_owner,
-                                            const Hash& recipient, Amount amount, Amount fee) const {
+                                            const Hash& recipient, Amount amount, Amount fee,
+                                            const PaymentPreparationLimits& budget) const {
     chainstate_.require_usable();
     if (amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient) ||
         is_zero(change_owner) || !next)
@@ -356,6 +362,8 @@ Node::PaymentSelection Node::select_payment(const PaymentOwnerPages& next, const
     std::optional<Candidate> exact;
     bool found_change = false;
     std::size_t owner_count = 0;
+    std::size_t visited = 0;
+    check_preparation_deadline(budget);
     while (const auto page = next()) {
         if (chain().tip() != tip) throw Error("payment selection tip changed");
         if (page->values().size() > MAX_PAYMENT_OWNER_STREAM - owner_count)
@@ -363,7 +371,11 @@ Node::PaymentSelection Node::select_payment(const PaymentOwnerPages& next, const
         owner_count += page->values().size();
         found_change = found_change || page->contains(change_owner);
         for (const auto& owner : page->values()) {
+            check_preparation_deadline(budget);
             chainstate_.visit_owner_coins_while(chain_, owner, [&](const OutPoint& point, const Coin& coin) {
+                check_preparation_deadline(budget);
+                if (visited == budget.coin_rows) throw Error("payment preparation coin-row budget exceeded");
+                ++visited;
                 if (coin.height >= height) throw CoinViewError("owner coin height exceeds selected tip");
                 if (pending_.reserved.contains(point) ||
                     (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)) return true;
@@ -393,6 +405,7 @@ Node::PaymentSelection Node::select_payment(const PaymentOwnerPages& next, const
             });
         }
     }
+    check_preparation_deadline(budget);
     if (chain().tip() != tip) throw Error("payment selection tip changed");
     if (!found_change) throw Error("payment change owner is absent from owner stream");
     if (exact) candidates.assign(1, *exact);
@@ -427,22 +440,34 @@ PaymentRequest Node::prepare_payment(const WatchOwners& owners, const Hash& chan
 
 PaymentRequest Node::prepare_payment_batches(const PaymentOwnerPages& next, const Hash& change_owner,
                                              const Hash& recipient, Amount amount, Amount fee) const {
-    if (!supported_test_network(chain_.params().network)) throw Error("unsupported offline payment network");
-    return prepare_selected_payment(select_payment(next, change_owner, recipient, amount, fee),
-                                    PaymentRequestMode::multi_owner);
+    return prepare_payment_batches(next, change_owner, recipient, amount, fee, {});
 }
 
-PaymentRequest Node::prepare_selected_payment(PaymentSelection selection, PaymentRequestMode mode) const {
+PaymentRequest Node::prepare_payment_batches(const PaymentOwnerPages& next, const Hash& change_owner,
+                                             const Hash& recipient, Amount amount, Amount fee,
+                                             const PaymentPreparationLimits& budget) const {
+    if (!supported_test_network(chain().params().network)) throw Error("unsupported offline payment network");
+    return prepare_selected_payment(select_payment(next, change_owner, recipient, amount, fee, budget),
+                                    PaymentRequestMode::multi_owner, budget);
+}
+
+PaymentRequest Node::prepare_selected_payment(PaymentSelection selection, PaymentRequestMode mode,
+                                               const PaymentPreparationLimits& budget) const {
     PaymentRequest request{std::move(selection.transaction), {}, mode};
     // Use the indexed creation heights of the selected coins, not a historical
     // full-chain scan. Read at most one body per distinct selected height.
     std::map<std::uint64_t, std::set<Hash>> needed;
     for (std::size_t i = 0; i < request.transaction.inputs.size(); ++i)
         needed[selection.coins[i].height].insert(request.transaction.inputs[i].previous.txid);
+    if (needed.size() > budget.parent_blocks)
+        throw Error("payment preparation parent-block budget exceeded");
     std::map<Hash, Transaction> parents;
     for (const auto& [height, ids] : needed) {
+        check_preparation_deadline(budget);
         const auto body = block(chain_.active_id(height));
+        check_preparation_deadline(budget);
         for (const auto& tx : body.transactions) {
+            check_preparation_deadline(budget);
             const auto id = transaction_id(tx);
             if (!ids.contains(id)) continue;
             Transaction parent{tx.version, tx.network, tx.coinbase, tx.lock_height,
@@ -471,6 +496,7 @@ PaymentRequest Node::prepare_selected_payment(PaymentSelection selection, Paymen
             throw CoinViewError("selected coin differs from stored payment parent");
     }
     (void)inspect_payment_request(request, chain_.params().network);
+    check_preparation_deadline(budget);
     return request;
 }
 
