@@ -1,0 +1,581 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#include "branch_support.hpp"
+#include "cupid/amount.hpp"
+#include "qt_wallet_controller.hpp"
+#include "qt_wallet_window.hpp"
+#include <QApplication>
+#include <QDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QTimer>
+#include <atomic>
+#include <cerrno>
+#include <future>
+#include <iostream>
+#include <thread>
+#include <sys/socket.h>
+#include <sys/stat.h>
+
+namespace {
+std::atomic<bool> drop_submit_ack{false};
+thread_local bool server_thread = false;
+}
+
+extern "C" ssize_t __real_send(int, const void*, size_t, int);
+extern "C" ssize_t __wrap_send(int fd, const void* data, size_t size, int flags) {
+    const auto* bytes = static_cast<const unsigned char*>(data);
+    // The real service has already dispatched the submit before writing the
+    // success payload. Drop just that payload, leaving its frame prefix intact.
+    if (server_thread && size == 3 + cupid::Hash{}.size() &&
+        bytes[0] == 1 && bytes[1] == 6 && bytes[2] == 0 && drop_submit_ack.exchange(false)) {
+        errno = EPIPE;
+        return -1;
+    }
+    return __real_send(fd, data, size, flags);
+}
+
+namespace {
+using namespace branch_test;
+using namespace cupid::qt_wallet;
+using namespace std::chrono_literals;
+
+std::span<const Byte> bytes(std::string_view value) {
+    return {reinterpret_cast<const Byte*>(value.data()), value.size()};
+}
+
+constexpr std::string_view pass = "test-vault-passphrase";
+constexpr std::string_view replacement = "test-backup-passphrase";
+
+void check_amounts() {
+    require(parse_amount("0.00000001") == 1 && parse_amount("2.25") == 225000000 &&
+            parse_amount("21000000.00000000") == MAX_MONEY &&
+            format_amount(1) == "0.00000001" && format_amount(MAX_MONEY) == "21000000.00000000",
+            "CLI and GUI share exact decimal amount conversion");
+    for (const auto invalid : {"", "-1", "+1", "1e-8", "1.", ".1", "0.000000001", "21000000.00000001"})
+        rejects("invalid decimal amount", [&] { (void)parse_amount(invalid); });
+}
+
+void check_controller(const std::filesystem::path& root) {
+    const auto vault = root / "original.hd";
+    const auto backup = root / "backup.hd";
+    const auto restored = root / "restored.hd";
+    const auto directory = root / "node";
+    const auto transaction_file = root / "reviewed.tx";
+    Controller controller;
+    controller.create_vault(vault, bytes(pass));
+    require(controller.has_vault() && !controller.has_node() &&
+            controller.state() == HdWalletState{} && controller.owners().empty(),
+            "new vault is empty and can be used offline");
+    rejects("occupied vault", [&] { controller.create_vault(vault, bytes(pass)); });
+    const auto first = controller.receive(bytes(pass));
+    const auto second = controller.receive(bytes(pass));
+    const auto third = controller.receive(bytes(pass));
+    require(first.index == 0 && second.index == 1 && third.index == 2 &&
+            first.owner != second.owner && second.owner != third.owner &&
+            RegtestHdWallet::load(vault, bytes(pass)).receive_count == 3,
+            "new receive addresses are unique and durably issued");
+    rejects("wrong passphrase", [&] { controller.receive(bytes("incorrect")); });
+    require(controller.has_vault() && controller.state().receive_count == 3,
+            "failed authentication did not change issuance");
+    const auto outsider = KeyPair::generate().owner();
+    {
+        Node miner(directory);
+        miner.mine(first.owner, now);
+        miner.mine(second.owner, now + 1);
+        miner.mine(third.owner, now + 2);
+        for (std::uint64_t height = 4; height <= 102; ++height) miner.mine(outsider, now + height);
+        rejects("active node lock", [&] { controller.attach_node(directory); }, "already open");
+        require(!controller.has_node(), "failed attach retains no node");
+    }
+    controller.attach_node(directory);
+    rejects("exclusive controller node", [&] { Node duplicate(directory); }, "already open");
+    const auto initial = controller.balance();
+    require(initial.confirmed == 150 * COIN && initial.mature_next_block == 150 * COIN &&
+            initial.tip_height == 102, "finite issued owners produce exact mature balance");
+    const auto history = controller.history(1, 4);
+    require(history.entries.size() == 3 && history.entries.front().height == 1 &&
+            history.entries.front().confirmations == 102, "confirmed history uses selected tip");
+    const auto page = controller.utxos(2);
+    require(page.entries.size() == 2 && page.cursor && controller.utxos(2, page.cursor).entries.size() == 1,
+            "controller exposes bounded UTXO pagination");
+    require(controller.pending().entries.empty() && !controller.observe_fees().rate_per_kb,
+            "no pending activity or observed fees before payments");
+
+    rejects("invalid payment before change reservation", [&] {
+        controller.prepare(outsider, 0, 1000, bytes(pass));
+    });
+    require(controller.state().change_count == 0, "invalid payment did not consume change");
+    const auto review = controller.prepare(outsider, 60 * COIN, 1000, bytes(pass));
+    require(controller.has_review() && review.amount == 60 * COIN && review.fee == 1000 &&
+            review.recipient == outsider && review.change_amount == 40 * COIN - 1000 &&
+            review.input_count == 2 && review.tip == initial.tip &&
+            controller.state().change_count == 1 && controller.pending().entries.empty(),
+            "prepared multi-owner payment is signed, reviewed and not queued");
+    auto wrong = review.txid;
+    wrong[0] ^= 1;
+    rejects("wrong review identity", [&] { controller.submit(wrong); }, "review");
+    require(controller.has_review() && controller.pending().entries.empty(), "wrong review cannot submit");
+    require(controller.submit(review.txid) == review.txid && !controller.has_review(),
+            "explicit submission queues exactly the reviewed transaction");
+    const auto pending = controller.pending();
+    require(pending.entries.size() == 1 && pending.entries[0].txid == review.txid &&
+            pending.entries[0].received == review.change_amount && pending.entries[0].spent == 100 * COIN,
+            "submitted payment appears once in pending history with exact amounts");
+    const auto coins = controller.utxos(128);
+    require(coins.entries.size() == 3 &&
+            std::count_if(coins.entries.begin(), coins.entries.end(), [](const auto& coin) { return coin.reserved; }) == 2,
+            "pending input reservations are visible without altering confirmed balance");
+
+    const auto discarded = controller.prepare(outsider, COIN, 1000, bytes(pass));
+    controller.discard();
+    require(!controller.has_review() && controller.state().change_count == 2,
+            "discard consumes change index without queuing");
+    rejects("discarded review", [&] { controller.submit(discarded.txid); });
+    const auto exported = controller.prepare(outsider, 10 * COIN, 3000, bytes(pass));
+    write_file_new(root / "occupied.tx", Bytes{1});
+    rejects("occupied signed export", [&] { controller.export_payment(exported.txid, root / "occupied.tx"); });
+    require(controller.has_review(), "failed export preserves reviewed transaction");
+    controller.export_payment(exported.txid, transaction_file);
+    const auto tx = decode_transaction(read_file(transaction_file, MAX_TX_BYTES));
+    require(!controller.has_review() && transaction_id(tx) == exported.txid &&
+            tx.outputs[0].owner == outsider && tx.outputs[0].amount == 10 * COIN &&
+            tx.outputs[1].owner == exported.change.owner && tx.outputs[1].amount == 40 * COIN - 3000 &&
+            controller.pending().entries.size() == 1,
+            "export preserves exact reviewed transaction and leaves local mempool unchanged");
+    controller.backup(backup, bytes(pass), bytes(replacement));
+    const auto saved_state = controller.state();
+    const std::vector<HdWalletAddress> saved_owners(controller.owners().begin(), controller.owners().end());
+    controller.close_vault();
+    require(!controller.has_vault() && controller.has_node(), "vault closes independently of node");
+    rejects("wrong backup passphrase", [&] { controller.restore(backup, bytes(pass), restored, bytes(pass)); });
+    controller.restore(backup, bytes(replacement), restored, bytes(pass));
+    require(controller.state() == saved_state &&
+            std::equal(controller.owners().begin(), controller.owners().end(), saved_owners.begin(), saved_owners.end()),
+            "restored vault has identical public owners and issuance state");
+    controller.close_vault();
+    controller.detach_node();
+    {
+        Node reopened(directory);
+        require(reopened.pending().size() == 1 && transaction_id(reopened.pending()[0]) == review.txid,
+                "queued transaction survives node reopen");
+        require(reopened.submit(tx) == exported.txid, "exported transaction validates independently");
+    }
+}
+
+class Service {
+public:
+    explicit Service(std::filesystem::path directory, ConsensusParams consensus = params)
+        : thread_([this, directory = std::move(directory), consensus](std::stop_token stop) {
+            server_thread = true;
+            try {
+                LocalRpcServer server(directory, consensus);
+                ready_.set_value();
+                while (!stop.stop_requested()) server.serve_one(25ms);
+            } catch (...) {
+                failure_ = std::current_exception();
+                try { ready_.set_exception(failure_); } catch (...) {}
+            }
+        }) {
+        ready_.get_future().get();
+    }
+    ~Service() { thread_.request_stop(); if (thread_.joinable()) thread_.join(); }
+    void stop() {
+        thread_.request_stop();
+        thread_.join();
+        if (failure_) std::rethrow_exception(failure_);
+    }
+private:
+    std::promise<void> ready_;
+    std::exception_ptr failure_;
+    std::jthread thread_;
+};
+
+void check_rpc_controller(const std::filesystem::path& root) {
+    const auto vault = root / "rpc.hd";
+    const auto directory = root / "rpc-node";
+    const auto recipient = KeyPair::generate().owner();
+    Controller controller;
+    controller.create_vault(vault, bytes(pass));
+    const auto alice = controller.receive(bytes(pass));
+    const auto bob = controller.receive(bytes(pass));
+    const auto third = controller.receive(bytes(pass));
+    const auto preview = controller.recovery_owners(WalletPurpose::receive, 3, 2, bytes(pass));
+    require(preview.size() == 2 && preview[0].index == 3 && controller.state().receive_count == 3,
+            "recovery preview does not issue candidates");
+    controller.advance_recovery({4, 0}, bytes(pass));
+    require(controller.owners().back() == preview.front(), "advancing counters preserves derived owner identity");
+    rejects("recovery count rollback", [&] { controller.advance_recovery({3, 0}, bytes(pass)); });
+    {
+        Node node(directory, params);
+        node.mine(alice.owner, now);
+        node.mine(bob.owner, now + 1);
+        node.mine(third.owner, now + 2);
+    }
+    require(::chmod(directory.c_str(), 0700) == 0, "private RPC fixture directory");
+    rejects("RPC connect without service", [&] { controller.attach_rpc(directory); });
+    require(!controller.has_node(), "failed RPC connect does not fall back to direct mode");
+    Hash accepted{};
+    Transaction copy;
+    {
+        Service server(directory);
+        rejects("direct mode conflicts with running service", [&] { controller.attach_node(directory); }, "already open");
+        controller.attach_rpc(directory);
+        require(controller.uses_rpc() && controller.info().tip_height == 3 &&
+                controller.balance().confirmed == 150 * COIN, "RPC queries use the separately owned node");
+        require(controller.history(1, 3).entries.size() == 3 && controller.utxos(2).cursor &&
+                controller.pending().entries.empty() && !controller.observe_fees().rate_per_kb,
+                "RPC history, UTXOs, pending and fee observation");
+        const auto review = controller.prepare(recipient, 60 * COIN, 1000, bytes(pass));
+        accepted = review.txid;
+        require(review.change_amount == 40 * COIN - 1000 && review.input_count == 2 &&
+                controller.pending().entries.empty(), "RPC unsigned request authenticated and signed locally");
+        drop_submit_ack = true;
+        rejects("lost real submit acknowledgement", [&] { controller.submit(accepted); }, "not acknowledged");
+        require(!drop_submit_ack && controller.has_review() && controller.submission_uncertain(),
+                "successful server dispatch without reply retains exact uncertain draft");
+        rejects("no automatic resubmission", [&] { controller.submit(accepted); }, "unresolved");
+        rejects("no replacement preparation", [&] { controller.prepare(recipient, COIN, 1000, bytes(pass)); });
+        rejects("cannot silently detach unresolved review", [&] { controller.detach_node(); }, "unresolved");
+        controller.export_payment(accepted, root / "unresolved.tx");
+        copy = decode_transaction(read_file(root / "unresolved.tx", MAX_TX_BYTES));
+        require(transaction_id(copy) == accepted && copy.outputs[1].owner == review.change.owner &&
+                controller.submission_uncertain(), "exact signed copy preserves tracking");
+        require(controller.check_submission(accepted) == SubmissionStatus::pending &&
+                !controller.has_review(), "exact pending ID reconciles lost acknowledgement");
+
+        const auto second = controller.prepare(recipient, 10 * COIN, 3000, bytes(pass));
+        require(controller.submit(second.txid) == second.txid && !controller.has_review(),
+                "explicit RPC submission acknowledges exact second transaction");
+        controller.close_vault();
+        controller.open_watch_only(WatchOwners(std::array{alice.owner, bob.owner, third.owner}));
+        require(controller.has_watch_only() && !controller.has_vault() &&
+                controller.balance().confirmed == 150 * COIN &&
+                controller.pending().entries.size() == 2,
+                "watch-only queries require no private vault");
+        rejects("watch-only cannot sign", [&] { controller.prepare(recipient, COIN, 1000, bytes(pass)); });
+        controller.close_watch_only();
+        controller.detach_node();
+        server.stop();
+    }
+    {
+        Node node(directory, params);
+        require(node.pending().size() == 2 && std::any_of(node.pending().begin(), node.pending().end(),
+            [&](const auto& tx) { return encode_transaction(tx) == encode_transaction(copy); }),
+            "real server persisted exact signed bytes despite lost acknowledgement");
+        node.mine(recipient, now + 3);
+    }
+    {
+        Service server(directory);
+        controller.attach_rpc(directory);
+        controller.open_vault(vault, bytes(pass));
+        require(controller.observe_fees().transactions == 2 &&
+                controller.history(4, 1).entries.size() == 2, "RPC sees mined payments and historical fees");
+        controller.close_vault();
+        controller.detach_node();
+        server.stop();
+    }
+}
+
+void check_offline_controller(const std::filesystem::path& root) {
+    const auto vault = root / "offline.hd";
+    const auto directory = root / "offline-node";
+    Controller controller;
+    controller.create_vault(vault, bytes(pass));
+    const auto alice = controller.receive(bytes(pass));
+    const auto bob = controller.receive(bytes(pass));
+    const auto change = controller.reserve_change(bytes(pass));
+    const auto recipient = KeyPair::generate().owner();
+    PaymentRequest request;
+    {
+        Node node(directory, params);
+        node.mine(alice.owner, now);
+        node.mine(bob.owner, now + 1);
+        request = node.prepare_payment(WatchOwners(std::array{alice.owner, bob.owner, change.owner}),
+            change.owner, recipient, 60 * COIN, 1000);
+    }
+    const auto id = inspect_payment_request(request).txid;
+    auto wrong = id;
+    wrong[0] ^= 1;
+    rejects("offline ID substitution", [&] {
+        controller.prepare_offline(request, wrong, change.index, recipient, 60 * COIN, 1000, bytes(pass));
+    });
+    auto forged = request;
+    forged.parents[0].outputs[0].amount++;
+    rejects("offline forged previous amount", [&] {
+        controller.prepare_offline(forged, id, change.index, recipient, 60 * COIN, 1000, bytes(pass));
+    });
+    auto redirect = request;
+    redirect.transaction.outputs[1].owner = recipient;
+    const auto redirected_id = transaction_id(redirect.transaction);
+    rejects("offline wrong change owner", [&] {
+        controller.prepare_offline(redirect, redirected_id, change.index, recipient, 60 * COIN, 1000, bytes(pass));
+    });
+    const auto review = controller.prepare_offline(request, id, change.index, recipient, 60 * COIN, 1000, bytes(pass));
+    require(review.offline && is_zero(review.tip) && review.change.owner == change.owner &&
+            review.txid == id && controller.state().change_count == 1 && !controller.has_node(),
+            "offline signing authenticates request and uses already issued change without opening Node");
+    rejects("offline review cannot submit", [&] { controller.submit(id); }, "only be exported");
+    rejects("offline review cannot switch to online", [&] { controller.attach_node(directory); });
+    const auto file = root / "offline-signed.tx";
+    controller.export_payment(id, file);
+    require(!controller.has_review(), "export finishes offline review");
+    Node node(directory, params);
+    const auto signed_tx = decode_transaction(read_file(file, MAX_TX_BYTES));
+    require(node.submit(signed_tx) == id, "independent node validates exact offline signed transaction");
+}
+
+void check_large_controller(const std::filesystem::path& root) {
+    const auto vault = root / "large.hd", stale = root / "large-stale.hd";
+    const auto directory = root / "large-node";
+    Controller controller;
+    controller.create_vault(vault, bytes(pass));
+    const auto low = controller.receive(bytes(pass));
+    controller.backup(stale, bytes(pass), bytes(pass));
+    controller.advance_recovery({300, 2}, bytes(pass));
+    require(controller.owner_count() == 302 && controller.owners().empty() &&
+            !controller.has_public_view(), "large vault retains counts without caching its full owner set");
+    const auto high = controller.recovery_owners(WalletPurpose::receive, 260, 1, bytes(pass)).front();
+    const auto old_change = controller.recovery_owners(WalletPurpose::change, 1, 1, bytes(pass)).front();
+    const auto recipient = KeyPair::generate().owner();
+    {
+        Node node(directory);
+        node.mine(low.owner, now);
+        node.mine(high.owner, now + 1);
+        node.mine(old_change.owner, now + 2);
+        for (std::uint64_t height = 4; height <= 102; ++height) node.mine(recipient, now + height);
+    }
+    controller.attach_node(directory);
+    require(controller.can_prepare(), "large direct wallet can prepare before selecting a public page");
+    rejects("large wallet never reports an implicit zero balance", [&] { controller.balance(); }, "select an issued");
+    controller.select_issued_page(WalletPurpose::receive, 256, 44, bytes(pass));
+    require(controller.view_owner_count() == 44 && controller.has_issued_page() &&
+            controller.balance().confirmed == 50 * COIN && controller.utxos(1).entries.size() == 1,
+            "selected page exposes only its actual funded owner");
+    constexpr Amount fee = 1000;
+    const auto review = controller.prepare(recipient, 110 * COIN, fee, bytes(pass));
+    require(review.input_count == 3 && review.change.index == 2 &&
+            review.change_amount == 40 * COIN - fee && controller.state() == HdWalletState{300, 3} &&
+            !controller.has_issued_page(), "direct preparation uses all issued pages, not just the displayed page");
+    auto wrong = review.txid;
+    wrong[0] ^= 1;
+    rejects("wrong large wallet review ID", [&] { controller.submit(wrong); }, "review");
+    require(controller.submit(review.txid) == review.txid && !controller.has_review(),
+            "large direct payment queues the exact reviewed transaction");
+    rejects("reserved inputs unavailable", [&] {
+        controller.prepare(recipient, 110 * COIN, fee, bytes(pass));
+    }, "insufficient");
+    require(controller.state() == HdWalletState{300, 4} &&
+            RegtestHdWallet::load(vault, bytes(pass)) == controller.state(),
+            "failed large-wallet preparation preserves consumed change index");
+    controller.detach_node();
+    {
+        Node node(directory);
+        require(node.pending().size() == 1 && transaction_id(node.pending().front()) == review.txid &&
+                node.pending().front().outputs[1].owner == review.change.owner,
+                "persisted multi-page payment matches the reviewed change");
+        node.mine(recipient, now + 103);
+    }
+    controller.close_vault();
+    controller.open_vault(stale, bytes(pass));
+    controller.attach_node(directory);
+    std::size_t scanned = 0, matches = 0, spent = 0;
+    bool saw_high = false, saw_change = false;
+    const auto recovered = controller.scan_recovery({300, 4}, bytes(pass), [&](const HdRecoveryPage& page) {
+        require(page.addresses.size() <= MAX_HD_EXPORT_PAGE, "controller recovery callback is page bounded");
+        for (const auto& item : page.addresses) {
+            ++scanned;
+            if (!item.first_received_height) continue;
+            ++matches;
+            if (item.confirmed == 0) ++spent;
+            if (item.address.owner == high.owner)
+                saw_high = item.first_received_height == 2 && item.confirmed == 0;
+            if (item.address.owner == review.change.owner)
+                saw_change = item.confirmed == review.change_amount && item.first_received_height == 103;
+        }
+    });
+    require(scanned == 304 && matches == 4 && spent == 3 && saw_high && saw_change &&
+            recovered.scanned == HdWalletState{300, 4} && recovered.observed == HdWalletState{261, 3} &&
+            recovered.issued_at_start == HdWalletState{1, 0} && controller.state() == HdWalletState{1, 0},
+            "recovery finds spent-only high-index addresses without advancing stale counters");
+    controller.advance_recovery({300, 4}, bytes(pass));
+    require(controller.owner_count() == 304 && !controller.has_public_view(),
+            "explicit recovery advancement accepts independently established large bounds");
+    controller.detach_node();
+    controller.close_vault();
+    controller.open_vault(vault, bytes(pass));
+    const auto offline_change = controller.reserve_change(bytes(pass));
+    require(offline_change.index == 4 && controller.owner_count() == 305, "large vault reserves fresh offline change");
+    PaymentRequest request;
+    {
+        Node node(directory);
+        request = node.prepare_payment(WatchOwners(std::array{review.change.owner, offline_change.owner}),
+            offline_change.owner, recipient, COIN, fee);
+    }
+    const auto id = inspect_payment_request(request).txid;
+    rejects("large offline signer rejects wrong issued change", [&] {
+        controller.prepare_offline(request, id, 3, recipient, COIN, fee, bytes(pass));
+    });
+    const auto offline = controller.prepare_offline(request, id, offline_change.index, recipient, COIN, fee, bytes(pass));
+    require(offline.offline && offline.change == offline_change &&
+            offline.change_amount == review.change_amount - COIN - fee &&
+            controller.state() == HdWalletState{300, 5}, "offline signing finds issued input beyond the finite owner cap");
+    const auto signed_file = root / "large-offline.tx";
+    controller.export_payment(id, signed_file);
+    {
+        Node node(directory);
+        require(node.submit(decode_transaction(read_file(signed_file, MAX_TX_BYTES))) == id,
+                "node independently accepts large-wallet offline signature");
+    }
+    require(::chmod(directory.c_str(), 0700) == 0, "private large RPC fixture directory");
+    {
+        Service server(directory, ConsensusParams{});
+        controller.attach_rpc(directory);
+        require(controller.uses_rpc() && !controller.can_prepare(), "large vault cannot prepare through finite RPC");
+        const auto prior = controller.state();
+        rejects("RPC rejects large payment before reserving change", [&] {
+            controller.prepare(recipient, COIN, fee, bytes(pass));
+        }, "256 owners");
+        require(controller.state() == prior && RegtestHdWallet::load(vault, bytes(pass)) == prior,
+                "RPC owner limit leaves vault counters unchanged");
+        controller.select_issued_page(WalletPurpose::change, 2, 1, bytes(pass));
+        require(controller.balance().confirmed == review.change_amount &&
+                controller.utxos(1).entries.front().reserved, "large vault can use finite RPC inspection pages");
+        rejects("RPC cannot claim full direct recovery scan", [&] {
+            controller.scan_recovery({300, 5}, bytes(pass));
+        }, "direct node");
+        controller.detach_node();
+        server.stop();
+    }
+}
+
+template<class Widget>
+Widget& widget(WalletWindow& window, const char* name) {
+    auto* result = window.findChild<Widget*>(QString::fromLatin1(name));
+    if (!result) throw Error(std::string("missing wallet widget: ") + name);
+    return *result;
+}
+
+void password_click(WalletWindow& window, QPushButton& button) {
+    bool answered = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        auto* input = dialog->findChild<QLineEdit*>(QStringLiteral("passphrase"));
+        if (!input || input->echoMode() != QLineEdit::Password) {
+            dialog->reject();
+            return;
+        }
+        input->setText(QString::fromLatin1(pass.data(), static_cast<qsizetype>(pass.size())));
+        answered = true;
+        dialog->accept();
+    });
+    button.click();
+    require(answered, "wallet uses an obscured passphrase dialog");
+}
+
+void check_widgets(const std::filesystem::path& root) {
+    WalletWindow window;
+    window.show();
+    QApplication::processEvents();
+    auto& receive = widget<QPushButton>(window, "receiveNew");
+    auto& prepare = widget<QPushButton>(window, "paymentPrepare");
+    auto& submit = widget<QPushButton>(window, "paymentSubmit");
+    auto& balance = widget<QLabel>(window, "balanceText");
+    require(!receive.isEnabled() && !prepare.isEnabled() && !submit.isEnabled(),
+            "private actions are disabled until required local state is open");
+    widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString((root / "original.hd").string()));
+    password_click(window, widget<QPushButton>(window, "vaultOpen"));
+    require(receive.isEnabled() && !prepare.isEnabled(), "vault supports receiving without a node");
+    password_click(window, receive);
+    const auto received = widget<QLineEdit>(window, "receiveAddress").text().toStdString();
+    require(!is_zero(parse_address(received, REGTEST_NETWORK)) &&
+            RegtestHdWallet::load(root / "original.hd", bytes(pass)).receive_count == 4,
+            "receive widget displays a persisted regtest address");
+    widget<QLineEdit>(window, "nodePath").setText(QString::fromStdString((root / "node").string()));
+    widget<QPushButton>(window, "nodeConnect").click();
+    require(prepare.isEnabled() && !submit.isEnabled() && balance.text().contains(QStringLiteral("150.00000000")) &&
+            widget<QTableWidget>(window, "utxoTable").rowCount() == 3,
+            "node connection displays real wallet balance and UTXOs");
+    const auto prior = RegtestHdWallet::load(root / "original.hd", bytes(pass));
+    widget<QLineEdit>(window, "paymentRecipient").setText(QString::fromStdString(address(KeyPair::generate().owner())));
+    widget<QLineEdit>(window, "paymentAmount").setText(QStringLiteral("1"));
+    widget<QLineEdit>(window, "paymentFee").setText(QStringLiteral("0.00001000"));
+    bool rejected = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        rejected = dialog->defaultButton() == dialog->button(QMessageBox::No);
+        dialog->done(QMessageBox::No);
+    });
+    prepare.click();
+    require(rejected && !submit.isEnabled() && RegtestHdWallet::load(root / "original.hd", bytes(pass)) == prior,
+            "default-No payment confirmation can be cancelled before signing or issuance");
+    widget<QPushButton>(window, "nodeDisconnect").click();
+    require(!prepare.isEnabled() && receive.isEnabled(), "disconnect releases the node and disables payment");
+    Node reopened(root / "node");
+    require(reopened.pending().size() == 2, "GUI disconnect releases exclusive lock without changing pending state");
+}
+
+void check_rpc_widgets(const std::filesystem::path& root) {
+    Service server(root / "rpc-node");
+    WalletWindow window;
+    window.show();
+    QApplication::processEvents();
+    widget<QLineEdit>(window, "nodePath").setText(QString::fromStdString((root / "rpc-node").string()));
+    widget<QPushButton>(window, "rpcConnect").click();
+    require(!widget<QPushButton>(window, "nodeConnect").isEnabled() &&
+            widget<QPushButton>(window, "nodeDisconnect").isEnabled(),
+            "RPC widget connects without direct node access");
+    widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString((root / "rpc.hd").string()));
+    password_click(window, widget<QPushButton>(window, "vaultOpen"));
+    require(widget<QLabel>(window, "balanceText").text().contains(QStringLiteral("Selected height: 4")) &&
+            widget<QPushButton>(window, "paymentPrepare").isEnabled(),
+            "RPC GUI shows real selected chain and enables authorized payment preparation");
+    widget<QPushButton>(window, "nodeDisconnect").click();
+    require(!widget<QPushButton>(window, "paymentPrepare").isEnabled(), "RPC disconnect disables payment");
+    server.stop();
+}
+
+void check_large_widgets(const std::filesystem::path& root) {
+    WalletWindow window;
+    window.show();
+    QApplication::processEvents();
+    widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString((root / "large.hd").string()));
+    password_click(window, widget<QPushButton>(window, "vaultOpen"));
+    require(widget<QPushButton>(window, "receiveNew").isEnabled() &&
+            widget<QPushButton>(window, "offlineSign").isEnabled() &&
+            widget<QPushButton>(window, "issuedPage").isEnabled(),
+            "large vault keeps local issuance, offline signing and page inspection available");
+    widget<QLineEdit>(window, "nodePath").setText(QString::fromStdString((root / "large-node").string()));
+    widget<QPushButton>(window, "nodeConnect").click();
+    require(widget<QPushButton>(window, "paymentPrepare").isEnabled() &&
+            widget<QPushButton>(window, "recoveryScan").isEnabled() &&
+            !widget<QPushButton>(window, "refreshViews").isEnabled() &&
+            widget<QLabel>(window, "balanceText").text().contains(QStringLiteral("Whole-wallet balance")),
+            "large direct GUI enables payments and recovery without implying a full balance");
+    widget<QPushButton>(window, "nodeDisconnect").click();
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    QApplication application(argc, argv);
+    try {
+        TemporaryDirectory temporary;
+        check_amounts();
+        check_controller(temporary.path);
+        check_widgets(temporary.path);
+        check_rpc_controller(temporary.path);
+        check_rpc_widgets(temporary.path);
+        check_offline_controller(temporary.path);
+        check_large_controller(temporary.path);
+        check_large_widgets(temporary.path);
+        std::cout << checks << " Qt wallet checks passed\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

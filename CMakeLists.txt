@@ -15,13 +15,14 @@ option(CUPID_SANITIZERS "Enable address and undefined-behavior sanitizers" OFF)
 option(CUPID_FUZZING "Build Clang libFuzzer parser targets" OFF)
 option(CUPID_BENCHMARKS "Build standalone synthetic performance measurements" OFF)
 option(CUPID_CRYPTO_INTEROP "Test ML-DSA against the pinned independent implementation" OFF)
+option(CUPID_QT_WALLET "Build the optional native Qt 6 regtest wallet" OFF)
 if(CUPID_SANITIZERS)
     add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
 add_library(cupid_core
-    src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp
+    src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp src/amount.cpp
     src/chain.cpp src/branch_state.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
     src/node.cpp src/wallet_history.cpp src/watch_cli.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
     src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/peer_cache.cpp
@@ -34,8 +35,29 @@ add_executable(cupidcoin src/main.cpp)
 target_link_libraries(cupidcoin PRIVATE cupid_core)
 target_compile_options(cupidcoin PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
 
+if(CUPID_QT_WALLET)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "The Qt wallet currently requires validated Linux wallet storage")
+    endif()
+    find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
+    add_library(cupid_qt_wallet STATIC src/qt_wallet_controller.cpp src/qt_wallet_window.cpp)
+    target_link_libraries(cupid_qt_wallet PUBLIC cupid_core Qt6::Widgets)
+    target_include_directories(cupid_qt_wallet PUBLIC src)
+    target_compile_options(cupid_qt_wallet PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+    add_executable(cupidcoin-qt src/qt_wallet_main.cpp)
+    target_link_libraries(cupidcoin-qt PRIVATE cupid_qt_wallet)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
+    if(CUPID_QT_WALLET)
+        add_executable(qt_wallet_tests tests/qt_wallet_tests.cpp)
+        target_link_libraries(qt_wallet_tests PRIVATE cupid_qt_wallet)
+        target_compile_options(qt_wallet_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_link_options(qt_wallet_tests PRIVATE -Wl,--wrap=send)
+        add_test(NAME qt_wallet COMMAND qt_wallet_tests)
+        set_tests_properties(qt_wallet PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180)
+    endif()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME source_sbom COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/contrib/source-sbom.py --check)
     add_test(NAME fee_variability COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/fee_variability_tests.py)
