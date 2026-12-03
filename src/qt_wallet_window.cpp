@@ -608,7 +608,10 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
         } else {
             status(QStringLiteral("Exact transaction %1 observed: %2").arg(
                 digest(id), result == SubmissionStatus::confirmed ?
-                QStringLiteral("confirmed") : QStringLiteral("pending")));
+                QStringLiteral("confirmed") : QStringLiteral("pending")) +
+                (controller_.submission_uncertain() ?
+                    QStringLiteral(". Advance recovery counts to retain the saved issuance bounds, then check again.") :
+                    QString{}));
             refresh_views();
         }
     }); });
@@ -665,11 +668,11 @@ void WalletWindow::update_controls() {
     for (auto* item : {vault_browse_, vault_open_, vault_create_, restore_, watch_open_}) item->setEnabled(!subject);
     vault_close_->setEnabled(vault);
     watch_close_->setEnabled(watch);
-    recovery_preview_->setEnabled(vault && !review);
-    recovery_advance_->setEnabled(vault && !review);
+    recovery_preview_->setEnabled(vault && (!review || uncertain));
+    recovery_advance_->setEnabled(vault && (!review || uncertain));
     resume_issuance_->setVisible(suspended);
     resume_issuance_->setEnabled(suspended && !review);
-    recovery_scan_->setEnabled(vault && node && !controller_.uses_rpc() && !review);
+    recovery_scan_->setEnabled(vault && node && !controller_.uses_rpc() && (!review || uncertain));
     issued_page_->setEnabled(vault && controller_.owner_count() != 0 && !review);
     clear_page_->setEnabled(controller_.has_issued_page() && !review);
     backup_->setEnabled(vault);
@@ -702,7 +705,9 @@ void WalletWindow::update_controls() {
     offline_sign_->setEnabled(!node && vault && !suspended && !review && controller_.state().change_count != 0);
     export_->setEnabled(review);
     submit_->setEnabled(review && node && !uncertain && !payment->offline);
-    discard_->setEnabled(review);
+    const auto minimum = controller_.minimum_recovery_counts();
+    const bool missing_reservation = uncertain && controller_.state() != minimum;
+    discard_->setEnabled(review && !missing_reservation);
     check_submission_->setEnabled(node && uncertain);
     discard_->setText(uncertain ? QStringLiteral("Abandon tracking…") : QStringLiteral("Discard review"));
     auto description = payment ? review_description(*payment, controller_.network()) : QString{};
@@ -710,6 +715,11 @@ void WalletWindow::update_controls() {
         description += QStringLiteral("\n\nSelected authenticated inputs:\n") + input_description(*payment, controller_.network());
     if (uncertain)
         description += QStringLiteral("\n\nThe signed transaction is saved. Check its status before paying again.");
+    if (missing_reservation)
+        description += QStringLiteral("\n\nThis vault predates the saved issuance bounds. Advance recovery counts "
+            "to at least %1 receiving and %2 change addresses before removing the record. "
+            "Account for all other issued addresses separately.")
+            .arg(number(minimum.receive_count), number(minimum.change_count));
     if (description != review_text_->toPlainText()) review_text_->setPlainText(description);
 }
 
@@ -996,16 +1006,16 @@ void WalletWindow::preview_recovery() {
 }
 
 void WalletWindow::recover_counters(bool resume) {
-    const auto current = controller_.state();
+    const auto minimum = controller_.minimum_recovery_counts();
     const auto title = resume ? QStringLiteral("Resume issuance") : QStringLiteral("Advance recovery counts");
     bool accepted = false;
     const auto receive = QInputDialog::getInt(this, title,
-        QStringLiteral("Independently established next receive index"), static_cast<int>(current.receive_count),
-        static_cast<int>(current.receive_count), static_cast<int>(MAX_HD_WALLET_COUNT), 1, &accepted);
+        QStringLiteral("Independently established next receive index"), static_cast<int>(minimum.receive_count),
+        static_cast<int>(minimum.receive_count), static_cast<int>(MAX_HD_WALLET_COUNT), 1, &accepted);
     if (!accepted) return;
     const auto change = QInputDialog::getInt(this, title,
-        QStringLiteral("Independently established next change index"), static_cast<int>(current.change_count),
-        static_cast<int>(current.change_count), static_cast<int>(MAX_HD_WALLET_COUNT), 1, &accepted);
+        QStringLiteral("Independently established next change index"), static_cast<int>(minimum.change_count),
+        static_cast<int>(minimum.change_count), static_cast<int>(MAX_HD_WALLET_COUNT), 1, &accepted);
     if (!accepted) return;
     const auto message = resume ?
         QStringLiteral("Resume at receive %1 and change %2? Confirm that your records account for all previously "
