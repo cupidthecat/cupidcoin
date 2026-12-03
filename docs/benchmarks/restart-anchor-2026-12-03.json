@@ -1,0 +1,1531 @@
+{
+  "binary_sha256": "4201674f1f9b79719bf04cd7df9e2a25393ed6450b56a55f4075d64983e335ec",
+  "samples": [
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "prepare-authenticated",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 256,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 2048,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 11163300,
+        "live_utxos": 1,
+        "transaction_history_entries": 2306,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "c58b0b95b85252b678d21cb83a568e62a46b536f3f94fb2074b55f4c2a7b5b8121d1dc90846b911e82333a3aa66d8951",
+        "tip": "056abe96239789995c2723c5008c9c4bbe589dd8bcaf262ce66a49b915cdca118e8ba955ea8ed616bf7cd470d6eb9133",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 256,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 2048,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 11163300,
+        "live_utxos": 1,
+        "transaction_history_entries": 2306,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "c58b0b95b85252b678d21cb83a568e62a46b536f3f94fb2074b55f4c2a7b5b8121d1dc90846b911e82333a3aa66d8951",
+        "tip": "056abe96239789995c2723c5008c9c4bbe589dd8bcaf262ce66a49b915cdca118e8ba955ea8ed616bf7cd470d6eb9133",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "cached_constructor",
+          "milliseconds": 659.734,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749512,
+          "sqlite_peak_bytes_during_phase": 8793208,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8204288,
+            "anonymous_bytes": 1069056,
+            "process_lifetime_peak_rss_bytes": 7737344
+          },
+          "process_memory_after": {
+            "rss_bytes": 18792448,
+            "anonymous_bytes": 10317824,
+            "process_lifetime_peak_rss_bytes": 18771968
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.455,
+          "sqlite_bytes_before": 8749512,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749512,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 18792448,
+            "anonymous_bytes": 10317824,
+            "process_lifetime_peak_rss_bytes": 18771968
+          },
+          "process_memory_after": {
+            "rss_bytes": 18759680,
+            "anonymous_bytes": 10317824,
+            "process_lifetime_peak_rss_bytes": 18771968
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open-half-anchor",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 256,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 2048,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 11163300,
+        "live_utxos": 1,
+        "transaction_history_entries": 2306,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "c58b0b95b85252b678d21cb83a568e62a46b536f3f94fb2074b55f4c2a7b5b8121d1dc90846b911e82333a3aa66d8951",
+        "tip": "056abe96239789995c2723c5008c9c4bbe589dd8bcaf262ce66a49b915cdca118e8ba955ea8ed616bf7cd470d6eb9133",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "anchored_constructor",
+          "milliseconds": 347.545,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749504,
+          "sqlite_peak_bytes_during_phase": 8793208,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8503296,
+            "anonymous_bytes": 1069056,
+            "process_lifetime_peak_rss_bytes": 7913472
+          },
+          "process_memory_after": {
+            "rss_bytes": 19156992,
+            "anonymous_bytes": 10317824,
+            "process_lifetime_peak_rss_bytes": 19091456
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.406,
+          "sqlite_bytes_before": 8749504,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749504,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 19156992,
+            "anonymous_bytes": 10317824,
+            "process_lifetime_peak_rss_bytes": 19091456
+          },
+          "process_memory_after": {
+            "rss_bytes": 19124224,
+            "anonymous_bytes": 10317824,
+            "process_lifetime_peak_rss_bytes": 19124224
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open-anchored",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 256,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 2048,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 11163300,
+        "live_utxos": 1,
+        "transaction_history_entries": 2306,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "c58b0b95b85252b678d21cb83a568e62a46b536f3f94fb2074b55f4c2a7b5b8121d1dc90846b911e82333a3aa66d8951",
+        "tip": "056abe96239789995c2723c5008c9c4bbe589dd8bcaf262ce66a49b915cdca118e8ba955ea8ed616bf7cd470d6eb9133",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "anchored_constructor",
+          "milliseconds": 30.517,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749504,
+          "sqlite_peak_bytes_during_phase": 8788872,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8204288,
+            "anonymous_bytes": 1064960,
+            "process_lifetime_peak_rss_bytes": 7737344
+          },
+          "process_memory_after": {
+            "rss_bytes": 18628608,
+            "anonymous_bytes": 10280960,
+            "process_lifetime_peak_rss_bytes": 18624512
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.504,
+          "sqlite_bytes_before": 8749504,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749504,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 18628608,
+            "anonymous_bytes": 10280960,
+            "process_lifetime_peak_rss_bytes": 18624512
+          },
+          "process_memory_after": {
+            "rss_bytes": 18595840,
+            "anonymous_bytes": 10280960,
+            "process_lifetime_peak_rss_bytes": 18624512
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 256,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 2048,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 11163300,
+        "live_utxos": 1,
+        "transaction_history_entries": 2306,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "c58b0b95b85252b678d21cb83a568e62a46b536f3f94fb2074b55f4c2a7b5b8121d1dc90846b911e82333a3aa66d8951",
+        "tip": "056abe96239789995c2723c5008c9c4bbe589dd8bcaf262ce66a49b915cdca118e8ba955ea8ed616bf7cd470d6eb9133",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "cached_constructor",
+          "milliseconds": 630.668,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749512,
+          "sqlite_peak_bytes_during_phase": 8793208,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8134656,
+            "anonymous_bytes": 1064960,
+            "process_lifetime_peak_rss_bytes": 7688192
+          },
+          "process_memory_after": {
+            "rss_bytes": 18722816,
+            "anonymous_bytes": 10313728,
+            "process_lifetime_peak_rss_bytes": 18702336
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.464,
+          "sqlite_bytes_before": 8749512,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749512,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 18722816,
+            "anonymous_bytes": 10313728,
+            "process_lifetime_peak_rss_bytes": 18702336
+          },
+          "process_memory_after": {
+            "rss_bytes": 18690048,
+            "anonymous_bytes": 10313728,
+            "process_lifetime_peak_rss_bytes": 18702336
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open-half-anchor",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 256,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 2048,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 11163300,
+        "live_utxos": 1,
+        "transaction_history_entries": 2306,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "c58b0b95b85252b678d21cb83a568e62a46b536f3f94fb2074b55f4c2a7b5b8121d1dc90846b911e82333a3aa66d8951",
+        "tip": "056abe96239789995c2723c5008c9c4bbe589dd8bcaf262ce66a49b915cdca118e8ba955ea8ed616bf7cd470d6eb9133",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "anchored_constructor",
+          "milliseconds": 362.622,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749504,
+          "sqlite_peak_bytes_during_phase": 8793208,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8531968,
+            "anonymous_bytes": 1069056,
+            "process_lifetime_peak_rss_bytes": 8040448
+          },
+          "process_memory_after": {
+            "rss_bytes": 18984960,
+            "anonymous_bytes": 10313728,
+            "process_lifetime_peak_rss_bytes": 18919424
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.584,
+          "sqlite_bytes_before": 8749504,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749504,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 18984960,
+            "anonymous_bytes": 10313728,
+            "process_lifetime_peak_rss_bytes": 18919424
+          },
+          "process_memory_after": {
+            "rss_bytes": 18952192,
+            "anonymous_bytes": 10313728,
+            "process_lifetime_peak_rss_bytes": 18952192
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open-anchored",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 256,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 2048,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 11163300,
+        "live_utxos": 1,
+        "transaction_history_entries": 2306,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "c58b0b95b85252b678d21cb83a568e62a46b536f3f94fb2074b55f4c2a7b5b8121d1dc90846b911e82333a3aa66d8951",
+        "tip": "056abe96239789995c2723c5008c9c4bbe589dd8bcaf262ce66a49b915cdca118e8ba955ea8ed616bf7cd470d6eb9133",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "anchored_constructor",
+          "milliseconds": 27.261,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749504,
+          "sqlite_peak_bytes_during_phase": 8788872,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8380416,
+            "anonymous_bytes": 1069056,
+            "process_lifetime_peak_rss_bytes": 7802880
+          },
+          "process_memory_after": {
+            "rss_bytes": 18735104,
+            "anonymous_bytes": 10280960,
+            "process_lifetime_peak_rss_bytes": 18468864
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.604,
+          "sqlite_bytes_before": 8749504,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749504,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 18735104,
+            "anonymous_bytes": 10280960,
+            "process_lifetime_peak_rss_bytes": 18468864
+          },
+          "process_memory_after": {
+            "rss_bytes": 18702336,
+            "anonymous_bytes": 10280960,
+            "process_lifetime_peak_rss_bytes": 18702336
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 256,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 2048,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 11163300,
+        "live_utxos": 1,
+        "transaction_history_entries": 2306,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "c58b0b95b85252b678d21cb83a568e62a46b536f3f94fb2074b55f4c2a7b5b8121d1dc90846b911e82333a3aa66d8951",
+        "tip": "056abe96239789995c2723c5008c9c4bbe589dd8bcaf262ce66a49b915cdca118e8ba955ea8ed616bf7cd470d6eb9133",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "cached_constructor",
+          "milliseconds": 652.21,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749512,
+          "sqlite_peak_bytes_during_phase": 8793208,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8183808,
+            "anonymous_bytes": 1064960,
+            "process_lifetime_peak_rss_bytes": 7680000
+          },
+          "process_memory_after": {
+            "rss_bytes": 18804736,
+            "anonymous_bytes": 10313728,
+            "process_lifetime_peak_rss_bytes": 18784256
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.616,
+          "sqlite_bytes_before": 8749512,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749512,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 18804736,
+            "anonymous_bytes": 10313728,
+            "process_lifetime_peak_rss_bytes": 18784256
+          },
+          "process_memory_after": {
+            "rss_bytes": 18771968,
+            "anonymous_bytes": 10313728,
+            "process_lifetime_peak_rss_bytes": 18784256
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open-half-anchor",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 256,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 2048,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 11163300,
+        "live_utxos": 1,
+        "transaction_history_entries": 2306,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "c58b0b95b85252b678d21cb83a568e62a46b536f3f94fb2074b55f4c2a7b5b8121d1dc90846b911e82333a3aa66d8951",
+        "tip": "056abe96239789995c2723c5008c9c4bbe589dd8bcaf262ce66a49b915cdca118e8ba955ea8ed616bf7cd470d6eb9133",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "anchored_constructor",
+          "milliseconds": 375.404,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749504,
+          "sqlite_peak_bytes_during_phase": 8793208,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8392704,
+            "anonymous_bytes": 1069056,
+            "process_lifetime_peak_rss_bytes": 7876608
+          },
+          "process_memory_after": {
+            "rss_bytes": 19066880,
+            "anonymous_bytes": 10317824,
+            "process_lifetime_peak_rss_bytes": 19042304
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.458,
+          "sqlite_bytes_before": 8749504,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749504,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 19066880,
+            "anonymous_bytes": 10317824,
+            "process_lifetime_peak_rss_bytes": 19042304
+          },
+          "process_memory_after": {
+            "rss_bytes": 19034112,
+            "anonymous_bytes": 10317824,
+            "process_lifetime_peak_rss_bytes": 19042304
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open-anchored",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 256,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 2048,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 11163300,
+        "live_utxos": 1,
+        "transaction_history_entries": 2306,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "c58b0b95b85252b678d21cb83a568e62a46b536f3f94fb2074b55f4c2a7b5b8121d1dc90846b911e82333a3aa66d8951",
+        "tip": "056abe96239789995c2723c5008c9c4bbe589dd8bcaf262ce66a49b915cdca118e8ba955ea8ed616bf7cd470d6eb9133",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "anchored_constructor",
+          "milliseconds": 28.269,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749504,
+          "sqlite_peak_bytes_during_phase": 8788872,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8372224,
+            "anonymous_bytes": 1069056,
+            "process_lifetime_peak_rss_bytes": 7790592
+          },
+          "process_memory_after": {
+            "rss_bytes": 18792448,
+            "anonymous_bytes": 10280960,
+            "process_lifetime_peak_rss_bytes": 18464768
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.402,
+          "sqlite_bytes_before": 8749504,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749504,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 18792448,
+            "anonymous_bytes": 10280960,
+            "process_lifetime_peak_rss_bytes": 18464768
+          },
+          "process_memory_after": {
+            "rss_bytes": 18759680,
+            "anonymous_bytes": 10280960,
+            "process_lifetime_peak_rss_bytes": 18759680
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "prepare-authenticated",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 1024,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 8192,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 44651940,
+        "live_utxos": 1,
+        "transaction_history_entries": 9218,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "990aadc0451ff283a294838e76e50ff46f7d36e2be6f33d67b8ec0b83d62eea7bdd4e6e4eb0f44dde504f747d70ddf11",
+        "tip": "08478ba76dda96094cc265886084886e7bde5e69b7bee3413415544f8f86d28dad9725010431d91e6f3a423158100e46",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 1024,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 8192,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 44651940,
+        "live_utxos": 1,
+        "transaction_history_entries": 9218,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "990aadc0451ff283a294838e76e50ff46f7d36e2be6f33d67b8ec0b83d62eea7bdd4e6e4eb0f44dde504f747d70ddf11",
+        "tip": "08478ba76dda96094cc265886084886e7bde5e69b7bee3413415544f8f86d28dad9725010431d91e6f3a423158100e46",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "cached_constructor",
+          "milliseconds": 2979.94,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749512,
+          "sqlite_peak_bytes_during_phase": 8793208,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8527872,
+            "anonymous_bytes": 1064960,
+            "process_lifetime_peak_rss_bytes": 8040448
+          },
+          "process_memory_after": {
+            "rss_bytes": 20205568,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20140032
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 1.046,
+          "sqlite_bytes_before": 8749512,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749512,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 20205568,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20140032
+          },
+          "process_memory_after": {
+            "rss_bytes": 20172800,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20172800
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open-half-anchor",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 1024,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 8192,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 44651940,
+        "live_utxos": 1,
+        "transaction_history_entries": 9218,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "990aadc0451ff283a294838e76e50ff46f7d36e2be6f33d67b8ec0b83d62eea7bdd4e6e4eb0f44dde504f747d70ddf11",
+        "tip": "08478ba76dda96094cc265886084886e7bde5e69b7bee3413415544f8f86d28dad9725010431d91e6f3a423158100e46",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "anchored_constructor",
+          "milliseconds": 1576.265,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749504,
+          "sqlite_peak_bytes_during_phase": 8793208,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8396800,
+            "anonymous_bytes": 1069056,
+            "process_lifetime_peak_rss_bytes": 7860224
+          },
+          "process_memory_after": {
+            "rss_bytes": 20267008,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20267008
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.795,
+          "sqlite_bytes_before": 8749504,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749504,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 20267008,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20267008
+          },
+          "process_memory_after": {
+            "rss_bytes": 20234240,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20267008
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open-anchored",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 1024,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 8192,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 44651940,
+        "live_utxos": 1,
+        "transaction_history_entries": 9218,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "990aadc0451ff283a294838e76e50ff46f7d36e2be6f33d67b8ec0b83d62eea7bdd4e6e4eb0f44dde504f747d70ddf11",
+        "tip": "08478ba76dda96094cc265886084886e7bde5e69b7bee3413415544f8f86d28dad9725010431d91e6f3a423158100e46",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "anchored_constructor",
+          "milliseconds": 129.081,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749504,
+          "sqlite_peak_bytes_during_phase": 8788872,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8433664,
+            "anonymous_bytes": 1064960,
+            "process_lifetime_peak_rss_bytes": 7847936
+          },
+          "process_memory_after": {
+            "rss_bytes": 20025344,
+            "anonymous_bytes": 11448320,
+            "process_lifetime_peak_rss_bytes": 19783680
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.987,
+          "sqlite_bytes_before": 8749504,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749504,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 20025344,
+            "anonymous_bytes": 11448320,
+            "process_lifetime_peak_rss_bytes": 19783680
+          },
+          "process_memory_after": {
+            "rss_bytes": 19992576,
+            "anonymous_bytes": 11448320,
+            "process_lifetime_peak_rss_bytes": 19992576
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 1024,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 8192,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 44651940,
+        "live_utxos": 1,
+        "transaction_history_entries": 9218,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "990aadc0451ff283a294838e76e50ff46f7d36e2be6f33d67b8ec0b83d62eea7bdd4e6e4eb0f44dde504f747d70ddf11",
+        "tip": "08478ba76dda96094cc265886084886e7bde5e69b7bee3413415544f8f86d28dad9725010431d91e6f3a423158100e46",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "cached_constructor",
+          "milliseconds": 2829.926,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749512,
+          "sqlite_peak_bytes_during_phase": 8793208,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8069120,
+            "anonymous_bytes": 1064960,
+            "process_lifetime_peak_rss_bytes": 7626752
+          },
+          "process_memory_after": {
+            "rss_bytes": 19877888,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 19877888
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 1.017,
+          "sqlite_bytes_before": 8749512,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749512,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 19877888,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 19877888
+          },
+          "process_memory_after": {
+            "rss_bytes": 19845120,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 19877888
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open-half-anchor",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 1024,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 8192,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 44651940,
+        "live_utxos": 1,
+        "transaction_history_entries": 9218,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "990aadc0451ff283a294838e76e50ff46f7d36e2be6f33d67b8ec0b83d62eea7bdd4e6e4eb0f44dde504f747d70ddf11",
+        "tip": "08478ba76dda96094cc265886084886e7bde5e69b7bee3413415544f8f86d28dad9725010431d91e6f3a423158100e46",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "anchored_constructor",
+          "milliseconds": 1460.549,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749504,
+          "sqlite_peak_bytes_during_phase": 8793208,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8269824,
+            "anonymous_bytes": 1069056,
+            "process_lifetime_peak_rss_bytes": 7806976
+          },
+          "process_memory_after": {
+            "rss_bytes": 20008960,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20008960
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.723,
+          "sqlite_bytes_before": 8749504,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749504,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 20008960,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20008960
+          },
+          "process_memory_after": {
+            "rss_bytes": 19976192,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20008960
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open-anchored",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 1024,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 8192,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 44651940,
+        "live_utxos": 1,
+        "transaction_history_entries": 9218,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "990aadc0451ff283a294838e76e50ff46f7d36e2be6f33d67b8ec0b83d62eea7bdd4e6e4eb0f44dde504f747d70ddf11",
+        "tip": "08478ba76dda96094cc265886084886e7bde5e69b7bee3413415544f8f86d28dad9725010431d91e6f3a423158100e46",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "anchored_constructor",
+          "milliseconds": 151.151,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749504,
+          "sqlite_peak_bytes_during_phase": 8788872,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8462336,
+            "anonymous_bytes": 1064960,
+            "process_lifetime_peak_rss_bytes": 7979008
+          },
+          "process_memory_after": {
+            "rss_bytes": 19922944,
+            "anonymous_bytes": 11448320,
+            "process_lifetime_peak_rss_bytes": 19685376
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.824,
+          "sqlite_bytes_before": 8749504,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749504,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 19922944,
+            "anonymous_bytes": 11448320,
+            "process_lifetime_peak_rss_bytes": 19685376
+          },
+          "process_memory_after": {
+            "rss_bytes": 19890176,
+            "anonymous_bytes": 11448320,
+            "process_lifetime_peak_rss_bytes": 19890176
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 1024,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 8192,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 44651940,
+        "live_utxos": 1,
+        "transaction_history_entries": 9218,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "990aadc0451ff283a294838e76e50ff46f7d36e2be6f33d67b8ec0b83d62eea7bdd4e6e4eb0f44dde504f747d70ddf11",
+        "tip": "08478ba76dda96094cc265886084886e7bde5e69b7bee3413415544f8f86d28dad9725010431d91e6f3a423158100e46",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "cached_constructor",
+          "milliseconds": 2758.192,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749512,
+          "sqlite_peak_bytes_during_phase": 8793208,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8458240,
+            "anonymous_bytes": 1064960,
+            "process_lifetime_peak_rss_bytes": 7970816
+          },
+          "process_memory_after": {
+            "rss_bytes": 20267008,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20267008
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.991,
+          "sqlite_bytes_before": 8749512,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749512,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 20267008,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20267008
+          },
+          "process_memory_after": {
+            "rss_bytes": 20234240,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20267008
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open-half-anchor",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 1024,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 8192,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 44651940,
+        "live_utxos": 1,
+        "transaction_history_entries": 9218,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "990aadc0451ff283a294838e76e50ff46f7d36e2be6f33d67b8ec0b83d62eea7bdd4e6e4eb0f44dde504f747d70ddf11",
+        "tip": "08478ba76dda96094cc265886084886e7bde5e69b7bee3413415544f8f86d28dad9725010431d91e6f3a423158100e46",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "anchored_constructor",
+          "milliseconds": 1522.554,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749504,
+          "sqlite_peak_bytes_during_phase": 8793208,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8482816,
+            "anonymous_bytes": 1064960,
+            "process_lifetime_peak_rss_bytes": 7913472
+          },
+          "process_memory_after": {
+            "rss_bytes": 20357120,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20357120
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.754,
+          "sqlite_bytes_before": 8749504,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749504,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 20357120,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20357120
+          },
+          "process_memory_after": {
+            "rss_bytes": 20324352,
+            "anonymous_bytes": 11534336,
+            "process_lifetime_peak_rss_bytes": 20357120
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    },
+    {
+      "benchmark": "block_body_residency_v1",
+      "mode": "open-anchored",
+      "source_revision": "9077800d48a2684a9ade1e81e54aafcd436f99c1",
+      "benchmark_source_sha256": "804da900e3c8776d250461ef4732829d971c2697eee4a7ac49be3ec856474a20",
+      "compiler": "13.3.0",
+      "build_type": "Release",
+      "sanitizers": false,
+      "allocation_observation": false,
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+      "fixture": {
+        "regular_blocks": 1024,
+        "initial_blocks": 2,
+        "spends_per_regular_block": 8,
+        "signatures": 8192,
+        "regular_body_bytes": 43605,
+        "regular_witness_payload_bytes": 42088,
+        "all_non_genesis_encoded_bytes": 44651940,
+        "live_utxos": 1,
+        "transaction_history_entries": 9218,
+        "regular_delta_spent_coins": 1,
+        "regular_delta_created_coins": 1,
+        "manifest_sha3_commitment": "990aadc0451ff283a294838e76e50ff46f7d36e2be6f33d67b8ec0b83d62eea7bdd4e6e4eb0f44dde504f747d70ddf11",
+        "tip": "08478ba76dda96094cc265886084886e7bde5e69b7bee3413415544f8f86d28dad9725010431d91e6f3a423158100e46",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004030"
+      },
+      "state_checks_passed": true,
+      "streaming_size_class_check": null,
+      "positive_control_check": null,
+      "phases": [
+        {
+          "name": "anchored_constructor",
+          "milliseconds": 135.737,
+          "sqlite_bytes_before": 0,
+          "sqlite_bytes_after": 8749504,
+          "sqlite_peak_bytes_during_phase": 8788872,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 8421376,
+            "anonymous_bytes": 1064960,
+            "process_lifetime_peak_rss_bytes": 7852032
+          },
+          "process_memory_after": {
+            "rss_bytes": 20013056,
+            "anonymous_bytes": 11448320,
+            "process_lifetime_peak_rss_bytes": 19771392
+          }
+        },
+        {
+          "name": "close_node",
+          "milliseconds": 0.683,
+          "sqlite_bytes_before": 8749504,
+          "sqlite_bytes_after": 0,
+          "sqlite_peak_bytes_during_phase": 8749504,
+          "cpp_allocations": null,
+          "process_memory_before": {
+            "rss_bytes": 20013056,
+            "anonymous_bytes": 11448320,
+            "process_lifetime_peak_rss_bytes": 19771392
+          },
+          "process_memory_after": {
+            "rss_bytes": 19980288,
+            "anonymous_bytes": 11448320,
+            "process_lifetime_peak_rss_bytes": 19980288
+          }
+        }
+      ],
+      "limits": [
+        "Each invocation is one sample. Prepare is separate from measured operations; invoke each mode in a fresh process.",
+        "C++ request-size classes are not object-type identities. C malloc, SQLite and OpenSSL allocations bypass the C++ observer.",
+        "The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.",
+        "SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.",
+        "Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.",
+        "Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.",
+        "Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.",
+        "Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload."
+      ]
+    }
+  ]
+}

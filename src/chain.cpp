@@ -492,12 +492,33 @@ void Chain::restore_cached(const CachedBlockSource& source, const Hash& tip, Led
 
 Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip,
                                 const std::shared_ptr<const detail::UndoSource>& undo,
-                                const CachedRecordVerifier& verify) const {
+                                const CachedRecordVerifier& verify,
+                                const AnchoredIndexSource& prefix,
+                                const std::function<Ledger(const Hash&)>& selected) const {
     Chain restored(params_);
+    if (static_cast<bool>(prefix) != static_cast<bool>(selected) || (prefix && (!undo || !verify)))
+        throw Error("authenticated index restoration requires verified prefix, suffix and selected state");
     if (undo) {
         restored.undo_source_ = undo;
         restored.persistent_undo_ = true;
     }
+    // The source must authenticate the entire prefix before returning. This
+    // tentative index is not published and cannot be used to validate a suffix
+    // until the caller's independent commitment has matched.
+    if (prefix) prefix([&](const AnchoredIndexRecord& value) {
+        const auto& header = value.header;
+        if (block_id(header) != value.id || restored.contains(value.id) ||
+            !restored.contains(header.previous))
+            throw Error("anchored block order or identity is inconsistent");
+        const auto headers = restored.validation_ancestry(header.previous);
+        validate_header(header, headers, params_, std::max(unix_time(), header.timestamp));
+        if (value.work != add_work(restored.entry(header.previous).work, block_work(header.bits)))
+            throw Error("anchored cumulative work is inconsistent");
+        if (value.work > restored.work()) restored.tip_ = value.id;
+        restored.entries_.emplace(value.id, ChainEntry{header, value.body_hash, value.work,
+                                                       value.undo_hash, value.undo_items});
+        restored.arrival_order_.push_back(value.id);
+    });
     source([&](CachedBlock value) {
         const auto& block = value.block;
         const auto id = block_id(block.header);
@@ -559,9 +580,12 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
     });
     if (restored.tip_ != tip) throw Error("cached selected tip disagrees with cumulative work");
     restored.active_ = restored.path(tip);
-    for (const auto& id : restored.active_) {
-        if (restored.entry(id).header.height != 0)
-            connect(restored.ledger_, *restored.delta(id));
+    if (selected) restored.ledger_ = selected(tip);
+    else {
+        for (const auto& id : restored.active_) {
+            if (restored.entry(id).header.height != 0)
+                connect(restored.ledger_, *restored.delta(id));
+        }
     }
     return restored;
 }

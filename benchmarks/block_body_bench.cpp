@@ -28,6 +28,8 @@ constexpr std::size_t MAX_REGULAR_BLOCKS = 4096;
 constexpr std::size_t MAX_SPENDS = 16;
 constexpr std::string_view MANIFEST_NAME = "block-body-bench.txt";
 constexpr std::string_view MANIFEST_MAGIC = "CUPID-BLOCK-BODY-BENCH-1";
+constexpr std::string_view FULL_ANCHOR = "benchmark-full-anchor.txt";
+constexpr std::string_view HALF_ANCHOR = "benchmark-half-anchor.txt";
 
 void require(bool condition, const char* message) {
     if (!condition) throw Error(message);
@@ -48,6 +50,7 @@ struct Options {
     std::size_t spends = 8;
     std::string revision = "unspecified";
     std::string source_sha256 = "unspecified";
+    bool preparing() const { return mode == "prepare" || mode == "prepare-authenticated"; }
 };
 
 Options options(int argc, char** argv) {
@@ -79,9 +82,10 @@ Options options(int argc, char** argv) {
         } else throw Error("unknown benchmark option");
     }
     require(!result.directory.empty(), "--directory is required");
-    require(result.mode == "prepare" || result.mode == "open" || result.mode == "verify" ||
+    require(result.preparing() || result.mode == "open" || result.mode == "verify" ||
+            result.mode == "open-anchored" || result.mode == "open-half-anchor" ||
             result.mode == "reindex" || result.mode == "retain-control", "invalid or missing --mode");
-    require(!shape_option || result.mode == "prepare", "shape options are only valid for prepare");
+    require(!shape_option || result.preparing(), "shape options are only valid for preparation");
     return result;
 }
 
@@ -233,6 +237,22 @@ void accept(Node& node, Block& block) {
     require(change.added && change.tip_changed, "fixture block did not extend the chain");
 }
 
+void save_benchmark_anchor(const std::filesystem::path& path, const RestartAnchor& anchor) {
+    // Disposable benchmark fixtures may retain their own trusted tokens. Real
+    // operators must keep anchors independently of the database being checked.
+    const auto text = std::to_string(anchor.blocks) + ':' + hex(anchor.digest);
+    write_file_new(path, Bytes(text.begin(), text.end()));
+}
+
+RestartAnchor load_benchmark_anchor(const std::filesystem::path& path) {
+    const auto bytes = read_file(path, 128);
+    const std::string text(bytes.begin(), bytes.end());
+    const auto colon = text.find(':');
+    require(colon != std::string::npos && text.size() - colon - 1 == 96, "bad benchmark anchor");
+    return {number(std::string_view(text).substr(0, colon), 0, MAX_REGULAR_BLOCKS + INITIAL_BLOCKS),
+            hash_from_hex(text.substr(colon + 1))};
+}
+
 Fixture prepare(const Options& config) {
     // Refuse an existing path. A failed preparation is left for inspection, and
     // no existing database, key or directory is overwritten or removed.
@@ -250,7 +270,8 @@ Fixture prepare(const Options& config) {
     OutPoint previous;
     TxOutput previous_output{subsidy(1, params), ML_DSA_65, owner};
     {
-        Node node(config.directory, params);
+        const bool authenticated = config.mode == "prepare-authenticated";
+        Node node(config.directory, params, authenticated ? ChainstateMode::persistent_branches : ChainstateMode::normal);
         {
             auto funding = next_block(node, 1);
             funding.transactions.front().outputs.push_back(previous_output);
@@ -281,6 +302,8 @@ Fixture prepare(const Options& config) {
             require(delta.spent.size() == 1 && delta.created.size() == 1 &&
                     delta.transaction_ids.size() == fixture.spends + 1,
                     "fixture did not produce the expected sparse delta");
+            if (authenticated && index + 1 == (fixture.blocks + 1) / 2)
+                save_benchmark_anchor(config.directory / HALF_ANCHOR, node.restart_anchor());
         }
         fixture.tip = node.chain().tip();
         fixture.work = node.chain().work();
@@ -289,6 +312,7 @@ Fixture prepare(const Options& config) {
         fixture.history_hash = history_digest(node.chain());
         fixture.bodies_hash = body_digest(node.chain());
         check_state(node, fixture);
+        if (authenticated) save_benchmark_anchor(config.directory / FULL_ANCHOR, node.restart_anchor());
     }
     const auto text = manifest_text(fixture);
     const Bytes bytes(text.begin(), text.end());
@@ -530,7 +554,7 @@ void report(const Options& config, const Fixture& fixture, std::span<const Phase
     std::cout << ",\"work\":";
     json_string(std::cout, hex(fixture.work));
     std::cout << "},\n  \"state_checks_passed\":true,\n  \"streaming_size_class_check\":";
-    if (block_body_alloc::enabled && config.mode != "prepare")
+    if (block_body_alloc::enabled && !config.preparing())
         std::cout << (streaming_ok ? "true" : "false");
     else std::cout << "null";
     std::cout << ",\n  \"positive_control_check\":";
@@ -549,7 +573,7 @@ void report(const Options& config, const Fixture& fixture, std::span<const Phase
               << "\"SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.\","
               << "\"Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.\","
               << "\"Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.\","
-              << "\"Cached startup scans historical bodies and rereads selected undo. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.\","
+              << "\"Ordinary cached startup scans historical bodies and rereads selected undo; anchored startup uses trusted prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.\","
               << "\"Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload.\"]\n}\n";
 }
 } // namespace
@@ -560,7 +584,7 @@ void report(const Options& config, const Fixture& fixture, std::span<const Phase
 int main(int argc, char** argv) {
     try {
         if (argc == 2 && std::string_view(argv[1]) == "--help") {
-            std::cout << "block_body_bench --mode prepare|open|verify|reindex|retain-control --directory PATH\n"
+            std::cout << "block_body_bench --mode prepare|prepare-authenticated|open|open-anchored|open-half-anchor|verify|reindex|retain-control --directory PATH\n"
                          "  prepare requires a new directory; optional --blocks 1..4096 --spends 1..16\n"
                          "  optional --source-revision LABEL --source-sha256 HEX\n"
                          "  block_body_alloc_bench adds live C++ request-size observations.\n";
@@ -572,7 +596,7 @@ int main(int argc, char** argv) {
                 "cannot enable SQLite allocation statistics before initialization");
         require(sqlite3_initialize() == SQLITE_OK, "cannot initialize SQLite");
         require_crypto();
-        if (config.mode == "prepare") {
+        if (config.preparing()) {
             const auto fixture = prepare(config);
             report(config, fixture, {}, true, true);
             return 0;
@@ -583,12 +607,22 @@ int main(int argc, char** argv) {
         std::array<Phase, 4> phases{};
         std::size_t phase_count = 0;
         const auto reindex = config.mode == "reindex";
-        phases[phase_count++] = observe(reindex ? "reindex_constructor" : "cached_constructor", [&] {
-            node.emplace(config.directory, parameters(), reindex ? ChainstateMode::reindex : ChainstateMode::normal);
+        std::optional<RestartAnchor> anchor;
+        if (config.mode == "open-anchored" || config.mode == "open-half-anchor")
+            anchor = load_benchmark_anchor(config.directory / (config.mode == "open-anchored" ? FULL_ANCHOR : HALF_ANCHOR));
+        phases[phase_count++] = observe(reindex ? "reindex_constructor" : anchor ? "anchored_constructor" : "cached_constructor", [&] {
+            node.emplace(config.directory, parameters(), reindex ? ChainstateMode::reindex : ChainstateMode::normal,
+                         MempoolLimits{}, unix_time, anchor);
         });
         require(reindex ? (!node->loaded_chainstate() && node->replayed_blocks() == fixture.blocks + INITIAL_BLOCKS)
                         : (node->loaded_chainstate() && node->replayed_blocks() == 0),
                 "constructor did not use the requested recovery path");
+        if (anchor) {
+            const auto report = node->startup_storage_report();
+            require(report && report->anchored_blocks == anchor->blocks &&
+                    report->branch_roots_verified == fixture.blocks + INITIAL_BLOCKS - anchor->blocks,
+                    "anchored startup did not validate the expected suffix");
+        }
         check_state(*node, fixture);
         bool streaming_ok = streamed(phases[0], fixture);
         bool control_ok = true;

@@ -14,6 +14,13 @@
 
 namespace cupid {
 namespace {
+std::filesystem::path checked_node_directory(std::filesystem::path directory,
+                                             const std::optional<RestartAnchor>& anchor) {
+    if (anchor && (!std::filesystem::is_regular_file(directory / "chainstate.required") ||
+                   !std::filesystem::is_regular_file(directory / "chainstate.sqlite")))
+        throw Error("a local restart anchor requires an existing chainstate directory");
+    return directory;
+}
 void put32(Bytes& bytes, std::uint32_t value) {
     for (unsigned i=0;i<4;++i) bytes.push_back(static_cast<Byte>(value >> (8*i)));
 }
@@ -139,15 +146,15 @@ void check_preparation_deadline(const PaymentPreparationLimits& budget) {
 }
 
 Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMode mode,
-           MempoolLimits limits, MempoolClock clock)
-    : directory_(std::move(directory)), chain_(params),
+           MempoolLimits limits, MempoolClock clock, std::optional<RestartAnchor> anchor)
+    : directory_(checked_node_directory(std::move(directory), anchor)), chain_(params),
       log_(directory_, chain_.tip(), params.network), chainstate_(directory_, params), limits_(limits),
       clock_(std::move(clock)), fee_estimator_(directory_ / "fee-estimator.dat") {
     if (limits_.max_transactions == 0 || limits_.max_transactions > MAX_MEMPOOL_TXS ||
         limits_.max_bytes < 4 || limits_.max_bytes > MAX_MEMPOOL_BYTES ||
         limits_.max_age_seconds == 0 || !clock_)
         throw Error("invalid mempool policy limits");
-    chainstate_.load(chain_, log_, mode);
+    chainstate_.load(chain_, log_, mode, anchor);
     load_pending();
     // Bind observations to the exact consensus configuration and local policy,
     // including custom regtest parameters that may share a genesis hash.
