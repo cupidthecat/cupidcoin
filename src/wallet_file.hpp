@@ -27,4 +27,10 @@ std::size_t read_private(const std::filesystem::path& path, std::span<Byte> buff
  * A failure after publication preserves the final file and reports uncertainty.
  */
 void write_private(const std::filesystem::path& path, std::span<const Byte> bytes);
+
+/** Replace an authenticated wallet with verified ciphertext. The caller must
+ * hold the wallet directory lock. Refuse if the existing bytes differ from
+ * expected; verify staged bytes before the atomic rename. */
+void replace_private(const std::filesystem::path& path, std::span<const Byte> expected,
+                     std::span<const Byte> bytes);
 } // namespace cupid::wallet_file

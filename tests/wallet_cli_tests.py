@@ -79,6 +79,7 @@ with tempfile.TemporaryDirectory(prefix="cupid-wallet-cli-") as temporary:
     # Argument errors must not even create the requested directory or lock.
     invalid = [
         ("init", "extra"), ("address", "extra"), ("wallet-migrate", "extra"),
+        ("wallet-passphrase-change", "extra"),
         ("wallet-backup",), ("wallet-restore",), ("wallet-backup", ""),
         ("wallet-restore", "."), ("wallet-backup", ".."),
     ]
@@ -89,6 +90,9 @@ with tempfile.TemporaryDirectory(prefix="cupid-wallet-cli-") as temporary:
     directory = root / "bad-plaintext"
     run(directory, "wallet-backup", root / "unused.cpw", legacy=True, success=False)
     check(not directory.exists(), "Invalid plaintext backup initialized a directory")
+    directory = root / "bad-plaintext-rotation"
+    run(directory, "wallet-passphrase-change", legacy=True, success=False)
+    check(not directory.exists(), "Invalid plaintext rotation initialized a directory")
 
     original = root / "nested" / "original"
     address = run(original, "init", creation=True)
@@ -110,6 +114,29 @@ with tempfile.TemporaryDirectory(prefix="cupid-wallet-cli-") as temporary:
     check(backup.read_bytes() == backup_bytes, "Existing backup was overwritten")
     run(original, "wallet-backup", root / "wrong-password.cpw", secret="wrong\n", success=False)
     check(not (root / "wrong-password.cpw").exists(), "Wrong password published a backup")
+
+    new_password = "another disposable wallet passphrase"
+    rotation_input = password + "\n" + (new_password + "\n") * 2
+    for secret in ("wrong\n" + (new_password + "\n") * 2,
+                   password + "\nshort\nshort\n",
+                   password + "\n" + new_password + "\nwrong confirmation\n",
+                   password + "\n" + new_password + "\n"):
+        run(original, "wallet-passphrase-change", secret=secret, success=False)
+        check((original / "wallet.cpw").read_bytes() == original_bytes,
+              "Rejected rotation changed encrypted wallet")
+    check(run(original, "wallet-passphrase-change", secret=rotation_input) == address,
+          "Passphrase rotation changed the receiving address")
+    check(run(original, "address", secret=new_password + "\n") == address,
+          "Rotated wallet cannot unlock")
+    run(original, "address", success=False)
+    check(backup.read_bytes() == backup_bytes, "Rotation changed an earlier backup")
+    check(hashes(original, node_files) == snapshot, "Rotation altered damaged node files")
+    check((original / ".wallet.lock").stat().st_ino == lock_inode, "Rotation replaced the lock")
+    rotated_backup = root / "rotated-backup.cpw"
+    check(run(original, "wallet-backup", rotated_backup, secret=new_password + "\n") == address,
+          "Rotated wallet cannot create a backup")
+    check(run(root / "rotated-restored", "wallet-restore", rotated_backup,
+              secret=new_password + "\n") == address, "Rotated backup failed recovery")
 
     restored = root / "restored"
     restored.mkdir(mode=0o750)
@@ -179,6 +206,10 @@ with tempfile.TemporaryDirectory(prefix="cupid-wallet-cli-") as temporary:
         check(run(live, "address") == live_address, "Running node blocked wallet address")
         check(run(live, "wallet-backup", root / "live-backup.cpw") == live_address,
               "Running node blocked wallet backup")
+        check(run(live, "wallet-passphrase-change", secret=rotation_input) == live_address,
+              "Running node blocked passphrase rotation")
+        check(run(live, "address", secret=new_password + "\n") == live_address,
+              "Rotated live-node wallet could not be reopened")
         check(hashes(live, names) == live_snapshot, "Wallet operation altered live node files")
     finally:
         server.terminate()
@@ -192,6 +223,7 @@ with tempfile.TemporaryDirectory(prefix="cupid-wallet-cli-") as temporary:
     with (recovered / ".wallet.lock").open("r+b") as locked:
         fcntl.flock(locked, fcntl.LOCK_EX | fcntl.LOCK_NB)
         run(recovered, "address", success=False)
+        run(recovered, "wallet-passphrase-change", secret=rotation_input, success=False)
     check(run(recovered, "address") == address, "Wallet lock could not be reacquired")
     race = root / "creation-race"
     results = pair(command(race, "init"), command(race, "init", legacy=True),

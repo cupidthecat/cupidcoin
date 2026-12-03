@@ -580,6 +580,36 @@ void KeyPair::save_encrypted(const std::filesystem::path& file, std::span<const 
     }
 }
 
+Hash KeyPair::rotate_encrypted(const std::filesystem::path& file,
+                              std::span<const Byte> old_passphrase,
+                              std::span<const Byte> new_passphrase) {
+#ifdef __linux__
+    require_crypto();
+    if (new_passphrase.size() < MIN_NEW_WALLET_PASSPHRASE_BYTES)
+        throw Error("New wallet passphrase must contain at least 12 bytes");
+    PrivateBytes input, plaintext, verification;
+    const auto size = read_private_file(file, input);
+    const auto original = std::span<const Byte>(input.data).first(size);
+    const auto length = decrypt_wallet(original, old_passphrase, plaintext);
+    const auto payload = std::span<const Byte>(plaintext.data).first(length);
+    const auto key = decode_private(payload);
+    const auto owner = key_commitment(export_public(key.get()));
+    // Preserve the original PKCS8 bytes, including any retained seed, without
+    // converting the provider's private-key representation.
+    const auto replacement = encrypt_wallet(payload, new_passphrase);
+    const auto verified_size = decrypt_wallet(replacement, new_passphrase, verification);
+    if (verified_size != length || CRYPTO_memcmp(payload.data(), verification.data.data(), length) != 0)
+        throw Error("Replacement wallet did not reproduce the original private key");
+    wallet_file::replace_private(file, original, replacement);
+    return owner;
+#else
+    (void)file;
+    (void)old_passphrase;
+    (void)new_passphrase;
+    throw Error("Wallet passphrase rotation requires validated Linux publication");
+#endif
+}
+
 Bytes KeyPair::public_key() const { return export_public(native_key(key_)); }
 
 Bytes KeyPair::sign(std::span<const Byte> message) const {

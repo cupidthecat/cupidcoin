@@ -865,6 +865,16 @@ or interruption may leave it. Failures after publication preserve
 the final file and report uncertainty. Readback through the operating-system
 cache and a process-exit test do not establish survival of power loss.
 
+On Linux the passphrase-change command authenticates the old wallet and
+re-encrypts its exact PKCS8 payload with a fresh salt and nonce. It decrypts
+the replacement in memory to verify the original payload, then compares the
+staged ciphertext and current file against their expected bytes under the
+wallet lock. An atomic replacement and directory synchronization publish
+the new wallet~\cite{linuxrename,linuxfsync}. The private key and owner
+remain unchanged. Earlier backups retain their original passphrases.
+Re-encryption does not revoke copied keys or guarantee secure erasure of
+the previous ciphertext.
+
 FIPS 204 key generation deterministically expands the 32-byte seed
 $\xi$ into an ML-DSA key pair. The C++ API imports $\xi$ through
 OpenSSL, checks the private key and key pair, and requires the
@@ -880,7 +890,7 @@ its passphrase. It provides no seed import or export commands. Wallet
 v1 has no network field, and the executable serves regtest. A recovery
 profile must specify private derivation, network separation, address
 issuance, discovery and rescanning. Linux and WSL are the initial
-targets. Native publication tests, passphrase rotation, hardware
+targets. Native publication tests, hardware
 signers and independent review remain open.
 
 For payments with an explicit fee, the wallet scans the owner's indexed
