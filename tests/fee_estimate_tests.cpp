@@ -3,6 +3,7 @@
 #include "cupid/fee_estimate.hpp"
 #include <limits>
 #include <iostream>
+#include <utility>
 
 namespace {
 using namespace branch_test;
@@ -151,6 +152,88 @@ void check_quote() {
             "quote accepts fee immediately below money limit");
     rejects("fee beyond money range", [&] { quote_fee(1, 1, near_limit + 1); });
 }
+
+void check_rate_selection(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    const auto change = alice.owner();
+    const auto recipient = KeyPair::generate().owner();
+    const auto gap_owner = KeyPair::generate().owner();
+    constexpr Amount rate = 1000, amount = 10000;
+    const auto no_change = quote_fee(1, 1, rate);
+    const auto with_change = quote_fee(1, 2, rate);
+    Node node(directory / "single", params);
+    const auto fund = candidate(node.chain().tip_header(), change, 1, {}, 0,
+        std::vector<Amount>{amount + no_change.fee + 1, amount + with_change.fee + 20,
+                            amount + with_change.fee + 10});
+    node.accept_block(fund, now);
+    const auto prepare = [&](Node& source, std::span<const Hash> owners, const Hash& change_owner,
+                             Amount value, Amount selected_rate, const PaymentPreparationLimits& budget = {}) {
+        std::size_t offset = 0;
+        return source.prepare_payment_batches_at_rate([&]() -> std::optional<WatchOwners> {
+            if (offset == owners.size()) return std::nullopt;
+            return WatchOwners(owners.subspan(offset++, 1));
+        }, change_owner, recipient, value, selected_rate, budget);
+    };
+    const auto request = prepare(node, std::span(&change, 1), change, amount, rate);
+    const auto review = inspect_payment_request(request);
+    require(request.transaction.inputs.front().previous == point(fund.transactions.front(), 2) &&
+            review.change == 10 && review.intent.fee == with_change.fee,
+            "smallest valid single coin wins without donating the gap coin");
+    const auto tx = sign_payment_request(request, std::span(&alice, 1), change,
+                                         review.txid, recipient, amount, review.intent.fee);
+    require(framed_size(tx) == with_change.bytes, "reviewed framed bytes match signed transaction");
+    node.submit(tx);
+    require(inspect_payment_request(prepare(node, std::span(&change, 1), change, amount, rate)).change == 20,
+            "rate selection excludes pending reserved inputs");
+    const auto exact = candidate(node.chain().tip_header(), bob.owner(), 2, {}, 0,
+        std::vector<Amount>{amount + no_change.fee});
+    node.accept_block(exact, now);
+    const auto exact_request = prepare(node, std::array{change, bob.owner()}, change, amount, rate);
+    require(exact_request.transaction.inputs.front().previous == point(exact.transactions.front()) &&
+            exact_request.transaction.outputs.size() == 1 &&
+            inspect_payment_request(exact_request).intent.fee == no_change.fee,
+            "exact no-change coin in another owner page wins");
+    node.accept_block(candidate(node.chain().tip_header(), gap_owner, 3, {}, 0,
+        std::vector<Amount>{amount + no_change.fee + 1}), now);
+    rejects("fee gap without valid change", [&] {
+        prepare(node, std::span(&gap_owner, 1), gap_owner, amount, rate);
+    }, "no exact fee-rate");
+    const auto free_request = prepare(node, std::span(&gap_owner, 1), gap_owner, amount, 0);
+    require(inspect_payment_request(free_request).intent.fee == 0,
+            "zero rate remains an explicit fee choice");
+    rejects("unaffordable rate", [&] {
+        prepare(node, std::span(&change, 1), change, amount, std::numeric_limits<Amount>::max());
+    }, "money range");
+    rejects("missing change owner", [&] {
+        prepare(node, std::span(&gap_owner, 1), change, amount, rate);
+    }, "change owner");
+
+    Node multi(directory / "multi", params);
+    multi.accept_block(candidate(multi.chain().tip_header(), change, 1, {}, 0,
+        std::vector<Amount>{30000, 100}), now);
+    multi.accept_block(candidate(multi.chain().tip_header(), bob.owner(), 2, {}, 0,
+        std::vector<Amount>{20000, 100}), now);
+    const auto multiple = prepare(multi, std::array{change, change, bob.owner()}, change, 35000, rate);
+    const auto multiple_review = inspect_payment_request(multiple);
+    const auto multiple_quote = quote_fee(2, 2, rate);
+    require(multiple.transaction.inputs.size() == 2 && multiple_review.input_total == 50000 &&
+            multiple_review.intent.fee == multiple_quote.fee &&
+            multiple_review.change == 15000 - multiple_quote.fee && multi.pending().empty(),
+            "multi-owner pages account for input cost and do not double-count repeated owners");
+    const auto signed_multi = sign_payment_request(multiple, std::array{alice, bob}, change,
+        multiple_review.txid, recipient, 35000, multiple_review.intent.fee);
+    multi.validate_payment(signed_multi);
+    require(framed_size(signed_multi) == multiple_quote.bytes, "multi-owner quote matches signed bytes");
+    PaymentPreparationLimits budget;
+    budget.coin_rows = 1;
+    rejects("rate payment row budget", [&] {
+        prepare(multi, std::array{change, bob.owner()}, change, 35000, rate, budget);
+    }, "coin-row budget");
+    budget.coin_rows = 100;
+    budget.parent_blocks = 1;
+    rejects("rate payment parent budget", [&] {
+        prepare(multi, std::array{change, bob.owner()}, change, 35000, rate, budget);
+    }, "parent-block budget");
+}
 } // namespace
 
 int main() {
@@ -159,6 +242,7 @@ int main() {
         const auto alice = KeyPair::generate();
         const auto bob = KeyPair::generate();
         check_quote();
+        check_rate_selection(temporary.path / "rate", alice, bob);
         check_fork(temporary.path / "fork", alice, bob);
         check_window(temporary.path / "window", alice);
         std::cout << checks << " fee observation and quote checks passed\n";

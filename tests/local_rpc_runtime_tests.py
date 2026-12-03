@@ -145,7 +145,7 @@ def batch_reply(request, payment, *, wrong_tip=False, wrong_manifest=False):
         tip = bytes([tip[0] ^ 1]) + tip[1:]
     if wrong_manifest:
         commitment = bytes([commitment[0] ^ 1]) + commitment[1:]
-    return frame(b"\x01\x0a\x00" + tip + commitment + payment)
+    return frame(bytes([1, request[5], 0]) + tip + commitment + payment)
 
 
 with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
@@ -241,6 +241,15 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
             txid = output.strip()
             check(request.read_bytes() == small_request.read_bytes(),
                   "manifest selection differs from existing multi-owner selection")
+            rate_request = root / "rate.cprq"
+            rate_tip = data(target, "rpc-info")["tip"]
+            rate_review = data(target, "rpc-hd-prepare-batches-rate", rate_tip, change, foreign,
+                               "60", 1000, rate_request, "--owners-file", manifest)
+            check(rate_review == data(offline, "inspect-payment", rate_request, 1000) and
+                  rate_review["fee"] == "0.00010811" and rate_review["framed_bytes"] == 10811 and
+                  rate_review["rate_per_kb"] == 1000 and rate_review["chain_status"] == "unverified",
+                  "rate quote did not survive independent offline inspection")
+            run(offline, "inspect-payment", rate_request, 1001, success=False)
             run(target, "rpc-hd-prepare-batches", "01" * 48, change, foreign, "60", "0.001",
                 rejected, "--owners-file", manifest, success=False)
             check(not rejected.exists(), "stale-tip request published a payment file")
@@ -320,5 +329,16 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
     wrong_recipient = (*batch_args[:3], other_change, *batch_args[4:])
     fake_reply(fake, wrong_recipient, lambda wire: batch_reply(wire, payment), 10)
     check(not rejected.exists(), "wrong recipient accepted by manifest client")
+    rate_args = ("rpc-hd-prepare-batches-rate", rate_tip, change, foreign, "60", 1000,
+                 rejected, "--owners-file", manifest)
+    for malicious in (
+        lambda wire: batch_reply(wire, payment),
+        lambda wire: batch_reply(wire, rate_request.read_bytes(), wrong_tip=True),
+        lambda wire: batch_reply(wire, rate_request.read_bytes(), wrong_manifest=True),
+        lambda wire: batch_reply(wire, wrong_change.read_bytes()),
+        lambda wire: batch_reply(wire, altered),
+    ):
+        fake_reply(fake, rate_args, malicious, 14)
+        check(not rejected.exists(), "invalid rate reply published an unsigned payment")
 
 print(f"{checks} concurrent local RPC runtime checks passed")

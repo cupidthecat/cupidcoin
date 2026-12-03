@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/hd_wallet.hpp"
 #ifndef CUPID_OFFLINE_WALLET
+#include "cupid/fee_estimate.hpp"
 #include "cupid/node.hpp"
 #include "cupid/wallet_history_index.hpp"
 #endif
@@ -339,9 +340,10 @@ HdWalletSpendSession TestHdWallet::resume_spend(const std::filesystem::path& fil
 }
 
 #ifndef CUPID_OFFLINE_WALLET
-HdWalletPreparedPayment TestHdWallet::prepare_payment(const std::filesystem::path& file,
-    std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount, Amount fee,
-    std::uint32_t network) {
+namespace {
+HdWalletPreparedPayment prepare_hd_payment(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount,
+    Amount fee_or_rate, bool rate_based, std::uint32_t network) {
     if (node.chain().params().network != network)
         throw Error("deterministic wallet and node networks differ");
     Payload payload(network);
@@ -359,13 +361,32 @@ HdWalletPreparedPayment TestHdWallet::prepare_payment(const std::filesystem::pat
     replace(file, passphrase, payload, original);
 
     OwnerPages pages(root, state);
-    auto request = node.prepare_payment_batches([&]() -> std::optional<WatchOwners> {
+    const auto next = [&]() -> std::optional<WatchOwners> {
         const auto page = pages.next();
         if (page.empty()) return std::nullopt;
         return watch_owners(page);
-    }, change.owner, recipient, amount, fee);
+    };
+    auto request = rate_based
+        ? node.prepare_payment_batches_at_rate(next, change.owner, recipient, amount, fee_or_rate)
+        : node.prepare_payment_batches(next, change.owner, recipient, amount, fee_or_rate);
     auto locators = locate_owners(root, state, selected_owners(inspect_payment_request(request, network)));
     return {std::move(request), change, std::move(locators)};
+}
+} // namespace
+
+HdWalletPreparedPayment TestHdWallet::prepare_payment(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount, Amount fee,
+    std::uint32_t network) {
+    return prepare_hd_payment(file, passphrase, node, recipient, amount, fee, false, network);
+}
+
+HdWalletPreparedPayment TestHdWallet::prepare_payment_at_rate(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount,
+    Amount rate_per_kb, std::uint32_t network) {
+    if (amount == 0 || amount > MAX_MONEY || is_zero(recipient) ||
+        quote_fee(1, 1, rate_per_kb).fee > MAX_MONEY - amount)
+        throw Error("invalid payment amount, recipient or fee rate");
+    return prepare_hd_payment(file, passphrase, node, recipient, amount, rate_per_kb, true, network);
 }
 #endif
 

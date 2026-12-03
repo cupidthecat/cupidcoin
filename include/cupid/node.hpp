@@ -97,6 +97,12 @@ public:
     PaymentRequest prepare_payment_batches(const PaymentOwnerPages& next, const Hash& change_owner,
                                            const Hash& recipient, Amount amount, Amount fee,
                                            const PaymentPreparationLimits& budget) const;
+    /** Select a payment at an explicit atomic-unit rate per 1,000 framed
+     * signed bytes. The actual fee equals the rounded quote for the selected
+     * shape; excess input value is never silently donated as a fee. */
+    PaymentRequest prepare_payment_batches_at_rate(const PaymentOwnerPages& next, const Hash& change_owner,
+        const Hash& recipient, Amount amount, Amount rate_per_kb,
+        const PaymentPreparationLimits& budget = {}) const;
     /** Check a signed payment against the selected coin snapshot for next-block
      * consensus validity. Does not reserve inputs or apply mempool policy. */
     void validate_payment(const Transaction& tx) const;
@@ -154,7 +160,8 @@ private:
                                     const Hash& recipient, Amount amount, Amount fee) const;
     PaymentSelection select_payment(const PaymentOwnerPages& next, const Hash& change_owner,
                                     const Hash& recipient, Amount amount, Amount fee,
-                                    const PaymentPreparationLimits& budget = {}) const;
+                                    const PaymentPreparationLimits& budget = {},
+                                    std::optional<Amount> rate_per_kb = std::nullopt) const;
     PaymentRequest prepare_selected_payment(PaymentSelection selection, PaymentRequestMode mode,
                                             const PaymentPreparationLimits& budget = {}) const;
     std::filesystem::path directory_;
