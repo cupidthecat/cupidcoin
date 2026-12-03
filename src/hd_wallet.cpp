@@ -408,6 +408,36 @@ std::vector<HdWalletAddress> TestHdWallet::export_owners(const std::filesystem::
     return owners(file, passphrase, purpose, start, count, false, network);
 }
 
+std::vector<HdWalletAddress> TestHdWallet::export_issued_manifest(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, HdWalletState expected_state, const Hash& expected_anchor,
+    std::uint32_t network) {
+    Payload payload(network);
+    wallet_file::Lock lock(directory(file));
+    (void)unlock(file, passphrase, payload);
+    const auto state = state_of(payload);
+    const auto count = state.receive_count + state.change_count;
+    if (state != expected_state) throw Error("Wallet issuance changed before manifest export");
+    if (count > MAX_HD_MANIFEST_OWNERS) throw Error("Wallet exceeds the finite public manifest limit");
+    const TestWalletRoot root(payload.root(), network);
+    if (derive(root, WalletPurpose::receive, 0).owner() != expected_anchor)
+        throw Error("Wallet identity changed before manifest export");
+    OwnerPages pages(root, state);
+    std::vector<HdWalletAddress> manifest;
+    manifest.reserve(count);
+    std::set<Hash> distinct;
+    while (true) {
+        auto page = pages.next();
+        if (page.empty()) break;
+        for (const auto& entry : page) {
+            if (!distinct.insert(entry.owner).second)
+                throw Error("Duplicate owner in deterministic wallet manifest");
+            manifest.push_back(entry);
+        }
+    }
+    if (manifest.size() != count) throw Error("Incomplete deterministic wallet manifest");
+    return manifest;
+}
+
 std::vector<HdWalletAddress> TestHdWallet::recovery_owners(const std::filesystem::path& file,
     std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count,
     std::uint32_t network) {

@@ -10,6 +10,7 @@ class WalletHistoryIndex;
 inline constexpr std::uint32_t MAX_HD_WALLET_COUNT = 1'000'000;
 inline constexpr std::uint32_t MAX_HD_EXPORT_PAGE = 128;
 inline constexpr std::uint32_t MAX_HD_SPEND_OWNERS = 256;
+inline constexpr std::uint32_t MAX_HD_MANIFEST_OWNERS = 1024;
 
 /** Authenticated next indices for the selected account-zero derivation profile.
  * Private-test backups suspend issuance until the operator establishes safe bounds.
@@ -138,6 +139,12 @@ public:
     /** Export a finite page of issued owner commitments; no private data leaves the vault. */
     static std::vector<HdWalletAddress> export_owners(const std::filesystem::path& file,
         std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count,
+        std::uint32_t network = REGTEST_NETWORK);
+    /** Export a complete finite manifest from one authenticated vault snapshot.
+     * Check the expected counters and receive-index-zero identity anchor before
+     * deriving owners. Never truncate larger vaults or retain their private keys. */
+    static std::vector<HdWalletAddress> export_issued_manifest(const std::filesystem::path& file,
+        std::span<const Byte> passphrase, HdWalletState expected_state, const Hash& expected_anchor,
         std::uint32_t network = REGTEST_NETWORK);
     /** Preview a bounded page for recovery scanning, including unissued indices.
      * These owners are not reserved for receiving payments.

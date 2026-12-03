@@ -1071,9 +1071,20 @@ resident ledger and does not collect every UTXO in the result. The checks
 still scan the matching ranges and resident ledger for each page, and
 reservation state can change at the same tip. These queries require no
 wallet secret; they do not establish completeness of a recovered address
-set or acceptance of a pending payment by other nodes. A persistent wallet
-index, removal notifications, explicit coin control and incremental recovery
-across reorganizations remain open.
+set or acceptance of a pending payment by other nodes. Removal notifications
+and explicit coin control remain open.
+
+Both test profiles offer a separate, rebuildable SQLite index for confirmed
+public owner history. Each height binds a block identifier and an ordered
+digest of its owner events. A fresh process derives those events from the
+selected block bodies and undo data and checks the complete cache against
+that source. Refresh replaces a reorganized suffix in one transaction and
+checks the resulting snapshot. Queries remain bound to the selected tip.
+An indexed recovery scan can find the first confirmed receipt for each
+owner across several bounded address pages. Saved addresses without chain
+activity still require independent issuance records. The index stores no
+wallet root and remains outside consensus and the running RPC interface.
+See \path{docs/research/persistent-wallet-history.md}.
 
 On regtest, an authenticated local Unix-domain stream interface lets a
 separate wallet process query the running node, prepare public payment
@@ -1089,8 +1100,18 @@ are not preemptible. Payment preparation and fee responses are checked
 by the client; private keys and passphrases do not cross the interface.
 A lost submission acknowledgement is inconclusive, and an accepted
 transaction is queued locally. This interface remains regtest-only
-until a network-bound wallet and RPC identity are specified. See
+pending separate network and genesis binding of RPC clients and services. See
 \path{docs/research/local-rpc.md}.
+
+The bounded payment preparation operation accepts a sorted, distinct public
+manifest of up to 1024 owners, including fresh change, and an expected selected
+tip. The response binds the manifest and tip and is independently checked for
+parent hashes, owner membership, recipient, amount, fee and change. The node
+limits preparation to 8192 processed coin rows, 16 parent blocks and a 500 ms
+cooperative work deadline; the deadline does not preempt storage or codec work.
+The Qt wallet derives its manifest from an authenticated vault snapshot and
+signs selected inputs locally. Finite RPC queries do not prove chain validity
+or spendability, and larger wallets can use direct paginated preparation.
 
 \section{Peer transport and owner scheduling}
 

@@ -547,8 +547,8 @@ void WalletWindow::update_controls() {
                  controller_.has_issued_page() ? page_scope_ :
                     (controller_.has_full_view() ? QStringLiteral("All issued owners in public view.") :
                         QStringLiteral("Select an issued page for public views; no full-vault totals.")),
-                 controller_.uses_rpc() && controller_.owner_count() >= MAX_HD_SPEND_OWNERS ?
-                    QStringLiteral(" RPC payments need room for fresh change within 256 owners; use Direct mode.") : QString{})
+                 controller_.uses_rpc() && controller_.owner_count() >= MAX_LOCAL_RPC_PAYMENT_OWNERS ?
+                    QStringLiteral(" RPC payments need room for fresh change within 1024 owners; use Direct mode.") : QString{})
         : (watch ? QStringLiteral("Watch-only: %1 explicit addresses; no signing keys.").arg(number(controller_.owner_count()))
                  : QStringLiteral("No vault open.")));
     if (!vault) receive_address_->clear();
