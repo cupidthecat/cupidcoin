@@ -172,6 +172,72 @@ void schema_and_roots(Database& db, const Chain& chain) {
     }
 }
 
+struct StartupTrace {
+    std::size_t ordered_scans = 0, body_reads = 0, undo_reads = 0, root_reads = 0;
+    bool pinned = true;
+    static int trace(unsigned, void* opaque, void* statement, void*) noexcept {
+        auto& self = *static_cast<StartupTrace*>(opaque);
+        auto* query = static_cast<sqlite3_stmt*>(statement);
+        const auto* sql = sqlite3_sql(query);
+        if (!sql) return 0;
+        const std::string_view text(sql);
+        if (text == "SELECT arrival,id,body,body_hash,work,undo,state_hash FROM blocks ORDER BY arrival")
+            ++self.ordered_scans;
+        else if (text == "SELECT body,body_hash FROM blocks WHERE id=?1") ++self.body_reads;
+        else if (text == "SELECT work,undo,state_hash FROM blocks WHERE id=?1") ++self.undo_reads;
+        else if (text == "SELECT root FROM branch_roots WHERE block_id=?1") ++self.root_reads;
+        else return 0;
+        auto* database = sqlite3_db_handle(query);
+        self.pinned &= sqlite3_get_autocommit(database) == 0 &&
+                       sqlite3_txn_state(database, "main") == SQLITE_TXN_READ;
+        return 0;
+    }
+};
+
+void startup_replays_ordered_records(const std::filesystem::path& path, const Forks& fixture) {
+    {
+        Node node(path, params, ChainstateMode::persistent_branches);
+        fixture.before_win(node);
+    }
+    {
+        ConnectionCapture capture;
+        Chain chain(params);
+        BlockLog log(path, chain.tip(), params.network);
+        Chainstate store(path, params);
+        StartupTrace trace;
+        require(sqlite3_trace_v2(capture.get(), SQLITE_TRACE_STMT, StartupTrace::trace, &trace) == SQLITE_OK,
+                "observe authenticated startup record and root queries");
+        store.load(chain, log, ChainstateMode::normal);
+        sqlite3_trace_v2(capture.get(), 0, nullptr, nullptr);
+        require(trace.pinned && trace.ordered_scans == 1 && trace.body_reads == 0 &&
+                    trace.undo_reads == chain.tip_header().height &&
+                    trace.root_reads >= chain.arrival_order().size(),
+                "startup verifies all branch roots during one ordered scan, with cold undo only for selected reconstruction");
+        const auto report = store.startup_storage_report();
+        require(report && report->branch_roots_verified == chain.arrival_order().size() &&
+                    chain.ledger() == fixture.states.at(id(fixture.a4)),
+                "streamed replay verifies every branch and preserves the selected ledger");
+        require_closed(capture.get());
+    }
+    {
+        Database db(path);
+        auto wrong = fixture.deltas.at(id(fixture.b3));
+        ++wrong.spent.begin()->second.output.amount;
+        const auto bytes = stored_delta(wrong);
+        const auto block = id(fixture.b3);
+        const auto work = db.bytes("SELECT work FROM blocks WHERE id=" + blob(block));
+        const auto hash = tagged_hash_parts("CupidCoin/chainstate-record/v1", {block, work, bytes});
+        db.execute("UPDATE blocks SET undo=" + blob(bytes) + ",state_hash=" + blob(hash) +
+                   " WHERE id=" + blob(block));
+    }
+    rejects("streamed consensus replay rejects a checksummed but false inactive undo", [&] {
+        Node node(path, params);
+    }, "delta");
+    { Node repaired(path, params, ChainstateMode::reindex); repaired.verify(); }
+    Node reopened(path, params);
+    reopened.verify();
+}
+
 void migration_and_policy(const std::filesystem::path& path, const Forks& fixture) {
     Bytes pending;
     {
@@ -766,6 +832,7 @@ int main() {
         const Forks fixture(alice, bob);
         tree_oracle(alice.owner());
         migration_and_policy(temp.path / "migration", fixture);
+        startup_replays_ordered_records(temp.path / "startup-replay", fixture);
         staged_roots(temp.path / "staged", fixture);
         staged_root_faults(temp.path / "staged-faults", fixture);
         staged_unexpected_write(temp.path / "staged-unexpected-write", fixture);

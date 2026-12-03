@@ -863,6 +863,33 @@ struct Chainstate::Impl {
             throw CoinViewError("failed to publish exact authenticated branch root");
     }
 
+    void derive_root(Roots& verified, SqliteBranchNodes& nodes, const Hash& id,
+                     const Hash& parent, const LedgerDelta& delta, bool writing) {
+        const auto root = detail::apply_branch_delta(nodes, parent, delta);
+        if (writing) insert_root(id, root);
+        else if (stored_root(id) != root)
+            throw CoinViewError("stored branch root differs from canonical replay");
+        if (!verified.emplace(id, root).second)
+            throw CoinViewError("duplicate derived branch root");
+    }
+
+    void replay_root(Roots& verified, SqliteBranchNodes& nodes, const Hash& id,
+                     const Block& block, const std::vector<BlockHeader>& headers,
+                     const LedgerDelta& delta, bool writing) {
+        const auto parent = require_root(verified, block.header.previous);
+        const detail::PersistentBranchView view(nodes, parent);
+        if (validate_block_delta(block, headers, view, params,
+                std::max(unix_time(), block.header.timestamp)) != delta)
+            throw CoinViewError("authenticated replay disagrees with cached ledger delta");
+        derive_root(verified, nodes, id, parent, delta, writing);
+    }
+
+    void check_root_count(const Roots& verified) const {
+        if (scalar(database, "SELECT count(*) FROM branch_roots") !=
+            static_cast<sqlite3_int64>(verified.size()))
+            throw CoinViewError("authenticated branch root set is incomplete or contains extra entries");
+    }
+
     /** Derive roots from the empty genesis state in arrival order. When
      * validating a cached startup or migration, execute consensus over each
      * canonical body and its already-derived parent, then compare the cached
@@ -875,25 +902,14 @@ struct Chainstate::Impl {
         for (const auto& id : chain.arrival_order()) {
             const auto& entry = chain.entry(id);
             const auto delta = chain.delta(id);
-            const auto parent = require_root(verified, entry.header.previous);
             if (replay) {
                 const auto block = read_block(id, entry.body_hash);
                 const auto headers = chain.validation_ancestry(entry.header.previous);
-                const detail::PersistentBranchView view(nodes, parent);
-                if (validate_block_delta(block, headers, view, params,
-                        std::max(unix_time(), block.header.timestamp)) != *delta)
-                    throw CoinViewError("authenticated replay disagrees with cached ledger delta");
-            }
-            const auto root = detail::apply_branch_delta(nodes, parent, *delta);
-            if (writing) insert_root(id, root);
-            else if (stored_root(id) != root)
-                throw CoinViewError("stored branch root differs from canonical replay");
-            if (!verified.emplace(id, root).second)
-                throw CoinViewError("duplicate derived branch root");
+                replay_root(verified, nodes, id, block, headers, *delta, writing);
+            } else derive_root(verified, nodes, id, require_root(verified, entry.header.previous),
+                               *delta, writing);
         }
-        if (scalar(database, "SELECT count(*) FROM branch_roots") !=
-            static_cast<sqlite3_int64>(verified.size()))
-            throw CoinViewError("authenticated branch root set is incomplete or contains extra entries");
+        check_root_count(verified);
         if (writing) {
             if (nodes.inserted() > std::numeric_limits<std::size_t>::max() - verified.size())
                 throw Error("branch rebuild row count overflow");
@@ -1126,12 +1142,23 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
     } else {
         const auto restore = [&](const Hash& tip) {
             state.check_integrity();
+            Impl::Roots verified;
+            SqliteBranchNodes nodes(state.database, false);
+            Chain::CachedRecordVerifier verify;
+            if (version == BRANCH_SCHEMA_VERSION) {
+                verify = [&](const Hash& id, const CachedBlock& record,
+                             const std::vector<BlockHeader>& headers) {
+                    state.replay_root(verified, nodes, id, record.block, headers, record.delta, false);
+                };
+            }
             restored.emplace(chain.reconstruct_cached([&](const CachedBlockConsumer& consume) {
                 state.entries(true, consume, &report);
-            }, tip, state.undo_source));
+            }, tip, state.undo_source, verify));
+            nodes.release_statements();
             state.check_ledger(restored->ledger());
             if (version == BRANCH_SCHEMA_VERSION) {
-                state.roots = state.derive_roots(*restored, false, true);
+                state.check_root_count(verified);
+                state.roots.swap(verified);
                 state.persistent = true;
             }
             report.tip = tip;

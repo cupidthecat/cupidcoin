@@ -114,10 +114,15 @@ public:
 private:
     friend class Chainstate;
     /** Derive one candidate ledger from cached active deltas. The caller must
-     * verify the independently stored selected state before publication.
+     * verify the independently stored selected state before publication. An
+     * optional verifier checks each record against its already verified parent
+     * while the ordered record scan still owns the body and delta.
      */
+    using CachedRecordVerifier = std::function<void(const Hash&, const CachedBlock&,
+                                                    const std::vector<BlockHeader>&)>;
     Chain reconstruct_cached(const CachedBlockSource& source, const Hash& tip,
-                             const std::shared_ptr<const detail::UndoSource>& undo = {}) const;
+                             const std::shared_ptr<const detail::UndoSource>& undo = {},
+                             const CachedRecordVerifier& verify = {}) const;
     void adopt_persistent_undo(const std::shared_ptr<const detail::UndoSource>& undo);
     ChainEntry prepare_entry(const Hash& id, const BlockHeader& header, const Hash& body_hash,
                              const Work& work, LedgerDelta delta) const;

@@ -491,7 +491,8 @@ void Chain::restore_cached(const CachedBlockSource& source, const Hash& tip, Led
 }
 
 Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip,
-                                const std::shared_ptr<const detail::UndoSource>& undo) const {
+                                const std::shared_ptr<const detail::UndoSource>& undo,
+                                const CachedRecordVerifier& verify) const {
     Chain restored(params_);
     if (undo) {
         restored.undo_source_ = undo;
@@ -543,6 +544,7 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
                 coin.output.scheme != ML_DSA_65 || is_zero(coin.output.owner))
                 throw Error("cached spent output is invalid");
         }
+        if (verify) verify(id, value, headers);
         if (value.work > restored.work()) restored.tip_ = id;
         const auto body_hash = block_body_checksum(encode_block(block));
         if (undo) {
