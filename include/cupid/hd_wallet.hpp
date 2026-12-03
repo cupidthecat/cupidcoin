@@ -1,8 +1,11 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #pragma once
 #include "cupid/wallet_derivation.hpp"
+#include "cupid/wallet_payment.hpp"
+#include <functional>
 
 namespace cupid {
+class Node;
 inline constexpr std::uint32_t MAX_HD_WALLET_COUNT = 1'000'000;
 inline constexpr std::uint32_t MAX_HD_EXPORT_PAGE = 128;
 inline constexpr std::uint32_t MAX_HD_SPEND_OWNERS = 256;
@@ -35,6 +38,40 @@ struct HdWalletSpendKey {
 struct HdWalletSpendSession {
     std::vector<HdWalletSpendKey> keys;
     HdWalletAddress change;
+};
+
+/** A public payment request, its reserved change index and the distinct
+ * input owner locators. Locators are hints and must be verified when signing. */
+struct HdWalletPreparedPayment {
+    PaymentRequest request;
+    HdWalletAddress change;
+    std::vector<HdWalletAddress> input_owners;
+};
+
+struct HdRecoveryAddress {
+    HdWalletAddress address;
+    std::optional<std::uint64_t> first_received_height;
+    Amount confirmed{};
+    Amount mature_next_block{};
+};
+
+/** One completed page of a bounded recovery scan. Balances include reserved
+ * confirmed coins; pending receipts do not count as confirmed history. */
+struct HdRecoveryPage {
+    Hash tip;
+    std::uint64_t tip_height;
+    std::vector<HdRecoveryAddress> addresses;
+};
+
+/** Scanned counts are exclusive upper bounds, observed counts are one past
+ * the last address seen on the selected chain (zero if none was seen).
+ * Neither establishes the number of addresses previously issued. */
+struct HdRecoveryScan {
+    Hash tip;
+    std::uint64_t tip_height;
+    HdWalletState issued_at_start;
+    HdWalletState scanned;
+    HdWalletState observed;
 };
 
 /** File-backed deterministic regtest wallet. Each operation unlocks one vault
@@ -71,6 +108,21 @@ public:
      * the index is unused. Use a freshly issued change address for each request. */
     static HdWalletSpendSession resume_spend(const std::filesystem::path& file,
                                              std::span<const Byte> passphrase, std::uint32_t change_index);
+    /** Reserve change durably and select across all issued owners in bounded
+     * pages. Caller serializes Node access. No input is reserved until submit.
+     * No private keys are returned and the change index remains consumed if
+     * preparation fails after publication. */
+    static HdWalletPreparedPayment prepare_payment(const std::filesystem::path& file,
+        std::span<const Byte> passphrase, const Node& node, const Hash& recipient,
+        Amount amount, Amount fee);
+    /** Sign only the authenticated previous outputs and independently derived
+     * change owner. Supplied input locators must cover exactly the distinct
+     * input owners and match the issued keys. Without locators, find the
+     * owners in bounded public pages of the authenticated vault snapshot. */
+    static Transaction sign_payment(const std::filesystem::path& file, std::span<const Byte> passphrase,
+        const PaymentRequest& request, std::uint32_t change_index, const Hash& expected_txid,
+        const Hash& recipient, Amount amount, Amount fee,
+        std::span<const HdWalletAddress> input_owners = {});
     /** Export a finite page of issued owner commitments; no private data leaves the vault. */
     static std::vector<HdWalletAddress> export_owners(const std::filesystem::path& file,
         std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count);
@@ -79,6 +131,14 @@ public:
      */
     static std::vector<HdWalletAddress> recovery_owners(const std::filesystem::path& file,
         std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count);
+    /** Scan receive/change indices [0, bounds) against all verified selected
+     * blocks and checked UTXOs at one tip, including spent-only addresses.
+     * Report each completed page; a failed scan returns no completion report.
+     * The visitor must not reenter the vault or mutate Node. Counters are not
+     * changed. Runtime scales with the explicit ranges and chain length. */
+    static HdRecoveryScan scan_recovery(const std::filesystem::path& file, std::span<const Byte> passphrase,
+        const Node& node, HdWalletState bounds, const std::function<void(const HdRecoveryPage&)>& visit = {},
+        std::optional<Hash> expected_tip = std::nullopt);
     /** Advance both counters after recovering their safe upper bounds. No counter
      * may decrease. A chain scan cannot discover addresses that were never funded.
      */

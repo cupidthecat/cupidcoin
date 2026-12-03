@@ -20,6 +20,10 @@ struct WalletBalance {
     Amount mature_next_block{};
 };
 
+/** Synchronous stream of bounded public owner sets. Return nullopt at the end.
+ * The producer must not mutate or reenter the Node. */
+using PaymentOwnerPages = std::function<std::optional<WatchOwners>()>;
+
 class Node {
 public:
     explicit Node(std::filesystem::path directory, ConsensusParams params = {},
@@ -52,6 +56,11 @@ public:
      * change owner in that set. The signer must independently authorize change. */
     PaymentRequest prepare_payment(const WatchOwners& owners, const Hash& change_owner,
                                    const Hash& recipient, Amount amount, Amount fee) const;
+    /** Select once across all pages at the current selected tip. The change
+     * owner must occur in the stream. Repeated owners across pages cannot
+     * count the same coin twice. Caller serializes Node access. */
+    PaymentRequest prepare_payment_batches(const PaymentOwnerPages& next, const Hash& change_owner,
+                                           const Hash& recipient, Amount amount, Amount fee) const;
     Amount balance(const Hash& owner, bool mature_only = false) const;
     /** Confirmed and next-block mature amounts from the same selected tip.
      * Both include confirmed inputs reserved by a pending payment.
@@ -103,6 +112,8 @@ private:
     };
     /** Shared selection at the selected tip; each coin corresponds to one input. */
     PaymentSelection select_payment(const WatchOwners& owners, const Hash& change_owner,
+                                    const Hash& recipient, Amount amount, Amount fee) const;
+    PaymentSelection select_payment(const PaymentOwnerPages& next, const Hash& change_owner,
                                     const Hash& recipient, Amount amount, Amount fee) const;
     PaymentRequest prepare_selected_payment(PaymentSelection selection, PaymentRequestMode mode) const;
     std::filesystem::path directory_;
