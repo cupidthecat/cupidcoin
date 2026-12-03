@@ -112,6 +112,8 @@ struct RunOptions {
     std::chrono::milliseconds limit_interval{250};
     std::chrono::milliseconds retry_initial{1'000};
     std::chrono::milliseconds retry_max{60'000};
+    /** Opt-in authenticated local Unix RPC on the same Node owner. */
+    bool local_rpc = false;
 };
 
 /** Validate without opening Node or sockets. There may be at most one listener
@@ -186,6 +188,8 @@ private:
  * closes peers, and returns. A previously requested stop performs no socket work.
  * Durability and one-shot sync budget semantics are unchanged. This API provides
  * manual connectivity, not address discovery or independent-peer guarantees.
+ * Opt-in local RPC has its own one-connection transport bound and shares the
+ * sole synchronous Node owner, without blocking socket waits.
  */
 void run_peers(Node& node, RunOptions options, RunControl& control,
                RunCallbacks callbacks = {});

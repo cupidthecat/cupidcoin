@@ -21,6 +21,8 @@ The executable accepts two named, fixed test profiles. Regtest remains the defau
 
 Both genesis blocks use the existing deterministic empty-block construction with no spendable outputs. The distinct identifier and timestamp commit to different headers. Both schedules are development fixtures; no permanent supply, initial distribution, launch difficulty or production genesis is assigned here.
 
+The regression genesis ID remains `02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f`. The private fixture ID is `0a4411e50b429d6adcf2a2f4408c82aacac20e91ddab04ec3844152daeb9c934adc6dcc960077745ece7657130483340`. The CLI test independently encodes and hashes both headers in Python.
+
 ## Why a separate profile
 
 [BIP 325](https://bips.dev/325/) explains why an inexpensive regression chain does not provide predictable operation when independent miners can easily produce more work. Bitcoin Signet adds a block challenge to control that behavior. CupidCoin's private fixture deliberately keeps inexpensive proof of work and has no challenge key. It can exercise reorganization and recovery without waiting for real mining intervals or introducing a privileged block signer. An isolated test lab still needs network access controls; the name is not an authentication scheme.
@@ -35,7 +37,7 @@ Both genesis blocks use the existing deterministic empty-block construction with
 * Block headers, transaction signatures, transaction identifiers, frame checksums and the greeting carry or commit to the selected network. The greeting also binds the genesis. Standalone relay uses the selected parameters rather than accepting a transaction's network as a configuration source.
 * The SQLite authority marker and metadata commit the genesis and full consensus parameters. The block journal binds network and genesis. Peer caches bind network and genesis independently.
 * Bech32m decoding checks the expected HRP; legacy addresses remain valid only on regtest. `owner-address HASH` explicitly encodes an existing public commitment. It does not certify how the corresponding key was obtained.
-* Mining and balance queries on private-test require an explicit matching address. Private-test signing and key management are not exposed by the CLI. The existing encrypted CPW format lacks a network field, and CHD version 1 derives regtest-specific keys. The CLI therefore rejects wallet, HD and offline payment-request commands before opening a private-test data directory. The public node can import or relay already signed private-test transactions. Tests use ephemeral in-memory keys through the shared node API.
+* Mining and balance queries on private-test require an explicit matching address. Private-test signing and key management are not exposed by the CLI. The existing encrypted CPW format lacks a network field, and CHD version 1 derives regtest-specific keys. The CLI therefore rejects wallet, HD, offline payment-request and local RPC commands before opening a private-test data directory. The standalone and integrated RPC server APIs also reject non-regtest parameters. The node can import or relay already signed private-test transactions. Tests use ephemeral in-memory keys through the shared node API.
 
 ## Tests and remaining work
 

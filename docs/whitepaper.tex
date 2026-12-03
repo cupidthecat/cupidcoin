@@ -1055,6 +1055,23 @@ set or acceptance of a pending payment by other nodes. A persistent wallet
 index, removal notifications, explicit coin control and incremental recovery
 across reorganizations remain open.
 
+On regtest, an authenticated local Unix-domain stream interface lets a
+separate wallet process query the running node, prepare public payment
+requests and submit already signed transactions. The server and client
+require private filesystem paths and matching Linux effective user
+credentials. The interface does not protect one same-user process from
+another. Each connection carries one versioned, length-bounded request
+and one response; the peer runtime services at most 64 KiB and 16 socket
+I/O attempts per local round, under an absolute five-second I/O deadline.
+The sole node owner dispatches requests, so no second node acquires
+chainstate ownership. Synchronous validation and storage operations
+are not preemptible. Payment preparation and fee responses are checked
+by the client; private keys and passphrases do not cross the interface.
+A lost submission acknowledgement is inconclusive, and an accepted
+transaction is queued locally. This interface remains regtest-only
+until a network-bound wallet and RPC identity are specified. See
+\path{docs/research/local-rpc.md}.
+
 \section{Peer transport and owner scheduling}
 
 Operators can create payments, submit transaction files, mine local blocks,

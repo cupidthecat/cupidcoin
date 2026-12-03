@@ -1,11 +1,13 @@
 """Exercise distinct, disposable network profiles through independent node processes."""
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
 import select
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -74,6 +76,22 @@ def sync(directory, address, **kwargs):
     return json.loads(invoke(directory, "sync", address, **kwargs))
 
 
+def genesis_id(network, timestamp):
+    """Independent fixed-width empty-genesis encoder and easy-target search."""
+    def tagged(tag, data):
+        return hashlib.sha3_384(struct.pack("<I", len(tag)) + tag + data).digest()
+
+    merkle = tagged(b"CupidCoin/merkle-root/v1", struct.pack("<I", 0))
+    prefix = struct.pack("<II", 1, network) + bytes(48) + merkle
+    prefix += struct.pack("<QIQ", timestamp, 0x300fffff, 0)
+    target = 0x0fffff << (8 * (0x30 - 3))
+    for nonce in range(10_000):
+        digest = tagged(b"CupidCoin/block/v1", prefix + struct.pack("<Q", nonce))
+        if int.from_bytes(digest, "big") <= target:
+            return digest.hex()
+    raise AssertionError("fixture genesis search exceeded its bound")
+
+
 with tempfile.TemporaryDirectory(prefix="cupid-private-test-") as temporary:
     root = Path(temporary)
     env = dict(os.environ, XDG_DATA_HOME=str(root / "xdg"))
@@ -82,6 +100,12 @@ with tempfile.TemporaryDirectory(prefix="cupid-private-test-") as temporary:
     check(reg_genesis["network"] == "regtest" and private_genesis["network"] == "private-test",
           "explicit and default profiles have different names")
     check(reg_genesis["tip"] != private_genesis["tip"], "genesis IDs are distinct")
+    check(reg_genesis["tip"] == genesis_id(0x43555052, 1796169600) ==
+          "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+          "regtest genesis identity remains fixed")
+    check(private_genesis["tip"] == genesis_id(0x43555049, 1796169601) ==
+          "0a4411e50b429d6adcf2a2f4408c82aacac20e91ddab04ec3844152daeb9c934adc6dcc960077745ece7657130483340",
+          "private fixture genesis matches independent encoding")
     check(reg_genesis["height"] == private_genesis["height"] == 0, "both profiles start empty")
     check((root / "xdg/cupidcoin/regtest/chainstate.sqlite").is_file() and
           (root / "xdg/cupidcoin/private-test/chainstate.sqlite").is_file(),
@@ -89,7 +113,8 @@ with tempfile.TemporaryDirectory(prefix="cupid-private-test-") as temporary:
     rejected = root / "rejected"
     for args in [("init",), ("hd-init", root / "vault"), ("balance",), ("mine", 1),
                  ("--plaintext-regtest", "info"), ("--passphrase-fd", 0, "info"),
-                 ("--network", "regtest", "info")]:
+                 ("--network", "regtest", "info"), ("rpc-info",), ("rpc-serve",),
+                 ("run", "--listen", "127.0.0.1:18451", "--local-rpc")]:
         invoke(rejected, *args, success=False)
     invoke(rejected, "info", network="mainnet", success=False)
     check(not rejected.exists(), "unsupported profiles and wallet operations create no files")

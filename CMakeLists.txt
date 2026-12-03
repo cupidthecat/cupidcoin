@@ -25,7 +25,8 @@ add_library(cupid_core
     src/chain.cpp src/branch_state.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
     src/node.cpp src/wallet_history.cpp src/watch_cli.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
     src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/peer_cache.cpp
-    src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/fee_estimate.cpp)
+    src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/fee_estimate.cpp
+    src/local_rpc.cpp)
 target_include_directories(cupid_core PUBLIC include)
 target_link_libraries(cupid_core PUBLIC OpenSSL::Crypto SQLite::SQLite3 Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_options(cupid_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
@@ -201,6 +202,18 @@ if(BUILD_TESTING)
         target_compile_options(wallet_history_tests PRIVATE -Wall -Wextra -Wpedantic)
         add_test(NAME wallet_history COMMAND wallet_history_tests)
         set_tests_properties(wallet_history PROPERTIES TIMEOUT 90)
+        add_executable(local_rpc_tests tests/local_rpc_tests.cpp)
+        target_link_libraries(local_rpc_tests PRIVATE cupid_core)
+        target_compile_options(local_rpc_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+        target_link_options(local_rpc_tests PRIVATE -Wl,--wrap=getsockopt)
+        add_test(NAME local_rpc COMMAND local_rpc_tests)
+        set_tests_properties(local_rpc PROPERTIES TIMEOUT 90)
+        add_test(NAME local_rpc_cli COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/local_rpc_cli_tests.py $<TARGET_FILE:cupidcoin>)
+        set_tests_properties(local_rpc_cli PROPERTIES TIMEOUT 90)
+        add_test(NAME local_rpc_runtime COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/local_rpc_runtime_tests.py $<TARGET_FILE:cupidcoin>)
+        set_tests_properties(local_rpc_runtime PROPERTIES TIMEOUT 120)
         add_executable(watch_cli_tests tests/watch_cli_tests.cpp)
         target_link_libraries(watch_cli_tests PRIVATE cupid_core)
         target_include_directories(watch_cli_tests PRIVATE src)
