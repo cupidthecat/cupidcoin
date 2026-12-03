@@ -194,6 +194,7 @@ void usage() {
         "IPv6 listeners accept IPv6 only. Wildcard addresses are for listening only.\n"
         "Hostnames and scoped/link-local IPv6 addresses are unsupported.\n"
         "Run accepts one listener per family and up to 64 distinct peers. Its options are:\n"
+        "  --sync-only ENDPOINT (explicit pull-only peer, no discovery or outbound offers)\n"
         "  --remember-peers (restore previously completed peers from the data directory)\n"
         "  --discover-port PORT [--advertise ENDPOINT]... (solicited public-address exchange)\n"
         "  --remember-discovered-peers (keep verified learned routes across restarts)\n"
@@ -295,13 +296,14 @@ RunOptions run_options(int argc, char** argv, int index, bool& remember_peers, s
             options.announce_blocks = true;
             continue;
         }
-        if (option == "--listen" || option == "--connect" || option == "--advertise") {
+        if (option == "--listen" || option == "--connect" || option == "--advertise" || option == "--sync-only") {
             if (index == argc) throw Error("run endpoint option needs one value");
             auto& endpoints = option == "--listen" ? options.listen :
-                (option == "--connect" ? options.connect : options.advertise);
-            const auto maximum = option == "--connect" ? 64U : 2U;
+                (option == "--advertise" ? options.advertise : options.connect);
+            const auto maximum = option == "--connect" || option == "--sync-only" ? 64U : 2U;
             if (endpoints.size() == maximum) throw Error("run endpoint list exceeds its limit");
             endpoints.push_back(endpoint_argument(argv[index++]));
+            if (option == "--sync-only") options.sync_only.push_back(endpoints.back());
             continue;
         }
         unsigned flag = 0;
@@ -1067,7 +1069,7 @@ int main(int argc, char** argv) {
                 callbacks.sync_finished = [&](PeerSyncOutcome outcome) {
                     const auto endpoint = outcome.endpoint.to_string();
                     if (const auto* result = std::get_if<SyncResult>(&outcome.outcome)) {
-                        if (cache && !outcome.learned && result->stop == SyncStop::complete)
+                        if (cache && !outcome.learned && !outcome.sync_only && result->stop == SyncStop::complete)
                             cache->remember(outcome.endpoint);
                         std::ostringstream record;
                         record.exceptions(std::ios::badbit | std::ios::failbit);

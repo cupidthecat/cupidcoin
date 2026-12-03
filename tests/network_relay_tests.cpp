@@ -56,8 +56,8 @@ private:
  * then stalls mid-ACK, and finally acknowledges. It counts actual offers. */
 class ProbePeer {
 public:
-    ProbePeer(const Hash& anchor, const Hash& observed)
-        : anchor_(anchor), observed_(observed), thread_([this](std::stop_token stop) {
+    ProbePeer(const Hash& anchor, const Hash& observed, bool sync_only = false)
+        : anchor_(anchor), observed_(observed), sync_only_(sync_only), thread_([this](std::stop_token stop) {
             try {
                 while (!stop.stop_requested()) {
                     pollfd fd{listener_.get(), POLLIN, 0};
@@ -70,11 +70,19 @@ public:
                     const auto message = receive(connection.get());
                     if (message.type == GETHEADERS) {
                         require(message.payload.size() >= 4 + HASH_BYTES, "probe received a valid locator");
-                        const auto offered = get_hash(std::span<const Byte>(message.payload).subspan(4, HASH_BYTES));
-                        require(offered == anchor_, "probe received the common selected tip");
+                        auto locator = std::span<const Byte>(message.payload).subspan(4);
+                        if (sync_only_) {
+                            bool offered = false;
+                            for (; locator.size() >= HASH_BYTES; locator = locator.subspan(HASH_BYTES))
+                                if (get_hash(locator.first(HASH_BYTES)) == anchor_) offered = true;
+                            require(offered, "pull-only probe received its earlier chain anchor");
+                        } else require(get_hash(locator.first(HASH_BYTES)) == anchor_,
+                                       "probe received the common selected tip");
                         send_all(connection.get(), frame(HEADERS, page(anchor_, {})));
                         require(expect(connection.get(), DONE).empty(), "probe sync completed");
+                        syncs.fetch_add(1, std::memory_order_relaxed);
                     } else {
+                        require(!sync_only_, "pull-only peer must receive no outbound discovery or offers");
                         require(message.type == TX, "probe received a relay transaction");
                         const auto tx = decode_transaction(message.payload);
                         const auto identifier = transaction_id(tx);
@@ -111,10 +119,12 @@ public:
         if (failure_) std::rethrow_exception(failure_);
     }
     std::atomic<unsigned> offers{0};
+    std::atomic<unsigned> syncs{0};
     Event stalled, expired, acknowledged;
 private:
     Listener listener_{"127.0.0.1"};
     Hash anchor_, observed_;
+    bool sync_only_;
     std::exception_ptr failure_;
     std::jthread thread_;
 };
@@ -149,6 +159,44 @@ void seed(const std::filesystem::path& directory, std::span<const Block> blocks)
     Node node(directory, params);
     for (const auto& candidate : blocks)
         node.accept_block(candidate);
+}
+
+void exercise_sync_only(const std::filesystem::path& root) {
+    const auto owner = KeyPair::generate();
+    const auto recipient = KeyPair::generate().owner();
+    const auto first = block(genesis_block(params).header, owner.owner(), params, 1);
+    const auto second = block(first.header, recipient, params, 2);
+    const auto tx = payment(first, owner, recipient, 1000);
+    const auto identifier = transaction_id(tx);
+    const auto source = root / "pull-source", target = root / "pull-target";
+    seed(source, std::array{first, second});
+    seed(target, std::array{first});
+    ProbePeer probe(id(first), identifier, true);
+    const auto source_endpoint = free_endpoint("127.0.0.1");
+    const auto target_endpoint = free_endpoint("127.0.0.1");
+    auto source_config = configuration(source_endpoint, {});
+    auto target_config = configuration(target_endpoint, {source_endpoint, probe.endpoint()});
+    target_config.sync_only = target_config.connect;
+    target_config.discovery_port = 39454;
+    target_config.announce_blocks = true;
+    Service source_service(source, source_config);
+    Service target_service(target, target_config);
+    const LocalRpcClient client(target), source_client(source);
+    require(until([&] { return client.info().tip == id(second); }, Clock::now() + 8s),
+            "a pull-only route imports and selects a valid new block");
+    require(client.submit(tx, identifier) == identifier, "locally admitted payment remains available");
+    const auto completed = probe.syncs.load();
+    require(until([&] { return probe.syncs.load() >= completed + 3; }, Clock::now() + 8s),
+            "behind pull-only probe completes repeated synchronization without any extra exchange");
+    require(source_client.info().pending_count == 0 && client.info().pending_count == 1,
+            "pull-only routes never receive the local pending transaction");
+    require(target_service.failures.load() == 0, "pull-only routes continue normal sync without failures");
+    target_service.stop();
+    source_service.stop();
+    probe.stop();
+    Node reopened(target, params);
+    reopened.verify();
+    require(reopened.chain().tip() == id(second), "pull-only progress survives restart");
 }
 
 void exercise(const std::filesystem::path& root) {
@@ -258,6 +306,7 @@ int main() {
     try {
         persistent_test::TemporaryDirectory temporary;
         exercise(temporary.path);
+        exercise_sync_only(temporary.path);
         std::cout << checks.load() << " runtime transaction relay checks passed\n";
         return 0;
     } catch (const std::exception& error) {

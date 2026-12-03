@@ -99,6 +99,34 @@ bin/cupidcoin --network testnet-v1 --datadir "$HOME/testnet-v1-peer" sync PUBLIC
 bin/cupidcoin --network testnet-v1 --datadir "$HOME/testnet-v1-peer" verify
 ```
 
+## Operate an independent peer
+
+Use your own host, service account, private data directory and verified
+release. Select more than one independently operated numeric destination
+when they are available. For example, replace the placeholders below with
+reachable addresses supplied by their operators:
+
+```sh
+bin/cupidcoin --network testnet-v1 --datadir "$HOME/testnet-v1-peer" run \
+  --connect SEED_IPV4:39454 \
+  --connect SECOND_OPERATOR_IPV4:39454 \
+  --sync-only THIRD_OPERATOR_IPV4:39454 \
+  --discover-port 39454 --remember-discovered-peers
+```
+
+Use `--sync-only` for a separately chosen pull route that should never receive
+your node's outbound transaction, address or block offers. Retain that route
+in the service configuration; it is not promoted into the full-relay cache.
+The selected node still fully validates all received blocks. See the
+[pull-only peer design](../research/sync-only-peers.md) for the limits.
+
+To serve other operators, add your own numeric listener and a matching
+`--advertise` endpoint as described above, and verify that an external peer
+can connect before advertising. A seed does not need the wallet or mining
+worker enabled. Share the numeric endpoint and software revision with other
+operators. Multiple processes under one administrator, or two addresses of
+the same server, do not count as independently operated seeds.
+
 Health and shutdown use ordinary systemd commands. Stop the service before
 running `verify` against its own database or taking a filesystem backup.
 Restart the service after verification. Retain the complete state directory
