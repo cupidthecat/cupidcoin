@@ -200,6 +200,14 @@ window. A peer may withhold newer blocks; different valid tips can also
 reflect normal block production or a reorganization between probes. See
 [peer probe design](../research/testnet-peer-probe.md) for interpretation.
 
+With a node executable that supports `chain-anchors`, add
+`--compare-ancestry` to distinguish compatible prefixes from conflicting
+observed branches. The report includes the block identifiers compared at
+each pair's shared height. Different tips still give exit code 3; an
+incomplete comparison gives exit code 2. Allow space for all requested
+scratch databases at once. The ordinary probe deletes each database
+before contacting the next peer.
+
 See the source checkout's `docs/test-node-guide.md` for creating a separate
 wallet and running a mining worker on your own node. Add `--announce-blocks`
 alongside `--connect` to offer accepted blocks to a reachable peer. This works

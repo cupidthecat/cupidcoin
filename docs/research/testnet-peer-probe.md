@@ -31,6 +31,34 @@ chains obtained during these observations, not simultaneous remote tips or
 network-wide availability. The probe reports differences for investigation;
 it does not choose a peer by height or modify any node configuration.
 
+## Comparing ancestry
+
+With `--compare-ancestry`, the probe retains the separate verified databases
+until the comparison finishes. Like Bitcoin Core's
+[`getblockhash`](https://bitcoincore.org/en/doc/27.0.0/rpc/blockchain/getblockhash/),
+the local `chain-anchors TIP HEIGHT...` command returns selected-chain block
+identifiers by height. It requires the previously observed tip and accepts
+one to eight distinct heights, rejecting a changed tip or an invalid height.
+The probe also checks the returned network, height and accumulated work
+against its verified view.
+
+Each pair is compared at the smaller of the two verified heights. Equal
+identifiers establish a shared prefix, or identical tips if the heights
+also match. Different identifiers establish conflicting observed branches.
+The report records both identifiers and the comparison height. There are
+at most 28 pairs and seven additional local node invocations. No new peer
+messages are needed.
+
+The optional ancestry report distinguishes `agreement`, `compatible_prefixes`,
+`conflicting_forks`, `single_peer` and `incomplete`. It retains exit code 3
+for differing tips, even when they share a prefix. A failed lookup gives
+exit code 2 and no partial ancestry conclusions. Without the option the
+original report format and sequential scratch cleanup are unchanged.
+The option requires a node executable that supports `chain-anchors`.
+Its peak scratch storage may be the sum of all eight peer databases.
+These are historical observations, not simultaneous measurements of
+remote tips or proof of operator independence.
+
 The per-pass byte allowance is protocol accounting rather than a physical
 disk or memory quota. Stored bodies, indexes, undo records and SQLite
 journals consume additional space. A full verification still scans the
@@ -40,9 +68,10 @@ continuous monitoring daemon. Increasing the budgets increases resource
 use. No invocation has authority to allocate or spend coins.
 
 The regression fixture uses separate real regtest services, including an
-IPv6 listener. It checks identical fully verified views, a distinct valid
-chain, limits, unreachable peers, wrong-network peers and duplicate numeric
-aliases. The test does not depend on public infrastructure.
+IPv6 listener. It checks identical fully verified views, a shared prefix,
+conflicting branches at equal and unequal heights, rejected anchor queries,
+limits, unreachable peers, wrong-network peers and duplicate numeric aliases.
+The test does not depend on public infrastructure.
 
 ## Public observation, December 3, 2026
 
