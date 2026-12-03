@@ -19,6 +19,14 @@ bool WatchOwners::contains(const Hash& owner) const {
     return std::binary_search(owners_.begin(), owners_.end(), owner);
 }
 
+Hash WatchOwners::commitment() const {
+    Bytes transcript;
+    transcript.reserve(owners_.size() * Hash{}.size());
+    for (const auto& owner : owners_)
+        transcript.insert(transcript.end(), owner.begin(), owner.end());
+    return tagged_hash("CupidCoin/watch-owners/v1", transcript);
+}
+
 std::optional<WatchHistoryCursor> WatchHistoryPage::continuation() const {
     if (!history.next_height) return std::nullopt;
     return WatchHistoryCursor{owners, history.tip, *history.next_height};

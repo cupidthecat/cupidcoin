@@ -23,7 +23,7 @@ endif()
 add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp
     src/chain.cpp src/branch_state.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
-    src/node.cpp src/wallet_history.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
+    src/node.cpp src/wallet_history.cpp src/watch_cli.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
     src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/peer_cache.cpp
     src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp)
 target_include_directories(cupid_core PUBLIC include)
@@ -194,6 +194,12 @@ if(BUILD_TESTING)
         target_compile_options(wallet_history_tests PRIVATE -Wall -Wextra -Wpedantic)
         add_test(NAME wallet_history COMMAND wallet_history_tests)
         set_tests_properties(wallet_history PROPERTIES TIMEOUT 90)
+        add_executable(watch_cli_tests tests/watch_cli_tests.cpp)
+        target_link_libraries(watch_cli_tests PRIVATE cupid_core)
+        target_include_directories(watch_cli_tests PRIVATE src)
+        target_compile_options(watch_cli_tests PRIVATE -Wall -Wextra -Wpedantic)
+        add_test(NAME watch_cli COMMAND watch_cli_tests)
+        set_tests_properties(watch_cli PROPERTIES TIMEOUT 90)
         add_executable(branch_tests tests/branch_tests.cpp)
         target_link_libraries(branch_tests PRIVATE cupid_core)
         target_compile_options(branch_tests PRIVATE -Wall -Wextra -Wpedantic)

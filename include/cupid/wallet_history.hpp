@@ -18,6 +18,8 @@ public:
     WatchOwners& operator=(const WatchOwners&) = default;
     std::span<const Hash> values() const { return owners_; }
     bool contains(const Hash& owner) const;
+    /** Domain-separated hash of the concatenated, sorted fixed-width owners. */
+    Hash commitment() const;
     bool operator==(const WatchOwners&) const = default;
 private:
     std::vector<Hash> owners_;

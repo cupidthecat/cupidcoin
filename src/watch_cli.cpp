@@ -1,0 +1,176 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#include "watch_cli.hpp"
+#include "cupid/node.hpp"
+#include <charconv>
+#include <iomanip>
+#include <locale>
+#include <sstream>
+
+namespace cupid {
+namespace {
+constexpr std::size_t HASH_HEX = Hash{}.size() * 2;
+constexpr std::size_t MAX_DECIMAL_DIGITS = 20; // uint64_t
+constexpr std::size_t MAX_ADDRESS_LENGTH = 112; // Legacy address; Bech32m is shorter.
+
+std::uint64_t positive_integer(std::string_view text) {
+    if (text.empty() || text.size() > MAX_DECIMAL_DIGITS)
+        throw Error("expected a positive unsigned decimal integer");
+    std::uint64_t value = 0;
+    const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || value == 0)
+        throw Error("expected a positive unsigned decimal integer");
+    return value;
+}
+
+WatchOwners parse_owners(std::span<const std::string_view> addresses) {
+    if (addresses.empty() || addresses.size() > MAX_WATCH_OWNERS)
+        throw Error("watch commands require 1..256 distinct regtest addresses");
+    std::vector<Hash> owners;
+    owners.reserve(addresses.size());
+    for (const auto address : addresses) {
+        if (address.size() > MAX_ADDRESS_LENGTH) throw Error("invalid watch address length");
+        owners.push_back(parse_address(std::string(address), REGTEST_NETWORK));
+    }
+    return WatchOwners(owners);
+}
+
+struct Cursor {
+    Hash owner_set;
+    Hash tip;
+    std::uint64_t next_height;
+};
+
+Cursor parse_cursor(std::string_view text) {
+    constexpr std::string_view prefix = "v1:";
+    constexpr auto fixed = prefix.size() + 2 * (HASH_HEX + 1);
+    if (text.size() <= fixed || text.size() > fixed + MAX_DECIMAL_DIGITS ||
+        !text.starts_with(prefix) || text[prefix.size() + HASH_HEX] != ':' ||
+        text[fixed - 1] != ':')
+        throw Error("invalid watch history cursor");
+    const auto owners_text = text.substr(prefix.size(), HASH_HEX);
+    const auto tip_text = text.substr(prefix.size() + HASH_HEX + 1, HASH_HEX);
+    const auto height_text = text.substr(fixed);
+    const auto owner_set = hash_from_hex(std::string(owners_text));
+    const auto tip = hash_from_hex(std::string(tip_text));
+    const auto height = positive_integer(height_text);
+    if (hex(owner_set) != owners_text || hex(tip) != tip_text ||
+        std::to_string(height) != height_text || is_zero(tip))
+        throw Error("noncanonical watch history cursor");
+    return {owner_set, tip, height};
+}
+
+std::string encode_cursor(const Hash& owner_set, const Hash& tip, std::uint64_t next_height) {
+    return "v1:" + hex(owner_set) + ':' + hex(tip) + ':' + std::to_string(next_height);
+}
+
+void print_amount(std::ostream& out, Amount amount) {
+    out << '"' << amount / COIN << '.' << std::setw(8) << std::setfill('0') << amount % COIN << '"';
+}
+
+void print_header(std::ostream& out, const Hash& owner_set, const Hash& tip, std::uint64_t tip_height) {
+    out << "{\"owner_set\":\"" << hex(owner_set) << "\",\"tip\":\"" << hex(tip)
+        << "\",\"tip_height\":" << tip_height;
+}
+
+void print_amounts(std::ostream& out, Amount received, Amount spent) {
+    out << ",\"received\":";
+    print_amount(out, received);
+    out << ",\"spent\":";
+    print_amount(out, spent);
+}
+
+void print_balance(std::ostream& out, const Hash& owner_set, const WatchBalance& balance) {
+    print_header(out, owner_set, balance.tip, balance.tip_height);
+    out << ",\"confirmed\":";
+    print_amount(out, balance.confirmed);
+    out << ",\"mature_next_block\":";
+    print_amount(out, balance.mature_next_block);
+    out << "}\n";
+}
+
+void print_history(std::ostream& out, const Hash& owner_set, const HistoryPage& page) {
+    print_header(out, owner_set, page.tip, page.tip_height);
+    out << ",\"first_height\":" << page.first_height << ",\"next_height\":";
+    if (page.next_height) {
+        out << *page.next_height << ",\"cursor\":\""
+            << encode_cursor(owner_set, page.tip, *page.next_height) << '"';
+    } else {
+        out << "null,\"cursor\":null";
+    }
+    out << ",\"entries\":[";
+    bool first = true;
+    for (const auto& entry : page.entries) {
+        if (!first) out << ',';
+        first = false;
+        out << "{\"txid\":\"" << hex(entry.txid) << "\",\"block\":\"" << hex(entry.block)
+            << "\",\"height\":" << entry.height << ",\"confirmations\":" << entry.confirmations
+            << ",\"coinbase\":" << (entry.coinbase ? "true" : "false");
+        print_amounts(out, entry.received, entry.spent);
+        out << '}';
+    }
+    out << "]}\n";
+}
+
+void print_pending(std::ostream& out, const Hash& owner_set, const PendingHistory& history) {
+    print_header(out, owner_set, history.tip, history.tip_height);
+    out << ",\"entries\":[";
+    bool first = true;
+    for (const auto& entry : history.entries) {
+        if (!first) out << ',';
+        first = false;
+        out << "{\"txid\":\"" << hex(entry.txid) << '"';
+        print_amounts(out, entry.received, entry.spent);
+        out << '}';
+    }
+    out << "]}\n";
+}
+} // namespace
+
+bool is_watch_command(std::string_view command) noexcept {
+    return command == "watch-balance" || command == "watch-history" || command == "watch-pending";
+}
+
+void run_watch_command(const std::filesystem::path& directory, std::string_view command,
+                       std::span<const std::string_view> args, std::ostream& output) {
+    if (!is_watch_command(command)) throw Error("unknown watch command");
+    std::optional<Cursor> cursor;
+    std::uint64_t first_height = 0, count = 0;
+    if (command == "watch-history") {
+        if (args.size() < 3 || args.size() > MAX_WATCH_OWNERS + 3)
+            throw Error("watch-history requires FIRST COUNT ADDRESS... or --cursor TOKEN COUNT ADDRESS...");
+        if (args.front() == "--cursor") {
+            if (args.size() < 4) throw Error("watch-history cursor requires TOKEN COUNT ADDRESS...");
+            cursor = parse_cursor(args[1]);
+            first_height = cursor->next_height;
+            args = args.subspan(2);
+        } else {
+            first_height = positive_integer(args.front());
+            args = args.subspan(1);
+        }
+        count = positive_integer(args.front());
+        if (count > MAX_HISTORY_BLOCKS) throw Error("watch history count must be in 1..16");
+        args = args.subspan(1);
+    }
+    const auto owners = parse_owners(args);
+    const auto owner_set = owners.commitment();
+    if (cursor && cursor->owner_set != owner_set)
+        throw Error("watch history cursor owner set changed; restart the scan");
+
+    const Node node(directory);
+    std::ostringstream record;
+    record.imbue(std::locale::classic());
+    if (command == "watch-balance") {
+        print_balance(record, owner_set, node.watch_balance(owners));
+    } else if (command == "watch-pending") {
+        print_pending(record, owner_set, node.pending_history(owners));
+    } else {
+        const auto page = cursor
+            ? watch_history(node, WatchHistoryCursor{owners, cursor->tip, first_height}, count)
+            : watch_history(node, owners, first_height, count);
+        print_history(record, owner_set, page.history);
+    }
+    const auto text = record.str();
+    output.write(text.data(), static_cast<std::streamsize>(text.size()));
+    if (!output) throw Error("cannot write watch command result");
+}
+} // namespace cupid
