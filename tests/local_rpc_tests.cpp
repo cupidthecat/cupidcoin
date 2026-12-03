@@ -421,6 +421,42 @@ void check_work_budget(const std::filesystem::path& directory) {
     }
 }
 
+void check_confirmation_estimate(const std::filesystem::path& directory) {
+    const auto alice = KeyPair::generate();
+    const auto recipient = KeyPair::generate().owner();
+    ConfirmationFeeEstimate direct;
+    Hash previous{};
+    {
+        Node node(directory, params);
+        const auto funding = candidate(node.chain().tip_header(), alice.owner(), 1, {}, 0,
+                                       std::vector<Amount>(24, 10000));
+        node.accept_block(funding, now);
+        previous = node.chain().tip();
+        for (std::uint32_t i = 0; i < 24; ++i) {
+            const auto& reward = funding.transactions.front();
+            const auto tx = spend(point(reward, i), coin(reward, funding.header.height, i), alice, recipient, 0);
+            node.submit(tx);
+            if (i % 6 == 5) node.mine(alice.owner(), now + i);
+        }
+        direct = node.estimate_confirmation_fee(1);
+        require(direct.status == ConfirmationFeeStatus::estimated && direct.rate_per_kb == 0 &&
+                direct.observations == 24 && direct.successes == 24,
+                "sufficient real zero-fee admissions produce an explicit zero estimate");
+    }
+    {
+        Service service(directory, 3s);
+        LocalRpcClient client(directory, 3s);
+        require(client.fee_estimate(1, direct.tip) == direct,
+                "typed RPC preserves the exact target, zero rate and mature sample evidence");
+        const auto sparse = client.fee_estimate(24, direct.tip);
+        require(sparse.status == ConfirmationFeeStatus::insufficient_samples &&
+                sparse.immature == 24 && !sparse.rate_per_kb, "RPC does not shorten a sparse target");
+        rejects("stale confirmation estimate tip", [&] { client.fee_estimate(1, previous); });
+        rejects("invalid confirmation estimate target", [&] { client.fee_estimate(25); });
+        service.stop();
+    }
+}
+
 void check_filesystem(const std::filesystem::path& directory) {
     create_directories_durable(directory);
     const auto socket = directory / LOCAL_RPC_SOCKET;
@@ -520,6 +556,7 @@ int main() {
         check_scoped_reply(temporary.path / "scope");
         check_queries(temporary.path / "queries", KeyPair::generate(), KeyPair::generate());
         check_manifest(temporary.path / "manifest");
+        check_confirmation_estimate(temporary.path / "confirmation-estimate");
         check_work_budget(temporary.path / "work-budget");
         std::cout << checks << " local RPC checks passed\n";
         return 0;

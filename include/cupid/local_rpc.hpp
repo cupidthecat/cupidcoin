@@ -84,6 +84,9 @@ public:
     /** Historical fee observation at the selected tip, not a confirmation forecast. */
     FeeObservation fee_observe(std::uint64_t blocks = MAX_FEE_OBSERVATION_BLOCKS,
                                std::optional<Hash> expected_tip = std::nullopt) const;
+    /** Query the local admission-to-confirmation estimator at the exact target. */
+    ConfirmationFeeEstimate fee_estimate(std::uint64_t target,
+                                         std::optional<Hash> expected_tip = std::nullopt) const;
     /** Expected base transaction ID is mandatory and checked again by the server.
      * Node independently validates the supplied complete signed transaction.
      */

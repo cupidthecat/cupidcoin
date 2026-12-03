@@ -282,8 +282,17 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
     direct = data(target, "fee-observe", 1)
     check(direct["status"] == "low_sample" and direct["transactions"] == 2 and
           direct["total_fee_units"] == 101000, "confirmed fee fixture is wrong")
+    estimate = data(target, "fee-estimate", 1, direct["tip"])
+    check(estimate["observations"] == 2 and estimate["successes"] == 2 and
+          estimate["status"] == "insufficient_samples" and estimate["rate_per_kb"] is None,
+          "confirmed local admissions survived restart but sparse evidence must not quote a rate")
+    run(target, "fee-estimate", 0, success=False)
+    run(target, "fee-estimate", 1, "01" * 48, success=False)
     with runtime(target, "--listen", target_endpoint, "--local-rpc"):
         check(data(target, "rpc-fee-observe", 1) == direct, "RPC fee observation differs from direct query")
+        check(data(target, "rpc-fee-estimate", 1, direct["tip"]) == estimate,
+              "RPC confirmation estimator differs from direct query")
+        run(target, "rpc-fee-estimate", 1, "01" * 48, success=False)
 
     fake = root / "fake"
     fake.mkdir(mode=0o700)
@@ -304,6 +313,23 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
                              direct["total_fee_units"], direct["total_bytes"]) +
                  b"\x01" + struct.pack("<Q", direct["rate_per_kb"] + 1) + b"\x01")
     fake_reply(fake, ("rpc-fee-observe", 1), frame(fee_reply), 9)
+    def estimate_reply(fields, rate=None, status=0, tip=direct["tip"]):
+        return frame(b"\x01\x0f\x00" + bytes.fromhex(tip) + struct.pack("<14Q", *fields) +
+                     (b"\x00" if rate is None else b"\x01" + struct.pack("<Q", rate)) + bytes([status]))
+
+    # The client independently checks the exact target, bucket evidence,
+    # censoring status and snapshot identity before displaying any rate.
+    evidence = [direct["tip_height"], 1, 1, 24, 24, 0, 0, 0, 24, 24, 4, 4, 24, 24]
+    query = ("rpc-fee-estimate", 1, direct["tip"])
+    for fields, rate, status, tip in (
+        (evidence, 512, 0, direct["tip"]),
+        (evidence, 513, 3, direct["tip"]),
+        ([*evidence[:7], 1, *evidence[8:]], 512, 3, direct["tip"]),
+        ([*evidence[:9], 10, *evidence[10:]], 512, 3, direct["tip"]),
+        ([*evidence[:1], 2, *evidence[2:]], 512, 3, direct["tip"]),
+        (evidence, 512, 3, "01" * 48),
+    ):
+        fake_reply(fake, query, estimate_reply(fields, rate, status, tip), 15)
 
     # Bind even structurally valid unsigned requests to the caller's own
     # manifest, selected tip and independently established payment intent.
