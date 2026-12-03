@@ -13,13 +13,16 @@ import tarfile
 import tempfile
 import time
 
-from testnet_package import ELF_MACHINES, GENESIS, _compiler, _first_line, _native_machine, _openssl_license, _runtime_inputs
+from testnet_package import (GENESIS, PACKAGE_LAYOUT, _check_elf, _check_layout, _check_static_runtime,
+                             _compiler, _first_line, _native_machine, _openssl_license, _runtime_inputs,
+                             qualify_history)
 
 
 PACKAGE = "cupidcoin-testnet-wallet"
 DOC = f"usr/share/doc/{PACKAGE}"
 DESKTOP = f"usr/share/applications/{PACKAGE}.desktop"
-BINARIES = ("usr/bin/cupidcoin", "usr/bin/cupidcoin-qt")
+LEGACY_BINARIES = ("usr/bin/cupidcoin", "usr/bin/cupidcoin-qt")
+BINARIES = (*LEGACY_BINARIES, "usr/bin/cupidcoin-history")
 BUILD_INFO = f"{DOC}/BUILD-INFO.json"
 SOURCES = {
     DESKTOP: "contrib/cupidcoin-testnet-wallet.desktop",
@@ -35,7 +38,7 @@ LICENSES = {
 }
 OPENSSL_LICENSE = f"{DOC}/OpenSSL-LICENSE.txt"
 QT_NOTICE = f"{DOC}/Qt-NOTICE.txt"
-MEMBERS = {*BINARIES, *SOURCES, *LICENSES, OPENSSL_LICENSE, QT_NOTICE, BUILD_INFO}
+COMMON_MEMBERS = {*SOURCES, *LICENSES, OPENSSL_LICENSE, QT_NOTICE, BUILD_INFO}
 
 
 def _architecture():
@@ -99,6 +102,7 @@ def make_wallet_package(tree, build, revision, epoch, dependency_hashes, env):
         f"are at https://github.com/cupidthecat/cupidcoin/blob/{revision}/docs/qt-wallet.md.\n"
     ).encode()
     metadata = {
+        "package_layout": PACKAGE_LAYOUT,
         "profile": "testnet-v1",
         "source_revision": revision,
         "source_date_epoch": epoch,
@@ -134,7 +138,8 @@ def make_wallet_package(tree, build, revision, epoch, dependency_hashes, env):
             f"Depends: {depends}\nRecommends: qt6-wayland\nInstalled-Size: {size}\n"
             "Homepage: https://github.com/cupidthecat/cupidcoin\n"
             "Description: CupidCoin testnet desktop wallet and node\n"
-            " Includes the Qt wallet and matching command-line node for valueless test networks.\n",
+            " Includes the Qt wallet, matching command-line node and offline history archive utility\n"
+            " for valueless test networks.\n",
             encoding="utf-8",
         )
         control.chmod(0o644)
@@ -152,8 +157,10 @@ def _deb_tar(path, operation):
     return tarfile.open(fileobj=io.BytesIO(data), mode="r:")
 
 
-def verify_package(path, revision, epoch):
+def verify_package(path, revision, epoch, *, layout=PACKAGE_LAYOUT):
     arch = _architecture()
+    binaries = LEGACY_BINARIES if layout == 1 else BINARIES
+    members = COMMON_MEMBERS | set(binaries)
     if path.name != _filename(revision, epoch, arch):
         raise ValueError("unexpected desktop package filename")
     with _deb_tar(path, "--ctrl-tarfile") as archive:
@@ -162,20 +169,21 @@ def verify_package(path, revision, epoch):
             raise ValueError("unexpected package control files")
     with _deb_tar(path, "--fsys-tarfile") as archive:
         files = {}
-        expected_dirs = {parent.as_posix() for name in MEMBERS for parent in PurePosixPath(name).parents}
+        expected_dirs = {parent.as_posix() for name in members for parent in PurePosixPath(name).parents}
         for member in archive:
             name = member.name.removeprefix("./")
             if (member.uid, member.gid, member.mtime) != (0, 0, epoch):
                 raise ValueError(f"invalid package metadata for {name}")
             if member.isdir() and name in expected_dirs and member.mode == 0o755:
                 continue
-            mode = 0o755 if name in BINARIES else 0o644
-            if not member.isfile() or name not in MEMBERS or name in files or member.mode != mode:
+            mode = 0o755 if name in binaries else 0o644
+            if not member.isfile() or name not in members or name in files or member.mode != mode:
                 raise ValueError(f"unexpected package entry {name}")
             files[name] = archive.extractfile(member).read()
-    if files.keys() != MEMBERS:
+    if files.keys() != members:
         raise ValueError("package is missing a release file")
     info = json.loads(files.pop(BUILD_INFO))
+    _check_layout(info, layout)
     if (info["profile"], info["architecture"], info["source_revision"], info["source_date_epoch"]) != (
             "testnet-v1", arch, revision, epoch):
         raise ValueError("build inventory differs from the requested profile, host or revision")
@@ -186,13 +194,21 @@ def verify_package(path, revision, epoch):
         actual = subprocess.check_output(["dpkg-deb", "-f", path, field], text=True).strip()
         if actual != expected:
             raise ValueError(f"package control field {field} differs")
-    for name in BINARIES:
-        elf = files[name]
-        if elf[:7] != b"\x7fELF\x02\x01\x01" or int.from_bytes(elf[18:20], "little") != ELF_MACHINES[_native_machine()]:
-            raise ValueError(f"{name} is not native little-endian ELF64")
-        needed = info["elf_runtime"][name]["needed"]
-        if any(library.startswith(("libcrypto.so", "libsqlite3.so")) for library in needed):
-            raise ValueError(f"{name} does not link the pinned static libraries")
+    if info["elf_runtime"].keys() != set(binaries):
+        raise ValueError("package ELF inventory does not match the requested binary set")
+    machine = _native_machine()
+    env = dict(os.environ, LC_ALL="C")
+    with tempfile.TemporaryDirectory(prefix="cupidcoin-deb-check-") as temporary:
+        root = Path(temporary)
+        for name in binaries:
+            elf = files[name]
+            _check_elf(elf, machine, name)
+            binary = root / Path(name).name
+            binary.write_bytes(elf)
+            runtime = _runtime_inputs(binary, env)
+            if runtime != info["elf_runtime"][name]:
+                raise ValueError(f"package ELF runtime differs from the build inventory: {name}")
+            _check_static_runtime(runtime, name)
     if not {"libQt6Core.so.6", "libQt6Gui.so.6", "libQt6Widgets.so.6"}.issubset(
             info["elf_runtime"][BINARIES[1]]["needed"]):
         raise ValueError("the wallet is missing its Qt shared-library dependencies")
@@ -219,12 +235,14 @@ def _stop(process):
             process.wait()
 
 
-def verify_installed(root, info):
+def verify_installed(root, info, *, layout=PACKAGE_LAYOUT):
+    _check_layout(info, layout)
+    binaries = LEGACY_BINARIES if layout == 1 else BINARIES
     env = dict(os.environ, LC_ALL="C.UTF-8", QT_QPA_PLATFORM="xcb")
     for name, digest in info["sha256"].items():
         if _sha256((root / name).read_bytes()) != digest:
             raise ValueError(f"installed file differs from the package: {name}")
-    for name in BINARIES:
+    for name in binaries:
         if _runtime_inputs(root / name, env) != info["elf_runtime"][name]:
             raise ValueError(f"installed ELF runtime differs from the build inventory: {name}")
     desktop = ConfigParser(interpolation=None)
@@ -242,6 +260,8 @@ def verify_installed(root, info):
                 text=True, timeout=20))
             if (state["network"], state["height"], state["tip"]) != (profile, 0, genesis):
                 raise ValueError(f"unexpected installed {profile} genesis")
+        history = (qualify_history(root / BINARIES[0], root / BINARIES[2], scratch)
+                   if layout == PACKAGE_LAYOUT else None)
         node_dir = scratch / "rpc-node"
         node = [root / BINARIES[0], "--network", "testnet-v1", "--datadir", node_dir]
         with (scratch / "node.log").open("w+") as log:
@@ -269,8 +289,11 @@ def verify_installed(root, info):
                 raise RuntimeError(f"{error}\n{log.read()}") from error
             finally:
                 _stop(wallet)
-    return {"desktop_window": title, "verified_genesis": GENESIS, "rpc_status": observation["status"],
-            "installed_qt_source": _qt_source(env)}
+    result = {"desktop_window": title, "verified_genesis": GENESIS, "rpc_status": observation["status"],
+              "installed_qt_source": _qt_source(env)}
+    if history is not None:
+        result["history_archive"] = history
+    return result
 
 
 if __name__ == "__main__":
@@ -278,10 +301,15 @@ if __name__ == "__main__":
     parser.add_argument("package", type=Path)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--source-date-epoch", type=int, required=True)
+    parser.add_argument("--layout", type=int, choices=(1, PACKAGE_LAYOUT), default=PACKAGE_LAYOUT,
+                        help="explicitly select layout 1 for older two-binary releases (default: 2)")
     parser.add_argument("--installed-root", type=Path, help="also qualify an installed package under Xvfb")
     args = parser.parse_args()
-    info = verify_package(args.package, args.revision, args.source_date_epoch)
-    result = {"source_revision": info["source_revision"], "architecture": info["architecture"]}
+    info = verify_package(args.package, args.revision, args.source_date_epoch, layout=args.layout)
+    binaries = LEGACY_BINARIES if args.layout == 1 else BINARIES
+    result = {"source_revision": info["source_revision"], "architecture": info["architecture"],
+              "package_layout": args.layout, "elf_runtime": info["elf_runtime"],
+              "binary_sha256": {name: info["sha256"][name] for name in binaries}}
     if args.installed_root:
-        result.update(verify_installed(args.installed_root, info))
+        result.update(verify_installed(args.installed_root, info, layout=args.layout))
     print(json.dumps(result, sort_keys=True))
