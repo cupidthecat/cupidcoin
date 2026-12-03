@@ -148,6 +148,8 @@ void usage() {
         "mine COUNT [ADDRESS]              Mine local blocks (1..10000)\n"
         "send ADDRESS AMOUNT FEE           Sign and queue a payment; decimal coin units\n"
         "create-payment ADDRESS AMOUNT FEE FILE  Sign a transaction into a new file\n"
+        "prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare an unsigned payment without a wallet\n"
+        "sign-payment REQUEST RECIPIENT AMOUNT FEE FILE   Sign a matching request without a node\n"
         "submit FILE                       Validate and queue a transaction file\n"
         "export-block HASH FILE            Export an accepted block to a new file\n"
         "import-block FILE                 Validate and store a block\n"
@@ -708,6 +710,19 @@ int main(int argc, char** argv) {
             print_pending_history(node.pending_history(owner));
             return 0;
         }
+        if (command == "prepare-payment") {
+            need(5,5);
+            const auto owner = parse_address(argv[index], REGTEST_NETWORK);
+            const auto recipient = parse_address(argv[index+1], REGTEST_NETWORK);
+            const auto amount = parse_amount(argv[index+2]);
+            const auto fee = parse_amount(argv[index+3]);
+            if (directory.empty()) directory = default_directory();
+            const Node node(directory);
+            const auto request = node.prepare_payment(owner, recipient, amount, fee);
+            write_file_new(argv[index+4], encode_payment_request(request));
+            std::cout << hex(transaction_id(request.transaction)) << '\n';
+            return 0;
+        }
         if (command == "reindex") need(0,0);
         if (directory.empty()) directory = default_directory();
         const auto legacy_path = directory / "wallet.pem";
@@ -724,6 +739,22 @@ int main(int argc, char** argv) {
             read_passphrase(passphrase_fd, passphrase, false);
             return KeyPair::load_encrypted(wallet_path, passphrase.value());
         };
+        if (command == "sign-payment") {
+            need(5,5);
+            if (plaintext) throw Error("Offline payment signing requires an encrypted wallet");
+            const auto recipient = parse_address(argv[index+1], REGTEST_NETWORK);
+            const auto amount = parse_amount(argv[index+2]);
+            const auto fee = parse_amount(argv[index+3]);
+            const auto request = decode_payment_request(read_file(argv[index], MAX_PAYMENT_REQUEST_BYTES));
+            const auto intent = payment_intent(request);
+            if (intent.recipient != recipient || intent.amount != amount || intent.fee != fee)
+                throw Error("payment request does not match the supplied recipient, amount and fee");
+            const wallet_file::Lock lock(directory);
+            const auto tx = sign_payment_request(request, read_wallet(), recipient, amount, fee);
+            write_file_new(argv[index+4], encode_transaction(tx));
+            std::cout << hex(transaction_id(tx)) << '\n';
+            return 0;
+        }
         const bool wallet_command = command == "init" || command == "address" ||
             command == "wallet-backup" || command == "wallet-restore" || command == "wallet-migrate" ||
             command == "wallet-passphrase-change";

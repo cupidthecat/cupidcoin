@@ -1,5 +1,7 @@
 # Validation record
 
+The [offline payment tests](research/offline-payment.md#validation) passed all seven focused suites under GCC 13.3 Debug and Clang 18.1 with ASan/UBSan on WSL x86-64 using OpenSSL 3.5.10 and SQLite 3.54.1. The new CLI suite reports 64 checks, including separate node and wallet directories, malformed requests, changed intent, false prevout claims, and successful independent admission and confirmation. The codec fuzzer completed 20,000 runs with the new request seed. Two whitepaper builds produced the same SHA-256 digest.
+
 The pending address-history query was checked on December 3, 2026, under
 WSL x86-64 with GCC 13.3 Release and Clang 18.1 Debug (ASan, UBSan and leak
 detection), using OpenSSL 3.5.10 and SQLite 3.54.1. Both focused CTest runs

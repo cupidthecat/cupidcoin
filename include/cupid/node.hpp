@@ -3,6 +3,7 @@
 #include "cupid/chainstate.hpp"
 #include "cupid/crypto.hpp"
 #include "cupid/wallet_history.hpp"
+#include "cupid/wallet_payment.hpp"
 
 namespace cupid {
 inline constexpr std::size_t MAX_MEMPOOL_BYTES = 8'388'608;
@@ -38,6 +39,11 @@ public:
     Block mine(const Hash& reward_owner, std::uint64_t now = unix_time());
     Transaction payment(const KeyPair& wallet, const Hash& recipient,
                         Amount amount, Amount fee) const;
+    /** Select mature unreserved inputs using only the owner's public commitment.
+     * The request neither reserves inputs nor proves they remain spendable later.
+     */
+    PaymentRequest prepare_payment(const Hash& owner, const Hash& recipient,
+                                   Amount amount, Amount fee) const;
     Amount balance(const Hash& owner, bool mature_only = false) const;
     /** Confirmed and next-block mature amounts from the same selected tip.
      * Both include confirmed inputs reserved by a pending payment.

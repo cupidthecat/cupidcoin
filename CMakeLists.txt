@@ -25,7 +25,7 @@ add_library(cupid_core
     src/chain.cpp src/branch_state.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
     src/node.cpp src/wallet_history.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
     src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/peer_cache.cpp
-    src/wallet_file.cpp src/wallet_derivation.cpp)
+    src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp)
 target_include_directories(cupid_core PUBLIC include)
 target_link_libraries(cupid_core PUBLIC OpenSSL::Crypto SQLite::SQLite3 Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_options(cupid_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
@@ -244,6 +244,8 @@ if(BUILD_TESTING)
         set_tests_properties(wallet_file PROPERTIES TIMEOUT 90)
         add_test(NAME wallet_cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/wallet_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(wallet_cli PROPERTIES TIMEOUT 120)
+        add_test(NAME offline_payment COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/offline_payment_tests.py $<TARGET_FILE:cupidcoin>)
+        set_tests_properties(offline_payment PROPERTIES TIMEOUT 120)
     endif()
     add_test(NAME dependency_build COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dependency_build_tests.py)
     set_tests_properties(dependency_build PROPERTIES TIMEOUT 60)

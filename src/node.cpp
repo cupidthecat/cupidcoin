@@ -312,13 +312,13 @@ WalletBalance Node::balances(const Hash& owner) const {
     return result;
 }
 
-Transaction Node::payment(const KeyPair& wallet, const Hash& recipient, Amount amount, Amount fee) const {
+PaymentRequest Node::prepare_payment(const Hash& owner, const Hash& recipient, Amount amount, Amount fee) const {
     chainstate_.require_usable();
-    if (amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient))
+    if (amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient) || is_zero(owner))
         throw Error("invalid payment amount, fee or recipient");
-    Transaction tx;
+    PaymentRequest request;
+    auto& tx = request.transaction;
     tx.network = chain_.params().network;
-    const auto owner = wallet.owner();
     const auto height = next_height(chain_);
     const Amount target = amount + fee;
     struct Candidate { OutPoint point; TxOutput output; };
@@ -351,25 +351,31 @@ Transaction Node::payment(const KeyPair& wallet, const Hash& recipient, Amount a
         return true;
     });
     std::sort_heap(candidates.begin(), candidates.end(), preferred);
-    const auto public_key = wallet.public_key();
-    std::vector<TxOutput> prevouts;
     Amount total = 0;
     for (const auto& [outpoint, output] : candidates) {
         if (output.amount > MAX_MONEY - total) throw Error("selected inputs exceed money range");
         total += output.amount;
-        tx.inputs.push_back({outpoint, 0xffffffffU, public_key, {}});
-        prevouts.push_back(output);
+        tx.inputs.push_back({outpoint, 0xffffffffU, {}, {}});
+        request.prevouts.push_back(output);
         if (total >= target) break;
     }
     if (total < target) throw Error("insufficient mature, unreserved funds");
     tx.outputs.push_back({amount, ML_DSA_65, recipient});
     if (total > target) tx.outputs.push_back({total - target, ML_DSA_65, owner});
-    for_each_signing_message(tx, prevouts, [&](std::size_t i, std::span<const Byte> message) {
+    return request;
+}
+
+Transaction Node::payment(const KeyPair& wallet, const Hash& recipient, Amount amount, Amount fee) const {
+    auto request = prepare_payment(wallet.owner(), recipient, amount, fee);
+    auto& tx = request.transaction;
+    const auto public_key = wallet.public_key();
+    for_each_signing_message(tx, request.prevouts, [&](std::size_t i, std::span<const Byte> message) {
+        tx.inputs[i].public_key = public_key;
         tx.inputs[i].signature = wallet.sign(message);
     });
     chainstate_.with_coin_view(chain_.tip(), [&](const CoinView& view) {
-        check_transaction(tx, view, height, chain_.params());
+        check_transaction(tx, view, next_height(chain_), chain_.params());
     });
-    return tx;
+    return std::move(tx);
 }
 } // namespace cupid

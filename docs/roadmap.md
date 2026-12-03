@@ -30,4 +30,6 @@ The independent questions are economic policy, cadence and distribution. Changin
 
 ## Scope beyond the first payment rule
 
+The [offline regtest payment workflow](research/offline-payment.md) separates public-owner coin selection from signing with an encrypted wallet. It still needs independent review and a multi-address wallet design before public use. Preparation does not reserve inputs, and the signer cannot establish chain membership or spendability.
+
 Core supports offline witness inclusion proofs. A light client still needs header synchronization, a chain-selection policy and a way to obtain proofs. Multisignature, general scripts, smart contracts, confidential transactions, mining pools, hardware wallets and automatic algorithm migration each need their own specification and acceptance criteria. A possible SLH-DSA authorization type should be evaluated as a separate consensus proposal, with a migration path for existing funds.

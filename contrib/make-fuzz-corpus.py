@@ -21,6 +21,13 @@ block = header + struct.pack("<II", 1, len(coinbase)) + coinbase
 for name, data in (("coinbase", coinbase), ("payment", payment), ("block", block)):
     (destination / name).write_bytes(data)
 
+# An unsigned one-input payment, with a matching claimed previous output.
+unsigned = struct.pack("<IIBQQQI", 1, network, 0, 0, 0, 0, 1)
+unsigned += owner + struct.pack("<II", 0, 0xffffffff)
+unsigned += struct.pack("<I", 1) + output + struct.pack("<II", 0, 0)
+request = b"CPRQ" + struct.pack("<II", 1, len(unsigned)) + unsigned
+(destination / "payment-request").write_bytes(request + struct.pack("<I", 1) + output)
+
 # The last leaf of five is promoted twice and has one sibling at the root.
 (destination / "witness-proof").write_bytes(struct.pack("<III", 1, 5, 4) + owner)
 
