@@ -30,6 +30,8 @@ def main():
     parser.add_argument("--candidate-build", type=pathlib.Path, required=True)
     parser.add_argument("--baseline-source", type=pathlib.Path, required=True)
     parser.add_argument("--candidate-source", type=pathlib.Path, required=True)
+    parser.add_argument("--baseline-revision", help="Revision label for externally managed worktrees")
+    parser.add_argument("--candidate-revision", help="Revision label for externally managed worktrees")
     parser.add_argument("--blocks", type=int, nargs="+", default=[256, 1024, 2048])
     parser.add_argument("--output", type=pathlib.Path, required=True)
     options = parser.parse_args()
@@ -37,6 +39,7 @@ def main():
               "candidate": options.candidate_build.resolve()}
     sources = {"baseline": options.baseline_source.resolve(),
                "candidate": options.candidate_source.resolve()}
+    revisions = {"baseline": options.baseline_revision, "candidate": options.candidate_revision}
     binary_names = ["block_body_bench", "block_body_alloc_bench", "staged_fork_bench"]
     result = {
         "method": "One sample per phase in a fresh process; copied fixtures, uncontrolled OS cache.",
@@ -48,7 +51,7 @@ def main():
     for label, build in builds.items():
         source = sources[label]
         result["sources"][label] = {
-            "head": run("git", "-C", source, "rev-parse", "HEAD").strip(),
+            "head": revisions[label] or run("git", "-C", source, "rev-parse", "HEAD").strip(),
             "files_sha256": {
                 file: digest(source / file)
                 for file in ["src/chain.cpp", "src/chainstate.cpp", "include/cupid/chain.hpp",
