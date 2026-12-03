@@ -7,17 +7,22 @@ namespace cupid {
 inline constexpr std::size_t MAX_UNSIGNED_TRANSACTION_BYTES = 41 + MAX_INPUTS * 64 + MAX_OUTPUTS * 58;
 inline constexpr std::size_t MAX_PAYMENT_REQUEST_BYTES = 2'097'152;
 
-/** A regtest-only unsigned single-owner payment and its distinct parent transactions.
+/** Version two retains the original single-owner policy. Version three permits
+ * several owners, with change authorized separately by the signing wallet. */
+enum class PaymentRequestMode : std::uint32_t { single_owner = 2, multi_owner = 3 };
+
+/** A regtest-only unsigned payment and its distinct parent transactions.
  * Parents have empty witness fields and follow first input-use order. Their base
  * hashes authenticate referenced output contents, but do not prove chain membership.
  */
 struct PaymentRequest {
     Transaction transaction;
     std::vector<Transaction> parents;
+    PaymentRequestMode mode = PaymentRequestMode::single_owner;
 };
 
 struct PaymentIntent {
-    Hash owner;
+    Hash owner; // Single-owner mode only; zero in multi-owner mode.
     Hash recipient;
     Amount amount;
     Amount fee;
@@ -45,6 +50,14 @@ PaymentRequest decode_payment_request(std::span<const Byte> bytes);
  */
 Transaction sign_payment_request(const PaymentRequest& request, const KeyPair& wallet,
                                  const Hash& expected_txid, const Hash& recipient, Amount amount, Amount fee);
+
+/** Sign a reviewed multi-owner request with locally trusted keys. The caller
+ * must establish the change owner independently (e.g. a reserved HD change
+ * index). The exact change owner must be among the signing keys, even if the
+ * selected inputs happen to cover the amount plus fee exactly. */
+Transaction sign_payment_request(const PaymentRequest& request, std::span<const KeyPair> wallets,
+                                 const Hash& change_owner, const Hash& expected_txid,
+                                 const Hash& recipient, Amount amount, Amount fee);
 
 /** Shared signing operation for an unsigned single-owner transaction with prevouts
  * already authenticated by the caller through the ledger or parent transaction IDs. */

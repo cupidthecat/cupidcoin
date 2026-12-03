@@ -255,7 +255,7 @@ Bytes encode_payment_request(const PaymentRequest& request) {
     (void)inspect_payment_request(request);
     Writer writer(MAX_PAYMENT_REQUEST_BYTES);
     writer.text("CPRQ");
-    writer.integer<std::uint32_t>(2);
+    writer.integer(static_cast<std::uint32_t>(request.mode));
     writer.blob(encode_transaction(request.transaction), MAX_UNSIGNED_TRANSACTION_BYTES);
     writer.integer(static_cast<std::uint32_t>(request.parents.size()));
     for (const auto& parent : request.parents)
@@ -268,11 +268,13 @@ PaymentRequest decode_payment_request(std::span<const Byte> bytes) {
     Reader reader(bytes);
     constexpr std::array<Byte, 4> magic{'C', 'P', 'R', 'Q'};
     const auto prefix = reader.take(magic.size());
-    if (!std::equal(prefix.begin(), prefix.end(), magic.begin()) || reader.integer<std::uint32_t>() != 2)
+    if (!std::equal(prefix.begin(), prefix.end(), magic.begin()))
         throw Error("unsupported payment request format");
+    const auto version = reader.integer<std::uint32_t>();
+    if (version != 2 && version != 3) throw Error("unsupported payment request format");
     const auto size = reader.integer<std::uint32_t>();
     if (size > MAX_UNSIGNED_TRANSACTION_BYTES) throw Error("unsigned payment exceeds size limit");
-    PaymentRequest request{decode_transaction(reader.take(size)), {}};
+    PaymentRequest request{decode_transaction(reader.take(size)), {}, static_cast<PaymentRequestMode>(version)};
     const auto count = reader.count(MAX_INPUTS, 4 + 41);
     if (count == 0 || count > request.transaction.inputs.size()) throw Error("invalid payment parent count");
     request.parents.reserve(count);

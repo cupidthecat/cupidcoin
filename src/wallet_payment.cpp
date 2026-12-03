@@ -23,6 +23,9 @@ Amount checked_output_total(const std::vector<TxOutput>& outputs) {
 } // namespace
 
 PaymentInspection inspect_payment_request(const PaymentRequest& request) {
+    if (request.mode != PaymentRequestMode::single_owner && request.mode != PaymentRequestMode::multi_owner)
+        throw Error("unsupported payment request mode");
+    const bool single_owner = request.mode == PaymentRequestMode::single_owner;
     const auto& tx = request.transaction;
     if (tx.version != 1 || tx.network != REGTEST_NETWORK || tx.coinbase ||
         tx.lock_height != 0 || tx.coinbase_height != 0 || tx.coinbase_nonce != 0 ||
@@ -61,16 +64,16 @@ PaymentInspection inspect_payment_request(const PaymentRequest& request) {
         const auto& outputs = found->second->outputs;
         if (input.previous.index >= outputs.size()) throw Error("payment parent output index out of range");
         const auto& output = outputs[input.previous.index];
-        if ((!prevouts.empty() && output.owner != prevouts.front().owner) ||
+        if ((single_owner && !prevouts.empty() && output.owner != prevouts.front().owner) ||
             output.amount > MAX_MONEY - value_in)
             throw Error("invalid payment previous output");
         value_in += output.amount;
         prevouts.push_back(output);
     }
     if (next_parent != request.parents.size()) throw Error("unexpected extra payment parent transaction");
-    const auto owner = prevouts.front().owner;
+    const auto owner = single_owner ? prevouts.front().owner : Hash{};
     const auto value_out = checked_output_total(tx.outputs);
-    if (tx.outputs.size() == 2 && tx.outputs[1].owner != owner)
+    if (single_owner && tx.outputs.size() == 2 && tx.outputs[1].owner != owner)
         throw Error("payment change does not return to the input owner");
     if (value_out > value_in) throw Error("payment spends more than its authenticated inputs");
     return {{owner, tx.outputs.front().owner, tx.outputs.front().amount, value_in - value_out},
@@ -116,9 +119,26 @@ Transaction sign_payment_request(const PaymentRequest& request, const KeyPair& w
                                  const Hash& expected_txid, const Hash& recipient, Amount amount, Amount fee) {
     const auto checked = inspect_payment_request(request);
     const auto& intent = checked.intent;
-    if (checked.txid != expected_txid || intent.owner != wallet.owner() ||
+    if (request.mode != PaymentRequestMode::single_owner || checked.txid != expected_txid || intent.owner != wallet.owner() ||
         intent.recipient != recipient || intent.amount != amount || intent.fee != fee)
         throw Error("payment request does not match the reviewed transaction, wallet, recipient, amount and fee");
     return sign_selected_payment(request.transaction, checked.prevouts, wallet);
+}
+
+Transaction sign_payment_request(const PaymentRequest& request, std::span<const KeyPair> wallets,
+                                 const Hash& change_owner, const Hash& expected_txid,
+                                 const Hash& recipient, Amount amount, Amount fee) {
+    const auto checked = inspect_payment_request(request);
+    const auto& intent = checked.intent;
+    if (request.mode != PaymentRequestMode::multi_owner || checked.txid != expected_txid ||
+        intent.recipient != recipient || intent.amount != amount || intent.fee != fee ||
+        (request.transaction.outputs.size() == 2 && request.transaction.outputs[1].owner != change_owner))
+        throw Error("payment request does not match reviewed transaction, recipient, amount, fee or change owner");
+    if (wallets.empty() || wallets.size() > 256 || is_zero(change_owner))
+        throw Error("invalid multi-owner signing key set or change owner");
+    bool has_change = false;
+    for (const auto& wallet : wallets) if (wallet.owner() == change_owner) has_change = true;
+    if (!has_change) throw Error("payment change owner is not a locally trusted key");
+    return sign_selected_payment(request.transaction, checked.prevouts, wallets);
 }
 } // namespace cupid
