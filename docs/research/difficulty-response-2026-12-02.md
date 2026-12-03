@@ -74,3 +74,45 @@ The Python oracle expands the number with arbitrary-precision integers, derives 
 The [timing samples](../benchmarks/compact-target-decode-2026-12-02.csv) cover 200,000 valid decodes per sample. One GCC 13.3 Release test object was linked separately with the earlier core at `71c1e6b` and the revised core. Four rounds collected seven samples per variant, alternating process order and binding each process to logical CPU 0 on WSL x86-64. Other host work continued. The medians were 439.94 and 18.62 ns per decode, respectively. Each earlier sample made 200,000 calls to `BN_new`; the revised samples made zero. Every checksum was 25,088,320. The timer excludes header hashing, chain-work division, networking, storage and block-body validation.
 
 Run `ctest --test-dir build -V -R '^compact_target$'` for the integer comparison and Linux allocation check. Run `taskset -c 0 build/compact_target_tests --profile` for the decoding workload.
+
+## Native height-one ASERT candidate
+
+An explicitly parameterized node can use ASERT with height one as its anchor,
+the configured initial bits as the anchor target, and the genesis timestamp
+as the anchor's parent time. Genesis uses the proof-of-work limit and height
+one uses the initial bits. For the next block after a parent at height `h >= 1`,
+the schedule error is `parent_time - genesis_time - h * target_spacing`. The
+parent's own difficulty does not become a new anchor after a fork. Regtest
+and private-test continue to use fixed targets. The candidate has no named
+CLI profile or public network identity.
+
+The core computes the exponent with signed large integers and divides toward
+zero. It takes the floor of the whole part before evaluating the published
+16-bit cubic. Shifts are bounded before conversion to native integers. The
+result is clamped to the positive target range and the configured limit,
+then encoded canonically. Block validation and mining share the calculation.
+Header-page validation uses the supplied branch's parents. ASERT needs only
+the usual median-time ancestry window because its anchor inputs are fixed.
+The chainstate parameter record includes the half-life and initial bits.
+Profiles without the schedule retain their previous record encoding.
+
+The native test covers all 65,536 fractional values on both sides of zero,
+large signed schedule errors, target clamps and invalid parameters. It also
+accepts the pinned external vectors. The comparison translates each anchor
+height to one and shifts both timestamps by the same amount so they fit the
+native unsigned fields. It uses the compact words from the published vectors
+as expected results. [ASERT specification and vectors](https://upgradespecs.bitcoincashnode.org/2020-11-15-asert/).
+
+```sh
+cmake --build build --target asert_target_tests network_tests
+ctest --test-dir build --output-on-failure -R '^(asert_target|network)$'
+python3 tests/asert_vectors.py build/asert_target_tests --upstream build/asert-vectors
+```
+
+The TCP fixture rejects a full header page containing a block with valid
+proof at the wrong target. It saves the first two blocks of a competing
+branch, reopens the node and continues across multiple pages. A 35-block
+branch replaces a 40-block branch because it carries more work. The fixture
+also rejects attempts to reopen its database with different ASERT settings.
+Selecting a public half-life, allowed future timestamp skew, launch target,
+genesis and network identity requires separate testnet decisions and evidence.

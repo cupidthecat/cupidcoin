@@ -679,3 +679,21 @@ payment relay, a competing branch, payment recovery and reconfirmation over
 loopback-only SSH forwards. Both nodes completed full verification at the
 same height-103 tip. The [cross-host record](research/private-test-cross-host-2026-12-03.md)
 contains the source revision, binary digests, reproduction steps and limits.
+
+## Native ASERT candidate, December 3, 2026
+
+GCC 13.3 Release and Clang 18.1.3 with address, undefined-behavior and leak
+checks each passed 51 CTest suites and the two required network namespace
+suites. Both native ASERT builds agreed with 135,208 generated targets and
+14,000 published targets from the pinned ASERT files. The TCP fixture
+resumed a competing branch across restart and selected a 35-block chain over
+a 40-block chain by accumulated work. Both named profiles reopened and
+verified height-100 databases created with the previous private-test build,
+revision `7dda0afc6755e78ca27cceeb3ee7216d89aee518`. The [difficulty study](research/difficulty-response-2026-12-02.md)
+describes the anchor, rounding and reproduction commands.
+
+Two cached Tectonic 0.17.0 builds of the 33-page paper at
+`SOURCE_DATE_EPOCH=1796169600` produced SHA-256
+`575bdc3430959f4a4d6a2f8faea176b3856b84eab56383d90dae4f80a6efd6ae`.
+Poppler renders of pages 1 through 6 matched the previous paper. Pages 7
+through 33 were checked for the new paragraph, equations and page breaks.

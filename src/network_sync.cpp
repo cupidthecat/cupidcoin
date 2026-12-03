@@ -80,7 +80,7 @@ void check_page(const Chain& chain, const HeaderPage& page, const std::vector<Ha
         !chain.contains(page.anchor)) throw Error("header page anchor was not offered");
     auto ancestry = chain.validation_ancestry(page.anchor);
     const auto& params = chain.params();
-    if (!params.no_retarget && params.retarget_interval >= 2) {
+    if (params.uses_interval_retarget() && params.retarget_interval >= 2) {
         const auto distance = params.retarget_interval - ancestry.back().height % params.retarget_interval;
         if (distance <= page.headers.size()) {
             const auto needed = params.retarget_interval - (distance - 1);

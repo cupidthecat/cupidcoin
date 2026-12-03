@@ -75,7 +75,7 @@ Bytes parameters(const ConsensusParams& params) {
     Bytes bytes;
     // Bump this cache revision when validation semantics change. A mismatch
     // requires an explicit migration; cached validation cannot cross rule sets.
-    put(bytes, std::uint32_t{1});
+    put(bytes, params.asert ? std::uint32_t{2} : std::uint32_t{1});
     put(bytes, params.network);
     put(bytes, params.pow_limit_bits);
     put(bytes, params.target_spacing);
@@ -92,6 +92,10 @@ Bytes parameters(const ConsensusParams& params) {
                             MAX_BLOCK_BYTES, MAX_INPUTS, MAX_OUTPUTS,
                             MAX_BLOCK_TXS, MAX_BLOCK_SIGNATURES})
         put(bytes, static_cast<std::uint64_t>(value));
+    if (params.asert) {
+        put(bytes, params.asert->half_life);
+        put(bytes, params.asert->initial_bits);
+    }
     return bytes;
 }
 

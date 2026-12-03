@@ -691,6 +691,89 @@ void retarget_pages() {
     server.finish();
 }
 
+void asert_pages_and_restart() {
+    Directory directory;
+    ConsensusParams params;
+    params.no_retarget = false;
+    params.asert = AsertSchedule{128, 0x30100000U};
+    params.pow_limit_bits = 0x3100ffffU;
+    params.target_spacing = 8;
+    const auto owner = KeyPair::generate().owner();
+    const auto source_path = directory.path / "asert-source";
+    const auto client_path = directory.path / "asert-client";
+    std::vector<BlockHeader> page;
+    Hash shorter_tip{};
+    Work shorter_work{};
+    {
+        Node source(source_path, params);
+        for (std::uint64_t height = 1; height <= 35; ++height) {
+            const auto block = source.mine(owner, params.genesis_timestamp + height * 7);
+            if (height <= PAGE_HEADERS) page.push_back(block.header);
+        }
+        check(page.back().bits != page.front().bits, "ASERT fixture never adjusted its target");
+        check(source.chain().validation_ancestry(source.chain().tip()).size() == 11,
+              "ASERT needed more than the median-time window");
+        shorter_tip = source.chain().tip();
+        shorter_work = source.chain().work();
+        source.verify();
+    }
+    const auto port = free_port();
+    Child server([&] {
+        Node source(source_path, params);
+        serve(source, port, 4);
+    });
+    const auto alternate = block_id(page[1]);
+    Hash taller_tip{};
+    {
+        Node client(client_path, params);
+        for (std::uint64_t height = 1; height <= 40; ++height)
+            client.mine(owner, params.genesis_timestamp + height * 40);
+        taller_tip = client.chain().tip();
+        check(client.chain().work() < shorter_work, "longer ASERT branch did not have less work");
+
+        const auto bad_port = free_port();
+        const auto genesis = client.chain().genesis_id();
+        Child wrong_target([&] {
+            auto listener = listen_raw(bad_port);
+            auto socket = accept_raw(listener.get());
+            begin_mock_sync(socket.get(), params);
+            page.back().bits = params.pow_limit_bits;
+            mine_header(page.back(), params);
+            send_all(socket.get(), frame(HEADERS, page_payload(genesis, true, page)));
+            expect_disconnect(socket.get());
+        });
+        rejects([&] { sync_peer(client, bad_port); }, "ASERT accepted a wrong target with valid proof");
+        wrong_target.finish();
+        check(client.chain().tip() == taller_tip && client.chain().arrival_order().size() == 40,
+              "ASERT admitted bodies from a page with an invalid target");
+
+        SyncLimits limits;
+        limits.max_blocks = 2;
+        const auto partial = sync_peer(client, port, limits);
+        check(partial.stop == SyncStop::block_limit && partial.new_blocks == 2 &&
+              client.chain().contains(alternate) && client.chain().tip() == taller_tip,
+              "bounded ASERT download did not retain a losing branch");
+    }
+    {
+        auto mismatched = params;
+        ++mismatched.asert->half_life;
+        rejects([&] { Node different(client_path, mismatched); }, "chainstate accepted a changed ASERT schedule");
+        mismatched = params;
+        mismatched.asert->initial_bits = 0x30200000U;
+        rejects([&] { Node different(client_path, mismatched); }, "chainstate accepted a changed ASERT anchor");
+    }
+    {
+        Node client(client_path, params);
+        check(client.chain().contains(alternate) && client.chain().tip() == taller_tip,
+              "reopening lost the losing ASERT branch");
+        check(complete_sync(client, port) == 33 && client.chain().tip_header().height == 35 &&
+              client.chain().tip() == shorter_tip && client.chain().work() == shorter_work &&
+              !client.chain().is_active(taller_tip), "ASERT sync did not select the shorter branch by work");
+        client.verify();
+    }
+    server.finish();
+}
+
 std::vector<BlockHeader> headers_of(std::span<const Block> blocks) {
     std::vector<BlockHeader> headers;
     for (const auto& block : blocks) headers.push_back(block.header);
@@ -997,6 +1080,7 @@ int main() {
         competing_fork();
         rejects_bad_pages();
         retarget_pages();
+        asert_pages_and_restart();
         byte_limits_and_deadlines();
         budget_frame_boundaries();
         budget_options();
