@@ -88,12 +88,16 @@ void serve(Node& node, std::uint16_t port, std::size_t max_connections = 0,
 SyncResult sync_peer(Node& node, const PeerEndpoint& endpoint, SyncLimits limits = {});
 /** Legacy port-only calls connect to 127.0.0.1; port zero remains invalid. */
 SyncResult sync_peer(Node& node, std::uint16_t port, SyncLimits limits = {});
-/** Submit a signed transaction to a numeric unicast peer and verify its acknowledgment. */
-Hash relay_transaction(const Transaction& tx, const PeerEndpoint& endpoint);
+/** Submit a signed transaction to a numeric unicast peer and verify its
+ * acknowledgment. Require the selected parameters before opening a socket;
+ * transaction bytes cannot select the peer network or genesis.
+ */
+Hash relay_transaction(const Transaction& tx, const PeerEndpoint& endpoint,
+                       const ConsensusParams& params = {});
 /** Legacy port-only calls connect to 127.0.0.1; port zero remains invalid. */
 Hash relay_transaction(const Transaction& tx, std::uint16_t port);
 
-/** Owned configuration for the single-owner, manual-peer regtest runtime. */
+/** Owned configuration for the single-owner, manual-peer test runtime. */
 struct RunOptions {
     std::vector<PeerEndpoint> listen;
     std::vector<PeerEndpoint> connect;

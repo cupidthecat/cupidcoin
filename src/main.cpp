@@ -4,6 +4,7 @@
 #include "wallet_file.hpp"
 #include "cupid/wallet_history.hpp"
 #include "cupid/hd_wallet.hpp"
+#include "cupid/amount.hpp"
 #include "cupid/fee_estimate.hpp"
 #include "cupid/local_rpc.hpp"
 #include "local_rpc_runtime.hpp"
@@ -17,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -43,34 +45,17 @@ std::uint64_t integer(std::string_view value) {
     return result;
 }
 
-Amount parse_amount(std::string_view value) {
-    const auto dot = value.find('.');
-    const auto whole_text = value.substr(0, dot);
-    const auto whole = integer(whole_text);
-    if (whole > MAX_MONEY / COIN) throw Error("amount exceeds money range");
-    Amount fraction = 0;
-    if (dot != std::string_view::npos) {
-        const auto digits = value.substr(dot+1);
-        if (digits.empty() || digits.size() > 8) throw Error("amount needs one to eight fractional digits");
-        fraction = integer(digits);
-        for (std::size_t i = digits.size(); i < 8; ++i) fraction *= 10;
-    }
-    const auto result = whole*COIN + fraction;
-    if (result > MAX_MONEY) throw Error("amount exceeds money range");
-    return result;
+std::string_view network_name(std::uint32_t network) {
+    if (network == REGTEST_NETWORK) return "regtest";
+    if (network == PRIVATE_TEST_NETWORK) return "private-test";
+    throw Error("unsupported test network");
 }
 
-std::string format_amount(Amount amount) {
-    std::ostringstream out;
-    out << amount / COIN << '.' << std::setw(8) << std::setfill('0') << amount % COIN;
-    return out.str();
-}
-
-std::filesystem::path default_directory() {
+std::filesystem::path default_directory(std::uint32_t network = REGTEST_NETWORK) {
     if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg)
-        return std::filesystem::path(xdg) / "cupidcoin" / "regtest";
+        return std::filesystem::path(xdg) / "cupidcoin" / network_name(network);
     if (const char* home = std::getenv("HOME"); home && *home)
-        return std::filesystem::path(home) / ".local" / "share" / "cupidcoin" / "regtest";
+        return std::filesystem::path(home) / ".local" / "share" / "cupidcoin" / network_name(network);
     throw Error("set --datadir when HOME and XDG_DATA_HOME are unavailable");
 }
 
@@ -138,8 +123,9 @@ bool wallet_exists(const std::filesystem::path& file) {
 
 void usage() {
     std::cout <<
-        "CupidCoin Core 0.1.0 (experimental regtest)\n"
-        "Usage: cupidcoin [--datadir DIRECTORY] [--passphrase-fd FD | --plaintext-regtest] COMMAND [ARGS]\n\n"
+        "CupidCoin Core 0.1.0 (experimental test networks)\n"
+        "Usage: cupidcoin [--network regtest|private-test] [--datadir DIRECTORY]\n"
+        "                 [--passphrase-fd FD | --plaintext-regtest] COMMAND [ARGS]\n\n"
         "init                              Create or unlock an encrypted single-key wallet\n"
         "wallet-migrate                    Encrypt an existing wallet.pem without deleting it\n"
         "wallet-backup FILE                Write a new encrypted backup with the same passphrase\n"
@@ -150,15 +136,18 @@ void usage() {
         "hd-address FILE receive|change    Issue a new address and persist its index\n"
         "hd-owners FILE PURPOSE START COUNT   Export issued owner addresses\n"
         "hd-recovery-owners FILE PURPOSE START COUNT   Preview owners for recovery scans\n"
+        "hd-recovery-scan FILE RECEIVE CHANGE [TIP]   Scan explicit index ranges at one selected tip\n"
         "hd-advance-recovery FILE RECEIVE CHANGE   Record independently established next indices\n"
         "hd-backup FILE BACKUP             Re-encrypt a deterministic wallet snapshot\n"
         "hd-restore BACKUP FILE            Restore an encrypted deterministic wallet\n"
         "hd-send FILE RECIPIENT AMOUNT FEE  Sign and queue a multi-address wallet payment\n"
         "hd-create-payment FILE RECIPIENT AMOUNT FEE TXFILE  Sign a multi-address payment into a file\n"
         "hd-prepare-payment CHANGE RECIPIENT AMOUNT FEE REQUEST OWNER...  Prepare from public owners\n"
+        "hd-prepare-payment CHANGE RECIPIENT AMOUNT FEE REQUEST --owners-file FILE  Read one public address per line\n"
         "hd-sign-payment FILE CHANGE_INDEX REQUEST TXID RECIPIENT AMOUNT FEE TXFILE  Sign offline\n"
         "hd-migrate-payment CPW HD AMOUNT FEE TXFILE   Sign a transfer to a new HD receiving address\n"
         "address [legacy|bech32m]           Print this wallet's regtest address (default: legacy)\n"
+        "owner-address HASH                Encode a public commitment for the selected test network\n"
         "info                              Show the persisted accepted chain state\n"
         "balance [ADDRESS]                 Show confirmed and next-block mature funds\n"
         "history ADDRESS FIRST COUNT [TIP] Scan up to 16 selected blocks for address activity\n"
@@ -209,7 +198,10 @@ void usage() {
         "Run status reporting is bounded: slow output can omit records, and shutdown\n"
         "does not wait for output pipes to drain.\n"
         "One coin = 100000000 units. Regtest rewards mature after 100 blocks.\n"
-        "Only regtest is implemented. Use a Linux filesystem for wallet permissions.\n"
+        "Regtest is the default. private-test is an isolated, disposable integration profile.\n"
+        "Private-test requires explicit addresses for mining and balances; wallet and offline\n"
+        "request commands remain regtest-only. Neither test network has monetary value.\n"
+        "Use a Linux filesystem for wallet permissions.\n"
         "Wallet passphrases are read without terminal echo. --passphrase-fd reads a private\n"
         "non-terminal descriptor: one newline-terminated passphrase, twice for new wallets.\n"
         "--plaintext-regtest permits insecure legacy wallet fixtures only.\n";
@@ -558,7 +550,8 @@ const char* sync_stop_name(SyncStop stop) {
 }
 
 void print_info(const Node& node, std::ostream& output = std::cout) {
-    output << "{\"network\":\"regtest\",\"height\":" << node.chain().tip_header().height
+    output << "{\"network\":\"" << network_name(node.chain().params().network)
+              << "\",\"height\":" << node.chain().tip_header().height
               << ",\"tip\":\"" << hex(node.chain().tip())
               << "\",\"chainwork\":\"" << hex(node.chain().work())
               << "\",\"utxos\":" << node.chain().ledger().coins.size()
@@ -658,8 +651,68 @@ void print_hd_address(const HdWalletAddress& value) {
               << "\",\"index\":" << value.index << ",\"address\":\"" << hd_address(value) << "\"}";
 }
 
+void print_hd_counts(HdWalletState state) {
+    std::cout << "{\"receive_count\":" << state.receive_count << ",\"change_count\":" << state.change_count << "}";
+}
+
 void print_hd_state(HdWalletState state) {
-    std::cout << "{\"receive_count\":" << state.receive_count << ",\"change_count\":" << state.change_count << "}\n";
+    print_hd_counts(state);
+    std::cout << '\n';
+}
+
+/** Read one bounded address line, including a final line without a newline.
+ * A long, empty or malformed record fails the entire preparation. */
+std::optional<Hash> read_public_owner(std::istream& input) {
+    std::array<char, 160> line{};
+    if (!input.getline(line.data(), static_cast<std::streamsize>(line.size()))) {
+        if (input.eof() && !input.bad() && input.gcount() == 0) return std::nullopt;
+        throw Error("cannot read bounded public owner line");
+    }
+    auto length = static_cast<std::size_t>(input.gcount());
+    if (!input.eof()) --length; // getline counts the extracted delimiter.
+    if (length != 0 && line[length - 1] == '\r') --length;
+    return parse_address(std::string(line.data(), length), REGTEST_NETWORK);
+}
+
+/** Print a stream of page records and a separate successful completion record.
+ * Callers must discard incomplete output if the process fails. */
+void print_hd_recovery(const std::filesystem::path& file, std::span<const Byte> passphrase,
+                       const Node& node, HdWalletState bounds, std::optional<Hash> tip) {
+    std::uint64_t scanned = 0;
+    const auto total = static_cast<std::uint64_t>(bounds.receive_count) + bounds.change_count;
+    const auto report = RegtestHdWallet::scan_recovery(file, passphrase, node, bounds,
+        [&](const HdRecoveryPage& page) {
+            const auto& first = page.addresses.front().address;
+            scanned += page.addresses.size();
+            std::cout << "{\"type\":\"page\",\"tip\":\"" << hex(page.tip)
+                      << "\",\"tip_height\":" << page.tip_height
+                      << ",\"purpose\":\"" << (first.purpose == WalletPurpose::receive ? "receive" : "change")
+                      << "\",\"start\":" << first.index << ",\"count\":" << page.addresses.size()
+                      << ",\"scanned_so_far\":" << scanned << ",\"total_requested\":" << total << ",\"matches\":[";
+            bool separator = false;
+            for (const auto& entry : page.addresses) {
+                if (!entry.first_received_height) continue;
+                if (separator) std::cout << ',';
+                separator = true;
+                std::cout << "{\"owner\":";
+                print_hd_address(entry.address);
+                std::cout << ",\"first_received_height\":" << *entry.first_received_height
+                          << ",\"confirmed\":\"" << format_amount(entry.confirmed)
+                          << "\",\"mature_next_block\":\"" << format_amount(entry.mature_next_block) << "\"}";
+            }
+            std::cout << "]}" << std::endl;
+            if (!std::cout) throw Error("cannot write recovery scan progress");
+        }, tip);
+    std::cout << "{\"type\":\"summary\",\"tip\":\"" << hex(report.tip)
+              << "\",\"tip_height\":" << report.tip_height << ",\"issued_at_start\":";
+    print_hd_counts(report.issued_at_start);
+    std::cout << ",\"scanned\":";
+    print_hd_counts(report.scanned);
+    std::cout << ",\"observed\":";
+    print_hd_counts(report.observed);
+    std::cout << ",\"coverage\":\"confirmed_selected_chain_within_ranges\",\"issuance_complete\":false,"
+                 "\"counters_advanced\":false}" << std::endl;
+    if (!std::cout) throw Error("cannot write recovery scan summary");
 }
 
 void print_fee_observation(const FeeObservation& sample) {
@@ -709,11 +762,19 @@ int main(int argc, char** argv) {
         using namespace cupid;
         int index = 1;
         std::filesystem::path directory;
+        ConsensusParams params;
+        bool selected_network = false;
         bool plaintext = false;
         int passphrase_fd = -1;
         while (index < argc) {
             const std::string_view option = argv[index];
-            if (option == "--datadir") {
+            if (option == "--network") {
+                if (selected_network || ++index >= argc) throw Error("--network needs one test profile");
+                selected_network = true;
+                const std::string_view profile = argv[index++];
+                if (profile == "private-test") params = private_test_params();
+                else if (profile != "regtest") throw Error("unsupported network; choose regtest or private-test");
+            } else if (option == "--datadir") {
                 if (!directory.empty() || ++index >= argc) throw Error("--datadir needs one directory");
                 directory = argv[index++];
                 if (directory.empty()) throw Error("--datadir cannot be empty");
@@ -743,6 +804,32 @@ int main(int argc, char** argv) {
             if (argc-index < minimum || argc-index > maximum)
                 throw Error("wrong argument count; use --help");
         };
+        // The encrypted wallet and payment-request formats are regtest-bound.
+        // Keep the private node usable without allowing either kind of wallet
+        // to be opened under a different interpretation of its network.
+        if (params.network == PRIVATE_TEST_NETWORK) {
+            if (plaintext || passphrase_fd >= 0) throw Error("private-test wallet options are unsupported");
+            if (command == "mine") {
+                need(2,2);
+                (void)parse_address(argv[index+1], params.network);
+            } else if (command == "balance") {
+                need(1,1);
+                (void)parse_address(argv[index], params.network);
+            } else if (command != "owner-address" && command != "info" &&
+                       command != "verify" && command != "reindex" &&
+                       command != "run" && command != "serve" && command != "sync" &&
+                       command != "relay" && command != "submit" &&
+                       command != "export-block" && command != "import-block" &&
+                       command != "history" && command != "pending-history" &&
+                       command != "fee-observe" && command != "fee-quote") {
+                throw Error("command is not supported on private-test; wallet operations are regtest only");
+            }
+        }
+        if (command == "owner-address") {
+            need(1,1);
+            std::cout << address(hash_from_hex(argv[index]), params.network, AddressFormat::bech32m) << '\n';
+            return 0;
+        }
         if (command.starts_with("rpc-")) {
             if (plaintext || passphrase_fd >= 0) throw Error("Local RPC does not accept wallet secrets");
             if (directory.empty()) directory = default_directory();
@@ -807,13 +894,15 @@ int main(int argc, char** argv) {
             endpoint.require_peer();
             const auto expected = argc-index == 3 ? std::optional<Hash>(hash_from_hex(argv[index+2])) : std::nullopt;
             const auto tx = read_reviewed_transaction(argv[index+1], expected);
-            std::cout << hex(relay_transaction(tx, endpoint)) << '\n';
+            std::cout << hex(relay_transaction(tx, endpoint, params)) << '\n';
             return 0;
         }
         if (command == "run") {
             bool remember_peers = false;
             auto options = run_options(argc, argv, index, remember_peers);
-            if (directory.empty()) directory = default_directory();
+            if (options.local_rpc && params.network != REGTEST_NETWORK)
+                throw Error("local RPC is regtest only");
+            if (directory.empty()) directory = default_directory(params.network);
             // Inspect reporting descriptors before the wake pipe can reuse an
             // already-closed stdout/stderr number.
             RunOutput output(STDOUT_FILENO);
@@ -824,7 +913,7 @@ int main(int argc, char** argv) {
             // outlives both. A stop during startup stays pending for run_peers.
             try {
                 if (options.local_rpc) directory = prepare_local_rpc_directory(directory);
-                Node node(directory);
+                Node node(directory, params);
                 std::optional<PeerCache> cache;
                 if (remember_peers) {
                     cache.emplace(node.directory() / "peers.dat", node.chain().params().network,
@@ -836,7 +925,7 @@ int main(int argc, char** argv) {
                 callbacks.ready = [&, listeners = options.listen.size(), peers = options.connect.size()] {
                     std::ostringstream record;
                     record.exceptions(std::ios::badbit | std::ios::failbit);
-                    record << "Running regtest peer service with " << listeners
+                    record << "Running " << network_name(params.network) << " peer service with " << listeners
                            << " listener(s) and " << peers << " configured peer(s)\n";
                     output.emit(record.str());
                 };
@@ -862,7 +951,7 @@ int main(int argc, char** argv) {
                 run_peers(node, std::move(options), control, std::move(callbacks));
                 std::ostringstream record;
                 record.exceptions(std::ios::badbit | std::ios::failbit);
-                record << "Stopped regtest peer service\n";
+                record << "Stopped " << network_name(params.network) << " peer service\n";
                 print_info(node, record);
                 output.emit(record.str());
                 return 0;
@@ -882,37 +971,38 @@ int main(int argc, char** argv) {
                 validate_sync_limits(limits);
             }
             // Validate all network arguments before Node can create or recover files.
-            if (directory.empty()) directory = default_directory();
-            Node node(directory);
+            if (directory.empty()) directory = default_directory(params.network);
+            Node node(directory, params);
             if (syncing) {
                 const auto result = sync_peer(node, endpoint, limits);
                 std::cout << "{\"new_blocks\":" << result.new_blocks << ",\"height\":"
                           << node.chain().tip_header().height << ",\"stop\":\"" << sync_stop_name(result.stop)
                           << "\",\"charged_bytes\":" << result.charged_bytes << "}\n";
             } else {
-                std::cout << "Starting regtest peer listener at " << endpoint.to_string() << std::endl;
+                std::cout << "Starting " << network_name(params.network) << " peer listener at "
+                          << endpoint.to_string() << std::endl;
                 serve(node, endpoint);
             }
             return 0;
         }
         if (command == "history") {
             need(3,4);
-            const auto owner = parse_address(argv[index], REGTEST_NETWORK);
+            const auto owner = parse_address(argv[index], params.network);
             const auto first = integer(argv[index+1]);
             const auto count = integer(argv[index+2]);
             if (first == 0 || count == 0 || count > MAX_HISTORY_BLOCKS)
                 throw Error("history requires a positive first height and a count in 1..16");
             const auto tip = argc-index == 4 ? std::optional<Hash>(hash_from_hex(argv[index+3])) : std::nullopt;
-            if (directory.empty()) directory = default_directory();
-            const Node node(directory);
+            if (directory.empty()) directory = default_directory(params.network);
+            const Node node(directory, params);
             print_history(confirmed_history(node, owner, first, count, tip));
             return 0;
         }
         if (command == "pending-history") {
             need(1,1);
-            const auto owner = parse_address(argv[index], REGTEST_NETWORK);
-            if (directory.empty()) directory = default_directory();
-            const Node node(directory);
+            const auto owner = parse_address(argv[index], params.network);
+            if (directory.empty()) directory = default_directory(params.network);
+            const Node node(directory, params);
             print_pending_history(node.pending_history(owner));
             return 0;
         }
@@ -930,21 +1020,54 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (command == "hd-prepare-payment") {
-            need(6,static_cast<int>(MAX_WATCH_OWNERS + 5));
+            need(6,static_cast<int>(MAX_PAYMENT_OWNER_STREAM + 5));
             const auto change = parse_address(argv[index], REGTEST_NETWORK);
             const auto recipient = parse_address(argv[index+1], REGTEST_NETWORK);
             const auto amount = parse_amount(argv[index+2]);
             const auto fee = parse_amount(argv[index+3]);
             const auto destination = hd_path(argv[index+4]);
-            std::vector<Hash> owners;
-            for (int i = index + 5; i < argc; ++i) owners.push_back(parse_address(argv[i], REGTEST_NETWORK));
-            const WatchOwners set(owners);
-            if (!set.contains(change) || amount == 0 || fee > MAX_MONEY - amount || is_zero(recipient))
+            if (amount == 0 || fee > MAX_MONEY - amount || is_zero(recipient) || is_zero(change))
                 throw Error("invalid payment intent or change owner");
             if (wallet_exists(destination)) throw Error("payment request destination already exists");
+            int next_owner = index + 5;
+            const bool from_file = std::string_view(argv[next_owner]) == "--owners-file";
+            std::ifstream owner_file;
+            if (from_file) {
+                need(7,7);
+                owner_file.open(hd_path(argv[next_owner + 1]), std::ios::binary);
+                if (!owner_file) throw Error("cannot open public owner file");
+            } else {
+                // Preserve validation before opening chainstate for positional
+                // arguments, including the original small-owner-set behavior.
+                bool found_change = false;
+                for (int i = next_owner; i < argc; ++i)
+                    found_change = (parse_address(argv[i], REGTEST_NETWORK) == change) || found_change;
+                if (!found_change) throw Error("payment change owner is absent from owner stream");
+            }
+            const auto next_page = [&]() -> std::optional<WatchOwners> {
+                std::vector<Hash> owners;
+                owners.reserve(MAX_WATCH_OWNERS);
+                while (owners.size() < MAX_WATCH_OWNERS) {
+                    if (from_file) {
+                        const auto owner = read_public_owner(owner_file);
+                        if (!owner) break;
+                        owners.push_back(*owner);
+                    } else {
+                        if (next_owner == argc) break;
+                        owners.push_back(parse_address(argv[next_owner++], REGTEST_NETWORK));
+                    }
+                }
+                if (owners.empty()) return std::nullopt;
+                return WatchOwners(owners);
+            };
+            auto first = next_page();
+            if (!first) throw Error("payment owner stream is empty");
             if (directory.empty()) directory = default_directory();
             const Node node(directory);
-            const auto request = node.prepare_payment(set, change, recipient, amount, fee);
+            const auto request = node.prepare_payment_batches([&]() -> std::optional<WatchOwners> {
+                if (first) return std::exchange(first, std::nullopt);
+                return next_page();
+            }, change, recipient, amount, fee);
             write_file_new(destination, encode_payment_request(request));
             std::cout << hex(transaction_id(request.transaction)) << '\n';
             return 0;
@@ -958,8 +1081,9 @@ int main(int argc, char** argv) {
             need(1,2);
             const auto expected = argc-index == 2 ? std::optional<Hash>(hash_from_hex(argv[index+1])) : std::nullopt;
             const auto tx = read_reviewed_transaction(argv[index], expected);
-            if (directory.empty()) directory = default_directory();
-            Node node(directory);
+            if (tx.network != params.network) throw Error("transaction belongs to another network");
+            if (directory.empty()) directory = default_directory(params.network);
+            Node node(directory, params);
             std::cout << hex(node.submit(tx)) << '\n';
             return 0;
         }
@@ -978,8 +1102,8 @@ int main(int argc, char** argv) {
             const auto count = argc-index >= 1 ? integer(argv[index]) : MAX_FEE_OBSERVATION_BLOCKS;
             if (count == 0 || count > MAX_FEE_OBSERVATION_BLOCKS) throw Error("Fee observation requires 1..16 blocks");
             const auto tip = argc-index == 2 ? std::optional<Hash>(hash_from_hex(argv[index+1])) : std::nullopt;
-            if (directory.empty()) directory = default_directory();
-            const Node node(directory);
+            if (directory.empty()) directory = default_directory(params.network);
+            const Node node(directory, params);
             print_fee_observation(observe_fee_rate(node, count, tip));
             return 0;
         }
@@ -1030,6 +1154,16 @@ int main(int argc, char** argv) {
                     print_hd_address(owner);
                 }
                 std::cout << "]\n";
+            } else if (command == "hd-recovery-scan") {
+                need(3,4);
+                const auto file = hd_path(argv[index]);
+                const HdWalletState bounds{hd_index(argv[index+1]), hd_index(argv[index+2])};
+                const auto tip = argc-index == 4 ? std::optional<Hash>(hash_from_hex(argv[index+3])) : std::nullopt;
+                Passphrase passphrase;
+                read_passphrase(passphrase_fd, passphrase, false);
+                if (directory.empty()) directory = default_directory();
+                const Node node(directory);
+                print_hd_recovery(file, passphrase.value(), node, bounds, tip);
             } else if (command == "hd-advance-recovery") {
                 need(3,3);
                 const auto file = hd_path(argv[index]);
@@ -1064,11 +1198,8 @@ int main(int argc, char** argv) {
                 if (wallet_exists(destination)) throw Error("transaction destination already exists");
                 Passphrase passphrase;
                 read_passphrase(passphrase_fd, passphrase, false);
-                auto session = RegtestHdWallet::resume_spend(file, passphrase.value(), change_index);
-                std::vector<KeyPair> keys;
-                keys.reserve(session.keys.size());
-                for (auto& item : session.keys) keys.push_back(std::move(item.key));
-                const auto tx = sign_payment_request(request, keys, session.change.owner, txid, recipient, amount, fee);
+                const auto tx = RegtestHdWallet::sign_payment(file, passphrase.value(), request,
+                    change_index, txid, recipient, amount, fee);
                 write_file_new(destination, encode_transaction(tx));
                 std::cout << hex(transaction_id(tx)) << '\n';
             } else if (command == "hd-send" || command == "hd-create-payment") {
@@ -1084,18 +1215,21 @@ int main(int argc, char** argv) {
                 Node node(directory);
                 Passphrase passphrase;
                 read_passphrase(passphrase_fd, passphrase, false);
-                auto session = RegtestHdWallet::begin_spend(file, passphrase.value());
-                std::vector<KeyPair> keys;
-                keys.reserve(session.keys.size());
-                for (auto& item : session.keys) keys.push_back(std::move(item.key));
-                const auto tx = node.payment(keys, session.change.owner, recipient, amount, fee);
-                if (save) write_file_new(argv[index+4], encode_transaction(tx));
+                const auto prepared = RegtestHdWallet::prepare_payment(file, passphrase.value(), node,
+                    recipient, amount, fee);
+                const auto tx = RegtestHdWallet::sign_payment(file, passphrase.value(), prepared.request,
+                    prepared.change.index, transaction_id(prepared.request.transaction), recipient,
+                    amount, fee, prepared.input_owners);
+                if (save) {
+                    node.validate_payment(tx);
+                    write_file_new(argv[index+4], encode_transaction(tx));
+                }
                 else node.submit(tx);
                 std::cout << "{\"txid\":\"" << hex(transaction_id(tx)) << "\",\"amount\":\"" << format_amount(amount)
                           << "\",\"fee\":\"" << format_amount(fee) << "\",\"input_count\":" << tx.inputs.size()
                           << ",\"change_amount\":\"" << format_amount(tx.outputs.size() == 2 ? tx.outputs[1].amount : 0)
                           << "\",\"change\":";
-                print_hd_address(session.change);
+                print_hd_address(prepared.change);
                 std::cout << "}\n";
             } else if (command == "hd-migrate-payment") {
                 need(5,5);
@@ -1125,7 +1259,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (command == "reindex") need(0,0);
-        if (directory.empty()) directory = default_directory();
+        if (directory.empty()) directory = default_directory(params.network);
         const auto legacy_path = directory / "wallet.pem";
         const auto wallet_path = directory / "wallet.cpw";
         // Call only while the wallet lock is held, including from node commands.
@@ -1226,7 +1360,7 @@ int main(int argc, char** argv) {
             }
             return 0;
         }
-        Node node(directory, {}, command == "reindex" ? ChainstateMode::reindex : ChainstateMode::normal);
+        Node node(directory, params, command == "reindex" ? ChainstateMode::reindex : ChainstateMode::normal);
         const auto load_wallet = [&]() {
             const wallet_file::Lock lock(directory);
             return read_wallet();

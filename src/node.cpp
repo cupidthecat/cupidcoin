@@ -4,6 +4,7 @@
 #include <limits>
 #include <numeric>
 #include <type_traits>
+#include <utility>
 
 namespace cupid {
 namespace {
@@ -321,14 +322,25 @@ WalletBalance Node::balances(const Hash& owner) const {
 
 Node::PaymentSelection Node::select_payment(const WatchOwners& owners, const Hash& change_owner,
                                             const Hash& recipient, Amount amount, Amount fee) const {
+    if (!owners.contains(change_owner)) throw Error("invalid payment change owner");
+    bool sent = false;
+    return select_payment([&]() -> std::optional<WatchOwners> {
+        if (std::exchange(sent, true)) return std::nullopt;
+        return owners;
+    }, change_owner, recipient, amount, fee);
+}
+
+Node::PaymentSelection Node::select_payment(const PaymentOwnerPages& next, const Hash& change_owner,
+                                            const Hash& recipient, Amount amount, Amount fee) const {
     chainstate_.require_usable();
     if (amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient) ||
-        !owners.contains(change_owner))
+        is_zero(change_owner) || !next)
         throw Error("invalid payment amount, fee or recipient");
     PaymentSelection selection;
     auto& tx = selection.transaction;
     tx.network = chain_.params().network;
     const auto height = next_height(chain_);
+    const auto tip = chain_.tip();
     const Amount target = amount + fee;
     struct Candidate { OutPoint point; Coin coin; };
     const auto preferred = [target](const Candidate& left, const Candidate& right) {
@@ -342,29 +354,47 @@ Node::PaymentSelection Node::select_payment(const WatchOwners& owners, const Has
     // at least as much as any other k inputs for the same explicit fee.
     std::vector<Candidate> candidates;
     std::optional<Candidate> exact;
-    for (const auto& owner : owners.values()) {
-        chainstate_.visit_owner_coins_while(chain_, owner, [&](const OutPoint& point, const Coin& coin) {
-            if (coin.height >= height) throw CoinViewError("owner coin height exceeds selected tip");
-            if (pending_.reserved.contains(point) ||
-                (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)) return true;
-            Candidate candidate{point, coin};
-            // The first exact coin in an owner's range wins within that range.
-            // Compare exact candidates across all owners by outpoint.
-            if (coin.output.amount == target) {
-                if (!exact || point < exact->point) exact = candidate;
-                return false;
-            }
-            if (exact) return true;
-            if (candidates.size() == MAX_INPUTS) {
-                if (!preferred(candidate, candidates.front())) return true;
-                std::pop_heap(candidates.begin(), candidates.end(), preferred);
-                candidates.pop_back();
-            }
-            candidates.push_back(candidate);
-            std::push_heap(candidates.begin(), candidates.end(), preferred);
-            return true;
-        });
+    bool found_change = false;
+    std::size_t owner_count = 0;
+    while (const auto page = next()) {
+        if (chain().tip() != tip) throw Error("payment selection tip changed");
+        if (page->values().size() > MAX_PAYMENT_OWNER_STREAM - owner_count)
+            throw Error("payment owner stream exceeds supported limit");
+        owner_count += page->values().size();
+        found_change = found_change || page->contains(change_owner);
+        for (const auto& owner : page->values()) {
+            chainstate_.visit_owner_coins_while(chain_, owner, [&](const OutPoint& point, const Coin& coin) {
+                if (coin.height >= height) throw CoinViewError("owner coin height exceeds selected tip");
+                if (pending_.reserved.contains(point) ||
+                    (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)) return true;
+                Candidate candidate{point, coin};
+                // The first exact coin in an owner's range wins within that range.
+                // Compare exact candidates across all owners by outpoint.
+                if (coin.output.amount == target) {
+                    candidates.clear();
+                    if (!exact || point < exact->point) exact = candidate;
+                    return false;
+                }
+                if (exact) return true;
+                // Pages need not be disjoint. A duplicate already discarded from
+                // the heap cannot outrank its current worst member.
+                if (owner_count > page->values().size() &&
+                    std::any_of(candidates.begin(), candidates.end(),
+                                [&](const Candidate& retained) { return retained.point == point; }))
+                    return true;
+                if (candidates.size() == MAX_INPUTS) {
+                    if (!preferred(candidate, candidates.front())) return true;
+                    std::pop_heap(candidates.begin(), candidates.end(), preferred);
+                    candidates.pop_back();
+                }
+                candidates.push_back(candidate);
+                std::push_heap(candidates.begin(), candidates.end(), preferred);
+                return true;
+            });
+        }
     }
+    if (chain().tip() != tip) throw Error("payment selection tip changed");
+    if (!found_change) throw Error("payment change owner is absent from owner stream");
     if (exact) candidates.assign(1, *exact);
     else std::sort_heap(candidates.begin(), candidates.end(), preferred);
     Amount total = 0;
@@ -392,6 +422,13 @@ PaymentRequest Node::prepare_payment(const WatchOwners& owners, const Hash& chan
                                      const Hash& recipient, Amount amount, Amount fee) const {
     if (chain_.params().network != REGTEST_NETWORK) throw Error("offline payment format is regtest only");
     return prepare_selected_payment(select_payment(owners, change_owner, recipient, amount, fee),
+                                    PaymentRequestMode::multi_owner);
+}
+
+PaymentRequest Node::prepare_payment_batches(const PaymentOwnerPages& next, const Hash& change_owner,
+                                             const Hash& recipient, Amount amount, Amount fee) const {
+    if (chain().params().network != REGTEST_NETWORK) throw Error("offline payment format is regtest only");
+    return prepare_selected_payment(select_payment(next, change_owner, recipient, amount, fee),
                                     PaymentRequestMode::multi_owner);
 }
 
@@ -452,9 +489,13 @@ Transaction Node::payment(std::span<const KeyPair> wallets, const Hash& change_o
     prevouts.reserve(selection.coins.size());
     for (const auto& coin : selection.coins) prevouts.push_back(coin.output);
     auto tx = sign_selected_payment(std::move(selection.transaction), prevouts, wallets);
-    chainstate_.with_coin_view(chain_.tip(), [&](const CoinView& view) {
+    validate_payment(tx);
+    return tx;
+}
+
+void Node::validate_payment(const Transaction& tx) const {
+    chainstate_.with_coin_view(chain_, [&](const CoinView& view) {
         check_transaction(tx, view, next_height(chain_), chain_.params());
     });
-    return tx;
 }
 } // namespace cupid

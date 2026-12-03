@@ -559,6 +559,7 @@ struct LocalRpcServer::Impl {
 
 LocalRpcServer::LocalRpcServer(const std::filesystem::path& directory, ConsensusParams params,
                                Milliseconds timeout) {
+    if (params.network != REGTEST_NETWORK) throw Error("local RPC is regtest only");
     check_timeout(timeout);
     impl_ = std::make_unique<Impl>(directory, params, timeout);
 }

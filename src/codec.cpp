@@ -514,15 +514,18 @@ std::string address(const Hash& owner) {
 
 namespace {
 std::string_view address_prefix(std::uint32_t network) {
-    if (network != REGTEST_NETWORK) throw Error("unsupported payment address network");
-    return "cprt";
+    if (network == REGTEST_NETWORK) return "cprt";
+    if (network == PRIVATE_TEST_NETWORK) return "cpvt";
+    throw Error("unsupported payment address network");
 }
 }
 
 std::string address(const Hash& owner, std::uint32_t network, AddressFormat format) {
     const auto prefix = address_prefix(network);
     switch (format) {
-    case AddressFormat::legacy: return address(owner);
+    case AddressFormat::legacy:
+        if (network != REGTEST_NETWORK) throw Error("legacy addresses are regtest only");
+        return address(owner);
     case AddressFormat::bech32m: return bech32m::owner_address(prefix, owner);
     }
     throw Error("unsupported payment address format");
@@ -535,6 +538,7 @@ Hash parse_address(const std::string& value) {
 Hash parse_address(const std::string& value, std::uint32_t network) {
     const auto prefix = address_prefix(network);
     if (!value.starts_with("cpr1")) return bech32m::parse_owner(prefix, value);
+    if (network != REGTEST_NETWORK) throw Error("legacy addresses are regtest only");
     if (value.size() != 112)
         throw Error("expected a CupidCoin regtest address");
     for (std::size_t i = 4; i < value.size(); ++i) {
