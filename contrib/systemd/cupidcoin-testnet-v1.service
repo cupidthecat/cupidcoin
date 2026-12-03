@@ -1,0 +1,30 @@
+[Unit]
+Description=CupidCoin testnet-v1 peer node
+After=network.target
+
+[Service]
+Type=exec
+User=cupidcoin-testnet
+Group=cupidcoin-testnet
+StateDirectory=cupidcoin-testnet-v1
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/cupidcoin-testnet-v1/bin/cupidcoin --network testnet-v1 --datadir /var/lib/cupidcoin-testnet-v1 run --listen 127.0.0.1:39454
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LimitNOFILE=256
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
