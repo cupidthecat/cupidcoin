@@ -1,6 +1,6 @@
 # Protocol change process
 
-This process governs proposals during development. No public network activation mechanism is implemented. The current executable supports the fixed regtest profile, and publishing code does not approve permanent launch parameters.
+This process governs proposals during development. No mainnet activation mechanism is implemented. The executable supports three fixed test profiles: regtest, private-test and testnet-v1. Publishing code does not approve permanent launch parameters.
 
 ## Proposal record
 
@@ -30,4 +30,4 @@ An activation design must state how independent operators learn the rule, what o
 
 For a vulnerability, use the [security policy](../SECURITY.md), preserve a reproducer with disposable data, identify affected revisions, and publish the correction and its limitations when disclosure is appropriate. Do not silently redefine already accepted balances, confiscate funds or assume that every operator has installed an emergency release.
 
-Before any launch, the owner must approve permanent monetary policy, initial distribution and genesis after the required core, whitepaper, security and operational work. The owner's first mining and later designated transfer remain separate launch steps. This process does not supply those approvals.
+Before mainnet launch, follow the [launch requirements](launch-readiness.md), including the owner's separate approvals for irreversible parameters, genesis, inaugural mining and the first real transfer. This process does not supply those approvals.

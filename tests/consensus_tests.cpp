@@ -54,6 +54,11 @@ static_assert(std::is_constructible_v<LedgerCoinView, Ledger&>);
 static_assert(std::is_constructible_v<LedgerCoinView, const Ledger&>);
 static_assert(!std::is_constructible_v<LedgerCoinView, Ledger&&>);
 static_assert(!std::is_constructible_v<LedgerCoinView, const Ledger&&>);
+// The shipped profile selector must not expose a mainnet before launch approval.
+static_assert(!test_network_params("mainnet").has_value());
+static_assert(test_network_params("regtest") == ConsensusParams{});
+static_assert(test_network_params("private-test") == private_test_params());
+static_assert(test_network_params("testnet-v1") == testnet_v1_params());
 std::size_t checks = 0;
 
 void require(bool condition, std::string_view label) {
