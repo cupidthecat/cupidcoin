@@ -47,6 +47,9 @@ private:
 class KeyPair {
 public:
     static KeyPair generate();
+    /** Import and validate a seed-derived key pair. No external owner is authenticated.
+     * Use from_seed when restoring a key with an independently known owner. */
+    static KeyPair derive_from_seed(const MldsaSeed& seed);
     /** Restore the existing owner; a different identity is an error. */
     static KeyPair from_seed(const MldsaSeed& seed, const Hash& expected_owner);
     /** Return a retained seed only after reproducing the complete public key.

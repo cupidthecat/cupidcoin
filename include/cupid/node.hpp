@@ -39,6 +39,10 @@ public:
     Block mine(const Hash& reward_owner, std::uint64_t now = unix_time());
     Transaction payment(const KeyPair& wallet, const Hash& recipient,
                         Amount amount, Amount fee) const;
+    /** Select and sign across a finite wallet key set. Change must belong to
+     * that set; no input is reserved until submit succeeds. */
+    Transaction payment(std::span<const KeyPair> wallets, const Hash& change_owner,
+                        const Hash& recipient, Amount amount, Amount fee) const;
     /** Select mature unreserved inputs using only the owner's public commitment.
      * The request neither reserves inputs nor proves they remain spendable later.
      */
@@ -49,10 +53,24 @@ public:
      * Both include confirmed inputs reserved by a pending payment.
      */
     WalletBalance balances(const Hash& owner) const;
+    /** Selected-tip aggregate balance for a bounded set of public owners.
+     * Includes reserved confirmed outputs and checks indexed results against
+     * the resident ledger. Caller serializes Node access. */
+    WatchBalance watch_balance(const WatchOwners& owners) const;
+    /** Inspect up to MAX_WATCH_UTXOS selected coins in owner/OutPoint order.
+     * Each page visits all matching indexed rows and checks their completeness
+     * in one resident-ledger pass; storage cost is not bounded by page size.
+     * Only page-sized result storage is retained. Caller serializes Node access.
+     * This is an inspection API, not a coin-control or signing interface. */
+    WatchUtxoPage watch_utxos(const WatchOwners& owners, std::uint64_t count,
+                             std::optional<WatchUtxoCursor> cursor = std::nullopt) const;
     /** Report current pending activity for an owner, without unlocking a wallet.
      * Resolve inputs in one checked selected-tip snapshot. Caller serializes Node
      * access. Missing or unreadable inputs abort the entire query. */
     PendingHistory pending_history(const Hash& owner) const;
+    /** Each matching mempool transaction occurs once, with gross amounts
+     * summed across the owners. Resolve every input in one checked snapshot. */
+    PendingHistory pending_history(const WatchOwners& owners) const;
 private:
     struct PendingScore {
         Hash id;
@@ -80,7 +98,8 @@ private:
         std::vector<Coin> coins;
     };
     /** Shared selection at the selected tip; each coin corresponds to one input. */
-    PaymentSelection select_payment(const Hash& owner, const Hash& recipient, Amount amount, Amount fee) const;
+    PaymentSelection select_payment(const WatchOwners& owners, const Hash& change_owner,
+                                    const Hash& recipient, Amount amount, Amount fee) const;
     std::filesystem::path directory_;
     Chain chain_;
     BlockLog log_;

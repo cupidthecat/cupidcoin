@@ -2,7 +2,7 @@
 
 CupidCoin is an experimental C++20 cryptocurrency core with ML-DSA-65 transaction signatures and SHA3-384 commitments. It uses a UTXO ledger, proof of work and cumulative-work chain selection, drawing on Bitcoin's whitepaper, the original v0.1 source and modern Bitcoin Core validation rules.
 
-The executable implements regtest with manually configured IPv4 and IPv6 peers. It can create and recover an encrypted single-key wallet, mine rewards, sign payments, validate competing branches, persist indexed chainstate, and coordinate listeners with bounded outbound synchronization over TCP. Public peer discovery, automatic propagation and a production wallet remain unfinished. Regtest coins are test data.
+The executable implements regtest with manually configured IPv4 and IPv6 peers. It can create and recover encrypted single-key and deterministic multi-address test wallets, mine rewards, sign payments, validate competing branches, persist indexed chainstate, and coordinate listeners with bounded outbound synchronization over TCP. Public peer discovery, automatic propagation and a production wallet remain unfinished. Regtest coins are test data.
 
 The whitepaper is available as [PDF](docs/whitepaper.pdf) and [LaTeX source](docs/whitepaper.tex). It specifies the protocol and its assumptions. The [research notes](docs/research.md) record sources and decisions; the [threat model](docs/threat-model.md) identifies trust boundaries and remaining risks. [Development work](docs/roadmap.md) lists the remaining work for a public launch, and the [protocol change process](docs/protocol-changes.md) defines how proposals are reviewed.
 
@@ -54,7 +54,7 @@ BOB_ADDRESS=$("$NODE" --datadir "$BOB" init)
 
 `init` creates `wallet.cpw`, an encrypted single-key test wallet, or unlocks an existing one. New passphrases require at least 12 bytes and confirmation; use a strong, unique passphrase. Passphrases are read without terminal echo. Automated callers can supply a private input pipe through `--passphrase-fd FD`, with one newline-terminated passphrase for unlocking or two for creation. Do not put passphrases in command arguments or shell history.
 
-Create a separate encrypted backup with `wallet-backup FILE` and test it with `wallet-restore FILE` in an empty wallet directory. Both commands refuse to overwrite existing files. Keep wallet directories owned by your account and not writable by group or other users. `wallet-migrate` creates an encrypted copy of an existing `wallet.pem`; it leaves the original plaintext file intact. Protect that file until the encrypted wallet and backup have been verified, then retire it separately. The `--plaintext-regtest` option exists for legacy test fixtures only. The wallet still uses one key for receiving and change; deterministic recovery, multiple addresses, and independent security review remain outstanding.
+Create a separate encrypted backup with `wallet-backup FILE` and test it with `wallet-restore FILE` in an empty wallet directory. Both commands refuse to overwrite existing files. Keep wallet directories owned by your account and not writable by group or other users. `wallet-migrate` creates an encrypted copy of an existing `wallet.pem`; it leaves the original plaintext file intact. Protect that file until the encrypted wallet and backup have been verified, then retire it separately. The `--plaintext-regtest` option exists for legacy test fixtures only. This legacy wallet uses one key for receiving and change; the deterministic wallet below uses a separate file format and has not had independent security review.
 
 `init`, `address`, `wallet-backup`, `wallet-restore`, `wallet-migrate` and `wallet-passphrase-change` work without opening blockchain or mempool data. An intact wallet can therefore be backed up or restored even when those files are damaged or a node is running. Concurrent wallet operations return a busy error; retry after the other operation finishes. New wallet directories are private to your account, and existing directory permissions are preserved.
 
@@ -62,7 +62,7 @@ Every encrypted save reopens the published file and verifies its public key befo
 
 Run `cupidcoin --datadir DIRECTORY wallet-passphrase-change` to change an existing encrypted regtest wallet's passphrase on Linux. Enter the current passphrase and then the new passphrase twice. With `--passphrase-fd`, supply those three newline-terminated values through a private pipe. The new passphrase must contain at least 12 bytes. The command preserves the key, encrypts it with fresh salt and nonce, checks the staged file, and atomically replaces only the authenticated wallet. A failed directory flush after replacement means the new passphrase may already be in use; preserve the file and try both passphrases before attempting another change. Create and verify a new encrypted backup. Older backups retain their original passphrases, and rotation neither revokes copied keys nor securely erases the old ciphertext. [Rotation design](docs/research/wallet-passphrase-rotation.md).
 
-The C++ key API can restore an ML-DSA-65 key from its original 32-byte seed and a trusted expected owner. It exports a retained seed only after reproducing the complete public key. Expanded-only keys still need their full encrypted backup. The CLI recovery workflow uses encrypted backups, and a wallet hierarchy and recovery phrase remain under design. [Seed recovery design and tests](docs/research/mldsa-seed-recovery-2026-12-02.md).
+The C++ key API can restore an ML-DSA-65 key from its original 32-byte seed and a trusted expected owner. It exports a retained seed only after reproducing the complete public key. Expanded-only keys still need their full encrypted backup. The CLI recovery workflow uses encrypted backups, not a recovery phrase. [Seed recovery design and tests](docs/research/mldsa-seed-recovery-2026-12-02.md).
 
 Run `cupidcoin address bech32m` to display the wallet's 89-character regtest address beginning with `cprt1`. Use `address legacy` or plain `address` for the 112-character `cpr1` form understood by older nodes. Both forms identify the same receiving key. Current regtest commands accept either for payment, balance lookup and mining. A Bech32m address may be entirely lowercase or entirely uppercase. [Address format and compatibility](docs/research/regtest-payment-addresses.md).
 
@@ -87,6 +87,32 @@ The signer authenticates the amount, owner and scheme of each referenced output 
 `pending-history ADDRESS` reports gross receipts and spent confirmed outputs for payments currently in the local regtest mempool, with the selected tip hash and height. Change appears in both the receipt and debit calculation as appropriate. These entries are unconfirmed and can disappear after eviction, a conflicting block or confirmation. A reorganization can return an eligible disconnected payment to the pool. The query requires no wallet unlock, resolves inputs through a checked database snapshot and returns no partial result if an input is missing. The tip identifies the selected chain, not a version of the mempool: pending activity can change while the tip stays the same.
 
 The first open of a version 1 SQLite chainstate builds the owner index and advances the local schema to version 2. Stop the node and back up the complete data directory before upgrading if you need to run the older binary again. A version 1 binary requires its own pre-upgrade copy. The [storage research record](docs/research.md#indexing-owner-balances) covers the migration and its disk cost.
+
+## Deterministic regtest wallets
+
+Each explicit `.chd` file holds an encrypted random root and independent receiving and change issuance counters. Create separate files for independent wallets. Keep them on a private Linux filesystem. The wallet commands that issue, export, back up or restore addresses do not need node data.
+
+```sh
+cupidcoin hd-init "$WALLET_FILE"
+cupidcoin hd-address "$WALLET_FILE" receive
+cupidcoin hd-address "$WALLET_FILE" receive
+cupidcoin hd-state "$WALLET_FILE"
+cupidcoin hd-owners "$WALLET_FILE" receive 0 2
+cupidcoin hd-backup "$WALLET_FILE" "$BACKUP_FILE"
+cupidcoin hd-restore "$BACKUP_FILE" "$RESTORED_FILE"
+```
+
+Backup and restore prompt for the source passphrase and then a new destination passphrase twice. They never overwrite a file. Protect the backup separately. Keep only one issuing copy of a wallet: restoring an older snapshot cannot detect a counter rollback, and an unused address cannot be discovered on chain. `hd-recovery-owners FILE PURPOSE START COUNT` previews a finite range without issuing addresses. Scan those addresses with the watch commands and use independently retained issuance records to establish conservative next indices before `hd-advance-recovery FILE RECEIVE CHANGE`. Never lower counters or treat a gap scan as proof of complete recovery. Export pages hold at most 128 owners; each purpose supports at most 1,000,000 issued indices.
+
+For an online payment, `hd-send FILE RECIPIENT AMOUNT FEE` unlocks one authenticated snapshot, derives its issued keys, durably reserves a fresh change address, selects eligible inputs across all those keys, signs and submits to the local node. `hd-create-payment FILE RECIPIENT AMOUNT FEE TXFILE` writes a signed payment instead. The current spend path supports at most 256 owners including the fresh change address. It rejects larger wallets; this limit is not a production-scale address-management design. The reservation remains used even if no change is needed or the payment fails. The separate offline request format remains single-owner.
+
+The migration command `hd-migrate-payment CPW HD AMOUNT FEE TXFILE` signs an explicit transfer from the old encrypted single-key wallet to a newly issued receiving address in the deterministic wallet. It preserves the old key and does not submit the transaction. Review the returned recipient and transaction ID, then submit the file with that ID. Retain and verify both backups, including any remaining old-wallet funds. The old independent private key is not derivable from the new root.
+
+Export public addresses to an observer through a trusted channel. `watch-balance ADDRESS...` aggregates confirmed and next-block mature funds; `watch-pending ADDRESS...` reports gross receipts and debits from the current local mempool. `watch-history FIRST COUNT ADDRESS...` scans selected blocks, up to 16 per page. Continue with `watch-history --cursor TOKEN COUNT ADDRESS...` and the same owner set. Cursors bind the selected tip and canonical owner set; they are not authentication tokens. All watch commands accept 1 to 256 distinct addresses and require no private key. There is no public child derivation, persistent watch-only database or automatic discovery yet.
+
+`watch-utxos COUNT ADDRESS...` lists up to 128 selected coins, including their outpoints, owners, values, creation heights, maturity and local reservation flags. Continue with `watch-utxos --cursor TOKEN COUNT ADDRESS...`. Reservations can change even at the same tip. The page retains bounded results but still scans all matching owner ranges and checks their completeness against the resident ledger. This is inspection, not explicit coin-control signing.
+
+`fee-observe [BLOCKS] [TIP]` reports the aggregate fee rate over at most 16 recent selected blocks in atomic units per 1,000 framed bytes. Empty samples return `no_data` and a null rate; fewer than eight transactions or three nonempty blocks return `low_sample`. `fee-quote INPUTS OUTPUTS RATE` computes an exact signed-size fee rounded up for explicit counts and rate, without opening the node. Payments still require an explicit fee. The historical observation is not a confirmation forecast or relay guarantee. See the [vault specification](docs/research/deterministic-vault.md) and [fee observation record](docs/research/selected-fee-observation.md).
 
 ## Synchronize two local nodes
 

@@ -3,6 +3,9 @@
 #include "peer_cache.hpp"
 #include "wallet_file.hpp"
 #include "cupid/wallet_history.hpp"
+#include "cupid/hd_wallet.hpp"
+#include "cupid/fee_estimate.hpp"
+#include "watch_cli.hpp"
 #include <openssl/crypto.h>
 #include <openssl/ui.h>
 #include <sqlite3.h>
@@ -140,11 +143,30 @@ void usage() {
         "wallet-backup FILE                Write a new encrypted backup with the same passphrase\n"
         "wallet-restore FILE               Restore an encrypted backup into an empty wallet directory\n"
         "wallet-passphrase-change          Re-encrypt the wallet with a confirmed new passphrase\n"
+        "hd-init FILE                      Create a separate encrypted deterministic wallet\n"
+        "hd-state FILE                     Show authenticated receiving and change counts\n"
+        "hd-address FILE receive|change    Issue a new address and persist its index\n"
+        "hd-owners FILE PURPOSE START COUNT   Export issued owner addresses\n"
+        "hd-recovery-owners FILE PURPOSE START COUNT   Preview owners for recovery scans\n"
+        "hd-advance-recovery FILE RECEIVE CHANGE   Record independently established next indices\n"
+        "hd-backup FILE BACKUP             Re-encrypt a deterministic wallet snapshot\n"
+        "hd-restore BACKUP FILE            Restore an encrypted deterministic wallet\n"
+        "hd-send FILE RECIPIENT AMOUNT FEE  Sign and queue a multi-address wallet payment\n"
+        "hd-create-payment FILE RECIPIENT AMOUNT FEE TXFILE  Sign a multi-address payment into a file\n"
+        "hd-migrate-payment CPW HD AMOUNT FEE TXFILE   Sign a transfer to a new HD receiving address\n"
         "address [legacy|bech32m]           Print this wallet's regtest address (default: legacy)\n"
         "info                              Show the persisted accepted chain state\n"
         "balance [ADDRESS]                 Show confirmed and next-block mature funds\n"
         "history ADDRESS FIRST COUNT [TIP] Scan up to 16 selected blocks for address activity\n"
         "pending-history ADDRESS           Show current local pending address activity\n"
+        "watch-balance ADDRESS...          Aggregate confirmed funds for 1..256 owners\n"
+        "watch-history FIRST COUNT ADDRESS...  Scan confirmed history for those owners\n"
+        "watch-history --cursor TOKEN COUNT ADDRESS...  Continue at the same selected tip\n"
+        "watch-pending ADDRESS...          Aggregate current local pending activity\n"
+        "watch-utxos COUNT ADDRESS...      List up to 128 selected coins for those owners\n"
+        "watch-utxos --cursor TOKEN COUNT ADDRESS...  Continue at the same selected tip\n"
+        "fee-observe [BLOCKS] [TIP]        Observe fees in up to 16 selected blocks\n"
+        "fee-quote INPUTS OUTPUTS RATE     Quote fee at RATE atomic units per 1000 bytes\n"
         "mine COUNT [ADDRESS]              Mine local blocks (1..10000)\n"
         "send ADDRESS AMOUNT FEE           Sign and queue a payment; decimal coin units\n"
         "create-payment ADDRESS AMOUNT FEE FILE  Sign a transaction into a new file\n"
@@ -583,6 +605,38 @@ Transaction read_reviewed_transaction(const std::filesystem::path& path, const s
         throw Error("signed transaction does not match the reviewed transaction ID");
     return tx;
 }
+
+WalletPurpose wallet_purpose(std::string_view value) {
+    if (value == "receive") return WalletPurpose::receive;
+    if (value == "change") return WalletPurpose::change;
+    throw Error("wallet purpose must be receive or change");
+}
+
+std::uint32_t hd_index(std::string_view value) {
+    const auto index = integer(value);
+    if (index > MAX_HD_WALLET_COUNT) throw Error("deterministic wallet index exceeds limit");
+    return static_cast<std::uint32_t>(index);
+}
+
+std::filesystem::path hd_path(const char* value) {
+    std::filesystem::path path(value);
+    if (path.empty() || path.filename().empty() || path.filename() == "." || path.filename() == "..")
+        throw Error("wallet argument must name a file");
+    return path;
+}
+
+std::string hd_address(const HdWalletAddress& value) {
+    return address(value.owner, REGTEST_NETWORK, AddressFormat::bech32m);
+}
+
+void print_hd_address(const HdWalletAddress& value) {
+    std::cout << "{\"purpose\":\"" << (value.purpose == WalletPurpose::receive ? "receive" : "change")
+              << "\",\"index\":" << value.index << ",\"address\":\"" << hd_address(value) << "\"}";
+}
+
+void print_hd_state(HdWalletState state) {
+    std::cout << "{\"receive_count\":" << state.receive_count << ",\"change_count\":" << state.change_count << "}\n";
+}
 }
 
 int main(int argc, char** argv) {
@@ -763,6 +817,153 @@ int main(int argc, char** argv) {
             if (directory.empty()) directory = default_directory();
             Node node(directory);
             std::cout << hex(node.submit(tx)) << '\n';
+            return 0;
+        }
+        if (command == "fee-quote") {
+            need(3,3);
+            const auto inputs = integer(argv[index]);
+            const auto outputs = integer(argv[index+1]);
+            if (inputs > MAX_INPUTS || outputs > MAX_OUTPUTS) throw Error("Fee quote count exceeds limit");
+            const auto quote = quote_fee(static_cast<std::size_t>(inputs), static_cast<std::size_t>(outputs),
+                                         integer(argv[index+2]));
+            std::cout << "{\"bytes\":" << quote.bytes << ",\"fee\":\"" << format_amount(quote.fee) << "\"}\n";
+            return 0;
+        }
+        if (command == "fee-observe") {
+            need(0,2);
+            const auto count = argc-index >= 1 ? integer(argv[index]) : MAX_FEE_OBSERVATION_BLOCKS;
+            if (count == 0 || count > MAX_FEE_OBSERVATION_BLOCKS) throw Error("Fee observation requires 1..16 blocks");
+            const auto tip = argc-index == 2 ? std::optional<Hash>(hash_from_hex(argv[index+1])) : std::nullopt;
+            if (directory.empty()) directory = default_directory();
+            const Node node(directory);
+            const auto sample = observe_fee_rate(node, count, tip);
+            const auto status = sample.status == FeeObservationStatus::no_data ? "no_data" :
+                sample.status == FeeObservationStatus::low_sample ? "low_sample" : "observed";
+            std::cout << "{\"tip\":\"" << hex(sample.tip) << "\",\"tip_height\":" << sample.tip_height
+                      << ",\"scanned_blocks\":" << sample.scanned_blocks << ",\"sample_blocks\":" << sample.sample_blocks
+                      << ",\"transactions\":" << sample.transactions << ",\"total_fee_units\":" << sample.total_fee
+                      << ",\"total_bytes\":" << sample.total_bytes << ",\"status\":\"" << status
+                      << "\",\"rate_per_kb\":";
+            if (sample.rate_per_kb) std::cout << *sample.rate_per_kb;
+            else std::cout << "null";
+            std::cout << "}\n";
+            return 0;
+        }
+        if (is_watch_command(command)) {
+            if (static_cast<std::size_t>(argc-index) > MAX_WATCH_OWNERS + 3)
+                throw Error("too many watch command arguments");
+            std::vector<std::string_view> args;
+            for (int i = index; i < argc; ++i) args.emplace_back(argv[i]);
+            if (directory.empty()) directory = default_directory();
+            run_watch_command(directory, command, args, std::cout);
+            return 0;
+        }
+        if (command.starts_with("hd-")) {
+            if (plaintext) throw Error("Deterministic wallets require encryption");
+            if (command == "hd-init" || command == "hd-state") {
+                need(1,1);
+                const auto file = hd_path(argv[index]);
+                Passphrase passphrase;
+                read_passphrase(passphrase_fd, passphrase, command == "hd-init");
+                if (command == "hd-init") RegtestHdWallet::create(file, passphrase.value());
+                print_hd_state(RegtestHdWallet::load(file, passphrase.value()));
+            } else if (command == "hd-address") {
+                need(2,2);
+                const auto file = hd_path(argv[index]);
+                const auto purpose = wallet_purpose(argv[index+1]);
+                Passphrase passphrase;
+                read_passphrase(passphrase_fd, passphrase, false);
+                print_hd_address(RegtestHdWallet::issue(file, passphrase.value(), purpose));
+                std::cout << '\n';
+            } else if (command == "hd-owners" || command == "hd-recovery-owners") {
+                need(4,4);
+                const auto file = hd_path(argv[index]);
+                const auto purpose = wallet_purpose(argv[index+1]);
+                const auto start = hd_index(argv[index+2]);
+                const auto count = hd_index(argv[index+3]);
+                if (count == 0 || count > MAX_HD_EXPORT_PAGE || count > MAX_HD_WALLET_COUNT - start)
+                    throw Error("invalid owner export range");
+                Passphrase passphrase;
+                read_passphrase(passphrase_fd, passphrase, false);
+                const auto owners = command == "hd-owners"
+                    ? RegtestHdWallet::export_owners(file, passphrase.value(), purpose, start, count)
+                    : RegtestHdWallet::recovery_owners(file, passphrase.value(), purpose, start, count);
+                std::cout << '[';
+                bool first = true;
+                for (const auto& owner : owners) {
+                    if (!first) std::cout << ',';
+                    first = false;
+                    print_hd_address(owner);
+                }
+                std::cout << "]\n";
+            } else if (command == "hd-advance-recovery") {
+                need(3,3);
+                const auto file = hd_path(argv[index]);
+                const HdWalletState state{hd_index(argv[index+1]), hd_index(argv[index+2])};
+                Passphrase passphrase;
+                read_passphrase(passphrase_fd, passphrase, false);
+                RegtestHdWallet::advance_recovery(file, passphrase.value(), state);
+                print_hd_state(state);
+            } else if (command == "hd-backup" || command == "hd-restore") {
+                need(2,2);
+                const auto source = hd_path(argv[index]);
+                const auto destination = hd_path(argv[index+1]);
+                Passphrase source_passphrase, destination_passphrase;
+                read_passphrase(passphrase_fd, source_passphrase, false);
+                read_passphrase(passphrase_fd, destination_passphrase, true);
+                RegtestHdWallet::backup(source, source_passphrase.value(), destination, destination_passphrase.value());
+                print_hd_state(RegtestHdWallet::load(destination, destination_passphrase.value()));
+            } else if (command == "hd-send" || command == "hd-create-payment") {
+                const bool save = command == "hd-create-payment";
+                need(save ? 5 : 4, save ? 5 : 4);
+                const auto file = hd_path(argv[index]);
+                const auto recipient = parse_address(argv[index+1], REGTEST_NETWORK);
+                const auto amount = parse_amount(argv[index+2]);
+                const auto fee = parse_amount(argv[index+3]);
+                if (amount == 0 || fee > MAX_MONEY - amount || is_zero(recipient)) throw Error("invalid payment intent");
+                if (save && wallet_exists(hd_path(argv[index+4]))) throw Error("transaction destination already exists");
+                if (directory.empty()) directory = default_directory();
+                Node node(directory);
+                Passphrase passphrase;
+                read_passphrase(passphrase_fd, passphrase, false);
+                auto session = RegtestHdWallet::begin_spend(file, passphrase.value());
+                std::vector<KeyPair> keys;
+                keys.reserve(session.keys.size());
+                for (auto& item : session.keys) keys.push_back(std::move(item.key));
+                const auto tx = node.payment(keys, session.change.owner, recipient, amount, fee);
+                if (save) write_file_new(argv[index+4], encode_transaction(tx));
+                else node.submit(tx);
+                std::cout << "{\"txid\":\"" << hex(transaction_id(tx)) << "\",\"amount\":\"" << format_amount(amount)
+                          << "\",\"fee\":\"" << format_amount(fee) << "\",\"input_count\":" << tx.inputs.size()
+                          << ",\"change_amount\":\"" << format_amount(tx.outputs.size() == 2 ? tx.outputs[1].amount : 0)
+                          << "\",\"change\":";
+                print_hd_address(session.change);
+                std::cout << "}\n";
+            } else if (command == "hd-migrate-payment") {
+                need(5,5);
+                const auto source = hd_path(argv[index]);
+                const auto destination = hd_path(argv[index+1]);
+                const auto amount = parse_amount(argv[index+2]);
+                const auto fee = parse_amount(argv[index+3]);
+                if (amount == 0 || fee > MAX_MONEY - amount) throw Error("invalid migration amount or fee");
+                if (wallet_exists(hd_path(argv[index+4]))) throw Error("transaction destination already exists");
+                if (directory.empty()) directory = default_directory();
+                Node node(directory);
+                Passphrase source_passphrase, destination_passphrase;
+                read_passphrase(passphrase_fd, source_passphrase, false);
+                read_passphrase(passphrase_fd, destination_passphrase, false);
+                const auto legacy = [&]() {
+                    const wallet_file::Lock lock(source.parent_path().empty() ? std::filesystem::path(".") : source.parent_path());
+                    return KeyPair::load_encrypted(source, source_passphrase.value());
+                }();
+                const auto recipient = RegtestHdWallet::issue(destination, destination_passphrase.value(), WalletPurpose::receive);
+                const auto tx = node.payment(legacy, recipient.owner, amount, fee);
+                write_file_new(argv[index+4], encode_transaction(tx));
+                std::cout << "{\"txid\":\"" << hex(transaction_id(tx)) << "\",\"amount\":\"" << format_amount(amount)
+                          << "\",\"fee\":\"" << format_amount(fee) << "\",\"recipient\":";
+                print_hd_address(recipient);
+                std::cout << "}\n";
+            } else throw Error("unknown deterministic wallet command; use --help");
             return 0;
         }
         if (command == "reindex") need(0,0);

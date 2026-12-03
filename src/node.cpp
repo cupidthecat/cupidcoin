@@ -312,9 +312,11 @@ WalletBalance Node::balances(const Hash& owner) const {
     return result;
 }
 
-Node::PaymentSelection Node::select_payment(const Hash& owner, const Hash& recipient, Amount amount, Amount fee) const {
+Node::PaymentSelection Node::select_payment(const WatchOwners& owners, const Hash& change_owner,
+                                            const Hash& recipient, Amount amount, Amount fee) const {
     chainstate_.require_usable();
-    if (amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient) || is_zero(owner))
+    if (amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient) ||
+        !owners.contains(change_owner))
         throw Error("invalid payment amount, fee or recipient");
     PaymentSelection selection;
     auto& tx = selection.transaction;
@@ -332,27 +334,32 @@ Node::PaymentSelection Node::select_payment(const Hash& owner, const Hash& recip
     // A single sufficient coin wins. Otherwise the k largest values cover
     // at least as much as any other k inputs for the same explicit fee.
     std::vector<Candidate> candidates;
-    chainstate_.visit_owner_coins_while(chain_, owner, [&](const OutPoint& point, const Coin& coin) {
-        if (coin.height >= height) throw CoinViewError("owner coin height exceeds selected tip");
-        if (pending_.reserved.contains(point) ||
-            (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)) return true;
-        Candidate candidate{point, coin};
-        // With a fixed fee the first exact coin wins every ranking criterion,
-        // including the outpoint tie. No later row can change the selection.
-        if (coin.output.amount == target) {
-            candidates.assign(1, candidate);
-            return false;
-        }
-        if (candidates.size() == MAX_INPUTS) {
-            if (!preferred(candidate, candidates.front())) return true;
-            std::pop_heap(candidates.begin(), candidates.end(), preferred);
-            candidates.pop_back();
-        }
-        candidates.push_back(candidate);
-        std::push_heap(candidates.begin(), candidates.end(), preferred);
-        return true;
-    });
-    std::sort_heap(candidates.begin(), candidates.end(), preferred);
+    std::optional<Candidate> exact;
+    for (const auto& owner : owners.values()) {
+        chainstate_.visit_owner_coins_while(chain_, owner, [&](const OutPoint& point, const Coin& coin) {
+            if (coin.height >= height) throw CoinViewError("owner coin height exceeds selected tip");
+            if (pending_.reserved.contains(point) ||
+                (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)) return true;
+            Candidate candidate{point, coin};
+            // The first exact coin in an owner's range wins within that range.
+            // Compare exact candidates across all owners by outpoint.
+            if (coin.output.amount == target) {
+                if (!exact || point < exact->point) exact = candidate;
+                return false;
+            }
+            if (exact) return true;
+            if (candidates.size() == MAX_INPUTS) {
+                if (!preferred(candidate, candidates.front())) return true;
+                std::pop_heap(candidates.begin(), candidates.end(), preferred);
+                candidates.pop_back();
+            }
+            candidates.push_back(candidate);
+            std::push_heap(candidates.begin(), candidates.end(), preferred);
+            return true;
+        });
+    }
+    if (exact) candidates.assign(1, *exact);
+    else std::sort_heap(candidates.begin(), candidates.end(), preferred);
     Amount total = 0;
     for (const auto& [outpoint, coin] : candidates) {
         const auto& output = coin.output;
@@ -364,13 +371,13 @@ Node::PaymentSelection Node::select_payment(const Hash& owner, const Hash& recip
     }
     if (total < target) throw Error("insufficient mature, unreserved funds");
     tx.outputs.push_back({amount, ML_DSA_65, recipient});
-    if (total > target) tx.outputs.push_back({total - target, ML_DSA_65, owner});
+    if (total > target) tx.outputs.push_back({total - target, ML_DSA_65, change_owner});
     return selection;
 }
 
 PaymentRequest Node::prepare_payment(const Hash& owner, const Hash& recipient, Amount amount, Amount fee) const {
     if (chain_.params().network != REGTEST_NETWORK) throw Error("offline payment format is regtest only");
-    auto selection = select_payment(owner, recipient, amount, fee);
+    auto selection = select_payment(WatchOwners(std::span(&owner, 1)), owner, recipient, amount, fee);
     PaymentRequest request{std::move(selection.transaction), {}};
     // Use the indexed creation heights of the selected coins, not a historical
     // full-chain scan. Read at most one body per distinct selected height.
@@ -413,11 +420,20 @@ PaymentRequest Node::prepare_payment(const Hash& owner, const Hash& recipient, A
 }
 
 Transaction Node::payment(const KeyPair& wallet, const Hash& recipient, Amount amount, Amount fee) const {
-    auto selection = select_payment(wallet.owner(), recipient, amount, fee);
+    return payment(std::span(&wallet, 1), wallet.owner(), recipient, amount, fee);
+}
+
+Transaction Node::payment(std::span<const KeyPair> wallets, const Hash& change_owner,
+                          const Hash& recipient, Amount amount, Amount fee) const {
+    if (wallets.empty() || wallets.size() > MAX_WATCH_OWNERS) throw Error("invalid payment owner count");
+    std::vector<Hash> commitments;
+    commitments.reserve(wallets.size());
+    for (const auto& wallet : wallets) commitments.push_back(wallet.owner());
+    auto selection = select_payment(WatchOwners(commitments), change_owner, recipient, amount, fee);
     std::vector<TxOutput> prevouts;
     prevouts.reserve(selection.coins.size());
     for (const auto& coin : selection.coins) prevouts.push_back(coin.output);
-    auto tx = sign_selected_payment(std::move(selection.transaction), prevouts, wallet);
+    auto tx = sign_selected_payment(std::move(selection.transaction), prevouts, wallets);
     chainstate_.with_coin_view(chain_.tip(), [&](const CoinView& view) {
         check_transaction(tx, view, next_height(chain_), chain_.params());
     });
