@@ -21,6 +21,10 @@ public:
     /** Apply retained undo with the same ordered preconditions as a full ledger. */
     void disconnect(const LedgerDelta& delta);
     void connect(const LedgerDelta& delta);
+    /** Reread every owned original against an independently supplied selected
+     * view in the same transaction. No pointer to that view is retained.
+     */
+    bool matches_base(const CoinView& selected) const;
     /** Check the unchanged base and allocate final insertion nodes before commit.
      * Equal before/after values cancel; changed Coin metadata requires replacement.
      */
