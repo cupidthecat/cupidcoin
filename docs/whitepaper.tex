@@ -985,8 +985,13 @@ measurements count SQL operations rather than equivalent physical I/O, and
 do not establish a production latency or memory bound. See
 \path{docs/persistent-branch-state.md} and the raw CSV measurements there.
 
-The tree retains all accepted roots and reachable nodes. There is no pruning
-or automatic garbage collection. The root map, index metadata and selected
+The tree retains all accepted roots and reachable nodes. Explicit offline
+collection independently revalidates accepted history, derives the roots,
+and marks all reachable nodes in file-backed SQLite temporary tables before
+atomically deleting only unreachable rows. It preserves every accepted root,
+body and undo record. It does not prune healthy historical versions, compact
+the physical database or run automatically. See
+\path{docs/research/verified-branch-gc.md}. The root map, index metadata and selected
 ledger still grow; reorganization cost depends on the winning suffix.
 Even anchored startup scans retained metadata and SQLite checks database rows~\cite{sqlitepragma}.
 Production qualification requires measured long-history operation, bounded

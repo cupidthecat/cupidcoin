@@ -63,6 +63,15 @@ with tempfile.TemporaryDirectory(prefix="cupid-restart-anchor-cli-") as temporar
     latest = invoke(directory, "restart-anchor", anchor=anchor)
     assert latest.startswith("5:") and latest == invoke(directory, "restart-anchor")
     assert latest == independent_anchor(directory)
+    # Collection must preserve an independently retained commitment, even when
+    # removing an unreachable row. Collection itself always uses full replay.
+    with sqlite3.connect(directory / "chainstate.sqlite") as db:
+        db.execute("INSERT INTO branch_nodes VALUES(?,?)", (bytes([0x81]) * 48, bytes(54)))
+    invoke(directory, "collect-branch-garbage", anchor=latest, success=False)
+    collected = json.loads(invoke(directory, "collect-branch-garbage"))
+    assert collected["nodes_removed"] == 1
+    assert invoke(directory, "restart-anchor", anchor=latest) == latest
+    assert json.loads(invoke(directory, "verify", anchor=latest)) == extended
     for wrong in ("5:" + "00" * 48, "6:" + digest, "3:abcd", "-1:" + digest):
         invoke(directory, "info", anchor=wrong, success=False)
     invoke(directory, "reindex", anchor=latest, success=False)
