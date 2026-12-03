@@ -104,9 +104,14 @@ pathlib.Path(os.environ['CUPID_FIXTURE_ROOT'], 'prefix.txt').write_text(prefix)
 import os, pathlib, sys
 if os.environ.get('CUPID_FIXTURE_FAIL') == '1':
     sys.exit(7)
-if sys.argv[1:] == ['install_sw']:
+if sys.argv[-1] == 'install_sw':
     root = pathlib.Path(os.environ['CUPID_FIXTURE_ROOT'])
     prefix = pathlib.Path((root / 'prefix.txt').read_text())
+    for value in sys.argv[1:-1]:
+        if value.startswith('DESTDIR='):
+            prefix = pathlib.Path(value.removeprefix('DESTDIR=')) / prefix.relative_to('/')
+    if not prefix.is_relative_to(root):
+        raise RuntimeError('install would leave the fixture checkout')
     (prefix / 'bin').mkdir(parents=True, exist_ok=True)
     executable = prefix / 'bin' / 'openssl'
     executable.write_text('#!/bin/sh\\nexit 0\\n')
@@ -130,8 +135,8 @@ if pathlib.Path(sys.argv[3]).read_bytes() != b'fixture object':
 pathlib.Path(sys.argv[2]).write_bytes(b'fixture static library')
 """)
 
-        def run():
-            return subprocess.run(["sh", str(script)], cwd=project, env=environment,
+        def run(*arguments):
+            return subprocess.run(["sh", str(script), *arguments], cwd=project, env=environment,
                                   capture_output=True, text=True, timeout=15)
 
         def clean():
@@ -146,6 +151,18 @@ pathlib.Path(sys.argv[2]).write_bytes(b'fixture static library')
         if kind == "sqlite":
             check((deps / "sqlite/include/sqlite3.h").read_bytes() == files["sqlite3.h"],
                   "sqlite: build did not install the verified header")
+        else:
+            developer_install = deps / "openssl/bin/openssl"
+            developer_install.write_text("developer installation\n")
+            staged = run("--staged")
+            check(staged.returncode == 0, f"OpenSSL: staged build failed: {staged.stderr}")
+            check((project / "prefix.txt").read_text() == "/usr/lib/cupidcoin/openssl",
+                  "OpenSSL: staged runtime prefix depends on the checkout")
+            check((deps / "openssl-stage/usr/lib/cupidcoin/openssl/bin/openssl").is_file(),
+                  "OpenSSL: staged executable was not installed under DESTDIR")
+            check(developer_install.read_text() == "developer installation\n",
+                  "OpenSSL: staged build replaced the developer installation")
+            check(clean(), "OpenSSL: staged build left a temporary source or lock")
 
         prior_calls = log.read_bytes()
         archive.write_bytes(pristine_archive + b"tamper")
