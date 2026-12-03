@@ -14,6 +14,60 @@ void entry_is(const HistoryEntry& entry, const Transaction& tx, const Block& blo
             "history reports exact transaction identity, selected block and gross owner amounts");
 }
 
+void pending_entry_is(const PendingHistoryEntry& entry, const Transaction& tx,
+                      Amount received, Amount spent) {
+    require(entry.txid == transaction_id(tx) && entry.received == received && entry.spent == spent,
+            "pending history reports exact gross owner amounts");
+}
+
+void check_pending(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    const Forks fixture(alice, bob);
+    {
+        Node node(directory, params);
+        require(node.pending_history(alice.owner()).entries.empty(), "empty pool has no pending history");
+        rejects("zero pending owner", [&] { node.pending_history(Hash{}); });
+        node.accept_block(fixture.funding, now);
+        node.submit(fixture.p);
+        const auto sender = node.pending_history(alice.owner());
+        require(sender.tip == id(fixture.funding) && sender.tip_height == 1 && sender.entries.size() == 1,
+                "pending sender snapshot is pinned to the selected tip");
+        pending_entry_is(sender.entries[0], fixture.p, 13 * COIN - 1000, 20 * COIN);
+        const auto recipient = node.pending_history(bob.owner());
+        require(recipient.entries.size() == 1, "pending receipt appears before confirmation");
+        pending_entry_is(recipient.entries[0], fixture.p, 7 * COIN, 0);
+        require(node.pending_history(KeyPair::generate().owner()).entries.empty(), "unrelated owner has no activity");
+        node.accept_block(fixture.a2, now);
+        require(node.pending_history(bob.owner()).entries.empty(), "confirmed payment disappears from pending history");
+        node.accept_block(fixture.a3, now);
+        node.accept_block(fixture.a4, now);
+        node.submit(fixture.t);
+        for (const auto* block : {&fixture.b2, &fixture.b3, &fixture.b4, &fixture.b5})
+            node.accept_block(*block, now);
+        const auto recovered = node.pending_history(bob.owner());
+        require(recovered.tip == id(fixture.b5) && recovered.entries.size() == 2,
+                "reorganization returns disconnected confirmed-input payment to pending history");
+        pending_entry_is(recovered.entries[0], fixture.t, 10 * COIN - 5000, 0);
+        pending_entry_is(recovered.entries[1], fixture.s, 20 * COIN - 4000, 0);
+    }
+    {
+        Node node(directory, params);
+        const auto restored = node.pending_history(bob.owner());
+        require(restored.entries.size() == 2, "restart restores both pending entries");
+        pending_entry_is(restored.entries[0], fixture.t, 10 * COIN - 5000, 0);
+        pending_entry_is(restored.entries[1], fixture.s, 20 * COIN - 4000, 0);
+        const auto conflict = spend(point(fixture.funding.transactions[0], 2),
+                                    coin(fixture.funding.transactions[0], 1, 2),
+                                    alice, alice.owner(), 6000);
+        node.accept_block(candidate(fixture.b5.header, bob.owner(), 16, {conflict}, 6000), now);
+        const auto remaining = node.pending_history(bob.owner());
+        require(remaining.entries.size() == 1, "confirmed conflict removes reserved payment from history");
+        pending_entry_is(remaining.entries[0], fixture.s, 20 * COIN - 4000, 0);
+        Database database(directory);
+        database.execute("DELETE FROM coins WHERE outpoint=" + blob(stored_point(fixture.s.inputs[0].previous)));
+        rejects("missing persistent pending input", [&] { node.pending_history(bob.owner()); });
+    }
+}
+
 void check_fork(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
     const Forks fixture(alice, bob);
     Hash old_tip{};
@@ -77,7 +131,8 @@ int main() {
         TemporaryDirectory temporary;
         const auto alice = KeyPair::generate();
         const auto bob = KeyPair::generate();
-        check_fork(temporary.path, alice, bob);
+        check_fork(temporary.path / "confirmed", alice, bob);
+        check_pending(temporary.path / "pending", alice, bob);
         std::cout << checks << " wallet history checks passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

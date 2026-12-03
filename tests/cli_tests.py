@@ -112,11 +112,21 @@ with tempfile.TemporaryDirectory(prefix="cupid-cli-") as root:
     before = json.loads(run(alice, "history", bob_address, "100", "16"))
     check(before["entries"] == [] and before["next_height"] is None,
           "confirmed history excludes pending payments")
+    pending = json.loads(run(alice, "pending-history", bob_bech32m))
+    check(pending == {"tip": before["tip"], "tip_height": 101, "entries": [{
+        "txid": txid, "received": "1.25000000", "spent": "0.00000000"}]},
+        "pending history reports exact incoming payment before confirmation")
+    check(json.loads(run(alice, "pending-history", alice_address))["entries"] == [{
+        "txid": txid, "received": "48.74999000", "spent": "50.00000000"}],
+        "pending history includes gross change and input debit")
     run(alice, "mine", "1")
     balance = json.loads(run(alice, "balance", bob_address))
     check(balance == json.loads(run(alice, "balance", bob_bech32m)), "both encodings see the same payment")
     check(balance["confirmed"] == "1.25000000", "exact decimal recipient balance")
     info = json.loads(run(alice, "info"))
+    check(json.loads(run(alice, "pending-history", bob_address)) ==
+          {"tip": info["tip"], "tip_height": 102, "entries": []},
+          "confirmation removes payment from pending history")
     initial = json.loads(run(alice, "history", alice_address, "1", "16"))
     check(initial["next_height"] == 17 and len(initial["entries"]) == 16 and
           initial["entries"][0]["confirmations"] == 102 and
@@ -143,6 +153,8 @@ with tempfile.TemporaryDirectory(prefix="cupid-cli-") as root:
     invalid_history = Path(root) / "invalid-history"
     run(invalid_history, "history", bob_address, "1", "17", success=False)
     check(not invalid_history.exists(), "invalid history request cannot initialize storage")
+    run(invalid_history, "pending-history", mixed, success=False)
+    check(not invalid_history.exists(), "invalid pending history address cannot initialize storage")
     verified = json.loads(run(alice, "verify"))
     check(info == verified and info["height"] == 102 and info["mempool"] == 0, "cached restart and full verification agree")
     wallet_before_reindex = (alice / "wallet.cpw").read_bytes()

@@ -2,6 +2,7 @@
 #pragma once
 #include "cupid/chainstate.hpp"
 #include "cupid/crypto.hpp"
+#include "cupid/wallet_history.hpp"
 
 namespace cupid {
 inline constexpr std::size_t MAX_MEMPOOL_BYTES = 8'388'608;
@@ -42,6 +43,10 @@ public:
      * Both include confirmed inputs reserved by a pending payment.
      */
     WalletBalance balances(const Hash& owner) const;
+    /** Report current pending activity for an owner, without unlocking a wallet.
+     * Resolve inputs in one checked selected-tip snapshot. Caller serializes Node
+     * access. Missing or unreadable inputs abort the entire query. */
+    PendingHistory pending_history(const Hash& owner) const;
 private:
     struct PendingScore {
         Hash id;

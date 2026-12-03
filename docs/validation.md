@@ -1,5 +1,14 @@
 # Validation record
 
+The pending address-history query was checked on December 3, 2026, under
+WSL x86-64 with GCC 13.3 Release and Clang 18.1 Debug (ASan, UBSan and leak
+detection), using OpenSSL 3.5.10 and SQLite 3.54.1. Both focused CTest runs
+passed the wallet-history and CLI suites. The GCC executables reported 119
+history checks and 70 CLI checks, covering gross change, pending receipts,
+confirmation, reorganization, conflict removal, restart and missing
+persisted inputs. The local query does not establish a durable wallet
+index or public-network acceptance.
+
 The [private wallet derivation experiment](research/private-wallet-derivation.md#validation) compares 252 disposable HKDF-SHA384 seed vectors with an independently encoded HMAC calculation and checks provider failure erasure. All 36 configured local suites passed under GCC Release and Clang ASan/UBSan; the separately built ML-DSA interoperability suite passed 1,087 checks under each compiler, including two derived-key imports. No wallet format or production recovery profile is assigned.
 
 The [shared download tests](research/shared-block-downloads.md#validation) cover concurrent request ownership, failover, exact allowances and waiting deadlines. All 35 local configured suites passed under GCC and Clang sanitizers across focused and remaining runs. That record includes the diagnosed fortified-poll test failure, its correction, the previous-runtime negative control and the scope of the internal reviews.

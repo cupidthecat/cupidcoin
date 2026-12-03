@@ -143,6 +143,7 @@ void usage() {
         "info                              Show the persisted accepted chain state\n"
         "balance [ADDRESS]                 Show confirmed and next-block mature funds\n"
         "history ADDRESS FIRST COUNT [TIP] Scan up to 16 selected blocks for address activity\n"
+        "pending-history ADDRESS           Show current local pending address activity\n"
         "mine COUNT [ADDRESS]              Mine local blocks (1..10000)\n"
         "send ADDRESS AMOUNT FEE           Sign and queue a payment; decimal coin units\n"
         "create-payment ADDRESS AMOUNT FEE FILE  Sign a transaction into a new file\n"
@@ -539,6 +540,19 @@ void print_history(const HistoryPage& page) {
     }
     std::cout << "]}\n";
 }
+void print_pending_history(const PendingHistory& history) {
+    std::cout << "{\"tip\":\"" << hex(history.tip) << "\",\"tip_height\":" << history.tip_height
+              << ",\"entries\":[";
+    bool first = true;
+    for (const auto& entry : history.entries) {
+        if (!first) std::cout << ',';
+        first = false;
+        std::cout << "{\"txid\":\"" << hex(entry.txid)
+                  << "\",\"received\":\"" << format_amount(entry.received)
+                  << "\",\"spent\":\"" << format_amount(entry.spent) << "\"}";
+    }
+    std::cout << "]}\n";
+}
 }
 
 int main(int argc, char** argv) {
@@ -683,6 +697,14 @@ int main(int argc, char** argv) {
             if (directory.empty()) directory = default_directory();
             const Node node(directory);
             print_history(confirmed_history(node, owner, first, count, tip));
+            return 0;
+        }
+        if (command == "pending-history") {
+            need(1,1);
+            const auto owner = parse_address(argv[index], REGTEST_NETWORK);
+            if (directory.empty()) directory = default_directory();
+            const Node node(directory);
+            print_pending_history(node.pending_history(owner));
             return 0;
         }
         if (command == "reindex") need(0,0);

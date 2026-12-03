@@ -912,8 +912,17 @@ transactions in the same body supply outputs created and consumed within
 that block. Gross amounts include change. Confirmations are computed against
 the returned selected tip, which the caller can supply to reject a stale
 continuation. The query requires retained block bodies and undo data and
-excludes pending or disconnected payments. A persistent wallet index and
-incremental recovery across reorganizations remain open.
+excludes pending or disconnected payments.
+
+A separate pending address query scans payments in the bounded local pool
+and reports the same gross owner amounts, together with the selected tip.
+The current pool admits only confirmed inputs, so one checked SQLite
+snapshot resolves their prevouts. Missing inputs abort the query. Admission,
+eviction, confirmation and reorganization may change the result; the tip
+hash does not identify a particular mempool revision. The query neither
+establishes acceptance by other nodes nor adds pending amounts to confirmed
+balances. A persistent wallet index, removal notifications and incremental
+recovery across reorganizations remain open.
 
 \section{Peer transport and owner scheduling}
 
