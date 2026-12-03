@@ -1,4 +1,4 @@
-"""Compare Linux testnet builds from one Git revision at two paths."""
+"""Compare Linux testnet executables and packages from one Git revision at two paths."""
 import argparse
 import hashlib
 import os
@@ -27,9 +27,9 @@ def main():
                         help="compile the pinned OpenSSL and SQLite archives at both paths")
     packages = parser.add_mutually_exclusive_group()
     packages.add_argument("--package-dir", type=Path,
-                          help="write a matched testnet-v1 node archive")
+                          help="write a matched testnet-v1 node and history utility archive")
     packages.add_argument("--wallet-package-dir", type=Path,
-                          help="write a matched Ubuntu Qt wallet and node package")
+                          help="write a matched Ubuntu wallet, node and history utility package")
     parser.add_argument("--jobs", type=int, help="parallel build jobs for the node and both dependencies")
     args = parser.parse_args()
     if args.rebuild_dependencies and (args.openssl_prefix or args.sqlite_prefix):
@@ -91,15 +91,15 @@ def main():
                 f"-DOPENSSL_INCLUDE_DIR={openssl / 'include'}", f"-DOPENSSL_CRYPTO_LIBRARY={crypto_lib}",
                 f"-DSQLite3_INCLUDE_DIR={sqlite / 'include'}", f"-DSQLite3_LIBRARY={sqlite_lib}",
             ], env=env, check=True)
-            targets = ["cupidcoin", "cupidcoin-qt"] if args.wallet_package_dir else ["cupidcoin"]
+            targets = ["cupidcoin", "cupidcoin-history"]
+            if args.wallet_package_dir:
+                targets.append("cupidcoin-qt")
             subprocess.run(["cmake", "--build", build, "--target", *targets, "--parallel", str(args.jobs or 4)],
                            env=env, check=True)
-            node = build / "cupidcoin"
-            outputs = (crypto_lib, sqlite_lib, node) if args.rebuild_dependencies else (node,)
+            outputs = (crypto_lib, sqlite_lib) if args.rebuild_dependencies else ()
+            outputs += tuple(build / target for target in targets)
             if package_dir:
                 pins = {item.name: digest(item) for item in (crypto_lib, sqlite_lib)}
-                if args.wallet_package_dir:
-                    outputs += (build / "cupidcoin-qt",)
                 outputs += (package_builder(tree, build, revision, int(epoch), pins, env),)
             for path in outputs:
                 print(f"{digest(path)}  {name}/{path.name}", flush=True)

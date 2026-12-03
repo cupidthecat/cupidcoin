@@ -17,6 +17,8 @@ on:
       - docs/deployment/testnet-wallet-ubuntu.md
       - docs/source-sbom.cdx.json
       - src/qt_wallet_*
+      - src/history_archive*
+      - include/cupid/history_archive.hpp
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}

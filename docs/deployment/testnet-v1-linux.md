@@ -1,10 +1,10 @@
 # Linux testnet-v1 node package
 
-This package contains the CupidCoin node, the source and build inventory,
-OpenSSL's license, and a systemd service for the valueless `testnet-v1`
+This package contains the CupidCoin node, the offline `cupidcoin-history`
+utility, the source and build inventory, OpenSSL's license, and a systemd service for the valueless `testnet-v1`
 profile. It uses the host's Linux loader and standard C and C++ runtime
 libraries. `BUILD-INFO.json` records the source commit, compiler versions,
-required ELF symbol versions and SHA-256 digests. Use an archive built for
+required ELF symbol versions and SHA-256 digests for each executable. Use an archive built for
 your architecture and a compatible system runtime.
 
 ## Build and compare
@@ -21,7 +21,7 @@ CC=gcc CXX=g++ python3 contrib/check-node-rebuild.py \
 
 The command extracts the committed tree twice. Each build compiles its own
 OpenSSL and SQLite libraries after checking the pinned source archives. It
-compares the static libraries, node binary and package before publishing
+compares the static libraries, both executables and package before publishing
 the archive. Entries have fixed order, permissions, ownership and commit
 timestamps. The gzip header carries the same timestamp and has an empty
 filename field. The command prints the final archive's SHA-256. These checks
@@ -31,9 +31,22 @@ compare builds using matched inputs and toolchains. [Reproducible Builds archive
 
 The `Linux testnet packages` workflow builds native x86-64 and ARM64
 candidates on Ubuntu 22.04. Each job compares two clean builds, checks the
-archive inventory and executable architecture, and runs the packaged node
-against the pinned genesis of each test profile. Download the architecture
+archive inventory and both executable architectures and ELF runtimes. It runs the packaged node
+against the pinned genesis of each test profile, then exports, verifies and restores
+three disposable regtest blocks using the packaged archive utility. The ordinary
+node fully verifies the restored chain. Qualification records per-binary SHA-256
+and runtime requirements, the archive commitment and the restored tip.
+Download the architecture
 artifact for its archive, `SHA256SUMS` and the qualification result.
+
+The current verifier requires package layout 2, identified by
+`package_layout: 2` in `BUILD-INFO.json`. Both executable paths must be present.
+For an older node-only release, explicitly pass `--layout 1` to
+`contrib/testnet_package.py` with that release's revision and source date epoch.
+Layout 1 has no layout field and its ELF inventory describes only the node.
+The verifier still checks its original exact member list, digests, runtime and
+genesis identities; it cannot qualify history archive operations. Use the default
+layout for new release candidates, never fall back to layout 1 because a binary is missing.
 
 Run the workflow against the approved default-branch revision when preparing
 a preview. The final job signs a GitHub build provenance attestation for both
@@ -68,6 +81,7 @@ getent passwd cupidcoin-testnet >/dev/null || sudo useradd --system --user-group
   --no-create-home --shell /usr/sbin/nologin cupidcoin-testnet
 sudo install -d -m 0755 /opt/cupidcoin-testnet-v1/bin
 sudo install -m 0755 bin/cupidcoin /opt/cupidcoin-testnet-v1/bin/cupidcoin
+sudo install -m 0755 bin/cupidcoin-history /opt/cupidcoin-testnet-v1/bin/cupidcoin-history
 sudo install -m 0644 cupidcoin-testnet-v1.service /etc/systemd/system/
 sudo systemd-analyze verify /etc/systemd/system/cupidcoin-testnet-v1.service
 sudo systemctl daemon-reload
@@ -139,6 +153,20 @@ sudo -u cupidcoin-testnet /opt/cupidcoin-testnet-v1/bin/cupidcoin \
   --network testnet-v1 --datadir /var/lib/cupidcoin-testnet-v1 verify
 sudo systemctl start cupidcoin-testnet-v1.service
 ```
+
+## Export and restore chain history
+
+For an offline chain-history export, stop the node and run
+`cupidcoin-history export PROFILE SOURCE-DIRECTORY ARCHIVE` as the node's
+data owner. Use an existing owner-controlled destination parent and a new
+writable archive path. In the tar package the utility is under `bin/`; the
+service installation above places it under `/opt/cupidcoin-testnet-v1/bin/`.
+Keep its reported commitment independently. Use
+`cupidcoin-history verify PROFILE ARCHIVE EXPECTED-COMMITMENT` and
+`cupidcoin-history restore PROFILE ARCHIVE NEW-DIRECTORY EXPECTED-COMMITMENT`
+to check and restore it. Restore requires a new directory. This utility does
+not back up wallet keys, pending transactions or peer state, and does not prune
+history. See [archive design and limitations](../research/verified-history-archive.md).
 
 ## Compare public peer views
 
