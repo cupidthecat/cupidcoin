@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -148,12 +149,14 @@ void usage() {
         "hd-address FILE receive|change    Issue a new address and persist its index\n"
         "hd-owners FILE PURPOSE START COUNT   Export issued owner addresses\n"
         "hd-recovery-owners FILE PURPOSE START COUNT   Preview owners for recovery scans\n"
+        "hd-recovery-scan FILE RECEIVE CHANGE [TIP]   Scan explicit index ranges at one selected tip\n"
         "hd-advance-recovery FILE RECEIVE CHANGE   Record independently established next indices\n"
         "hd-backup FILE BACKUP             Re-encrypt a deterministic wallet snapshot\n"
         "hd-restore BACKUP FILE            Restore an encrypted deterministic wallet\n"
         "hd-send FILE RECIPIENT AMOUNT FEE  Sign and queue a multi-address wallet payment\n"
         "hd-create-payment FILE RECIPIENT AMOUNT FEE TXFILE  Sign a multi-address payment into a file\n"
         "hd-prepare-payment CHANGE RECIPIENT AMOUNT FEE REQUEST OWNER...  Prepare from public owners\n"
+        "hd-prepare-payment CHANGE RECIPIENT AMOUNT FEE REQUEST --owners-file FILE  Read one public address per line\n"
         "hd-sign-payment FILE CHANGE_INDEX REQUEST TXID RECIPIENT AMOUNT FEE TXFILE  Sign offline\n"
         "hd-migrate-payment CPW HD AMOUNT FEE TXFILE   Sign a transfer to a new HD receiving address\n"
         "address [legacy|bech32m]           Print this wallet's regtest address (default: legacy)\n"
@@ -642,8 +645,68 @@ void print_hd_address(const HdWalletAddress& value) {
               << "\",\"index\":" << value.index << ",\"address\":\"" << hd_address(value) << "\"}";
 }
 
+void print_hd_counts(HdWalletState state) {
+    std::cout << "{\"receive_count\":" << state.receive_count << ",\"change_count\":" << state.change_count << "}";
+}
+
 void print_hd_state(HdWalletState state) {
-    std::cout << "{\"receive_count\":" << state.receive_count << ",\"change_count\":" << state.change_count << "}\n";
+    print_hd_counts(state);
+    std::cout << '\n';
+}
+
+/** Read one bounded address line, including a final line without a newline.
+ * A long, empty or malformed record fails the entire preparation. */
+std::optional<Hash> read_public_owner(std::istream& input) {
+    std::array<char, 160> line{};
+    if (!input.getline(line.data(), static_cast<std::streamsize>(line.size()))) {
+        if (input.eof() && !input.bad() && input.gcount() == 0) return std::nullopt;
+        throw Error("cannot read bounded public owner line");
+    }
+    auto length = static_cast<std::size_t>(input.gcount());
+    if (!input.eof()) --length; // getline counts the extracted delimiter.
+    if (length != 0 && line[length - 1] == '\r') --length;
+    return parse_address(std::string(line.data(), length), REGTEST_NETWORK);
+}
+
+/** Print a stream of page records and a separate successful completion record.
+ * Callers must discard incomplete output if the process fails. */
+void print_hd_recovery(const std::filesystem::path& file, std::span<const Byte> passphrase,
+                       const Node& node, HdWalletState bounds, std::optional<Hash> tip) {
+    std::uint64_t scanned = 0;
+    const auto total = static_cast<std::uint64_t>(bounds.receive_count) + bounds.change_count;
+    const auto report = RegtestHdWallet::scan_recovery(file, passphrase, node, bounds,
+        [&](const HdRecoveryPage& page) {
+            const auto& first = page.addresses.front().address;
+            scanned += page.addresses.size();
+            std::cout << "{\"type\":\"page\",\"tip\":\"" << hex(page.tip)
+                      << "\",\"tip_height\":" << page.tip_height
+                      << ",\"purpose\":\"" << (first.purpose == WalletPurpose::receive ? "receive" : "change")
+                      << "\",\"start\":" << first.index << ",\"count\":" << page.addresses.size()
+                      << ",\"scanned_so_far\":" << scanned << ",\"total_requested\":" << total << ",\"matches\":[";
+            bool separator = false;
+            for (const auto& entry : page.addresses) {
+                if (!entry.first_received_height) continue;
+                if (separator) std::cout << ',';
+                separator = true;
+                std::cout << "{\"owner\":";
+                print_hd_address(entry.address);
+                std::cout << ",\"first_received_height\":" << *entry.first_received_height
+                          << ",\"confirmed\":\"" << format_amount(entry.confirmed)
+                          << "\",\"mature_next_block\":\"" << format_amount(entry.mature_next_block) << "\"}";
+            }
+            std::cout << "]}" << std::endl;
+            if (!std::cout) throw Error("cannot write recovery scan progress");
+        }, tip);
+    std::cout << "{\"type\":\"summary\",\"tip\":\"" << hex(report.tip)
+              << "\",\"tip_height\":" << report.tip_height << ",\"issued_at_start\":";
+    print_hd_counts(report.issued_at_start);
+    std::cout << ",\"scanned\":";
+    print_hd_counts(report.scanned);
+    std::cout << ",\"observed\":";
+    print_hd_counts(report.observed);
+    std::cout << ",\"coverage\":\"confirmed_selected_chain_within_ranges\",\"issuance_complete\":false,"
+                 "\"counters_advanced\":false}" << std::endl;
+    if (!std::cout) throw Error("cannot write recovery scan summary");
 }
 }
 
@@ -814,21 +877,54 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (command == "hd-prepare-payment") {
-            need(6,static_cast<int>(MAX_WATCH_OWNERS + 5));
+            need(6,static_cast<int>(MAX_PAYMENT_OWNER_STREAM + 5));
             const auto change = parse_address(argv[index], REGTEST_NETWORK);
             const auto recipient = parse_address(argv[index+1], REGTEST_NETWORK);
             const auto amount = parse_amount(argv[index+2]);
             const auto fee = parse_amount(argv[index+3]);
             const auto destination = hd_path(argv[index+4]);
-            std::vector<Hash> owners;
-            for (int i = index + 5; i < argc; ++i) owners.push_back(parse_address(argv[i], REGTEST_NETWORK));
-            const WatchOwners set(owners);
-            if (!set.contains(change) || amount == 0 || fee > MAX_MONEY - amount || is_zero(recipient))
+            if (amount == 0 || fee > MAX_MONEY - amount || is_zero(recipient) || is_zero(change))
                 throw Error("invalid payment intent or change owner");
             if (wallet_exists(destination)) throw Error("payment request destination already exists");
+            int next_owner = index + 5;
+            const bool from_file = std::string_view(argv[next_owner]) == "--owners-file";
+            std::ifstream owner_file;
+            if (from_file) {
+                need(7,7);
+                owner_file.open(hd_path(argv[next_owner + 1]), std::ios::binary);
+                if (!owner_file) throw Error("cannot open public owner file");
+            } else {
+                // Preserve validation before opening chainstate for positional
+                // arguments, including the original small-owner-set behavior.
+                bool found_change = false;
+                for (int i = next_owner; i < argc; ++i)
+                    found_change = (parse_address(argv[i], REGTEST_NETWORK) == change) || found_change;
+                if (!found_change) throw Error("payment change owner is absent from owner stream");
+            }
+            const auto next_page = [&]() -> std::optional<WatchOwners> {
+                std::vector<Hash> owners;
+                owners.reserve(MAX_WATCH_OWNERS);
+                while (owners.size() < MAX_WATCH_OWNERS) {
+                    if (from_file) {
+                        const auto owner = read_public_owner(owner_file);
+                        if (!owner) break;
+                        owners.push_back(*owner);
+                    } else {
+                        if (next_owner == argc) break;
+                        owners.push_back(parse_address(argv[next_owner++], REGTEST_NETWORK));
+                    }
+                }
+                if (owners.empty()) return std::nullopt;
+                return WatchOwners(owners);
+            };
+            auto first = next_page();
+            if (!first) throw Error("payment owner stream is empty");
             if (directory.empty()) directory = default_directory();
             const Node node(directory);
-            const auto request = node.prepare_payment(set, change, recipient, amount, fee);
+            const auto request = node.prepare_payment_batches([&]() -> std::optional<WatchOwners> {
+                if (first) return std::exchange(first, std::nullopt);
+                return next_page();
+            }, change, recipient, amount, fee);
             write_file_new(destination, encode_payment_request(request));
             std::cout << hex(transaction_id(request.transaction)) << '\n';
             return 0;
@@ -924,6 +1020,16 @@ int main(int argc, char** argv) {
                     print_hd_address(owner);
                 }
                 std::cout << "]\n";
+            } else if (command == "hd-recovery-scan") {
+                need(3,4);
+                const auto file = hd_path(argv[index]);
+                const HdWalletState bounds{hd_index(argv[index+1]), hd_index(argv[index+2])};
+                const auto tip = argc-index == 4 ? std::optional<Hash>(hash_from_hex(argv[index+3])) : std::nullopt;
+                Passphrase passphrase;
+                read_passphrase(passphrase_fd, passphrase, false);
+                if (directory.empty()) directory = default_directory();
+                const Node node(directory);
+                print_hd_recovery(file, passphrase.value(), node, bounds, tip);
             } else if (command == "hd-advance-recovery") {
                 need(3,3);
                 const auto file = hd_path(argv[index]);
@@ -958,11 +1064,8 @@ int main(int argc, char** argv) {
                 if (wallet_exists(destination)) throw Error("transaction destination already exists");
                 Passphrase passphrase;
                 read_passphrase(passphrase_fd, passphrase, false);
-                auto session = RegtestHdWallet::resume_spend(file, passphrase.value(), change_index);
-                std::vector<KeyPair> keys;
-                keys.reserve(session.keys.size());
-                for (auto& item : session.keys) keys.push_back(std::move(item.key));
-                const auto tx = sign_payment_request(request, keys, session.change.owner, txid, recipient, amount, fee);
+                const auto tx = RegtestHdWallet::sign_payment(file, passphrase.value(), request,
+                    change_index, txid, recipient, amount, fee);
                 write_file_new(destination, encode_transaction(tx));
                 std::cout << hex(transaction_id(tx)) << '\n';
             } else if (command == "hd-send" || command == "hd-create-payment") {
@@ -978,18 +1081,21 @@ int main(int argc, char** argv) {
                 Node node(directory);
                 Passphrase passphrase;
                 read_passphrase(passphrase_fd, passphrase, false);
-                auto session = RegtestHdWallet::begin_spend(file, passphrase.value());
-                std::vector<KeyPair> keys;
-                keys.reserve(session.keys.size());
-                for (auto& item : session.keys) keys.push_back(std::move(item.key));
-                const auto tx = node.payment(keys, session.change.owner, recipient, amount, fee);
-                if (save) write_file_new(argv[index+4], encode_transaction(tx));
+                const auto prepared = RegtestHdWallet::prepare_payment(file, passphrase.value(), node,
+                    recipient, amount, fee);
+                const auto tx = RegtestHdWallet::sign_payment(file, passphrase.value(), prepared.request,
+                    prepared.change.index, transaction_id(prepared.request.transaction), recipient,
+                    amount, fee, prepared.input_owners);
+                if (save) {
+                    node.validate_payment(tx);
+                    write_file_new(argv[index+4], encode_transaction(tx));
+                }
                 else node.submit(tx);
                 std::cout << "{\"txid\":\"" << hex(transaction_id(tx)) << "\",\"amount\":\"" << format_amount(amount)
                           << "\",\"fee\":\"" << format_amount(fee) << "\",\"input_count\":" << tx.inputs.size()
                           << ",\"change_amount\":\"" << format_amount(tx.outputs.size() == 2 ? tx.outputs[1].amount : 0)
                           << "\",\"change\":";
-                print_hd_address(session.change);
+                print_hd_address(prepared.change);
                 std::cout << "}\n";
             } else if (command == "hd-migrate-payment") {
                 need(5,5);

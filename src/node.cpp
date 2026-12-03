@@ -349,10 +349,9 @@ Node::PaymentSelection Node::select_payment(const PaymentOwnerPages& next, const
     std::optional<Candidate> exact;
     bool found_change = false;
     std::size_t owner_count = 0;
-    constexpr std::size_t max_stream_owners = 2'000'000;
     while (const auto page = next()) {
         if (chain().tip() != tip) throw Error("payment selection tip changed");
-        if (page->values().size() > max_stream_owners - owner_count)
+        if (page->values().size() > MAX_PAYMENT_OWNER_STREAM - owner_count)
             throw Error("payment owner stream exceeds supported limit");
         owner_count += page->values().size();
         found_change = found_change || page->contains(change_owner);
@@ -483,9 +482,13 @@ Transaction Node::payment(std::span<const KeyPair> wallets, const Hash& change_o
     prevouts.reserve(selection.coins.size());
     for (const auto& coin : selection.coins) prevouts.push_back(coin.output);
     auto tx = sign_selected_payment(std::move(selection.transaction), prevouts, wallets);
-    chainstate_.with_coin_view(chain_.tip(), [&](const CoinView& view) {
+    validate_payment(tx);
+    return tx;
+}
+
+void Node::validate_payment(const Transaction& tx) const {
+    chainstate_.with_coin_view(chain_, [&](const CoinView& view) {
         check_transaction(tx, view, next_height(chain_), chain_.params());
     });
-    return tx;
 }
 } // namespace cupid

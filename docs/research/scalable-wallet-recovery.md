@@ -72,6 +72,22 @@ automatically. The caller may use the existing authenticated, monotone
 `begin_spend` and `resume_spend` compatibility APIs still expose a 256-owner
 session and should not be used for large-wallet payments.
 
+## CLI integration
+
+The existing `hd-send`, `hd-create-payment`, `hd-prepare-payment` and
+`hd-sign-payment` commands use the bounded paths. Public preparation accepts
+positional addresses or `--owners-file FILE` with one address per line.
+The existing version-three payment request format and reviewed transaction
+ID checks are unchanged. Direct signed-file preparation validates the
+transaction against the current selected coin snapshot before publication.
+
+`hd-recovery-scan FILE RECEIVE CHANGE [TIP]` prints JSON lines for each
+completed owner page, then a terminal summary. The explicit ranges start at
+index zero and end before the respective supplied counts. No successful
+summary is printed on a scan failure. The existing
+`hd-advance-recovery FILE RECEIVE CHANGE` command is a separate operation
+for recording independently established conservative issuance bounds.
+
 ## Remaining work
 
 There is no persistent public owner or transaction-history index in this
