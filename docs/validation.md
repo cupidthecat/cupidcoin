@@ -1,5 +1,7 @@
 # Validation record
 
+The [shared download tests](research/shared-block-downloads.md#validation) cover concurrent request ownership, failover, exact allowances and waiting deadlines. All 35 local configured suites passed under GCC and Clang sanitizers across focused and remaining runs. That record includes the diagnosed fortified-poll test failure, its correction, the previous-runtime negative control and the scope of the internal reviews.
+
 The [peer cache tests](research/peer-cache.md#validation) cover bounded decoding, opt-in publication and reconnection after restart. The [frame checksum tests](research/frame-checksums.md#validation) cover the segmented hashing implementation and its old-code allocation control. The earlier integrated result covers [witness inclusion, fork recovery and mining studies](#witness-inclusion-fork-recovery-and-mining-studies). Earlier sections preserve the results at their named revisions.
 
 Observed on December 1, 2026, for the initial 0.1.0 local-regtest core published in [commit 47e2100681a1387948e18bd2d9d277941cd7fbf5](https://github.com/cupidthecat/cupidcoin/commit/47e2100681a1387948e18bd2d9d277941cd7fbf5). Both local builds tested the same implementation. These are development checks, not an independent security audit or public-network qualification.

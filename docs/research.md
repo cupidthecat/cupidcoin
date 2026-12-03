@@ -216,6 +216,10 @@ Shutdown wakes the poll loop through an owned pipe and finishes an executing Nod
 
 The [peer cache decision](research/peer-cache.md) compares restart convenience with the address-poisoning risks studied in Bitcoin. An opt-in regtest command retains up to 64 explicitly selected destinations after complete synchronization, with network and genesis binding, bounded decoding and atomic local publication. The file does not contain validation cursors, and no wire-supplied address is admitted. Public address discovery and independent peer selection require a separate design.
 
+## Shared block downloads
+
+The [download coordination record](research/shared-block-downloads.md) compares Bitcoin Core's shared request tracking with CupidCoin's sequential header-page sessions. A bounded runtime table now gives each block hash one active outbound requester. Waiting peers spend no body allowance, retry after a failed owner releases its claim, and reuse accepted bodies. Every received body still passes independent Node validation. The table changes local scheduling; it introduces no wire message, consensus rule or public-network parameter.
+
 ## Identity-preserving ML-DSA seed recovery
 
 The [seed recovery decision](research/mldsa-seed-recovery-2026-12-02.md) uses the documented OpenSSL seed import to recover an existing owner. It records the distinction between an absent retained seed and a provider error, the evidence from official key-generation fixtures and an independent implementation, and the open design questions around wallet-wide recovery.

@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #pragma once
+#include "network_downloads.hpp"
 #include "network_io.hpp"
 
 namespace cupid::transport {
@@ -35,7 +36,8 @@ struct HeaderPage {
 class SyncSession {
 public:
     SyncSession(Node& node, PeerEndpoint endpoint, SyncLimits limits, ServeLimits service,
-                std::optional<Hash> cursor = {}, bool repeated = false, StopSignal* stop = nullptr);
+                std::optional<Hash> cursor = {}, bool repeated = false, StopSignal* stop = nullptr,
+                BlockDownloads* downloads = nullptr);
     void maintain();
     bool dial_ready() const noexcept;
     void dial();
@@ -51,7 +53,7 @@ public:
     const PeerEndpoint& endpoint() const noexcept { return endpoint_; }
 private:
     enum class Phase { waiting, connecting, send_hello, hello, send_locator, page,
-                       send_request, block, send_done, next_page };
+                       body_wait, send_request, block, send_done, next_page };
     void initialize(std::optional<Hash> cursor);
     void new_connection();
     void connected();
@@ -68,6 +70,7 @@ private:
     bool repeated_;
     StopSignal* stop_;
     SyncBudget budget_;
+    BlockDownloadLease download_;
     BufferBudget memory_{OUTBOUND_SLOT_BYTES};
     Clock::duration idle_;
     Clock::duration lifetime_;

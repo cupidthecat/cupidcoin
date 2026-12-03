@@ -115,6 +115,7 @@ public:
         : node_(node), options_(std::move(options)), stop_(stop), callbacks_(std::move(callbacks)),
           slots_(std::min(options_.max_outbound, options_.connect.size())),
           inbound_budget_(options_.service.max_buffer_bytes - slots_ * OUTBOUND_SLOT_BYTES),
+          downloads_(slots_),
           refresh_(checked_duration(options_.refresh_interval, "run")),
           limited_(checked_duration(options_.limit_interval, "run")),
           retry_initial_(checked_duration(options_.retry_initial, "run")),
@@ -252,7 +253,7 @@ private:
             auto& peer = peers_[index];
             if (peer.active || now < peer.due) continue;
             auto session = std::make_unique<SyncSession>(node_, peer.endpoint, options_.sync,
-                                                        options_.service, peer.cursor, true, stop_);
+                                                        options_.service, peer.cursor, true, stop_, &downloads_);
             outbound_.push_back({index, std::move(session)});
             peer.active = true;
             first_candidate_ = (index + 1) % peers_.size();
@@ -328,6 +329,7 @@ private:
     RunCallbacks callbacks_;
     std::size_t slots_;
     BufferBudget inbound_budget_;
+    BlockDownloads downloads_; // Outlives the outbound sessions and their leases.
     Clock::duration refresh_;
     Clock::duration limited_;
     Clock::duration retry_initial_;
