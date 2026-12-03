@@ -28,6 +28,10 @@ on:
       - tests/wallet_file_tests.cpp
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -52,14 +56,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build pinned libraries on the native runner
+      - name: Check native runner and toolchain
+        id: toolchain
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
         run: |
           test "$(uname -m)" = "$EXPECTED_ARCH"
           sw_vers
+          echo "image=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "compiler=$(clang --version | head -n 1 | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Cache pinned libraries
+        id: dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .deps/openssl
+            .deps/sqlite
+          key: cupid-deps-macos15-${{ matrix.arch }}-${{ steps.toolchain.outputs.image }}-${{ steps.toolchain.outputs.compiler }}-${{ hashFiles('contrib/build-openssl.sh', 'contrib/build-sqlite.sh') }}
+      - name: Build pinned libraries on the native runner
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        run: |
           sh contrib/build-openssl.sh
           sh contrib/build-sqlite.sh
+      - name: Check pinned library installation
+        run: |
+          .deps/openssl/bin/openssl version
+          test -f .deps/openssl/lib/libcrypto.a
+          test -f .deps/sqlite/lib/libsqlite3.a
       - name: Build the wallet storage and recovery tests
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCUPID_WALLET_STORAGE_TESTS_ONLY=ON \

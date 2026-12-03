@@ -16,6 +16,10 @@ on:
       - docs/deployment/testnet-v1-linux.md
       - docs/source-sbom.cdx.json
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 

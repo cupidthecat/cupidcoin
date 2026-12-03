@@ -411,6 +411,13 @@ if(BUILD_TESTING)
         set_tests_properties(wallet_cli PROPERTIES TIMEOUT 120)
         add_test(NAME offline_payment COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/offline_payment_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(offline_payment PROPERTIES TIMEOUT 120)
+        # Suites that release a temporary TCP port before binding it can race
+        # with each other. Keep them exclusive while other tests run in parallel.
+        set_tests_properties(network network_server endpoint endpoint_cli
+            network_runtime network_relay network_download runtime_cli
+            testnet_peer_probe private_test_cli local_rpc_runtime mining_worker_cli
+            cli scalable_hd_cli private_wallet_cli testnet_v1_wallet_cli
+            hd_wallet_cli wallet_cli offline_payment PROPERTIES RESOURCE_LOCK loopback_tcp)
     endif()
     add_test(NAME dependency_build COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dependency_build_tests.py)
     set_tests_properties(dependency_build PROPERTIES TIMEOUT 60)
