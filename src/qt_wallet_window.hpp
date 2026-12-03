@@ -1,0 +1,48 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#pragma once
+#include "qt_wallet_controller.hpp"
+#include <QMainWindow>
+#include <functional>
+
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QPlainTextEdit;
+class QTableWidget;
+class QWidget;
+
+namespace cupid::qt_wallet {
+/** Native Widgets front end for the local controller. No secrets are retained
+ * in the window's public state or passed through command-line arguments. */
+class WalletWindow final : public QMainWindow {
+public:
+    explicit WalletWindow(QWidget* parent = nullptr);
+private:
+    void action(const std::function<void()>& perform);
+    void update_controls();
+    void clear_views();
+    void refresh_views();
+    void show_history(const HistoryPage& page);
+    void show_utxos(const WatchUtxoPage& page);
+    void show_pending(const PendingHistory& page);
+    void prepare_payment();
+    void finish_payment(bool export_file);
+    void restore_vault();
+    void backup_vault();
+    void status(const QString& message);
+
+    Controller controller_;
+    std::optional<PaymentReview> review_;
+    std::optional<WatchUtxoCursor> utxo_cursor_;
+    std::uint64_t history_first_ = 1;
+    QLineEdit *node_path_{}, *vault_path_{}, *receive_address_{};
+    QLineEdit *recipient_{}, *amount_{}, *fee_{};
+    QLabel *status_{}, *node_state_{}, *vault_state_{}, *balance_{}, *history_range_{}, *fee_state_{};
+    QPushButton *node_browse_{}, *node_open_{}, *node_close_{}, *vault_browse_{}, *vault_open_{},
+        *vault_create_{}, *vault_close_{}, *backup_{}, *restore_{}, *receive_{}, *refresh_{},
+        *history_older_{}, *history_latest_{}, *utxo_next_{}, *utxo_first_{}, *fee_observe_{},
+        *prepare_{}, *export_{}, *submit_{}, *discard_{};
+    QPlainTextEdit* review_text_{};
+    QTableWidget *history_{}, *pending_{}, *utxos_{};
+};
+} // namespace cupid::qt_wallet

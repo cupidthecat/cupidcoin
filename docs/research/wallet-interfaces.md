@@ -4,7 +4,7 @@ The current C++ backend can construct a signed transaction from several derived 
 
 ## Native toolkit
 
-[Qt Widgets](https://doc.qt.io/qt-6/qtwidgets-index.html) provides native desktop widgets, model/view controls and accessibility support. [Qt's licensing documentation](https://www.qt.io/licensing/open-source-lgpl-obligations) describes obligations when distributing its open-source LGPL components. [wxWidgets](https://www.wxwidgets.org/about/licence/) is another C++ toolkit using native controls and a library licence exception designed to permit binary distribution. Evaluate both with a minimal receiving-address and payment-review window, including keyboard and assistive-technology testing on supported platforms. Qt Widgets is the initial candidate because its model/view separation suits large paged transaction and coin views. This choice is provisional; the current build host has neither Qt Widgets nor wxWidgets development metadata, and no GUI has been built or tested.
+[Qt Widgets](https://doc.qt.io/qt-6/qtwidgets-index.html) provides native desktop widgets, model/view controls and accessibility support. [Qt's licensing documentation](https://www.qt.io/licensing/open-source-lgpl-obligations) describes obligations when distributing its open-source LGPL components. [wxWidgets](https://www.wxwidgets.org/about/licence/) is another C++ toolkit using native controls and a library licence exception designed to permit binary distribution. The optional [Qt wallet](../qt-wallet.md) implements the first receiving and payment-review window against the local C++ backend. Keyboard and assistive-technology audits on supported platforms remain future work.
 
 ## Authenticated local RPC
 
@@ -12,4 +12,4 @@ The current C++ backend can construct a signed transaction from several derived 
 
 Keep secret material out of command arguments, logs, public RPC and view models. A payment confirmation must present recipient, exact amount, fee, change and the identity of the reviewed transaction before authorization. Recovery and issuance errors after publication must preserve the existing distinction between failed operations and uncertain durability. Independent node validation remains mandatory after signing. The equivalent Windows named-pipe and macOS local-socket permission and credential rules require platform tests before support is claimed.
 
-This is a candidate design, not an RPC protocol, compatibility guarantee or implemented graphical wallet. The next gate is a tested local command service and an optional desktop target sharing the same backend. Public deployment and all mainnet decisions remain outside this work.
+The RPC discussion is a candidate design; the optional graphical wallet currently uses exclusive direct node access. Public deployment and all mainnet decisions remain outside this work.

@@ -4,6 +4,7 @@
 #include "wallet_file.hpp"
 #include "cupid/wallet_history.hpp"
 #include "cupid/hd_wallet.hpp"
+#include "cupid/amount.hpp"
 #include "cupid/fee_estimate.hpp"
 #include "watch_cli.hpp"
 #include <openssl/crypto.h>
@@ -39,29 +40,6 @@ std::uint64_t integer(std::string_view value) {
     if (value.empty() || parsed.ec != std::errc{} || parsed.ptr != value.data()+value.size())
         throw Error("expected an unsigned decimal integer");
     return result;
-}
-
-Amount parse_amount(std::string_view value) {
-    const auto dot = value.find('.');
-    const auto whole_text = value.substr(0, dot);
-    const auto whole = integer(whole_text);
-    if (whole > MAX_MONEY / COIN) throw Error("amount exceeds money range");
-    Amount fraction = 0;
-    if (dot != std::string_view::npos) {
-        const auto digits = value.substr(dot+1);
-        if (digits.empty() || digits.size() > 8) throw Error("amount needs one to eight fractional digits");
-        fraction = integer(digits);
-        for (std::size_t i = digits.size(); i < 8; ++i) fraction *= 10;
-    }
-    const auto result = whole*COIN + fraction;
-    if (result > MAX_MONEY) throw Error("amount exceeds money range");
-    return result;
-}
-
-std::string format_amount(Amount amount) {
-    std::ostringstream out;
-    out << amount / COIN << '.' << std::setw(8) << std::setfill('0') << amount % COIN;
-    return out.str();
 }
 
 std::filesystem::path default_directory() {

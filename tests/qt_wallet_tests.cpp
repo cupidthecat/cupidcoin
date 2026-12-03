@@ -1,0 +1,225 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#include "branch_support.hpp"
+#include "cupid/amount.hpp"
+#include "qt_wallet_controller.hpp"
+#include "qt_wallet_window.hpp"
+#include <QApplication>
+#include <QDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QTimer>
+#include <iostream>
+
+namespace {
+using namespace branch_test;
+using namespace cupid::qt_wallet;
+
+std::span<const Byte> bytes(std::string_view value) {
+    return {reinterpret_cast<const Byte*>(value.data()), value.size()};
+}
+
+constexpr std::string_view pass = "test-vault-passphrase";
+constexpr std::string_view replacement = "test-backup-passphrase";
+
+void check_amounts() {
+    require(parse_amount("0.00000001") == 1 && parse_amount("2.25") == 225000000 &&
+            parse_amount("21000000.00000000") == MAX_MONEY &&
+            format_amount(1) == "0.00000001" && format_amount(MAX_MONEY) == "21000000.00000000",
+            "CLI and GUI share exact decimal amount conversion");
+    for (const auto invalid : {"", "-1", "+1", "1e-8", "1.", ".1", "0.000000001", "21000000.00000001"})
+        rejects("invalid decimal amount", [&] { (void)parse_amount(invalid); });
+}
+
+void check_controller(const std::filesystem::path& root) {
+    const auto vault = root / "original.hd";
+    const auto backup = root / "backup.hd";
+    const auto restored = root / "restored.hd";
+    const auto directory = root / "node";
+    const auto transaction_file = root / "reviewed.tx";
+    Controller controller;
+    controller.create_vault(vault, bytes(pass));
+    require(controller.has_vault() && !controller.has_node() &&
+            controller.state() == HdWalletState{} && controller.owners().empty(),
+            "new vault is empty and can be used offline");
+    rejects("occupied vault", [&] { controller.create_vault(vault, bytes(pass)); });
+    const auto first = controller.receive(bytes(pass));
+    const auto second = controller.receive(bytes(pass));
+    const auto third = controller.receive(bytes(pass));
+    require(first.index == 0 && second.index == 1 && third.index == 2 &&
+            first.owner != second.owner && second.owner != third.owner &&
+            RegtestHdWallet::load(vault, bytes(pass)).receive_count == 3,
+            "new receive addresses are unique and durably issued");
+    rejects("wrong passphrase", [&] { controller.receive(bytes("incorrect")); });
+    require(controller.has_vault() && controller.state().receive_count == 3,
+            "failed authentication did not change issuance");
+    const auto outsider = KeyPair::generate().owner();
+    {
+        Node miner(directory);
+        miner.mine(first.owner, now);
+        miner.mine(second.owner, now + 1);
+        miner.mine(third.owner, now + 2);
+        for (std::uint64_t height = 4; height <= 102; ++height) miner.mine(outsider, now + height);
+        rejects("active node lock", [&] { controller.attach_node(directory); }, "already open");
+        require(!controller.has_node(), "failed attach retains no node");
+    }
+    controller.attach_node(directory);
+    rejects("exclusive controller node", [&] { Node duplicate(directory); }, "already open");
+    const auto initial = controller.balance();
+    require(initial.confirmed == 150 * COIN && initial.mature_next_block == 150 * COIN &&
+            initial.tip_height == 102, "finite issued owners produce exact mature balance");
+    const auto history = controller.history(1, 4);
+    require(history.entries.size() == 3 && history.entries.front().height == 1 &&
+            history.entries.front().confirmations == 102, "confirmed history uses selected tip");
+    const auto page = controller.utxos(2);
+    require(page.entries.size() == 2 && page.cursor && controller.utxos(2, page.cursor).entries.size() == 1,
+            "controller exposes bounded UTXO pagination");
+    require(controller.pending().entries.empty() && !controller.observe_fees().rate_per_kb,
+            "no pending activity or observed fees before payments");
+
+    rejects("invalid payment before change reservation", [&] {
+        controller.prepare(outsider, 0, 1000, bytes(pass));
+    });
+    require(controller.state().change_count == 0, "invalid payment did not consume change");
+    const auto review = controller.prepare(outsider, 60 * COIN, 1000, bytes(pass));
+    require(controller.has_review() && review.amount == 60 * COIN && review.fee == 1000 &&
+            review.recipient == outsider && review.change_amount == 40 * COIN - 1000 &&
+            review.input_count == 2 && review.tip == initial.tip &&
+            controller.state().change_count == 1 && controller.pending().entries.empty(),
+            "prepared multi-owner payment is signed, reviewed and not queued");
+    auto wrong = review.txid;
+    wrong[0] ^= 1;
+    rejects("wrong review identity", [&] { controller.submit(wrong); }, "review");
+    require(controller.has_review() && controller.pending().entries.empty(), "wrong review cannot submit");
+    require(controller.submit(review.txid) == review.txid && !controller.has_review(),
+            "explicit submission queues exactly the reviewed transaction");
+    const auto pending = controller.pending();
+    require(pending.entries.size() == 1 && pending.entries[0].txid == review.txid &&
+            pending.entries[0].received == review.change_amount && pending.entries[0].spent == 100 * COIN,
+            "submitted payment appears once in pending history with exact amounts");
+    const auto coins = controller.utxos(128);
+    require(coins.entries.size() == 3 &&
+            std::count_if(coins.entries.begin(), coins.entries.end(), [](const auto& coin) { return coin.reserved; }) == 2,
+            "pending input reservations are visible without altering confirmed balance");
+
+    const auto discarded = controller.prepare(outsider, COIN, 1000, bytes(pass));
+    controller.discard();
+    require(!controller.has_review() && controller.state().change_count == 2,
+            "discard consumes change index without queuing");
+    rejects("discarded review", [&] { controller.submit(discarded.txid); });
+    const auto exported = controller.prepare(outsider, 10 * COIN, 3000, bytes(pass));
+    write_file_new(root / "occupied.tx", Bytes{1});
+    rejects("occupied signed export", [&] { controller.export_payment(exported.txid, root / "occupied.tx"); });
+    require(controller.has_review(), "failed export preserves reviewed transaction");
+    controller.export_payment(exported.txid, transaction_file);
+    const auto tx = decode_transaction(read_file(transaction_file, MAX_TX_BYTES));
+    require(!controller.has_review() && transaction_id(tx) == exported.txid &&
+            tx.outputs[0].owner == outsider && tx.outputs[0].amount == 10 * COIN &&
+            tx.outputs[1].owner == exported.change.owner && tx.outputs[1].amount == 40 * COIN - 3000 &&
+            controller.pending().entries.size() == 1,
+            "export preserves exact reviewed transaction and leaves local mempool unchanged");
+    controller.backup(backup, bytes(pass), bytes(replacement));
+    const auto saved_state = controller.state();
+    const std::vector<HdWalletAddress> saved_owners(controller.owners().begin(), controller.owners().end());
+    controller.close_vault();
+    require(!controller.has_vault() && controller.has_node(), "vault closes independently of node");
+    rejects("wrong backup passphrase", [&] { controller.restore(backup, bytes(pass), restored, bytes(pass)); });
+    controller.restore(backup, bytes(replacement), restored, bytes(pass));
+    require(controller.state() == saved_state &&
+            std::equal(controller.owners().begin(), controller.owners().end(), saved_owners.begin(), saved_owners.end()),
+            "restored vault has identical public owners and issuance state");
+    controller.close_vault();
+    controller.detach_node();
+    {
+        Node reopened(directory);
+        require(reopened.pending().size() == 1 && transaction_id(reopened.pending()[0]) == review.txid,
+                "queued transaction survives node reopen");
+        require(reopened.submit(tx) == exported.txid, "exported transaction validates independently");
+    }
+}
+
+template<class Widget>
+Widget& widget(WalletWindow& window, const char* name) {
+    auto* result = window.findChild<Widget*>(QString::fromLatin1(name));
+    if (!result) throw Error(std::string("missing wallet widget: ") + name);
+    return *result;
+}
+
+void password_click(WalletWindow& window, QPushButton& button) {
+    bool answered = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        auto* input = dialog->findChild<QLineEdit*>(QStringLiteral("passphrase"));
+        if (!input || input->echoMode() != QLineEdit::Password) {
+            dialog->reject();
+            return;
+        }
+        input->setText(QString::fromLatin1(pass.data(), static_cast<qsizetype>(pass.size())));
+        answered = true;
+        dialog->accept();
+    });
+    button.click();
+    require(answered, "wallet uses an obscured passphrase dialog");
+}
+
+void check_widgets(const std::filesystem::path& root) {
+    WalletWindow window;
+    window.show();
+    QApplication::processEvents();
+    auto& receive = widget<QPushButton>(window, "receiveNew");
+    auto& prepare = widget<QPushButton>(window, "paymentPrepare");
+    auto& submit = widget<QPushButton>(window, "paymentSubmit");
+    auto& balance = widget<QLabel>(window, "balanceText");
+    require(!receive.isEnabled() && !prepare.isEnabled() && !submit.isEnabled(),
+            "private actions are disabled until required local state is open");
+    widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString((root / "original.hd").string()));
+    password_click(window, widget<QPushButton>(window, "vaultOpen"));
+    require(receive.isEnabled() && !prepare.isEnabled(), "vault supports receiving without a node");
+    password_click(window, receive);
+    const auto received = widget<QLineEdit>(window, "receiveAddress").text().toStdString();
+    require(!is_zero(parse_address(received, REGTEST_NETWORK)) &&
+            RegtestHdWallet::load(root / "original.hd", bytes(pass)).receive_count == 4,
+            "receive widget displays a persisted regtest address");
+    widget<QLineEdit>(window, "nodePath").setText(QString::fromStdString((root / "node").string()));
+    widget<QPushButton>(window, "nodeConnect").click();
+    require(prepare.isEnabled() && !submit.isEnabled() && balance.text().contains(QStringLiteral("150.00000000")) &&
+            widget<QTableWidget>(window, "utxoTable").rowCount() == 3,
+            "node connection displays real wallet balance and UTXOs");
+    const auto prior = RegtestHdWallet::load(root / "original.hd", bytes(pass));
+    widget<QLineEdit>(window, "paymentRecipient").setText(QString::fromStdString(address(KeyPair::generate().owner())));
+    widget<QLineEdit>(window, "paymentAmount").setText(QStringLiteral("1"));
+    widget<QLineEdit>(window, "paymentFee").setText(QStringLiteral("0.00001000"));
+    bool rejected = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        rejected = dialog->defaultButton() == dialog->button(QMessageBox::No);
+        dialog->done(QMessageBox::No);
+    });
+    prepare.click();
+    require(rejected && !submit.isEnabled() && RegtestHdWallet::load(root / "original.hd", bytes(pass)) == prior,
+            "default-No payment confirmation can be cancelled before signing or issuance");
+    widget<QPushButton>(window, "nodeDisconnect").click();
+    require(!prepare.isEnabled() && receive.isEnabled(), "disconnect releases the node and disables payment");
+    Node reopened(root / "node");
+    require(reopened.pending().size() == 2, "GUI disconnect releases exclusive lock without changing pending state");
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    QApplication application(argc, argv);
+    try {
+        TemporaryDirectory temporary;
+        check_amounts();
+        check_controller(temporary.path);
+        check_widgets(temporary.path);
+        std::cout << checks << " Qt wallet checks passed\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}
