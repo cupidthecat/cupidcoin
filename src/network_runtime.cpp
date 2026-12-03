@@ -398,8 +398,9 @@ private:
                 // Cancellation (for example on a reorg) must not bypass the
                 // attempt-rate floor even when no reply was received.
                 peer.relay_due = deadline_after(now, RELAY_INTERVAL, "relay");
+                const auto& chain = node_.chain();
                 auto session = std::make_unique<RelaySession>(peer.endpoint, *tx, *candidate,
-                    node_.chain().genesis_id(), options_.service);
+                    chain.params().network, chain.genesis_id(), options_.service);
                 relays_.push_back({index, std::move(session)});
                 peer.prefer_relay = false;
             } else if (sync_due) {

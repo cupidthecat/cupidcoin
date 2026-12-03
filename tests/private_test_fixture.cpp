@@ -53,6 +53,22 @@ void prepare(const std::filesystem::path& root, const ConsensusParams& params,
             "changing only the network preserved signature validity");
     rejects([&] { node.submit(rebound); });
     write_file_new(root / (std::string(name) + ".tx"), encode_transaction(tx));
+    if (params.network == PRIVATE_TEST_NETWORK) {
+        // A second independently signed payment spends a different reward.
+        // It becomes eligible after the later private partition extends the
+        // common chain; do not change this fixture's original height or pool.
+        const auto reward = node.block(node.chain().active_id(2)).transactions.front();
+        const auto& output = reward.outputs.front();
+        Transaction second;
+        second.network = params.network;
+        second.inputs = {{{transaction_id(reward), 0}, 0xffffffffU, {}, {}}};
+        second.outputs = {{2 * COIN, ML_DSA_65, recipient.owner()},
+                          {output.amount - 2 * COIN - 2000, ML_DSA_65, payer.owner()}};
+        const auto signed_second = sign_selected_payment(second, {output}, payer);
+        rejects([&] { node.submit(signed_second); });
+        write_file_new(root / "private-second.tx", encode_transaction(signed_second));
+        write_file_new(root / "private-second.id", transaction_id(signed_second));
+    }
     write_file_new(root / (std::string(name) + ".block"),
                    encode_block(node.block(node.chain().active_id(1))));
     std::cout << address(payer.owner(), params.network, AddressFormat::bech32m) << ' '

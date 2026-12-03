@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 
 binary, fixture = (str(Path(arg).resolve(strict=True)) for arg in sys.argv[1:])
@@ -48,15 +49,20 @@ def endpoint():
 
 
 @contextmanager
-def service(directory, address, network="private-test"):
-    process = subprocess.Popen([binary, "--network", network, "--datadir", str(directory),
-                                "run", "--listen", address],
+def service(directory, address, network="private-test", *, connect=()):
+    command = [binary, "--network", network, "--datadir", str(directory),
+               "run", "--listen", address]
+    for peer in connect:
+        command += ["--connect", peer]
+    if connect:
+        command += ["--refresh-ms", "250", "--retry-initial-ms", "100", "--retry-max-ms", "500"]
+    process = subprocess.Popen(command,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         ready, _, _ = select.select([process.stdout], [], [], 15)
         check(bool(ready), "peer service readiness deadline")
         check(process.stdout.readline().decode().strip() ==
-              f"Running {network} peer service with 1 listener(s) and 0 configured peer(s)",
+              f"Running {network} peer service with 1 listener(s) and {len(connect)} configured peer(s)",
               "service announces the selected network")
         yield
     finally:
@@ -74,6 +80,36 @@ def service(directory, address, network="private-test"):
 
 def sync(directory, address, **kwargs):
     return json.loads(invoke(directory, "sync", address, **kwargs))
+
+
+def pending_records(directory):
+    """Read the atomically published pool without opening the running Node."""
+    try:
+        raw = (directory / "mempool.dat").read_bytes()
+    except FileNotFoundError:
+        return set()
+    check(4 <= len(raw) <= 8_388_608, "bounded complete pending file")
+    count, = struct.unpack_from("<I", raw)
+    check(count <= 256, "bounded pending transaction count")
+    position = 4
+    result = set()
+    for _ in range(count):
+        size, = struct.unpack_from("<I", raw, position)
+        position += 4
+        check(41 <= size <= 1_048_576 and position + size <= len(raw), "complete pending record")
+        result.add(raw[position:position + size])
+        position += size
+    check(position == len(raw) and len(result) == count, "exact distinct pending records")
+    return result
+
+
+def wait_pending(directory, expected):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if pending_records(directory) == expected:
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"automatic propagation did not reach {directory.name}")
 
 
 def genesis_id(network, timestamp):
@@ -168,19 +204,64 @@ with tempfile.TemporaryDirectory(prefix="cupid-private-test-") as temporary:
           "disconnected eligible private payment returns to pending")
     check(json.loads(invoke(a, "balance", recipient))["confirmed"] == "0.00000000",
           "reorganization removes disconnected confirmed receipt")
-    final = json.loads(invoke(a, "mine", 1, payer))
-    check(final["height"] == 103, "re-mined payment after partition")
-    with service(a, address):
+    # Bring the independent third node to the common selected branch without
+    # importing any payment into its pool. Preserve the bounded-sync restart
+    # check before exercising automatic gossip across a directed cycle.
+    with service(b, address):
         limited = json.loads(invoke(c, "sync", address, "--max-blocks", 2))
         check(limited["height"] == 2 and limited["stop"] != "complete",
               "third peer persists partial download")
-        check(sync(c, address)["height"] == 103, "third peer resumes after process restart")
+        check(sync(c, address)["height"] == 102, "third peer resumes after process restart")
+    check(info(b)["mempool"] == info(c)["mempool"] == 0, "receivers start without pending payments")
+    addresses = set()
+    while len(addresses) < 4:
+        addresses.add(endpoint())
+    a_address, b_address, c_address, reg_address = sorted(addresses)
+    first_record = tx.read_bytes()
+    second_tx = root / "private-second.tx"
+    second_record = second_tx.read_bytes()
+    second_id = (root / "private-second.id").read_bytes().hex()
+    both = {first_record, second_record}
+    # B and C must receive the recovered payment solely via automatic
+    # propagation. Regtest is deliberately also a configured destination:
+    # its incompatible greeting must not lead to cross-profile admission.
+    with service(reg, reg_address, network="regtest"), \
+            service(b, b_address, connect=(c_address,)), \
+            service(a, a_address, connect=(b_address, reg_address)):
+        with service(c, c_address, connect=(a_address,)):
+            wait_pending(b, {first_record})
+            wait_pending(c, {first_record})
+            check(pending_records(a) == {first_record}, "cycle does not duplicate recovered payment")
+        check(info(c)["mempool"] == 1, "receiver preserves automatic admission after shutdown")
+        # While C is offline, admit a distinct signed transaction at B over
+        # the existing private-network TCP protocol. After C reconnects,
+        # automatic propagation must carry it through C back to A.
+        check(invoke(None, "relay", b_address, second_tx, second_id) == second_id,
+              "live private TCP admission acknowledges the second payment")
+        wait_pending(b, both)
+        check(pending_records(a) == {first_record}, "offline directed hop has not delivered second payment")
+        with service(c, c_address, connect=(a_address,)):
+            wait_pending(c, both)
+            wait_pending(a, both)
+            check(invoke(None, "relay", b_address, second_tx, second_id) == second_id,
+                  "private duplicate admission remains idempotent")
+            check(pending_records(b) == both, "duplicate does not add a second pending record")
+    for peer in (a, b, c):
+        check(info(peer)["mempool"] == 2 and pending_records(peer) == both,
+              "independent private peers persisted exactly the two automatically propagated payments")
+    check(info(reg, network="regtest")["mempool"] == 0,
+          "automatic private gossip did not enter the regtest pool")
+    final = json.loads(invoke(a, "mine", 1, payer))
+    check(final["height"] == 103 and final["mempool"] == 0, "recovered and live payments confirmed")
+    with service(a, address):
+        check(sync(c, address)["height"] == 103, "third peer confirms both propagated payments")
         check(sync(b, address)["height"] == 103, "second peer converges")
     for peer in (a, b, c):
         check(json.loads(invoke(peer, "verify"))["tip"] == final["tip"],
               "full private-chain verification converges")
-        check(json.loads(invoke(peer, "balance", recipient))["confirmed"] == "1.00000000",
-              "confirmed private payment agrees on all three peers")
+        check(info(peer)["mempool"] == 0, "confirmation clears both pending records")
+        check(json.loads(invoke(peer, "balance", recipient))["confirmed"] == "3.00000000",
+              "confirmed private payments agree on all three peers")
     invoke(reg, "verify", network="regtest")
 
 print(f"{checks} private network profile checks passed")

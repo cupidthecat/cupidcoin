@@ -9,10 +9,11 @@ namespace cupid::transport {
 using namespace wire;
 
 RelaySession::RelaySession(const PeerEndpoint& endpoint, const Transaction& tx, const Hash& id,
-                           const Hash& genesis, const ServeLimits& limits)
-    : endpoint_(endpoint), id_(id), genesis_(genesis), limits_(limits), network_(tx.network),
+                           std::uint32_t network, const Hash& genesis, const ServeLimits& limits)
+    : endpoint_(endpoint), id_(id), genesis_(genesis), limits_(limits), network_(network),
       connect_deadline_(deadline_after(Clock::now(), std::chrono::seconds(5), "relay")) {
     try {
+        if (tx.network != network_) throw Error("transaction belongs to another relay network");
         const auto encoded = encode_transaction(tx);
         encoded_.reserve(encoded.size());
         encoded_.assign(encoded);

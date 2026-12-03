@@ -5,11 +5,13 @@
 namespace cupid::transport {
 /** One nonblocking v2 HELLO/TX/ACK exchange. Owns its encoded transaction and
  * shares the same fixed slot entitlement as a sync session. Never touches Node.
+ * The caller supplies network and genesis from its selected Node; transaction
+ * bytes must not choose the connection's network.
  */
 class RelaySession {
 public:
     RelaySession(const PeerEndpoint& endpoint, const Transaction& tx, const Hash& id,
-                 const Hash& genesis, const ServeLimits& limits);
+                 std::uint32_t network, const Hash& genesis, const ServeLimits& limits);
     int fd() const noexcept;
     short events() const noexcept;
     Clock::time_point deadline() const noexcept;
