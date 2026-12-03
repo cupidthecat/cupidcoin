@@ -20,6 +20,8 @@ The [CycloneDX source inventory](docs/source-sbom.cdx.json) records the archives
 
 When changing a pin, check the upstream release and advisories, verify the archive digest, review changes affecting consensus or key handling, and rerun the applicable tests. Regenerate the inventory with `python3 contrib/source-sbom.py > docs/source-sbom.cdx.json`. CTest runs `python3 contrib/source-sbom.py --check` to compare the inventory with the build recipes and fixture.
 
+The [testnet release procedure](docs/deployment/testnet-v1-linux.md#hosted-release-candidates) describes the native Linux package rebuilds, qualification checks and provenance verification.
+
 The [December 2 source advisory review](docs/research/source-advisories-2026-12-02.md) records the Git commits queried, the SQLite shell finding, and the build inputs used to assess it. Repeat the query against the versions actually shipped when preparing a release.
 
 For each release candidate, record the source revision, compiler, link configuration and resolved dependencies for each target. Generate a binary-specific inventory that includes packaged libraries and required system runtimes. Review advisories against those versions, retain applicable license notices, compare independently rebuilt artifacts, and publish the checksums, inventories and review results alongside the binaries. Track each discrepancy and its disposition before approving a release.
