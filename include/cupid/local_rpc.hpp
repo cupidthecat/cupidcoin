@@ -95,6 +95,10 @@ public:
      * operations bind the selected network and genesis. A stale submission
      * returns nullopt. Invalid proof or transport failure throws. */
     BlockHeader mining_header(std::uint32_t network, const Hash& genesis) const;
+    /** Fetch the complete retained nonce-zero block, including its coinbase
+     * and ordered transaction witnesses. The caller must review the payout
+     * and independently establish parent validity before mining. */
+    Block mining_template(std::uint32_t network, const Hash& genesis) const;
     std::optional<Hash> submit_mining_proof(const BlockHeader& solved, const Hash& genesis) const;
 private:
     PaymentRequest prepare_manifest(std::span<const Hash> owners, const Hash& expected_tip,
