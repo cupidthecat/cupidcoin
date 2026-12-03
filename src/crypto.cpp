@@ -632,7 +632,7 @@ void KeyPair::save_encrypted(const std::filesystem::path& file, std::span<const 
 Hash KeyPair::rotate_encrypted(const std::filesystem::path& file,
                               std::span<const Byte> old_passphrase,
                               std::span<const Byte> new_passphrase) {
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     require_crypto();
     if (new_passphrase.size() < MIN_NEW_WALLET_PASSPHRASE_BYTES)
         throw Error("New wallet passphrase must contain at least 12 bytes");
@@ -655,7 +655,7 @@ Hash KeyPair::rotate_encrypted(const std::filesystem::path& file,
     (void)file;
     (void)old_passphrase;
     (void)new_passphrase;
-    throw Error("Wallet passphrase rotation requires validated Linux publication");
+    throw Error("Wallet passphrase rotation requires platform-specific private publication");
 #endif
 }
 

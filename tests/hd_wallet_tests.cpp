@@ -55,17 +55,9 @@ Bytes read_file(const std::filesystem::path& path) {
     return Bytes(std::istreambuf_iterator<char>(file), {});
 }
 
-int fail_file_sync(int fd, bool directory) {
-    if (directory) return ::fsync(fd);
-    errno = EIO;
-    return -1;
-}
+bool fail_file_sync(bool directory) { return !directory; }
 
-int fail_directory_sync(int fd, bool directory) {
-    if (!directory) return ::fsync(fd);
-    errno = EIO;
-    return -1;
-}
+bool fail_directory_sync(bool directory) { return directory; }
 
 struct ActiveHooks {
     explicit ActiveHooks(const Hooks& hooks) { wallet_file::testing::set_hooks(&hooks); }
@@ -212,7 +204,7 @@ void test_publication(const std::filesystem::path& directory) {
     Wallet::create(file, pass);
     const auto initial = read_file(file);
     {
-        const Hooks hooks{.sync = fail_file_sync};
+        const Hooks hooks{.fail_sync = fail_file_sync};
         ActiveHooks active(hooks);
         rejects([&] { Wallet::create(failed_create, pass); }, "Reported success before create sync");
         rejects([&] { (void)Wallet::issue(file, pass, receive); }, "Reported success before replacement sync");
@@ -224,7 +216,7 @@ void test_publication(const std::filesystem::path& directory) {
     crash_issue(file, Event::published);
     check(Wallet::load(file, pass) == HdWalletState{1, 0}, "Crash after rename lost committed counter");
     {
-        const Hooks hooks{.sync = fail_directory_sync};
+        const Hooks hooks{.fail_sync = fail_directory_sync};
         ActiveHooks active(hooks);
         rejects([&] { (void)Wallet::issue(file, pass, receive); }, "Reported success after failed directory sync");
     }
@@ -321,14 +313,14 @@ void test_spend_publication(const std::filesystem::path& directory) {
     Wallet::create(file, pass);
     const auto original = read_file(file);
     {
-        const Hooks hooks{.sync = fail_file_sync};
+        const Hooks hooks{.fail_sync = fail_file_sync};
         ActiveHooks active(hooks);
         rejects([&] { (void)Wallet::begin_spend(file, pass); }, "Spend session returned before replacement sync");
     }
     check(read_file(file) == original && Wallet::load(file, pass) == HdWalletState{},
           "Prepublication failure consumed change");
     {
-        const Hooks hooks{.sync = fail_directory_sync};
+        const Hooks hooks{.fail_sync = fail_directory_sync};
         ActiveHooks active(hooks);
         rejects([&] { (void)Wallet::begin_spend(file, pass); }, "Spend session returned after failed directory sync");
     }
@@ -377,7 +369,7 @@ void test_private_profile(const std::filesystem::path& directory) {
             "Resumption allowed decreasing bounds");
     const auto suspended = read_file(imported);
     {
-        const Hooks hooks{.sync = fail_file_sync};
+        const Hooks hooks{.fail_sync = fail_file_sync};
         ActiveHooks active(hooks);
         rejects([&] { TestHdWallet::resume_issuance(imported, pass, {2, 1}, network); },
                 "Reported resumption before file sync");
@@ -385,7 +377,7 @@ void test_private_profile(const std::filesystem::path& directory) {
     check(read_file(imported) == suspended && TestHdWallet::load(imported, pass, network).issuance_suspended,
           "Failed resumption changed authenticated suspension");
     {
-        const Hooks hooks{.sync = fail_directory_sync};
+        const Hooks hooks{.fail_sync = fail_directory_sync};
         ActiveHooks active(hooks);
         rejects([&] { TestHdWallet::resume_issuance(imported, pass, {2, 1}, network); },
                 "Reported resumption after uncertain directory sync");

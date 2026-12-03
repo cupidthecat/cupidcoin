@@ -1,0 +1,73 @@
+name: macOS wallet storage
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/macos-wallet-storage.yml
+      - CMakeLists.txt
+      - contrib/build-openssl.sh
+      - contrib/build-sqlite.sh
+      - include/**
+      - src/**
+      - tests/data/wallet_v1_fixture.hpp
+      - tests/hd_wallet_tests.cpp
+      - tests/wallet_file_hooks.hpp
+      - tests/wallet_file_tests.cpp
+  pull_request:
+    paths:
+      - .github/workflows/macos-wallet-storage.yml
+      - CMakeLists.txt
+      - contrib/build-openssl.sh
+      - contrib/build-sqlite.sh
+      - include/**
+      - src/**
+      - tests/data/wallet_v1_fixture.hpp
+      - tests/hd_wallet_tests.cpp
+      - tests/wallet_file_hooks.hpp
+      - tests/wallet_file_tests.cpp
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wallet:
+    name: Wallet storage on macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    env:
+      CC: clang
+      CXX: clang++
+      CUPID_BUILD_JOBS: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build pinned libraries on the native runner
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          sw_vers
+          sh contrib/build-openssl.sh
+          sh contrib/build-sqlite.sh
+      - name: Build the wallet storage and recovery tests
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCUPID_WALLET_STORAGE_TESTS_ONLY=ON \
+            -DOPENSSL_ROOT_DIR="$GITHUB_WORKSPACE/.deps/openssl" -DOPENSSL_USE_STATIC_LIBS=ON \
+            -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/.deps/sqlite"
+          cmake --build build --parallel 3
+      - name: Check wallet publication and recovery on APFS
+        run: |
+          ctest --test-dir build --parallel 2 --output-on-failure -V | tee wallet-storage.log
+          grep -F 'wallet_file: filesystem apfs' wallet-storage.log
+        shell: bash

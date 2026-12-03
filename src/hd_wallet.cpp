@@ -80,8 +80,8 @@ std::size_t offset_for(WalletPurpose purpose) {
 }
 
 std::filesystem::path directory(const std::filesystem::path& file) {
-#ifndef __linux__
-    throw Error("Deterministic wallet operations require validated Linux publication");
+#if !defined(__linux__) && !defined(__APPLE__)
+    throw Error("Deterministic wallet operations require platform-specific private publication");
 #endif
     const auto name = file.filename().string();
     if (name.empty() || name == "." || name == ".." ||
