@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=CupidCoin Testnet Wallet
+Comment=Manage a CupidCoin testnet wallet
+Exec=/usr/bin/cupidcoin-qt --network testnet-v1
+TryExec=/usr/bin/cupidcoin-qt
+Terminal=false
+Categories=Office;Finance;

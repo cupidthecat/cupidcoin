@@ -1,0 +1,148 @@
+name: Ubuntu testnet wallet packages
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/testnet-wallet-packages.yml
+      - CMakeLists.txt
+      - LICENSE
+      - NOTICE.md
+      - contrib/build-openssl.sh
+      - contrib/build-sqlite.sh
+      - contrib/check-node-rebuild.py
+      - contrib/cupidcoin-testnet-wallet.desktop
+      - contrib/testnet_package.py
+      - contrib/wallet_package.py
+      - docs/deployment/testnet-wallet-ubuntu.md
+      - docs/source-sbom.cdx.json
+      - src/qt_wallet_*
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build Ubuntu wallet ${{ matrix.arch }}
+    if: github.event_name == 'pull_request' || (github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            machine: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            machine: aarch64
+            runner: ubuntu-24.04-arm
+    env:
+      CC: gcc
+      CXX: g++
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qt6-base-dev dpkg-dev
+      - name: Rebuild at two paths
+        env:
+          ARCH: ${{ matrix.arch }}
+          MACHINE: ${{ matrix.machine }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(uname -m)" = "$MACHINE"
+          test "$(dpkg --print-architecture)" = "$ARCH"
+          target=$("$CXX" -dumpmachine)
+          test "${target%%-*}" = "$MACHINE"
+          python3 contrib/check-node-rebuild.py --rebuild-dependencies --wallet-package-dir build/packages --jobs 4
+          cd build/packages
+          sha256sum -- ./*.deb > SHA256SUMS
+        shell: bash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wallet-${{ matrix.arch }}
+          path: build/packages/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  verify:
+    name: Install Ubuntu wallet ${{ matrix.arch }}
+    needs: package
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wallet-${{ matrix.arch }}
+          path: build/packages
+      - name: Validate, install and launch the package
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          (cd build/packages && sha256sum -c SHA256SUMS)
+          packages=(build/packages/*.deb)
+          test "${#packages[@]}" -eq 1
+          epoch=$(git show -s --format=%ct "$GITHUB_SHA")
+          python3 contrib/wallet_package.py "${packages[0]}" --revision "$GITHUB_SHA" --source-date-epoch "$epoch"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "$PWD/${packages[0]}" xvfb xauth x11-utils desktop-file-utils
+          desktop-file-validate /usr/share/applications/cupidcoin-testnet-wallet.desktop
+          xvfb-run -a python3 contrib/wallet_package.py "${packages[0]}" \
+            --revision "$GITHUB_SHA" --source-date-epoch "$epoch" --installed-root / \
+            | tee build/packages/qualification.json
+        shell: bash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wallet-install-${{ matrix.arch }}
+          path: build/packages/qualification.json
+          if-no-files-found: error
+          retention-days: 14
+
+  attest:
+    name: Attest the default-branch wallet packages
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      attestations: write
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wallet-*
+          path: candidates
+      - name: Select the packages verified on both native runners
+        id: subjects
+        run: |
+          for arch in amd64 arm64; do
+            directory="candidates/wallet-$arch"
+            packages=("$directory"/*.deb)
+            test "${#packages[@]}" -eq 1
+            (cd "$directory" && sha256sum -c SHA256SUMS)
+            echo "$arch=${packages[0]}" >> "$GITHUB_OUTPUT"
+          done
+        shell: bash
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ steps.subjects.outputs.amd64 }}
+            ${{ steps.subjects.outputs.arm64 }}
+          create-storage-record: false

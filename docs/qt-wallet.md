@@ -2,6 +2,8 @@
 
 The optional Qt 6 Widgets client runs on Linux and WSL with graphical display support. It uses the same deterministic vault, address, watch query, signing and node interfaces as the command line. It supports regtest, private-test and testnet-v1.
 
+The Ubuntu 24.04 desktop package provides the wallet, its matching node, and a testnet-v1 application-menu entry. [Installation guide](deployment/testnet-wallet-ubuntu.md)
+
 ## Build and test
 
 Install Qt 6.4 or newer development files (Ubuntu: `qt6-base-dev`), along with the core build dependencies in the README. Qt is not required for the default build.
@@ -44,7 +46,7 @@ Direct preparation and offline signing support the backend's per-purpose issuanc
 
 Passphrases are entered in masked Qt fields, not command arguments, environment variables or logs. The dialog clears its fields and explicitly cleanses its owned UTF-8 buffers. Qt strings, platform input methods, allocators and other UI internals may retain copies; GUI memory is not hardened against process inspection or forensic recovery. Signing keys are scoped to preparation. A signed draft is retained until exported, queued or discarded; it is public transaction data that may authorize spending if copied. The same node independently validates the transaction on queueing. UTXO inspection does not implement coin-control signing.
 
-A connected testnet-v1 node can relay queued transactions through its configured peers. The wallet has no peer listener and relies on the node for peer traffic. Hardware wallet support, platform packaging, an accessibility audit and independent security review remain open. The local controller in `src/qt_wallet_controller.hpp` separates direct and same-UID RPC access. RPC authenticates local OS credentials and filesystem paths, not a remote identity or hostile process running as the same user. Stop the node before using Direct mode. The CMake option remains off by default; the x86-64 GCC CI job enables it and runs offscreen wallet tests.
+A connected testnet-v1 node can relay queued transactions through its configured peers. The wallet has no peer listener and relies on the node for peer traffic. Hardware wallet support, packaging for other platforms, an accessibility audit and independent security review remain open. The local controller in `src/qt_wallet_controller.hpp` separates direct and same-UID RPC access. RPC authenticates local OS credentials and filesystem paths, not a remote identity or hostile process running as the same user. Stop the node before using Direct mode. The CMake option remains off by default; the x86-64 GCC CI job enables it and runs offscreen wallet tests.
 
 ## Toolkit license
 
