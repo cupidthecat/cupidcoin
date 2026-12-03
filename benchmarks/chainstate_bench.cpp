@@ -90,6 +90,7 @@ int main(int argc, char** argv) {
         }
         const auto ingest_ms = milliseconds(ingest_start);
         std::array<double, 3> open_ms{};
+        std::optional<StartupStorageReport> startup;
         double verify_ms = 0;
         for (std::size_t i = 0; i < open_ms.size(); ++i) {
             const auto begin = Clock::now();
@@ -99,6 +100,14 @@ int main(int argc, char** argv) {
                     "cached startup unexpectedly replayed history");
             require(node.chain().tip() == tip && node.chain().work() == work &&
                     node.chain().ledger() == ledger, "cached startup changed accepted state");
+            const auto report = node.startup_storage_report();
+            require(report && report->tip == tip && report->block_records == blocks &&
+                    report->body_bytes == encoded_bytes &&
+                    report->selected_coins == ledger.coins.size() &&
+                    report->selected_transaction_ids == ledger.transaction_ids.size(),
+                    "cached startup report disagrees with fixture");
+            if (startup) require(startup == report, "cached startup report changed");
+            startup = report;
             if (i == 0) {
                 const auto verify_start = Clock::now();
                 node.verify();
@@ -127,6 +136,13 @@ int main(int argc, char** argv) {
                   << "  \"encoded_block_bytes\": " << encoded_bytes << ",\n"
                   << "  \"database_bytes\": " << database_bytes << ",\n"
                   << "  \"utxos\": " << ledger.coins.size() << ",\n"
+                  << "  \"cached_scan\": {\n"
+                  << "    \"block_records\": " << startup->block_records << ",\n"
+                  << "    \"body_bytes\": " << startup->body_bytes << ",\n"
+                  << "    \"undo_bytes\": " << startup->undo_bytes << ",\n"
+                  << "    \"largest_record_payload_bytes\": " << startup->largest_record_payload_bytes << ",\n"
+                  << "    \"selected_coins\": " << startup->selected_coins << ",\n"
+                  << "    \"selected_transaction_ids\": " << startup->selected_transaction_ids << "\n  },\n"
                   << "  \"initial_ingest_ms\": " << ingest_ms << ",\n"
                   << "  \"cached_open_ms\": [" << open_ms[0] << ", " << open_ms[1] << ", " << open_ms[2] << "],\n"
                   << "  \"full_verify_ms\": " << verify_ms << ",\n"

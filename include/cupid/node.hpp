@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #pragma once
 #include "cupid/chainstate.hpp"
+#include "cupid/confirmation_fee_estimator.hpp"
 #include "cupid/crypto.hpp"
 #include "cupid/wallet_history.hpp"
 #include "cupid/wallet_payment.hpp"
@@ -10,12 +11,17 @@
 namespace cupid {
 inline constexpr std::size_t MAX_MEMPOOL_BYTES = 8'388'608;
 inline constexpr std::size_t MAX_MEMPOOL_TXS = 256;
+inline constexpr std::uint64_t DEFAULT_MEMPOOL_AGE_SECONDS = 14 * 24 * 60 * 60;
 
 /** Local policy limits, including the serialized count and transaction lengths. */
 struct MempoolLimits {
     std::size_t max_transactions = MAX_MEMPOOL_TXS;
     std::size_t max_bytes = MAX_MEMPOOL_BYTES;
+    std::uint64_t max_age_seconds = DEFAULT_MEMPOOL_AGE_SECONDS;
 };
+
+/** Local admission clock, independent of block and peer timestamps. */
+using MempoolClock = std::function<std::uint64_t()>;
 
 struct WalletBalance {
     Amount confirmed{};
@@ -47,7 +53,8 @@ struct PaymentPreparationLimits {
 class Node {
 public:
     explicit Node(std::filesystem::path directory, ConsensusParams params = {},
-                  ChainstateMode mode = ChainstateMode::normal, MempoolLimits limits = {});
+                  ChainstateMode mode = ChainstateMode::normal, MempoolLimits limits = {},
+                  MempoolClock clock = unix_time);
     const Chain& chain() const { chainstate_.require_usable(); return chain_; }
     const std::vector<Transaction>& pending() const { chainstate_.require_usable(); return pending_.transactions; }
     /** Cached base ID at the same index as pending(). Caller serializes access. */
@@ -55,14 +62,25 @@ public:
         chainstate_.require_usable();
         return pending_.scores.at(index).id;
     }
+    /** Unix seconds at local admission, adjusted if the local clock moved back. */
+    std::uint64_t pending_admitted_at(std::size_t index) const {
+        chainstate_.require_usable();
+        return pending_.scores.at(index).admitted_at;
+    }
     /** Borrow a validated pending transaction until the next Node mutation. */
     const Transaction* pending_transaction(const Hash& id) const;
     /** Query the selected chain and local pending pool by exact base transaction ID. */
     TransactionObservation transaction_status(const Hash& id) const;
+    /** Estimate a rate from locally observed mature admission cohorts. */
+    ConfirmationFeeEstimate estimate_confirmation_fee(std::uint64_t target,
+        std::optional<Hash> expected_tip = std::nullopt) const;
     const std::filesystem::path& directory() const { return directory_; }
     bool recovered_tail() const { return log_.recovered_tail(); }
     bool loaded_chainstate() const { return chainstate_.loaded_cache(); }
     std::size_t replayed_blocks() const { return chainstate_.replayed_blocks(); }
+    std::optional<StartupStorageReport> startup_storage_report() const {
+        return chainstate_.startup_storage_report();
+    }
     /** Read a verified, independently owned body; genesis is reconstructed from the parameters. */
     Block block(const Hash& id) const;
     /** Fully revalidate all stored branches and compare every cached ledger delta. */
@@ -75,6 +93,12 @@ public:
      */
     std::size_t try_accept_losing_batch(std::span<const Block> blocks, std::uint64_t now = unix_time());
     Hash submit(const Transaction& tx);
+    /** Persist and remove expired reservations. Call from the serialized
+     * owner before serving idle-pool queries or relaying pending payments.
+     * Returns the number removed. A write failure leaves the live pool
+     * unchanged; an already renamed file may be visible on disk.
+     */
+    std::size_t expire_pending();
     /** Assemble an owned candidate from the selected tip and pending pool.
      * Releases its read snapshot before returning. Caller serializes access. */
     Block mining_template(const Hash& reward_owner, std::uint64_t now = unix_time()) const;
@@ -103,6 +127,12 @@ public:
     PaymentRequest prepare_payment_batches(const PaymentOwnerPages& next, const Hash& change_owner,
                                            const Hash& recipient, Amount amount, Amount fee,
                                            const PaymentPreparationLimits& budget) const;
+    /** Select a payment at an explicit atomic-unit rate per 1,000 framed
+     * signed bytes. The actual fee equals the rounded quote for the selected
+     * shape; excess input value is never silently donated as a fee. */
+    PaymentRequest prepare_payment_batches_at_rate(const PaymentOwnerPages& next, const Hash& change_owner,
+        const Hash& recipient, Amount amount, Amount rate_per_kb,
+        const PaymentPreparationLimits& budget = {}) const;
     /** Check a signed payment against the selected coin snapshot for next-block
      * consensus validity. Does not reserve inputs or apply mempool policy. */
     void validate_payment(const Transaction& tx) const;
@@ -130,11 +160,7 @@ public:
      * summed across the owners. Resolve every input in one checked snapshot. */
     PendingHistory pending_history(const WatchOwners& owners) const;
 private:
-    struct PendingScore {
-        Hash id;
-        Amount fee;
-        std::size_t bytes;
-    };
+    using PendingScore = FeePoolEntry;
     struct PendingState {
         std::vector<Transaction> transactions;
         std::vector<PendingScore> scores;
@@ -142,15 +168,23 @@ private:
         std::size_t bytes = 4;
     };
     static bool higher_fee_rate(const PendingScore& left, const PendingScore& right);
+    static void erase_pending(PendingState& state, std::size_t index);
+    bool expired(std::uint64_t admitted_at, std::uint64_t now) const;
+    bool needs_pending_maintenance(std::uint64_t now) const;
+    void prune_pending(PendingState& state, std::uint64_t now) const;
     /** Admit a validated, nonconflicting payment only if every eviction improves fee rate. */
-    bool admit_pending(PendingState& state, const Transaction& tx, const Hash& id, Amount fee) const;
-    void save_pending(const std::vector<Transaction>& transactions) const;
+    bool admit_pending(PendingState& state, const Transaction& tx, const Hash& id, Amount fee,
+                       std::uint64_t admitted_at) const;
+    void save_pending(const PendingState& state, std::uint64_t now);
+    /** Common same-tip pool publication path for admission and expiry. */
+    void publish_pending(PendingState candidate, std::uint64_t now, std::optional<Hash> newly_admitted = std::nullopt);
     void load_pending();
     /** Prepare policy state against the prospective selected ledger. At the final
      * representable height no next-block payment is eligible.
      */
-    void reconsider_pending(PendingState& result, std::span<const Transaction> candidates,
-                            const CoinView& view, std::uint64_t selected_height) const;
+    void reconsider_pending(PendingState& result, const Transaction& tx,
+                            const CoinView& view, std::uint64_t selected_height,
+                            std::uint64_t admitted_at, std::uint64_t now) const;
     struct PaymentSelection {
         Transaction transaction;
         std::vector<Coin> coins;
@@ -160,7 +194,8 @@ private:
                                     const Hash& recipient, Amount amount, Amount fee) const;
     PaymentSelection select_payment(const PaymentOwnerPages& next, const Hash& change_owner,
                                     const Hash& recipient, Amount amount, Amount fee,
-                                    const PaymentPreparationLimits& budget = {}) const;
+                                    const PaymentPreparationLimits& budget = {},
+                                    std::optional<Amount> rate_per_kb = std::nullopt) const;
     PaymentRequest prepare_selected_payment(PaymentSelection selection, PaymentRequestMode mode,
                                             const PaymentPreparationLimits& budget = {}) const;
     std::filesystem::path directory_;
@@ -168,6 +203,9 @@ private:
     BlockLog log_;
     Chainstate chainstate_;
     MempoolLimits limits_;
+    MempoolClock clock_;
     PendingState pending_;
+    bool pending_directory_synced_ = false;
+    ConfirmationFeeEstimator fee_estimator_;
 };
 } // namespace cupid

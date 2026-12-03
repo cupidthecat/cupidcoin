@@ -483,6 +483,7 @@ struct Chainstate::Impl {
     bool failed = false;
     bool operation_active = false;
     std::size_t replayed = 0;
+    std::optional<StartupStorageReport> startup_report;
 
     Impl(const std::filesystem::path& directory, const ConsensusParams& parameters)
         : params(parameters), genesis(block_id(genesis_block(params).header)),
@@ -754,7 +755,8 @@ struct Chainstate::Impl {
     /** Consume one owned record at a time. The query is finalized on return,
      * before a reindex can begin writing repaired derived state.
      */
-    void entries(bool include_state, const CachedBlockConsumer& consume) const {
+    void entries(bool include_state, const CachedBlockConsumer& consume,
+                 StartupStorageReport* report = nullptr) const {
         Statement query(database, "SELECT arrival,id,body,body_hash,work,undo,state_hash FROM blocks ORDER BY arrival");
         sqlite3_int64 arrival = 0;
         while (query.row()) {
@@ -770,6 +772,16 @@ struct Chainstate::Impl {
                 if (codec::state_hash(id, value.work, undo) != fixed<48>(query.bytes(6, 48)))
                     throw Error("chainstate undo checksum failed");
                 value.delta = codec::delta(undo);
+                if (report) {
+                    // SQLite's maximum database size is less than 2^64 bytes;
+                    // each stored payload is counted once in this ordered scan.
+                    ++report->block_records;
+                    report->body_bytes += body.size();
+                    report->undo_bytes += undo.size();
+                    report->largest_record_payload_bytes = std::max(
+                        report->largest_record_payload_bytes,
+                        static_cast<std::uint64_t>(body.size()) + undo.size());
+                }
             }
             consume(std::move(value));
         }
@@ -842,6 +854,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
             throw Error("legacy journal changed after migration; an older binary cannot share this data directory");
     }
     std::optional<Chain> restored;
+    StartupStorageReport report;
     const auto ready = state.metadata("ready", 1);
     if (ready == Bytes{1} && legacy.size() != decode_size(state.metadata("legacy_size", 8)))
         throw Error("legacy journal changed after migration; an older binary cannot share this data directory");
@@ -873,9 +886,12 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
         const auto restore = [&](const Hash& tip) {
             state.check_integrity();
             restored.emplace(chain.reconstruct_cached([&](const CachedBlockConsumer& consume) {
-                state.entries(true, consume);
+                state.entries(true, consume, &report);
             }, tip));
             state.check_ledger(restored->ledger());
+            report.tip = tip;
+            report.selected_coins = restored->ledger().coins.size();
+            report.selected_transaction_ids = restored->ledger().transaction_ids.size();
         };
         if (scalar(state.database, "PRAGMA user_version") == 1) {
             TransactionScope upgrade(state.database);
@@ -903,6 +919,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
     if (restored) {
         chain = std::move(*restored);
         state.cached = true;
+        state.startup_report = report;
     }
     state.loaded = true;
 }
@@ -1124,6 +1141,10 @@ Block Chainstate::read_block(const Hash& id, const Hash& expected_body_hash) con
 
 bool Chainstate::loaded_cache() const { return impl_->cached; }
 std::size_t Chainstate::replayed_blocks() const { return impl_->replayed; }
+std::optional<StartupStorageReport> Chainstate::startup_storage_report() const {
+    require_usable();
+    return impl_->startup_report;
+}
 void Chainstate::require_usable() const {
     if (!impl_->loaded || impl_->failed) throw Error("chainstate is unavailable; reopen the node");
 }

@@ -22,7 +22,8 @@ using Milliseconds = std::chrono::milliseconds;
 constexpr Byte legacy_version = 1, scoped_version = 2;
 enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history = 5,
                         submit = 6, prepare = 7, prepare_multi = 8, observe_fee = 9,
-                        prepare_batches = 10, mining_header = 11, mining_proof = 12, transaction_status = 13 };
+                        prepare_batches = 10, mining_header = 11, mining_proof = 12, transaction_status = 13,
+                        prepare_batches_rate = 14, estimate_fee = 15 };
 constexpr Byte ok = 0, rejected = 1;
 constexpr auto max_history_entries = MAX_HISTORY_BLOCKS * (MAX_BLOCK_SIGNATURES + 1);
 constexpr auto max_mining_request = 2 + sizeof(std::uint32_t) + 2 * Hash{}.size() + sizeof(std::uint64_t);
@@ -579,27 +580,49 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         reply.integer(static_cast<Byte>(result.status));
         return;
     }
-    case Operation::prepare_batches: {
+    case Operation::estimate_fee: {
+        const auto target = reader.integer<std::uint64_t>();
+        const auto expected = reader.flag() ? std::optional<Hash>(reader.hash()) : std::nullopt;
+        reader.finish();
+        const auto result = node.estimate_confirmation_fee(target, expected);
+        tip_write(reply, result.tip, result.tip_height);
+        for (const auto value : {result.target, result.history_start_height, result.observations,
+                result.successes, result.removed, result.immature, result.unknown_pending,
+                result.sample_count, result.sample_successes, result.sample_admission_blocks,
+                result.sample_confirmation_blocks, result.tail_count, result.tail_successes})
+            reply.integer(value);
+        reply.flag(result.rate_per_kb.has_value());
+        if (result.rate_per_kb) reply.integer(*result.rate_per_kb);
+        reply.integer(static_cast<Byte>(result.status));
+        return;
+    }
+    case Operation::prepare_batches:
+    case Operation::prepare_batches_rate: {
         const auto deadline = Clock::now() + LOCAL_RPC_PAYMENT_WORK_TIMEOUT;
         const auto owners = payment_manifest_read(reader);
         const auto expected_tip = reader.hash();
         const auto change = reader.hash();
         const auto recipient = reader.hash();
         const auto amount = reader.amount();
-        const auto fee = reader.amount();
+        const auto fee_or_rate = reader.amount();
         reader.finish();
-        validate_batch_intent(owners, expected_tip, change, recipient, amount, fee);
+        const bool rate_based = operation == Operation::prepare_batches_rate;
+        const auto minimum_fee = rate_based ? quote_fee(1, 1, fee_or_rate).fee : fee_or_rate;
+        validate_batch_intent(owners, expected_tip, change, recipient, amount, minimum_fee);
         if (node.chain().tip() != expected_tip) throw Error("Local RPC payment preparation tip changed");
         const PaymentPreparationLimits budget{MAX_LOCAL_RPC_PAYMENT_COIN_ROWS,
             MAX_LOCAL_RPC_PAYMENT_PARENT_BLOCKS, deadline};
         std::size_t offset = 0;
-        const auto request = node.prepare_payment_batches([&]() -> std::optional<WatchOwners> {
+        const auto next = [&]() -> std::optional<WatchOwners> {
             if (offset == owners.size()) return std::nullopt;
             const auto page = std::span(owners).subspan(offset,
                 std::min(MAX_WATCH_OWNERS, owners.size() - offset));
             offset += page.size();
             return WatchOwners(page);
-        }, change, recipient, amount, fee, budget);
+        };
+        const auto request = rate_based
+            ? node.prepare_payment_batches_at_rate(next, change, recipient, amount, fee_or_rate, budget)
+            : node.prepare_payment_batches(next, change, recipient, amount, fee_or_rate, budget);
         const auto encoded = encode_payment_request(request, node.chain().params().network);
         if (encoded.size() > MAX_LOCAL_RPC_REPLY - 3 - 2 * Hash{}.size())
             throw Error("Local RPC payment manifest reply exceeds limit");
@@ -1118,12 +1141,25 @@ PaymentRequest LocalRpcClient::prepare_payment(const WatchOwners& owners, const 
 PaymentRequest LocalRpcClient::prepare_payment_batches(std::span<const Hash> owners,
         const Hash& expected_tip, const Hash& change_owner, const Hash& recipient,
         Amount amount, Amount fee) const {
+    return prepare_manifest(owners, expected_tip, change_owner, recipient, amount, fee, false);
+}
+
+PaymentRequest LocalRpcClient::prepare_payment_batches_at_rate(std::span<const Hash> owners,
+        const Hash& expected_tip, const Hash& change_owner, const Hash& recipient,
+        Amount amount, Amount rate_per_kb) const {
+    return prepare_manifest(owners, expected_tip, change_owner, recipient, amount, rate_per_kb, true);
+}
+
+PaymentRequest LocalRpcClient::prepare_manifest(std::span<const Hash> owners,
+        const Hash& expected_tip, const Hash& change_owner, const Hash& recipient,
+        Amount amount, Amount fee_or_rate, bool rate_based) const {
     if (owners.empty() || owners.size() > MAX_LOCAL_RPC_PAYMENT_OWNERS)
         throw Error("Local RPC payment manifest owner count exceeds limit");
     std::vector<Hash> manifest(owners.begin(), owners.end());
     std::sort(manifest.begin(), manifest.end());
     validate_payment_manifest(manifest);
-    validate_batch_intent(manifest, expected_tip, change_owner, recipient, amount, fee);
+    const auto minimum_fee = rate_based ? quote_fee(1, 1, fee_or_rate).fee : fee_or_rate;
+    validate_batch_intent(manifest, expected_tip, change_owner, recipient, amount, minimum_fee);
     Writer writer;
     writer.integer(static_cast<std::uint32_t>(manifest.size()));
     for (const auto& owner : manifest) writer.hash(owner);
@@ -1131,13 +1167,15 @@ PaymentRequest LocalRpcClient::prepare_payment_batches(std::span<const Hash> own
     writer.hash(change_owner);
     writer.hash(recipient);
     writer.integer(amount);
-    writer.integer(fee);
-    const auto response = exchange(Operation::prepare_batches, writer.data);
+    writer.integer(fee_or_rate);
+    const auto response = exchange(rate_based ? Operation::prepare_batches_rate : Operation::prepare_batches, writer.data);
     Reader reader(response);
     if (reader.hash() != expected_tip || reader.hash() != payment_manifest_commitment(manifest))
         throw Error("Local RPC payment preparation snapshot mismatch");
     auto request = decode_payment_request(reader.rest(), network_);
     const auto checked = inspect_payment_request(request, network_);
+    const auto fee = rate_based ? quote_fee(request.transaction.inputs.size(),
+        request.transaction.outputs.size(), fee_or_rate).fee : fee_or_rate;
     if (request.mode != PaymentRequestMode::multi_owner || checked.intent.recipient != recipient ||
         checked.intent.amount != amount || checked.intent.fee != fee ||
         (request.transaction.outputs.size() == 2 && request.transaction.outputs[1].owner != change_owner) ||
@@ -1195,6 +1233,67 @@ FeeObservation LocalRpcClient::fee_observe(std::uint64_t blocks, std::optional<H
     const auto rate = quotient * 1000 + remainder / result.total_bytes +
         (remainder % result.total_bytes != 0 ? 1 : 0);
     if (*result.rate_per_kb != rate) throw Error("Invalid local RPC fee observation rate");
+    return result;
+}
+
+ConfirmationFeeEstimate LocalRpcClient::fee_estimate(std::uint64_t target, std::optional<Hash> expected_tip) const {
+    if (target == 0 || target > MAX_CONFIRMATION_FEE_TARGET)
+        throw Error("Invalid local RPC confirmation fee target");
+    Writer writer;
+    writer.integer(target);
+    writer.flag(expected_tip.has_value());
+    if (expected_tip) writer.hash(*expected_tip);
+    const auto response = exchange(Operation::estimate_fee, writer.data);
+    Reader reader(response);
+    ConfirmationFeeEstimate result;
+    result.tip = reader.hash();
+    result.tip_height = reader.integer<std::uint64_t>();
+    for (auto* value : {&result.target, &result.history_start_height, &result.observations,
+            &result.successes, &result.removed, &result.immature, &result.unknown_pending,
+            &result.sample_count, &result.sample_successes, &result.sample_admission_blocks,
+            &result.sample_confirmation_blocks, &result.tail_count, &result.tail_successes})
+        *value = reader.integer<std::uint64_t>();
+    if (reader.flag()) result.rate_per_kb = reader.amount();
+    const auto status = reader.integer<Byte>();
+    reader.finish();
+    if (status > static_cast<Byte>(ConfirmationFeeStatus::estimated) ||
+        is_zero(result.tip) || (expected_tip && *expected_tip != result.tip) ||
+        result.target != target || result.history_start_height > result.tip_height ||
+        result.observations > MAX_CONFIRMATION_FEE_RECORDS ||
+        result.immature > MAX_CONFIRMATION_FEE_RECORDS - result.observations ||
+        result.successes > result.observations || result.removed > result.observations - result.successes ||
+        result.unknown_pending > MAX_MEMPOOL_TXS ||
+        (result.tip_height - result.history_start_height < target && result.observations != 0))
+        throw Error("Invalid local RPC confirmation fee estimate bounds");
+    result.status = static_cast<ConfirmationFeeStatus>(status);
+    if (result.status != ConfirmationFeeStatus::estimated) {
+        if (result.rate_per_kb || result.sample_count || result.sample_successes ||
+            result.sample_admission_blocks || result.sample_confirmation_blocks ||
+            result.tail_count || result.tail_successes ||
+            (result.status == ConfirmationFeeStatus::unknown_pending && result.unknown_pending == 0) ||
+            (result.status == ConfirmationFeeStatus::insufficient_samples && result.unknown_pending != 0) ||
+            (result.status == ConfirmationFeeStatus::unavailable &&
+                (result.observations || result.immature || result.successes || result.removed)))
+            throw Error("Invalid unavailable local RPC confirmation fee estimate");
+        return result;
+    }
+    if (!result.rate_per_kb || result.unknown_pending != 0 ||
+        (*result.rate_per_kb != 0 && (*result.rate_per_kb & (*result.rate_per_kb - 1)) != 0) ||
+        *result.rate_per_kb > MAX_MONEY * 1000 / quote_fee(1, 1, 0).bytes ||
+        result.sample_count < MIN_CONFIRMATION_FEE_SAMPLES || result.sample_count > result.observations ||
+        result.sample_successes > result.sample_count || result.sample_successes > result.successes ||
+        result.sample_admission_blocks < MIN_CONFIRMATION_FEE_BLOCKS ||
+        result.sample_admission_blocks > std::min(result.sample_count, CONFIRMATION_FEE_WINDOW) ||
+        result.sample_confirmation_blocks < MIN_CONFIRMATION_FEE_BLOCKS ||
+        result.sample_confirmation_blocks > std::min(result.sample_successes, CONFIRMATION_FEE_WINDOW) ||
+        result.tail_count < result.sample_count || result.tail_count > result.observations ||
+        result.tail_successes < result.sample_successes || result.tail_successes > result.successes ||
+        result.tail_successes > result.tail_count ||
+        result.tail_count - result.tail_successes < result.sample_count - result.sample_successes ||
+        result.observations - result.successes < result.tail_count - result.tail_successes ||
+        result.sample_successes * 100 < result.sample_count * CONFIRMATION_FEE_SUCCESS_PERCENT ||
+        result.tail_successes * 100 < result.tail_count * CONFIRMATION_FEE_SUCCESS_PERCENT)
+        throw Error("Invalid local RPC confirmation fee estimate evidence");
     return result;
 }
 

@@ -202,6 +202,10 @@ with tempfile.TemporaryDirectory(prefix=f"cupid-{profile}-wallet-") as temporary
     suspended = restored.read_bytes()
     run(offline, "hd-address", restored, "receive", secret=password, success=False)
     run(node, "hd-send", restored, recipient, 1, "0.001", secret=password, success=False)
+    rate_request = root / "vault-rate.cprq"
+    run(node, "hd-prepare-vault-rate", restored, recipient, 1, 1000, rate_request,
+        secret=password, success=False)
+    check(not rate_request.exists(), "Suspended restore published rate payment")
     check(restored.read_bytes() == suspended, "Suspended restore mutated after rejection")
     records = [json.loads(line) for line in run(node, "hd-recovery-scan", restored, 300, 2,
                                                  secret=password).splitlines()]
@@ -256,5 +260,19 @@ with tempfile.TemporaryDirectory(prefix=f"cupid-{profile}-wallet-") as temporary
           data(node, "verify")["height"] == funded_height + 2, "Recovered wallet could not spend")
     watch = data(node, "watch-balance", recipient)
     check(watch["confirmed"] == "61.00000000", "Private watch query did not use selected chain")
+    rate_review = data(node, "hd-prepare-vault-rate", restored, recipient, 1, 1000, rate_request,
+                       secret=password)
+    change_index = rate_review.pop("change_index")
+    check(change_index == 2 and rate_review == data(offline, "inspect-payment", rate_request, 1000) and
+          rate_review["network"] == profile and rate_review["fee"] == "0.00005486" and
+          rate_review["framed_bytes"] == 5486 and data(node, "info")["mempool"] == 0,
+          "Direct vault rate preparation did not preserve selected profile and exact fee")
+    run(offline, "inspect-payment", rate_request, 1000, network=other_profile, success=False)
+    run(offline, "inspect-payment", rate_request, 1000, network="regtest", success=False)
+    rate_signed = root / "rate.tx"
+    check(run(offline, "hd-sign-payment", restored, change_index, rate_request, rate_review["txid"],
+              recipient, 1, rate_review["fee"], rate_signed, secret=password) == rate_review["txid"] and
+          len(rate_signed.read_bytes()) + 4 == rate_review["framed_bytes"],
+          "Named profile signed rate request differs from reviewed shape")
 
 print(f"{checks} {profile} wallet CLI checks passed")

@@ -3,9 +3,26 @@
 #include "cupid/storage.hpp"
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace cupid {
 enum class ChainstateMode { normal, reindex };
+
+/** Logical scan volume from a successful cached startup, excluding genesis.
+ * Counts include inactive branches. Byte totals cover canonical body and undo
+ * BLOB payloads only; they are not disk I/O or allocated memory measurements.
+ * The report describes startup, even after subsequent chain changes.
+ */
+struct StartupStorageReport {
+    Hash tip{};
+    std::uint64_t block_records = 0;
+    std::uint64_t body_bytes = 0;
+    std::uint64_t undo_bytes = 0;
+    std::uint64_t largest_record_payload_bytes = 0;
+    std::uint64_t selected_coins = 0;
+    std::uint64_t selected_transaction_ids = 0;
+    bool operator==(const StartupStorageReport&) const = default;
+};
 
 /** Durable local validation cache. Blocks and every selected-state change share
  * one SQLite transaction. The caller serializes operations and holds the BlockLog
@@ -79,6 +96,8 @@ public:
     void require_usable() const;
     bool loaded_cache() const;
     std::size_t replayed_blocks() const;
+    /** Absent for initial legacy import or explicit reindex. */
+    std::optional<StartupStorageReport> startup_storage_report() const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

@@ -61,7 +61,8 @@ add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp src/amount.cpp
     src/chain.cpp src/branch_state.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
     src/node.cpp src/wallet_history.cpp src/wallet_history_index.cpp
-    src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/fee_estimate.cpp)
+    src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/fee_estimate.cpp
+    src/confirmation_fee_estimator.cpp)
 target_include_directories(cupid_core PUBLIC include)
 target_link_libraries(cupid_core PUBLIC OpenSSL::Crypto SQLite::SQLite3 Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_options(cupid_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
@@ -94,7 +95,7 @@ endif()
 target_sources(cupid_core PRIVATE
     src/watch_cli.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
     src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp
-    src/network_exchange.cpp src/peer_discovery.cpp src/peer_cache.cpp src/local_rpc.cpp)
+    src/network_exchange.cpp src/peer_discovery.cpp src/peer_cache.cpp src/dns_bootstrap.cpp src/local_rpc.cpp)
 add_executable(cupidcoin src/main.cpp)
 target_link_libraries(cupidcoin PRIVATE cupid_core)
 target_compile_options(cupidcoin PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
@@ -239,6 +240,16 @@ if(BUILD_TESTING)
         add_test(NAME endpoint_cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/endpoint_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(endpoint_cli PROPERTIES TIMEOUT 120)
+        add_executable(dns_bootstrap_tests tests/dns_bootstrap_tests.cpp)
+        target_link_libraries(dns_bootstrap_tests PRIVATE cupid_core)
+        target_include_directories(dns_bootstrap_tests PRIVATE src)
+        target_compile_options(dns_bootstrap_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+        target_link_options(dns_bootstrap_tests PRIVATE -Wl,--wrap=getaddrinfo -Wl,--wrap=freeaddrinfo)
+        add_test(NAME dns_bootstrap COMMAND dns_bootstrap_tests)
+        set_tests_properties(dns_bootstrap PROPERTIES TIMEOUT 30)
+        add_test(NAME dns_bootstrap_cli COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/dns_bootstrap_cli_tests.py $<TARGET_FILE:cupidcoin>)
+        set_tests_properties(dns_bootstrap_cli PROPERTIES TIMEOUT 30)
         add_test(NAME endpoint_namespace COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/endpoint_namespace_tests.py $<TARGET_FILE:endpoint_tests>)
         set_tests_properties(endpoint_namespace PROPERTIES TIMEOUT 150 SKIP_RETURN_CODE 77)
@@ -267,6 +278,9 @@ if(BUILD_TESTING)
         add_test(NAME runtime_cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(runtime_cli PROPERTIES TIMEOUT 180)
+        add_test(NAME testnet_peer_probe COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/testnet_peer_probe_tests.py $<TARGET_FILE:cupidcoin>)
+        set_tests_properties(testnet_peer_probe PROPERTIES TIMEOUT 180)
         add_executable(private_test_fixture tests/private_test_fixture.cpp)
         target_link_libraries(private_test_fixture PRIVATE cupid_core)
         target_compile_options(private_test_fixture PRIVATE -Wall -Wextra -Wpedantic)
@@ -327,6 +341,12 @@ if(BUILD_TESTING)
         target_compile_options(fee_estimate_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
         add_test(NAME fee_estimate COMMAND fee_estimate_tests)
         set_tests_properties(fee_estimate PROPERTIES TIMEOUT 120)
+        add_executable(confirmation_fee_tests tests/confirmation_fee_tests.cpp)
+        target_link_libraries(confirmation_fee_tests PRIVATE cupid_core)
+        target_compile_options(confirmation_fee_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+        target_link_options(confirmation_fee_tests PRIVATE -Wl,--wrap=fsync)
+        add_test(NAME confirmation_fee COMMAND confirmation_fee_tests)
+        set_tests_properties(confirmation_fee PROPERTIES TIMEOUT 120)
         add_executable(branch_tests tests/branch_tests.cpp)
         target_link_libraries(branch_tests PRIVATE cupid_core)
         target_compile_options(branch_tests PRIVATE -Wall -Wextra -Wpedantic)

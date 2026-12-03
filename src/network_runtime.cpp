@@ -18,7 +18,7 @@
 namespace cupid {
 namespace {
 std::size_t outbound_slots(const RunOptions& options) {
-    if (options.remember_discovered || (options.discovery_port && !options.connect.empty()))
+    if (options.remember_discovered || (options.discovery_port && options.connect.size() > options.sync_only.size()))
         return options.max_outbound;
     return std::min(options.max_outbound, options.connect.size());
 }
@@ -89,6 +89,15 @@ void validate_run_options(const RunOptions& options, bool allow_empty) {
                       options.connect[i]) != options.connect.begin() + static_cast<std::ptrdiff_t>(i))
             throw Error("run peer endpoints must be distinct");
     }
+    if (options.sync_only.size() > options.connect.size())
+        throw Error("sync-only peers must be distinct configured destinations");
+    for (std::size_t i = 0; i < options.sync_only.size(); ++i) {
+        const auto& endpoint = options.sync_only[i];
+        if (std::ranges::find(options.connect, endpoint) == options.connect.end() ||
+            std::find(options.sync_only.begin(), options.sync_only.begin() + static_cast<std::ptrdiff_t>(i),
+                      endpoint) != options.sync_only.begin() + static_cast<std::ptrdiff_t>(i))
+            throw Error("sync-only peers must be distinct configured destinations");
+    }
     if (options.max_outbound == 0 || options.max_outbound > 64)
         throw Error("run outbound limit must be in 1..64");
     if (options.sync.max_blocks == 0 || options.sync.max_bytes == 0 ||
@@ -133,6 +142,7 @@ struct PeerState {
     Clock::time_point due;
     Clock::duration retry;
     bool active = false;
+    bool sync_only = false;
     struct RelayRecord {
         Clock::time_point due;
         Clock::duration retry;
@@ -195,7 +205,10 @@ public:
         if (slots_ != 0) pending_ids_.reserve(MAX_MEMPOOL_TXS);
         peers_.reserve(options_.connect.size() + (options_.discovery_port ? MAX_LEARNED_PEERS : 0));
         const auto now = Clock::now();
-        for (const auto& endpoint : options_.connect) peers_.emplace_back(endpoint, now, retry_initial_);
+        for (const auto& endpoint : options_.connect) {
+            peers_.emplace_back(endpoint, now, retry_initial_);
+            peers_.back().sync_only = std::ranges::find(options_.sync_only, endpoint) != options_.sync_only.end();
+        }
         relay_tip_ = node_.chain().tip();
         events_.reserve(2 + options_.listen.size() + options_.service.max_peers + slots_);
         ready_.reserve(options_.service.max_peers + slots_);
@@ -359,7 +372,7 @@ private:
         if (reorg) for (auto& exchange : exchanges_) if (exchange.session->id()) exchange.session->cancel();
     }
     Clock::time_point relay_deadline(const PeerState& peer) const noexcept {
-        if (!peer.relay_ready || pending_ids_.empty()) return Clock::time_point::max();
+        if (peer.sync_only || !peer.relay_ready || pending_ids_.empty()) return Clock::time_point::max();
         return std::max(peer.relay_due, peer.relay_check);
     }
     std::optional<Hash> relay_candidate(PeerState& peer, Clock::time_point now) {
@@ -379,7 +392,8 @@ private:
         return std::nullopt;
     }
     std::optional<Hash> block_offer_candidate(const PeerState& peer) const {
-        if (!options_.announce_blocks || !peer.relay_ready || !peer.block_reported_tip) return std::nullopt;
+        if (peer.sync_only || !options_.announce_blocks || !peer.relay_ready || !peer.block_reported_tip)
+            return std::nullopt;
         const auto& chain = node_.chain();
         std::optional<std::uint64_t> after;
         if (peer.block_acknowledged && chain.is_active(*peer.block_acknowledged))
@@ -459,7 +473,7 @@ private:
             peer.active = false;
             const auto failure = slot.session->failure();
             const auto result = slot.session->result();
-            PeerSyncOutcome outcome{peer.endpoint, result, peer.reported_by.has_value()};
+            PeerSyncOutcome outcome{peer.endpoint, result, peer.reported_by.has_value(), peer.sync_only};
             if (failure) {
                 outcome.outcome = failure;
             }
@@ -476,7 +490,7 @@ private:
                 } else {
                     peer.retry = retry_initial_;
                     peer.due = deadline_after(now, result.stop == SyncStop::complete ? refresh_ : limited_, "run");
-                    if (options_.discovery_port && result.stop == SyncStop::complete) {
+                    if (!peer.sync_only && options_.discovery_port && result.stop == SyncStop::complete) {
                         peer.verified_until = deadline_after(now, ADDRESS_LIFETIME, "discovery");
                         if (peer.reported_by) peer.expires = peer.verified_until;
                         // Only completed synchronization makes an endpoint eligible for address requests.
@@ -484,8 +498,9 @@ private:
                     }
                     // Do not interleave transaction offers into initial
                     // catch-up before a complete synchronization pass.
-                    if (result.stop == SyncStop::complete) peer.block_reported_tip = slot.session->peer_tip();
-                    if (!peer.relay_ready && result.stop == SyncStop::complete) {
+                    if (!peer.sync_only && result.stop == SyncStop::complete)
+                        peer.block_reported_tip = slot.session->peer_tip();
+                    if (!peer.sync_only && !peer.relay_ready && result.stop == SyncStop::complete) {
                         peer.relay_ready = true;
                         peer.relay_check = now;
                         peer.relay_retry = retry_initial_;
@@ -563,7 +578,8 @@ private:
         peers.reserve(wire::MAX_PEER_RECORDS);
         for (std::size_t turn = 0; turn < peers_.size() && peers.size() < wire::MAX_PEER_RECORDS; ++turn) {
             const auto& peer = peers_[(next_advertised_ + turn) % peers_.size()];
-            if (now >= peer.verified_until || !discoverable(peer.endpoint, *options_.discovery_port)) continue;
+            if (peer.sync_only || now >= peer.verified_until ||
+                !discoverable(peer.endpoint, *options_.discovery_port)) continue;
             const auto group = address_group(peer.endpoint);
             if (std::ranges::none_of(peers, [&](const auto& other) { return address_group(other) == group; }))
                 peers.push_back(peer.endpoint);
@@ -572,7 +588,7 @@ private:
         return encode_peers(peers);
     }
     Clock::time_point discovery_deadline(const PeerState& peer) const noexcept {
-        if (!options_.discovery_port || discovery_active_ || !peer.relay_ready)
+        if (peer.sync_only || !options_.discovery_port || discovery_active_ || !peer.relay_ready)
             return Clock::time_point::max();
         return std::max(peer.discover_due, next_discovery_);
     }

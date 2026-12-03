@@ -129,6 +129,19 @@ with tempfile.TemporaryDirectory(prefix="cupid-scalable-cli-") as temporary:
     check(reviewed["txid"] == txid and reviewed["input_total"] == "100.00000000" and
           reviewed["change"] == "39.99900000" and
           len(reviewed["inputs"]) == 2, "Large public owner stream omitted an input")
+    rate_request = root / "rate.cprq"
+    rate_review = data(node, "hd-prepare-payment-rate", change_owner, recipient, "60", 1000, rate_request,
+                       "--owners-file", manifest)
+    check(rate_review == data(offline, "inspect-payment", rate_request, 1000) and
+          rate_review["fee"] == "0.00010811" and rate_review["framed_bytes"] == 10811 and
+          rate_review["rate_per_kb"] == 1000 and len(rate_review["inputs"]) == 2,
+          "Direct rate preparation did not account for both funded input pages")
+    run(offline, "inspect-payment", rate_request, 1001, success=False)
+    rate_signed = root / "rate.bin"
+    check(run(offline, "hd-sign-payment", wallet, 0, rate_request, rate_review["txid"], recipient, "60",
+              rate_review["fee"], rate_signed, secret=password) == rate_review["txid"] and
+          len(rate_signed.read_bytes()) + 4 == rate_review["framed_bytes"],
+          "Offline signature did not match the reviewed rate quote")
     invalid_manifest = root / "invalid.txt"
     invalid_request = root / "invalid.cprq"
     invalid_manifest.write_bytes(manifest.read_bytes() + b"\n" + b"x" * 200)
@@ -228,6 +241,24 @@ with tempfile.TemporaryDirectory(prefix="cupid-scalable-cli-") as temporary:
     run(offline, "hd-advance-recovery", stale, 271, 2, secret=password, success=False)
     check(data(offline, "hd-address", stale, "receive", secret=password)["index"] == 300,
           "Counter advance reused a never-funded issued index")
+    vault_request = root / "vault-rate.cprq"
+    vault_review = data(node, "hd-prepare-vault-rate", wallet, recipient, 1, 1000, vault_request,
+                        secret=password)
+    change_index = vault_review.pop("change_index")
+    check(change_index == 3 and vault_review == data(offline, "inspect-payment", vault_request, 1000) and
+          data(offline, "hd-state", wallet, secret=password)["change_count"] == 4 and
+          not data(node, "info")["mempool"], "Vault rate preparation did not reserve change without signing")
+    vault_signed = root / "vault-rate.tx"
+    check(run(offline, "hd-sign-payment", wallet, change_index, vault_request, vault_review["txid"],
+              recipient, 1, vault_review["fee"], vault_signed, secret=password) == vault_review["txid"] and
+          len(vault_signed.read_bytes()) + 4 == vault_review["framed_bytes"],
+          "Vault rate request could not be signed with the exact reviewed fee")
+    failed_vault_request = root / "failed-vault-rate.cprq"
+    run(node, "hd-prepare-vault-rate", wallet, recipient, 1000000, 1000, failed_vault_request,
+        secret=password, success=False)
+    check(not failed_vault_request.exists() and
+          data(offline, "hd-state", wallet, secret=password)["change_count"] == 5,
+          "Failed selection reused a durably reserved change index")
     run(node, "verify")
     check(not offline.exists(), "Offline operations opened node storage")
 
