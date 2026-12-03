@@ -150,6 +150,7 @@ void usage() {
         "address [legacy|bech32m]           Print this wallet's regtest address (default: legacy)\n"
         "owner-address HASH                Encode a public commitment for the selected test network\n"
         "info                              Show the persisted accepted chain state\n"
+        "chain-anchors TIP HEIGHT...       Query 1..8 distinct heights on the expected selected chain\n"
         "balance [ADDRESS]                 Show confirmed and next-block mature funds\n"
         "history ADDRESS FIRST COUNT [TIP] Scan up to 16 selected blocks for address activity\n"
         "history-indexed ADDRESS FIRST COUNT [TIP]  Use verified persistent confirmed history\n"
@@ -976,6 +977,7 @@ int main(int argc, char** argv) {
                 need(1,1);
                 (void)parse_address(argv[index], params.network);
             } else if (command != "owner-address" && command != "info" &&
+                       command != "chain-anchors" &&
                        command != "verify" && command != "reindex" && command != "enable-branch-state" &&
                        command != "run" && command != "serve" && command != "sync" && command != "mine-worker" &&
                        command != "relay" && command != "submit" &&
@@ -1628,6 +1630,33 @@ int main(int argc, char** argv) {
             } else {
                 std::cout << address(read_wallet().owner(), REGTEST_NETWORK, format) << '\n';
             }
+            return 0;
+        }
+        if (command == "chain-anchors") {
+            need(2,9);
+            if (passphrase_fd >= 0) throw Error("Chain anchors do not accept wallet secrets");
+            const auto tip = hash_from_hex(argv[index]);
+            std::vector<std::uint64_t> heights;
+            for (int i = index + 1; i < argc; ++i) {
+                const auto height = integer(argv[i]);
+                if (std::find(heights.begin(), heights.end(), height) != heights.end())
+                    throw Error("duplicate chain anchor height");
+                heights.push_back(height);
+            }
+            const Node node(directory, params);
+            const auto& chain = node.chain();
+            if (chain.tip() != tip) throw Error("selected tip changed");
+            std::vector<Hash> anchors;
+            for (const auto height : heights) anchors.push_back(chain.active_id(height));
+            std::cout << "{\"network\":\"" << test_network_name(params.network)
+                      << "\",\"height\":" << chain.tip_header().height
+                      << ",\"tip\":\"" << hex(chain.tip())
+                      << "\",\"chainwork\":\"" << hex(chain.work()) << "\",\"anchors\":[";
+            for (std::size_t i = 0; i < heights.size(); ++i) {
+                if (i != 0) std::cout << ',';
+                std::cout << "{\"height\":" << heights[i] << ",\"hash\":\"" << hex(anchors[i]) << "\"}";
+            }
+            std::cout << "]}\n";
             return 0;
         }
         const auto mode = command == "reindex" ? ChainstateMode::reindex :
