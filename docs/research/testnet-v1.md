@@ -74,9 +74,10 @@ commands. See [issues #6](https://github.com/cupidthecat/cupidcoin/issues/6)
 and [#7](https://github.com/cupidthecat/cupidcoin/issues/7) for public
 qualification.
 
-This profile can be tested locally before bootstrap infrastructure is
-available. Public operation still needs versioned releases, independent
-operators, sustained synchronization and mining, and reliable wallet
-recovery across hosts. A [local mining worker](mining-worker.md) can refresh
-work while its node continues serving peers and synchronize its submissions
-with changes to the selected tip.
+Versioned Linux previews and a public IPv4 seed are available. The [public
+wallet exercise](public-testnet-wallet-2026-12-03.md) records a paced chain
+from genesis to height 14, a confirmed offline-signed payment, and recovery
+from an encrypted backup. Independent operators can use the [Linux operator
+guide](../deployment/testnet-v1-linux.md) to join. A [local mining
+worker](mining-worker.md) can refresh work while its node continues serving
+peers and synchronize its submissions with changes to the selected tip.

@@ -742,3 +742,13 @@ The 33-page whitepaper reproduced in two cached Tectonic 0.17.0 builds with
 `ae9825a02dad92b7aae0fd545968c82cd4871172f5da9e6727ca702e3fa5e178`.
 Poppler renders of pages 1–13 matched the previous paper. Changed pages
 14–33 were visually checked for text flow, equations, tables and references.
+
+## Public testnet payment and recovery, December 3, 2026
+
+Linux preview 2 published 14 paced blocks over public TCP to the testnet-v1
+seed. An offline-signed payment sent 1.25000000 test coins and confirmed in
+block 14. A recovered wallet found the receipt from its pre-issuance
+encrypted backup. A separate process replayed the chain in four bounded
+sync passes and independently checked all 14 header IDs and ASERT targets.
+The [public testnet record](research/public-testnet-wallet-2026-12-03.md)
+includes the source revision, transaction ID and machine-readable results.
