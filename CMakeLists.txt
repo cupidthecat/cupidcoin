@@ -23,7 +23,7 @@ endif()
 add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp
     src/chain.cpp src/branch_state.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
-    src/node.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
+    src/node.cpp src/wallet_history.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
     src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/wallet_file.cpp)
 target_include_directories(cupid_core PUBLIC include)
 target_link_libraries(cupid_core PUBLIC OpenSSL::Crypto SQLite::SQLite3 Threads::Threads ${CMAKE_DL_LIBS})
@@ -163,6 +163,11 @@ if(BUILD_TESTING)
         target_compile_options(owner_balance_tests PRIVATE -Wall -Wextra -Wpedantic)
         add_test(NAME owner_balance COMMAND owner_balance_tests)
         set_tests_properties(owner_balance PROPERTIES TIMEOUT 120)
+        add_executable(wallet_history_tests tests/wallet_history_tests.cpp)
+        target_link_libraries(wallet_history_tests PRIVATE cupid_core)
+        target_compile_options(wallet_history_tests PRIVATE -Wall -Wextra -Wpedantic)
+        add_test(NAME wallet_history COMMAND wallet_history_tests)
+        set_tests_properties(wallet_history PROPERTIES TIMEOUT 90)
         add_executable(branch_tests tests/branch_tests.cpp)
         target_link_libraries(branch_tests PRIVATE cupid_core)
         target_compile_options(branch_tests PRIVATE -Wall -Wextra -Wpedantic)

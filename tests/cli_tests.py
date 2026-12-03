@@ -109,11 +109,40 @@ with tempfile.TemporaryDirectory(prefix="cupid-cli-") as root:
     txid = run(alice, "send", bob_bech32m.upper(), "1.25", "0.00001")
     check(len(txid) == 96 and txid == expected_id, "signed payment identifier")
     check(json.loads(run(alice, "info"))["mempool"] == 1, "pending payment persists")
+    before = json.loads(run(alice, "history", bob_address, "100", "16"))
+    check(before["entries"] == [] and before["next_height"] is None,
+          "confirmed history excludes pending payments")
     run(alice, "mine", "1")
     balance = json.loads(run(alice, "balance", bob_address))
     check(balance == json.loads(run(alice, "balance", bob_bech32m)), "both encodings see the same payment")
     check(balance["confirmed"] == "1.25000000", "exact decimal recipient balance")
     info = json.loads(run(alice, "info"))
+    initial = json.loads(run(alice, "history", alice_address, "1", "16"))
+    check(initial["next_height"] == 17 and len(initial["entries"]) == 16 and
+          initial["entries"][0]["confirmations"] == 102 and
+          initial["entries"][-1]["height"] == 16,
+          "history limits its scan to sixteen blocks and reports confirmations from the selected tip")
+    first = json.loads(run(alice, "history", bob_bech32m, "100", "2"))
+    check(first == {"tip": info["tip"], "tip_height": 102, "first_height": 100,
+                    "next_height": 102, "entries": []}, "empty page advances over unrelated blocks")
+    last = json.loads(run(alice, "history", bob_address, "102", "2", first["tip"]))
+    check(last["next_height"] is None and last["entries"] == [{
+        "txid": txid, "block": info["tip"], "height": 102, "confirmations": 1,
+        "coinbase": False, "received": "1.25000000", "spent": "0.00000000"}],
+        "recipient history identifies exact confirmed credit")
+    sender = json.loads(run(alice, "history", alice_address, "102", "1"))
+    check(len(sender["entries"]) == 2 and sender["entries"][0]["coinbase"] and
+          sender["entries"][0]["received"] == "50.00001000" and
+          sender["entries"][1]["txid"] == txid and
+          sender["entries"][1]["received"] == "48.74999000" and
+          sender["entries"][1]["spent"] == "50.00000000",
+          "sender history reports change and gross input debit separately from reward")
+    run(alice, "history", bob_address, "102", "1", before["tip"], success=False)
+    for first_height, count in (("0", "1"), ("1", "0"), ("1", "17"), ("104", "1")):
+        run(alice, "history", bob_address, first_height, count, success=False)
+    invalid_history = Path(root) / "invalid-history"
+    run(invalid_history, "history", bob_address, "1", "17", success=False)
+    check(not invalid_history.exists(), "invalid history request cannot initialize storage")
     verified = json.loads(run(alice, "verify"))
     check(info == verified and info["height"] == 102 and info["mempool"] == 0, "cached restart and full verification agree")
     wallet_before_reindex = (alice / "wallet.cpw").read_bytes()

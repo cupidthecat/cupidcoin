@@ -904,6 +904,17 @@ change. At 1,199 units plus the same fee, the earlier selector reported
 insufficient funds. The new two-input payment occupied 10,749 bytes.
 These are canonical transaction sizes on the specified distribution.
 
+The confirmed address history query reads at most 16 selected blocks per
+page. For each matching transaction it reports the sum of outputs paying
+the queried owner and the sum of its consumed prevouts belonging to that
+owner. The parent undo map supplies external prevouts; preceding regular
+transactions in the same body supply outputs created and consumed within
+that block. Gross amounts include change. Confirmations are computed against
+the returned selected tip, which the caller can supply to reject a stale
+continuation. The query requires retained block bodies and undo data and
+excludes pending or disconnected payments. A persistent wallet index and
+incremental recovery across reorganizations remain open.
+
 \section{Peer transport and owner scheduling}
 
 Operators can create payments, submit transaction files, mine local blocks,
