@@ -62,6 +62,8 @@ Stop notification wakes the owner without accessing Node from a signal handler. 
 
 There is no public address discovery, independent outbound-peer selection, encrypted session or eclipse-resistance guarantee. Checksums detect accidental frame changes; they do not authenticate a peer or encrypt traffic. Public operation needs measured node-wide work budgets, bandwidth policy and peer diversity as well as independent validation.
 
+The opt-in regtest peer cache retains at most 64 locally selected endpoints after complete synchronization passes. Network and genesis binding, exact record lengths and a checksum detect incompatible or damaged files before any socket is opened. The checksum is unkeyed. An actor able to edit the data directory can replace the saved destinations and direct a restart toward controlled peers. A successful pass establishes reachability and a valid reported chain view, not honesty or independent ownership. No inbound address, advertised address or partially completed pass enters the cache. See the [peer cache design](research/peer-cache.md) for the admission and restart limits.
+
 Proof-of-work safety assumes sufficient honest work and suitable network delivery. Post-quantum signatures do not remove majority attacks, partitions, censorship, mining concentration or a possible quantum advantage in proof-of-work search. The regtest difficulty is deliberately easy and provides no economic attack-cost evidence.
 
 ## Cryptographic assurance and migration
