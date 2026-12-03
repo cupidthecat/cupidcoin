@@ -252,13 +252,14 @@ Transaction decode_transaction(std::span<const Byte> bytes) {
 }
 
 Bytes encode_payment_request(const PaymentRequest& request) {
-    (void)payment_intent(request);
+    (void)inspect_payment_request(request);
     Writer writer(MAX_PAYMENT_REQUEST_BYTES);
     writer.text("CPRQ");
-    writer.integer<std::uint32_t>(1);
-    writer.blob(encode_transaction(request.transaction), MAX_PAYMENT_REQUEST_BYTES);
-    writer.integer(static_cast<std::uint32_t>(request.prevouts.size()));
-    for (const auto& value : request.prevouts) output(writer, value);
+    writer.integer<std::uint32_t>(2);
+    writer.blob(encode_transaction(request.transaction), MAX_UNSIGNED_TRANSACTION_BYTES);
+    writer.integer(static_cast<std::uint32_t>(request.parents.size()));
+    for (const auto& parent : request.parents)
+        writer.blob(encode_transaction(parent), MAX_UNSIGNED_TRANSACTION_BYTES);
     return writer.finish();
 }
 
@@ -267,17 +268,21 @@ PaymentRequest decode_payment_request(std::span<const Byte> bytes) {
     Reader reader(bytes);
     constexpr std::array<Byte, 4> magic{'C', 'P', 'R', 'Q'};
     const auto prefix = reader.take(magic.size());
-    if (!std::equal(prefix.begin(), prefix.end(), magic.begin()) || reader.integer<std::uint32_t>() != 1)
+    if (!std::equal(prefix.begin(), prefix.end(), magic.begin()) || reader.integer<std::uint32_t>() != 2)
         throw Error("unsupported payment request format");
     const auto size = reader.integer<std::uint32_t>();
-    if (size > MAX_PAYMENT_REQUEST_BYTES) throw Error("unsigned payment exceeds size limit");
+    if (size > MAX_UNSIGNED_TRANSACTION_BYTES) throw Error("unsigned payment exceeds size limit");
     PaymentRequest request{decode_transaction(reader.take(size)), {}};
-    const auto count = reader.count(MAX_INPUTS, OUTPUT_BYTES);
-    if (count != request.transaction.inputs.size()) throw Error("payment previous output count differs from inputs");
-    request.prevouts.reserve(count);
-    for (std::size_t i = 0; i < count; ++i) request.prevouts.push_back(output(reader));
+    const auto count = reader.count(MAX_INPUTS, 4 + 41);
+    if (count == 0 || count > request.transaction.inputs.size()) throw Error("invalid payment parent count");
+    request.parents.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto length = reader.integer<std::uint32_t>();
+        if (length > MAX_UNSIGNED_TRANSACTION_BYTES) throw Error("payment parent exceeds size limit");
+        request.parents.push_back(decode_transaction(reader.take(length)));
+    }
     reader.finish();
-    (void)payment_intent(request);
+    (void)inspect_payment_request(request);
     return request;
 }
 

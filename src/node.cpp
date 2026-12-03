@@ -312,29 +312,31 @@ WalletBalance Node::balances(const Hash& owner) const {
     return result;
 }
 
-PaymentRequest Node::prepare_payment(const Hash& owner, const Hash& recipient, Amount amount, Amount fee) const {
+Node::PaymentSelection Node::select_payment(const Hash& owner, const Hash& recipient, Amount amount, Amount fee) const {
     chainstate_.require_usable();
     if (amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient) || is_zero(owner))
         throw Error("invalid payment amount, fee or recipient");
-    PaymentRequest request;
-    auto& tx = request.transaction;
+    PaymentSelection selection;
+    auto& tx = selection.transaction;
     tx.network = chain_.params().network;
     const auto height = next_height(chain_);
     const Amount target = amount + fee;
-    struct Candidate { OutPoint point; TxOutput output; };
+    struct Candidate { OutPoint point; Coin coin; };
     const auto preferred = [target](const Candidate& left, const Candidate& right) {
-        if (left.output.amount == right.output.amount) return left.point < right.point;
-        if (left.output.amount >= target && right.output.amount >= target)
-            return left.output.amount < right.output.amount;
-        return left.output.amount > right.output.amount;
+        const auto a = left.coin.output.amount;
+        const auto b = right.coin.output.amount;
+        if (a == b) return left.point < right.point;
+        if (a >= target && b >= target) return a < b;
+        return a > b;
     };
     // A single sufficient coin wins. Otherwise the k largest values cover
     // at least as much as any other k inputs for the same explicit fee.
     std::vector<Candidate> candidates;
     chainstate_.visit_owner_coins_while(chain_, owner, [&](const OutPoint& point, const Coin& coin) {
+        if (coin.height >= height) throw CoinViewError("owner coin height exceeds selected tip");
         if (pending_.reserved.contains(point) ||
             (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)) return true;
-        Candidate candidate{point, coin.output};
+        Candidate candidate{point, coin};
         // With a fixed fee the first exact coin wins every ranking criterion,
         // including the outpoint tie. No later row can change the selection.
         if (coin.output.amount == target) {
@@ -352,30 +354,73 @@ PaymentRequest Node::prepare_payment(const Hash& owner, const Hash& recipient, A
     });
     std::sort_heap(candidates.begin(), candidates.end(), preferred);
     Amount total = 0;
-    for (const auto& [outpoint, output] : candidates) {
+    for (const auto& [outpoint, coin] : candidates) {
+        const auto& output = coin.output;
         if (output.amount > MAX_MONEY - total) throw Error("selected inputs exceed money range");
         total += output.amount;
         tx.inputs.push_back({outpoint, 0xffffffffU, {}, {}});
-        request.prevouts.push_back(output);
+        selection.coins.push_back(coin);
         if (total >= target) break;
     }
     if (total < target) throw Error("insufficient mature, unreserved funds");
     tx.outputs.push_back({amount, ML_DSA_65, recipient});
     if (total > target) tx.outputs.push_back({total - target, ML_DSA_65, owner});
+    return selection;
+}
+
+PaymentRequest Node::prepare_payment(const Hash& owner, const Hash& recipient, Amount amount, Amount fee) const {
+    if (chain_.params().network != REGTEST_NETWORK) throw Error("offline payment format is regtest only");
+    auto selection = select_payment(owner, recipient, amount, fee);
+    PaymentRequest request{std::move(selection.transaction), {}};
+    // Use the indexed creation heights of the selected coins, not a historical
+    // full-chain scan. Read at most one body per distinct selected height.
+    std::map<std::uint64_t, std::set<Hash>> needed;
+    for (std::size_t i = 0; i < request.transaction.inputs.size(); ++i)
+        needed[selection.coins[i].height].insert(request.transaction.inputs[i].previous.txid);
+    std::map<Hash, Transaction> parents;
+    for (const auto& [height, ids] : needed) {
+        const auto body = block(chain_.active_id(height));
+        for (const auto& tx : body.transactions) {
+            const auto id = transaction_id(tx);
+            if (!ids.contains(id)) continue;
+            Transaction parent{tx.version, tx.network, tx.coinbase, tx.lock_height,
+                               tx.coinbase_height, tx.coinbase_nonce, {}, tx.outputs};
+            parent.inputs.reserve(tx.inputs.size());
+            for (const auto& input : tx.inputs)
+                parent.inputs.push_back({input.previous, input.sequence, {}, {}});
+            if (!parents.emplace(id, std::move(parent)).second)
+                throw CoinViewError("duplicate selected payment parent");
+        }
+    }
+    std::map<Hash, std::size_t> included;
+    for (std::size_t i = 0; i < request.transaction.inputs.size(); ++i) {
+        const auto& point = request.transaction.inputs[i].previous;
+        auto found = included.find(point.txid);
+        if (found == included.end()) {
+            auto parent = parents.find(point.txid);
+            if (parent == parents.end()) throw CoinViewError("selected payment parent missing from stored block");
+            found = included.emplace(point.txid, request.parents.size()).first;
+            request.parents.push_back(std::move(parent->second));
+        }
+        const auto& parent = request.parents[found->second];
+        const auto& coin = selection.coins[i];
+        if (point.index >= parent.outputs.size() || parent.outputs[point.index] != coin.output ||
+            parent.coinbase != coin.coinbase)
+            throw CoinViewError("selected coin differs from stored payment parent");
+    }
+    (void)inspect_payment_request(request);
     return request;
 }
 
 Transaction Node::payment(const KeyPair& wallet, const Hash& recipient, Amount amount, Amount fee) const {
-    auto request = prepare_payment(wallet.owner(), recipient, amount, fee);
-    auto& tx = request.transaction;
-    const auto public_key = wallet.public_key();
-    for_each_signing_message(tx, request.prevouts, [&](std::size_t i, std::span<const Byte> message) {
-        tx.inputs[i].public_key = public_key;
-        tx.inputs[i].signature = wallet.sign(message);
-    });
+    auto selection = select_payment(wallet.owner(), recipient, amount, fee);
+    std::vector<TxOutput> prevouts;
+    prevouts.reserve(selection.coins.size());
+    for (const auto& coin : selection.coins) prevouts.push_back(coin.output);
+    auto tx = sign_selected_payment(std::move(selection.transaction), prevouts, wallet);
     chainstate_.with_coin_view(chain_.tip(), [&](const CoinView& view) {
         check_transaction(tx, view, next_height(chain_), chain_.params());
     });
-    return std::move(tx);
+    return tx;
 }
 } // namespace cupid

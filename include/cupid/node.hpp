@@ -75,6 +75,12 @@ private:
      */
     void reconsider_pending(PendingState& result, std::span<const Transaction> candidates,
                             const CoinView& view, std::uint64_t selected_height) const;
+    struct PaymentSelection {
+        Transaction transaction;
+        std::vector<Coin> coins;
+    };
+    /** Shared selection at the selected tip; each coin corresponds to one input. */
+    PaymentSelection select_payment(const Hash& owner, const Hash& recipient, Amount amount, Amount fee) const;
     std::filesystem::path directory_;
     Chain chain_;
     BlockLog log_;

@@ -90,7 +90,7 @@ void create_directories_durable(const std::filesystem::path& directory) {
 }
 
 Bytes read_file(const std::filesystem::path& path, std::size_t limit) {
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) io_error("open file");
     try {
         struct stat info{};
