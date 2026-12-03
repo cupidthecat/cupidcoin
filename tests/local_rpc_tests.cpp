@@ -16,6 +16,13 @@
 
 namespace {
 std::atomic<bool> reject_next_peer{false};
+std::atomic<bool> delay_next_pool_sync{false};
+std::atomic<unsigned> delayed_pool_syncs{0};
+constexpr auto short_transport_timeout = std::chrono::milliseconds{300};
+// Simulate a slow durable write, without changing the result of fsync.
+constexpr auto pool_sync_delay = std::chrono::milliseconds{400};
+static_assert(short_transport_timeout < pool_sync_delay);
+static_assert(pool_sync_delay < cupid::LOCAL_RPC_TIMEOUT);
 }
 
 extern "C" int __real_getsockopt(int, int, int, void*, socklen_t*);
@@ -27,6 +34,21 @@ extern "C" int __wrap_getsockopt(int fd, int level, int option, void* value, soc
         cred.uid = cred.uid == 0 ? 1 : 0;
     }
     return result;
+}
+
+extern "C" int __real_fsync(int fd);
+extern "C" int __wrap_fsync(int fd) {
+    if (delay_next_pool_sync.load()) {
+        const auto link = "/proc/self/fd/" + std::to_string(fd);
+        std::array<char, 4096> path{};
+        const auto size = ::readlink(link.c_str(), path.data(), path.size());
+        if (size > 0 && std::string_view(path.data(), static_cast<std::size_t>(size)).find("/mempool.dat.tmp.") !=
+                std::string_view::npos && delay_next_pool_sync.exchange(false)) {
+            ++delayed_pool_syncs;
+            std::this_thread::sleep_for(pool_sync_delay);
+        }
+    }
+    return __real_fsync(fd);
 }
 
 namespace {
@@ -121,7 +143,8 @@ Bytes raw_request(const std::filesystem::path& directory, std::span<const Byte> 
 
 class Service {
 public:
-    explicit Service(std::filesystem::path directory, std::chrono::milliseconds timeout = 300ms)
+    explicit Service(std::filesystem::path directory,
+                     std::chrono::milliseconds timeout = LOCAL_RPC_TIMEOUT)
         : thread_([this, directory = std::move(directory), timeout](std::stop_token stop) {
             try {
                 LocalRpcServer server(directory, params, timeout);
@@ -151,7 +174,7 @@ void check_rejected(const Bytes& response, Byte operation) {
 }
 
 void check_transport(const std::filesystem::path& directory) {
-    LocalRpcClient client(directory, 2s);
+    LocalRpcClient client(directory);
     const auto socket = directory / LOCAL_RPC_SOCKET;
     struct stat status{};
     require(::lstat(socket.c_str(), &status) == 0 && S_ISSOCK(status.st_mode) &&
@@ -178,13 +201,20 @@ void check_transport(const std::filesystem::path& directory) {
     // raw listener without an accepting server to make the injected check
     // unambiguous and to test timeouts separately below.
     require(client.info().tip_height == 1, "healthy service survives malformed peers");
+}
 
+void check_partial_frame_timeout(const std::filesystem::path& directory) {
+    Service service(directory, short_transport_timeout);
+    LocalRpcClient client(directory);
+    const auto start = std::chrono::steady_clock::now();
     const auto slow = raw_connect(directory);
     send_bytes(slow.fd(), Bytes{2, 0});
-    const auto start = std::chrono::steady_clock::now();
     require(read_response(slow.fd()).empty(), "partial request timed out");
-    require(std::chrono::steady_clock::now() - start < 2s, "server timeout bounded");
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    require(elapsed >= short_transport_timeout, "partial request remained open until deadline");
+    require(elapsed < 2s, "server timeout bounded");
     require(client.info().tip_height == 1, "slow client did not wedge service");
+    service.stop();
 }
 
 void check_queries(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
@@ -199,9 +229,10 @@ void check_queries(const std::filesystem::path& directory, const KeyPair& alice,
         signed_tx = spend(point(funding.transactions[0]), coin(funding.transactions[0], 1),
                           alice, bob_owner, 1000);
     }
+    check_partial_frame_timeout(directory);
     {
         Service service(directory);
-        LocalRpcClient client(directory, 2s);
+        LocalRpcClient client(directory);
         const auto info = client.info();
         require(info.tip_height == 1 && info.pending_count == 0, "info reports selected node");
         const auto balance = client.watch_balance(both);
@@ -231,9 +262,14 @@ void check_queries(const std::filesystem::path& directory, const KeyPair& alice,
         check_rejected(raw_request(directory, frame(wrong)), 6);
         auto damaged = signed_tx;
         damaged.inputs.front().signature.front() ^= 1;
-        rejects("node validates signature even with correct base ID", [&] { client.submit(damaged, txid); });
+        rejects("node validates signature even with correct base ID", [&] { client.submit(damaged, txid); },
+                "Local RPC request rejected by node");
         require(client.info().pending_count == 0, "rejected transactions did not enter mempool");
+        const auto before_syncs = delayed_pool_syncs.load();
+        delay_next_pool_sync = true;
         require(client.submit(signed_tx, txid) == txid, "valid signed submission acknowledged");
+        require(!delay_next_pool_sync && delayed_pool_syncs == before_syncs + 1,
+                "valid submission crossed injected durable pool sync delay");
         require(client.info().pending_count == 1 && client.watch_pending(both).entries.size() == 1,
                 "submission visible through node queries");
         require(client.submit(signed_tx, txid) == txid, "existing validated submission is idempotent");
@@ -244,6 +280,43 @@ void check_queries(const std::filesystem::path& directory, const KeyPair& alice,
         Service service(directory);
         LocalRpcClient client(directory);
         require(client.info().pending_count == 1, "restart reloads queued payment");
+        service.stop();
+    }
+}
+
+void check_expired_submission(const std::filesystem::path& directory) {
+    const auto alice = KeyPair::generate();
+    const auto bob = KeyPair::generate();
+    Transaction signed_tx;
+    {
+        Node node(directory, params);
+        const auto funding = candidate(node.chain().tip_header(), alice.owner(), 1, {}, 0,
+                                       std::vector<Amount>{50 * COIN});
+        node.accept_block(funding, now);
+        signed_tx = spend(point(funding.transactions[0]), coin(funding.transactions[0], 1),
+                          alice, bob.owner(), 1000);
+    }
+    const auto txid = transaction_id(signed_tx);
+    {
+        Service service(directory, short_transport_timeout);
+        LocalRpcClient client(directory);
+        const auto before_syncs = delayed_pool_syncs.load();
+        delay_next_pool_sync = true;
+        // Synchronous dispatch cannot be interrupted by the transport deadline.
+        // The write succeeds, but the expired server must not send a late reply.
+        rejects("expired submission loses its acknowledgement", [&] { client.submit(signed_tx, txid); },
+                "Local RPC truncated frame or read failure");
+        require(!delay_next_pool_sync && delayed_pool_syncs == before_syncs + 1,
+                "expired submission crossed injected durable pool sync delay");
+        require(client.transaction_status(txid).status == TransactionStatus::pending &&
+                client.info().pending_count == 1, "status resolves lost acknowledgement without resubmission");
+        service.stop();
+    }
+    {
+        Service service(directory);
+        LocalRpcClient client(directory);
+        require(client.transaction_status(txid).status == TransactionStatus::pending &&
+                client.info().pending_count == 1, "unacknowledged submission survived restart");
         service.stop();
     }
 }
@@ -568,24 +641,40 @@ void check_scoped_reply(const std::filesystem::path& directory) {
         send_bytes(connection.fd(), frame(reply));
     });
     const LocalRpcClient client(directory, profile, 2s);
-    rejects("client refuses wrong genesis in successful reply", [&] { client.info(); }, "genesis mismatch");
+    std::exception_ptr client_failure;
+    try { (void)client.info(); }
+    catch (...) { client_failure = std::current_exception(); }
+    // The peer's socket helpers also update the shared assertion counter.
+    // Join before making another assertion on this thread.
     peer.get();
+    rejects("client refuses wrong genesis in successful reply", [&] {
+        if (client_failure) std::rethrow_exception(client_failure);
+    }, "genesis mismatch");
 }
 } // namespace
 
 int main() {
+    std::string_view phase = "filesystem";
     try {
         TemporaryDirectory temporary;
         check_filesystem(temporary.path / "paths");
+        phase = "scoped reply";
         check_scoped_reply(temporary.path / "scope");
+        phase = "queries and submission";
         check_queries(temporary.path / "queries", KeyPair::generate(), KeyPair::generate());
+        phase = "expired submission";
+        check_expired_submission(temporary.path / "expired-submission");
+        phase = "owner manifest";
         check_manifest(temporary.path / "manifest");
+        phase = "confirmation estimate";
         check_confirmation_estimate(temporary.path / "confirmation-estimate");
+        phase = "work budget";
         check_work_budget(temporary.path / "work-budget");
         std::cout << checks << " local RPC checks passed\n";
         return 0;
     } catch (const std::exception& error) {
-        std::cerr << error.what() << '\n';
+        std::cerr << phase << ": " << error.what() << '\n';
+        std::cerr << "Delayed pool syncs: " << delayed_pool_syncs.load() << '\n';
         return 1;
     }
 }
