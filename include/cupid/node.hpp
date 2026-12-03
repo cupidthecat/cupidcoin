@@ -42,6 +42,13 @@ public:
                   ChainstateMode mode = ChainstateMode::normal, MempoolLimits limits = {});
     const Chain& chain() const { chainstate_.require_usable(); return chain_; }
     const std::vector<Transaction>& pending() const { chainstate_.require_usable(); return pending_.transactions; }
+    /** Cached base ID at the same index as pending(). Caller serializes access. */
+    Hash pending_id(std::size_t index) const {
+        chainstate_.require_usable();
+        return pending_.scores.at(index).id;
+    }
+    /** Borrow a validated pending transaction until the next Node mutation. */
+    const Transaction* pending_transaction(const Hash& id) const;
     const std::filesystem::path& directory() const { return directory_; }
     bool recovered_tail() const { return log_.recovered_tail(); }
     bool loaded_chainstate() const { return chainstate_.loaded_cache(); }

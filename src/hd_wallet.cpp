@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/hd_wallet.hpp"
 #include "cupid/node.hpp"
+#include "cupid/wallet_history_index.hpp"
 #include "hd_wallet_envelope.hpp"
 #include "wallet_file.hpp"
 #include <openssl/crypto.h>
@@ -443,16 +444,19 @@ std::vector<HdWalletAddress> TestHdWallet::recovery_owners(const std::filesystem
     return owners(file, passphrase, purpose, start, count, true, network);
 }
 
-HdRecoveryScan TestHdWallet::scan_recovery(const std::filesystem::path& file,
+namespace {
+HdRecoveryScan scan_recovery_impl(const std::filesystem::path& file,
     std::span<const Byte> passphrase, const Node& node, HdWalletState bounds,
     const std::function<void(const HdRecoveryPage&)>& visit, std::optional<Hash> expected_tip,
-    std::uint32_t network) {
+    std::uint32_t network, const WalletHistoryIndex* history) {
     validate(bounds);
     const auto& chain = node.chain();
     if (chain.params().network != network) throw Error("deterministic wallet and node networks differ");
     const auto tip = chain.tip();
     const auto tip_height = chain.tip_header().height;
     if (expected_tip && *expected_tip != tip) throw Error("recovery tip changed; restart the scan");
+    if (history && history->last_refresh().tip != tip)
+        throw Error("wallet history tip changed; refresh before recovery");
     if (tip_height == std::numeric_limits<std::uint64_t>::max()) throw Error("block height exhausted");
     Payload payload(network);
     wallet_file::Lock lock(directory(file));
@@ -468,22 +472,31 @@ HdRecoveryScan TestHdWallet::scan_recovery(const std::filesystem::path& file,
                 throw Error("duplicate deterministic recovery owner");
             page.addresses.push_back({address, std::nullopt, 0, 0});
         }
-        // Scan every selected body, so outputs that were later spent still
-        // establish historical use. Genesis contains no spendable outputs.
-        for (std::uint64_t height = 1; height <= tip_height; ++height) {
-            const auto block = node.block(chain.active_id(height));
-            for (const auto& tx : block.transactions) {
-                for (const auto& output : tx.outputs) {
-                    const auto found = index.find(output.owner);
-                    if (found == index.end()) continue;
-                    auto& entry = page.addresses[found->second];
-                    if (!entry.first_received_height) entry.first_received_height = height;
+        const auto watch = watch_owners(addresses);
+        if (history) {
+            const auto receipts = history->first_receipts(watch, tip);
+            if (receipts.tip != tip || receipts.tip_height != tip_height ||
+                receipts.entries.size() != page.addresses.size())
+                throw Error("wallet history receipt page is inconsistent");
+            for (const auto& receipt : receipts.entries)
+                page.addresses[index.at(receipt.owner)].first_received_height = receipt.height;
+        } else {
+            // Scan every selected body, including outputs that were later spent.
+            // Genesis contains no spendable outputs.
+            for (std::uint64_t height = 1; height <= tip_height; ++height) {
+                const auto block = node.block(chain.active_id(height));
+                for (const auto& tx : block.transactions) {
+                    for (const auto& output : tx.outputs) {
+                        const auto found = index.find(output.owner);
+                        if (found == index.end()) continue;
+                        auto& entry = page.addresses[found->second];
+                        if (!entry.first_received_height) entry.first_received_height = height;
+                    }
                 }
             }
         }
         // The watch query checks indexed results and omissions against the
         // resident selected ledger before returning each bounded page.
-        const auto watch = watch_owners(addresses);
         std::optional<WatchUtxoCursor> cursor;
         do {
             auto utxos = node.watch_utxos(watch, MAX_WATCH_UTXOS, cursor);
@@ -507,6 +520,21 @@ HdRecoveryScan TestHdWallet::scan_recovery(const std::filesystem::path& file,
         if (node.chain().tip() != tip) throw Error("recovery tip changed; restart the scan");
     }
     return result;
+}
+} // namespace
+
+HdRecoveryScan TestHdWallet::scan_recovery(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, const Node& node, HdWalletState bounds,
+    const std::function<void(const HdRecoveryPage&)>& visit, std::optional<Hash> expected_tip,
+    std::uint32_t network) {
+    return scan_recovery_impl(file, passphrase, node, bounds, visit, expected_tip, network, nullptr);
+}
+
+HdRecoveryScan TestHdWallet::scan_recovery_indexed(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, const WalletHistoryIndex& history, HdWalletState bounds,
+    const std::function<void(const HdRecoveryPage&)>& visit, std::optional<Hash> expected_tip,
+    std::uint32_t network) {
+    return scan_recovery_impl(file, passphrase, history.node(), bounds, visit, expected_tip, network, &history);
 }
 
 void TestHdWallet::advance_recovery(const std::filesystem::path& file,

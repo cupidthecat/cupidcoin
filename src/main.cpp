@@ -3,6 +3,7 @@
 #include "peer_cache.hpp"
 #include "wallet_file.hpp"
 #include "cupid/wallet_history.hpp"
+#include "cupid/wallet_history_index.hpp"
 #include "cupid/hd_wallet.hpp"
 #include "cupid/amount.hpp"
 #include "cupid/fee_estimate.hpp"
@@ -137,6 +138,7 @@ void usage() {
         "hd-owners FILE PURPOSE START COUNT   Export issued owner addresses\n"
         "hd-recovery-owners FILE PURPOSE START COUNT   Preview owners for recovery scans\n"
         "hd-recovery-scan FILE RECEIVE CHANGE [TIP]   Scan explicit index ranges at one selected tip\n"
+        "hd-recovery-scan-indexed FILE RECEIVE CHANGE [TIP]   Use verified persistent history for recovery\n"
         "hd-advance-recovery FILE RECEIVE CHANGE   Record independently established next indices\n"
         "hd-resume-issuance FILE RECEIVE CHANGE   Private-test: confirm independent bounds and resume issuance\n"
         "hd-backup FILE BACKUP             Re-encrypt a deterministic wallet snapshot\n"
@@ -152,10 +154,12 @@ void usage() {
         "info                              Show the persisted accepted chain state\n"
         "balance [ADDRESS]                 Show confirmed and next-block mature funds\n"
         "history ADDRESS FIRST COUNT [TIP] Scan up to 16 selected blocks for address activity\n"
+        "history-indexed ADDRESS FIRST COUNT [TIP]  Use verified persistent confirmed history\n"
         "pending-history ADDRESS           Show current local pending address activity\n"
         "watch-balance ADDRESS...          Aggregate confirmed funds for 1..256 owners\n"
         "watch-history FIRST COUNT ADDRESS...  Scan confirmed history for those owners\n"
         "watch-history --cursor TOKEN COUNT ADDRESS...  Continue at the same selected tip\n"
+        "watch-history-indexed FIRST COUNT ADDRESS...  Use verified persistent history (same cursor syntax)\n"
         "watch-pending ADDRESS...          Aggregate current local pending activity\n"
         "watch-utxos COUNT ADDRESS...      List up to 128 selected coins for those owners\n"
         "watch-utxos --cursor TOKEN COUNT ADDRESS...  Continue at the same selected tip\n"
@@ -688,12 +692,11 @@ std::optional<Hash> read_public_owner(std::istream& input, std::uint32_t network
 /** Print a stream of page records and a separate successful completion record.
  * Callers must discard incomplete output if the process fails. */
 void print_hd_recovery(const std::filesystem::path& file, std::span<const Byte> passphrase,
-                       const Node& node, HdWalletState bounds, std::optional<Hash> tip) {
+                       const Node& node, HdWalletState bounds, std::optional<Hash> tip, bool indexed) {
     const auto network = node.chain().params().network;
     std::uint64_t scanned = 0;
     const auto total = static_cast<std::uint64_t>(bounds.receive_count) + bounds.change_count;
-    const auto report = RegtestHdWallet::scan_recovery(file, passphrase, node, bounds,
-        [&](const HdRecoveryPage& page) {
+    const auto visit = [&](const HdRecoveryPage& page) {
             const auto& first = page.addresses.front().address;
             scanned += page.addresses.size();
             std::cout << "{\"type\":\"page\",\"tip\":\"" << hex(page.tip)
@@ -714,7 +717,13 @@ void print_hd_recovery(const std::filesystem::path& file, std::span<const Byte> 
             }
             std::cout << "]}" << std::endl;
             if (!std::cout) throw Error("cannot write recovery scan progress");
-        }, tip, network);
+        };
+    if (tip && *tip != node.chain().tip()) throw Error("recovery tip changed; restart the scan");
+    const auto report = [&] {
+        if (!indexed) return TestHdWallet::scan_recovery(file, passphrase, node, bounds, visit, tip, network);
+        const WalletHistoryIndex history(node);
+        return TestHdWallet::scan_recovery_indexed(file, passphrase, history, bounds, visit, tip, network);
+    }();
     std::cout << "{\"type\":\"summary\",\"tip\":\"" << hex(report.tip)
               << "\",\"tip_height\":" << report.tip_height << ",\"issued_at_start\":";
     print_hd_counts(report.issued_at_start);
@@ -824,7 +833,8 @@ int main(int argc, char** argv) {
         if (params.network == PRIVATE_TEST_NETWORK) {
             const bool private_hd = command == "hd-init" || command == "hd-state" ||
                 command == "hd-address" || command == "hd-owners" || command == "hd-recovery-owners" ||
-                command == "hd-recovery-scan" || command == "hd-advance-recovery" ||
+                command == "hd-recovery-scan" || command == "hd-recovery-scan-indexed" ||
+                command == "hd-advance-recovery" ||
                 command == "hd-resume-issuance" || command == "hd-backup" || command == "hd-restore" ||
                 command == "hd-sign-payment" || command == "hd-send" || command == "hd-create-payment";
             if (plaintext || (passphrase_fd >= 0 && !private_hd))
@@ -840,7 +850,7 @@ int main(int argc, char** argv) {
                        command != "run" && command != "serve" && command != "sync" &&
                        command != "relay" && command != "submit" &&
                        command != "export-block" && command != "import-block" &&
-                       command != "history" && command != "pending-history" &&
+                       command != "history" && command != "history-indexed" && command != "pending-history" &&
                        command != "fee-observe" && command != "fee-quote" &&
                        command != "hd-prepare-payment" && command != "inspect-payment" &&
                        !private_hd && !is_watch_command(command)) {
@@ -1033,7 +1043,7 @@ int main(int argc, char** argv) {
             }
             return 0;
         }
-        if (command == "history") {
+        if (command == "history" || command == "history-indexed") {
             need(3,4);
             const auto owner = parse_address(argv[index], params.network);
             const auto first = integer(argv[index+1]);
@@ -1043,7 +1053,13 @@ int main(int argc, char** argv) {
             const auto tip = argc-index == 4 ? std::optional<Hash>(hash_from_hex(argv[index+3])) : std::nullopt;
             if (directory.empty()) directory = default_directory(params.network);
             const Node node(directory, params);
-            print_history(confirmed_history(node, owner, first, count, tip));
+            if (command == "history-indexed") {
+                if (tip && *tip != node.chain().tip()) throw Error("history tip changed; restart the scan");
+                if (first > node.chain().tip_header().height && first - node.chain().tip_header().height != 1)
+                    throw Error("history starts beyond the selected tip");
+                const WalletHistoryIndex history(node);
+                print_history(history.history(WatchOwners(std::span(&owner, 1)), first, count, tip).history);
+            } else print_history(confirmed_history(node, owner, first, count, tip));
             return 0;
         }
         if (command == "pending-history") {
@@ -1203,7 +1219,7 @@ int main(int argc, char** argv) {
                     print_hd_address(owner, params.network);
                 }
                 std::cout << "]\n";
-            } else if (command == "hd-recovery-scan") {
+            } else if (command == "hd-recovery-scan" || command == "hd-recovery-scan-indexed") {
                 need(3,4);
                 const auto file = hd_path(argv[index]);
                 const HdWalletState bounds{hd_index(argv[index+1]), hd_index(argv[index+2])};
@@ -1212,7 +1228,8 @@ int main(int argc, char** argv) {
                 read_passphrase(passphrase_fd, passphrase, false);
                 if (directory.empty()) directory = default_directory(params.network);
                 const Node node(directory, params);
-                print_hd_recovery(file, passphrase.value(), node, bounds, tip);
+                print_hd_recovery(file, passphrase.value(), node, bounds, tip,
+                                  command == "hd-recovery-scan-indexed");
             } else if (command == "hd-advance-recovery" || command == "hd-resume-issuance") {
                 need(3,3);
                 if (command == "hd-resume-issuance" && params.network != PRIVATE_TEST_NETWORK)

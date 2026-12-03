@@ -352,6 +352,53 @@ void saturated_inbound(const std::filesystem::path& directory, const KeyPair& ke
     Ledger expected; expected_apply(expected, next); verify(node, expected, id(next));
 }
 
+void inbound_source_limits(const std::filesystem::path& directory, std::string_view host,
+                           const std::array<std::string_view, 5>& sources) {
+    Node node(directory, params);
+    auto configuration = options();
+    const auto destination = free_endpoint(host);
+    configuration.listen = {destination};
+    configuration.service.max_peers = 12;
+    configuration.service.idle_timeout = 20s;
+    configuration.service.max_lifetime = 30s;
+    RunControl control;
+    Probe probe;
+    Event operational;
+    Threads threads([&] { control.request_stop(); });
+    threads.add([&] {
+        require(operational.wait(), "source-limit listener is ready");
+        auto dial = [&](std::size_t index) { return connect(destination, Clock::now() + 5s, sources[index]); };
+        auto admitted = [&](std::size_t index) {
+            auto socket = dial(index);
+            client_hello(socket.get(), params);
+            return socket;
+        };
+        auto refused = [&](std::size_t index) {
+            auto socket = dial(index);
+            require(!receive_or_close(socket.get()), "source at its limit is closed before a handshake");
+        };
+        std::vector<Socket> held;
+        for (int i = 0; i < 4; ++i) held.push_back(admitted(0));
+        refused(0); // Different local ports still share one source address.
+        held.push_back(admitted(1));
+        held.push_back(admitted(2));
+        refused(3); // The prefix is full even for a new source address.
+        held.push_back(admitted(4));
+
+        const auto fd = held.front().get();
+        const std::array<Hash, 1> locator_ids{id(genesis)};
+        send_all(fd, frame(GETHEADERS, locator(locator_ids)));
+        (void)expect(fd, HEADERS);
+        send_all(fd, frame(DONE, {}));
+        require(!receive_or_close(fd), "completed exchange releases its live slot");
+        held.push_back(admitted(0));
+        refused(3);
+        control.request_stop();
+    });
+    drive(node, configuration, control, {[&] { operational.set(); }, {}}, threads, probe);
+    require(probe.accepted == 11, "accepted socket count includes limit rejections");
+}
+
 void outstanding_identity(const std::filesystem::path& directory, const KeyPair& key, bool altered) {
     persistent_test::ConnectionCapture capture;
     Node node(directory, params);
@@ -1225,6 +1272,15 @@ int main(int argc, char** argv) {
             run_case("nonloopback-listeners", [&] { two_listeners(temporary.path / "nonloopback", alice, "192.0.2.1", "2001:db8::1"); });
             run_case("nonloopback-progress", [&] { stalled_outbound(temporary.path / "nonloopback-progress", alice, bob, false, false, "192.0.2.1", "2001:db8::1"); });
             run_case("nonloopback-reversed", [&] { stalled_outbound(temporary.path / "nonloopback-reversed", alice, bob, true, false, "192.0.2.1", "2001:db8::1"); });
+            run_case("ipv4-source-limits", [&] {
+                inbound_source_limits(temporary.path / "source-v4", "192.0.2.1",
+                    {"192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.5", "198.51.100.2"});
+            });
+            run_case("ipv6-source-limits", [&] {
+                inbound_source_limits(temporary.path / "source-v6", "2001:db8::1",
+                    {"2001:db8:1:1::2", "2001:db8:1:2::3", "2001:db8:1:3::4",
+                     "2001:db8:1:4::5", "2001:db8:2::2"});
+            });
         } else {
             run_case("options", [&] { option_boundaries(temporary.path / "options"); });
             run_case("binding", [&] { coordinated_binding(temporary.path / "binding"); });

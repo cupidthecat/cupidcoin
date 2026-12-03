@@ -1071,9 +1071,20 @@ resident ledger and does not collect every UTXO in the result. The checks
 still scan the matching ranges and resident ledger for each page, and
 reservation state can change at the same tip. These queries require no
 wallet secret; they do not establish completeness of a recovered address
-set or acceptance of a pending payment by other nodes. A persistent wallet
-index, removal notifications, explicit coin control and incremental recovery
-across reorganizations remain open.
+set or acceptance of a pending payment by other nodes. Removal notifications
+and explicit coin control remain open.
+
+Both test profiles offer a separate, rebuildable SQLite index for confirmed
+public owner history. Each height binds a block identifier and an ordered
+digest of its owner events. A fresh process derives those events from the
+selected block bodies and undo data and checks the complete cache against
+that source. Refresh replaces a reorganized suffix in one transaction and
+checks the resulting snapshot. Queries remain bound to the selected tip.
+An indexed recovery scan can find the first confirmed receipt for each
+owner across several bounded address pages. Saved addresses without chain
+activity still require independent issuance records. The index stores no
+wallet root and remains outside consensus and the running RPC interface.
+See \path{docs/research/persistent-wallet-history.md}.
 
 On regtest, an authenticated local Unix-domain stream interface lets a
 separate wallet process query the running node, prepare public payment
@@ -1189,6 +1200,16 @@ validation and database operations remain serial on the owner thread. SQLite's
 threading modes alone would not make the node's compound state transitions
 safe for concurrent callers~\cite{sqlitethreading}.
 
+On a non-loopback listener, one IPv4 /24 or IPv6 /48 can occupy at most
+$\min(8,\max(1,\lfloor P/2\rfloor))$ live inbound sessions for configured
+limit $P$. One address can use up to four of those slots. The listener uses
+the source address reported by the kernel, without the ephemeral port, and
+closes a refused socket before allocating a session. Loopback binds use the
+global limits. Prefixes can share a network operator, and a NAT can aggregate
+unrelated users behind one address. The cap applies only to simultaneous
+inbound occupancy. The decision record is in
+\path{docs/research/inbound-source-limits.md}.
+
 A default 16-MiB aggregate allowance covers frame headers and reserved payload
 bytes. In \texttt{run}, each effective outbound slot first receives
 \[
@@ -1273,6 +1294,18 @@ Different hashes can download concurrently, but each pass retains page order.
 A slow owner can delay the other offers until its existing deadline or failure;
 the table does not establish a node-wide bandwidth or work bound.
 
+After completing synchronization with a configured destination, the runtime
+can propagate a locally admitted pending transaction to that peer. It reuses
+the outbound slot budget and opens a version-two session with the configured
+network and genesis. The receiver uses ordinary transaction admission and
+returns the base transaction identifier. An exact acknowledgement suppresses
+offers of that identifier to the same destination for five minutes. Failed
+offers back off. A reorganization clears remembered offers, making recovered
+payments eligible again. An acknowledgement records the peer's response and
+provides no proof of propagation beyond that connection. The method requires
+an explicit or remembered outbound route and sends the complete transaction.
+See \path{docs/research/runtime-tx-relay.md}.
+
 Stop notification uses an owned nonblocking pipe with one consumer. A prior
 notification prevents socket work; an observed byte sets a sticky owner flag
 without draining a pipe that writers might continually replenish. The CLI
@@ -1306,11 +1339,11 @@ address records; none is implemented by this change~\cite{peerbips}. BIP 324's
 specified ephemeral secp256k1 ECDH handshake is not a post-quantum transport
 ~\cite{bip324}. Eclipse research shows why simultaneous sockets and independent
 consensus checks alone do not ensure honest information sources~\cite{eclipse}.
-There is no public discovery, automatic gossip, encrypted transport,
-compact-block relay or eclipse-resistance claim. Per-pass and frame limits do
-not bound repeated bandwidth or total accepted history. Persistent peer
-selection, sustained work policy, portable socket backends and multi-host
-testing remain unfinished. The decision record in
+Public discovery, inventory negotiation, encrypted transport and compact-block
+relay remain open. Per-pass and frame limits do not bound repeated bandwidth
+or total accepted history. Persistent peer selection, sustained work policy,
+portable socket backends and testing on independent hosts remain unfinished.
+The decision record in
 \path{docs/research/peer-runtime-2026-12-02.md} states the source pins and limits.
 
 \section{Protocol upgrades and governance}

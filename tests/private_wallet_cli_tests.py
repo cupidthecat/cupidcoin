@@ -146,7 +146,7 @@ with tempfile.TemporaryDirectory(prefix="cupid-private-wallet-") as temporary:
     run(offline, "hd-address", restored, "receive", secret=password, success=False)
     run(node, "hd-send", restored, recipient, 1, "0.001", secret=password, success=False)
     check(restored.read_bytes() == suspended, "Suspended restore mutated after rejection")
-    records = [json.loads(line) for line in run(node, "hd-recovery-scan", restored, 5, 2,
+    records = [json.loads(line) for line in run(node, "hd-recovery-scan", restored, 300, 2,
                                                  secret=password).splitlines()]
     summary = records[-1]
     matched = {match["owner"]["address"]: match for record in records[:-1] for match in record["matches"]}
@@ -158,6 +158,28 @@ with tempfile.TemporaryDirectory(prefix="cupid-private-wallet-") as temporary:
           r1["address"] not in matched and r3["address"] not in matched,
           "Recovery confused historical use with the full issuance range")
     check(restored.read_bytes() == suspended, "Recovery scan mutated restored wallet")
+    cache = node / "wallet-history.sqlite"
+    check(not cache.exists(), "Direct private recovery unexpectedly created a history index")
+    direct_history = data(node, "history", r2["address"], 1, 16, summary["tip"])
+    check(not cache.exists(), "Direct private history unexpectedly created a history index")
+    check(data(node, "history-indexed", r2["address"], 1, 16, summary["tip"]) == direct_history and
+          cache.is_file(), "Private indexed history did not match direct query")
+    watched = data(node, "watch-history", 1, 1, r0["address"], r2["address"])
+    check(data(node, "watch-history-indexed", 1, 1, r2["address"], r0["address"]) == watched,
+          "Private indexed watch history did not match direct page")
+    check(data(node, "watch-history-indexed", "--cursor", watched["cursor"], 16,
+               r0["address"], r2["address"]) ==
+          data(node, "watch-history", "--cursor", watched["cursor"], 16, r2["address"], r0["address"]),
+          "Private watch cursor differs across backends")
+    indexed = [json.loads(line) for line in run(node, "hd-recovery-scan-indexed", restored, 300, 2,
+                                               summary["tip"], secret=password).splitlines()]
+    check(indexed == records and indexed[-1]["issuance_suspended"] and restored.read_bytes() == suspended,
+          "Private indexed recovery altered coverage or suspended issuance")
+    check(not run(node, "hd-recovery-scan-indexed", regtest, 300, 2, secret=password, success=False),
+          "Regtest vault produced private recovery progress")
+    run(offline, "hd-address", restored, "receive", secret=password, success=False)
+    run(node, "hd-send", restored, recipient, 1, "0.001", secret=password, success=False)
+    check(restored.read_bytes() == suspended, "Indexed scan resumed private wallet issuance")
     check(data(offline, "hd-advance-recovery", restored, 3, 1, secret=password)["issuance_suspended"],
           "Historical observations alone resumed issuing")
     # r3 was independently recorded when it was issued but never funded. Retire
