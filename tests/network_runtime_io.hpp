@@ -10,7 +10,7 @@ using namespace runtime_test;
 struct Record {
     int fd = -1;
     int family = AF_UNSPEC;
-    std::uint16_t port = 0;
+    std::optional<PeerEndpoint> destination;
     bool listener = false, inbound = false, outbound = false, closed = false, large_body = false, partial_page = false;
     std::uint64_t sent = 0, received = 0, turn_bytes = 0, turn_calls = 0, turn_frames = 0, attempts = 0;
     std::array<Byte, FRAME_BYTES> header{};
@@ -39,8 +39,7 @@ struct Probe {
     std::atomic<std::size_t> published_polls{0}, published_accepts{0}, published_connects{0};
     std::atomic<std::size_t> admitted_maximum_bodies{0};
     std::atomic<std::size_t> admitted_partial_pages{0};
-    std::atomic<bool> blocked_output{false};
-    std::uint16_t block_output_port = 0;
+    std::optional<PeerEndpoint> blocked_output;
     std::function<void()> after_receive;
     void finish_turn() {
         max_accepts = std::max(max_accepts, turn_accepts);
@@ -89,14 +88,20 @@ public:
 private:
     Probe* previous_;
 };
-inline std::uint16_t port(const sockaddr* address, socklen_t size) {
+inline std::optional<PeerEndpoint> destination(const sockaddr* address, socklen_t size) {
     if (address && address->sa_family == AF_INET && size >= sizeof(sockaddr_in)) {
-        sockaddr_in value{}; std::memcpy(&value, address, sizeof(value)); return ntohs(value.sin_port);
+        sockaddr_in value{};
+        std::memcpy(&value, address, sizeof(value));
+        return PeerEndpoint::from_bytes(PeerEndpoint::Family::ipv4,
+            {reinterpret_cast<const Byte*>(&value.sin_addr), sizeof(value.sin_addr)}, ntohs(value.sin_port));
     }
     if (address && address->sa_family == AF_INET6 && size >= sizeof(sockaddr_in6)) {
-        sockaddr_in6 value{}; std::memcpy(&value, address, sizeof(value)); return ntohs(value.sin6_port);
+        sockaddr_in6 value{};
+        std::memcpy(&value, address, sizeof(value));
+        return PeerEndpoint::from_bytes(PeerEndpoint::Family::ipv6,
+            {reinterpret_cast<const Byte*>(&value.sin6_addr), sizeof(value.sin6_addr)}, ntohs(value.sin6_port));
     }
-    return 0;
+    return std::nullopt;
 }
 inline void received_frames(Record& record, std::span<const Byte> bytes) {
     while (!bytes.empty()) {
@@ -150,7 +155,7 @@ extern "C" int __wrap_socket(int family, int type, int protocol) {
 extern "C" int __wrap_bind(int fd, const sockaddr* address, socklen_t size) {
     if (auto* probe = runtime_io::active) {
         ++probe->bind_calls;
-        if (auto* record = probe->find(fd)) { record->listener = true; record->port = runtime_io::port(address, size); }
+        if (auto* record = probe->find(fd)) record->listener = true;
     }
     return __real_bind(fd, address, size);
 }
@@ -159,7 +164,10 @@ extern "C" int __wrap_connect(int fd, const sockaddr* address, socklen_t size) {
         ++probe->connect_calls;
         ++probe->turn_connects;
         probe->published_connects.store(probe->connect_calls);
-        if (auto* record = probe->find(fd)) { record->outbound = true; record->port = runtime_io::port(address, size); }
+        if (auto* record = probe->find(fd)) {
+            record->outbound = true;
+            record->destination = runtime_io::destination(address, size);
+        }
     }
     const auto result = __real_connect(fd, address, size);
     const int saved_errno = errno;
@@ -200,7 +208,7 @@ extern "C" ssize_t __wrap_send(int fd, const void* bytes, std::size_t size, int 
     ++record->turn_calls;
     ++record->attempts;
     probe->max_send_request = std::max(probe->max_send_request, size);
-    if ((probe->blocked_output.load() && record->port == probe->block_output_port) ||
+    if ((probe->blocked_output && record->destination == probe->blocked_output) ||
         (probe->inject_errors && record->attempts % 5 == 2)) {
         ++probe->again; errno = EAGAIN; return -1;
     }

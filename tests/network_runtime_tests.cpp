@@ -1381,7 +1381,9 @@ void io_deadlines(const std::filesystem::path& directory, const KeyPair& key) {
     {
         Node node(directory / "again", params);
         const auto next = block(genesis.header, key.owner(), params, 460);
-        Listener blocked("127.0.0.1"), useful("::1");
+        Listener blocked("127.0.0.1");
+        // IPV6_V6ONLY permits these listeners to share one port.
+        Listener useful("::1", blocked.port());
         auto configuration = options(); configuration.connect = {blocked.named(), useful.named()};
         configuration.service.idle_timeout = 150ms;
         configuration.sync.max_duration = 2s;
@@ -1389,11 +1391,15 @@ void io_deadlines(const std::filesystem::path& directory, const KeyPair& key) {
         Threads threads([&] { control.request_stop(); });
         threads.add([&] { auto socket = blocked.accept(); require(!receive_or_close(socket.get()), "output EAGAIN peer closes without any transferred greeting"); });
         threads.add([&] { auto socket = useful.accept(); require(serve_chain_page(socket.get(), params, {next}).done, "other outbound peer progresses while output is repeatedly blocked"); });
-        Probe probe; probe.blocked_output = true; probe.block_output_port = blocked.port();
+        Probe probe; probe.blocked_output = blocked.named();
         std::size_t failures = 0, successes = 0;
         const auto started = Clock::now();
         drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
-            if (outcome.endpoint == blocked.named()) { (void)error_text(outcome); ++failures; }
+            if (outcome.endpoint == blocked.named()) {
+                require(error_text(outcome).find("peer transfer timed out") != std::string::npos,
+                        "blocked peer expires at its idle deadline");
+                ++failures;
+            }
             else { require(result(outcome).new_blocks == 1, "ready peer receives its independent I/O turns"); ++successes; }
             if (failures == 1 && successes == 1) control.request_stop();
         }}, threads, probe);
