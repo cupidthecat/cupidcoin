@@ -57,6 +57,13 @@ public:
      * Includes reserved confirmed outputs and checks indexed results against
      * the resident ledger. Caller serializes Node access. */
     WatchBalance watch_balance(const WatchOwners& owners) const;
+    /** Inspect up to MAX_WATCH_UTXOS selected coins in owner/OutPoint order.
+     * Each page visits all matching indexed rows and checks their completeness
+     * in one resident-ledger pass; storage cost is not bounded by page size.
+     * Only page-sized result storage is retained. Caller serializes Node access.
+     * This is an inspection API, not a coin-control or signing interface. */
+    WatchUtxoPage watch_utxos(const WatchOwners& owners, std::uint64_t count,
+                             std::optional<WatchUtxoCursor> cursor = std::nullopt) const;
     /** Report current pending activity for an owner, without unlocking a wallet.
      * Resolve inputs in one checked selected-tip snapshot. Caller serializes Node
      * access. Missing or unreadable inputs abort the entire query. */

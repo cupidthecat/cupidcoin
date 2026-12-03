@@ -17,13 +17,21 @@ bool is_watch_command(std::string_view command) noexcept;
  * watch-pending ADDRESS...
  * watch-history FIRST COUNT ADDRESS...
  * watch-history --cursor TOKEN COUNT ADDRESS...
+ * watch-utxos COUNT ADDRESS...
+ * watch-utxos --cursor TOKEN COUNT ADDRESS...
  *
  * Supply 1..256 distinct regtest addresses. FIRST is positive and COUNT is
- * 1..16. Pass the returned non-null cursor to continue with the same owners
+ * 1..16 for history, 1..128 for UTXOs. Pass the returned non-null cursor to continue with the same owners
  * at the same selected tip. A cursor has the form
  * v1:<owner-set commitment>:<tip>:<next height>, using lowercase hex hashes
  * and a positive canonical decimal height. It is public pagination state,
  * not a signed or authenticated token.
+ * UTXO cursors use u1:<owner-set commitment>:<tip>:<last owner>:<txid>:<index>
+ * with lowercase hex hashes and a canonical decimal output index (zero allowed).
+ * UTXO inspection reads all matching owner-index rows plus one resident-ledger
+ * pass per page to detect omissions; result storage is page-bounded. Reservation
+ * is current local mempool state and may change at the same tip. This command
+ * does not select or authorize coins for signing.
  *
  * Invalid commands, arguments and owner-set mismatches throw before Node is
  * opened. Tip/range checks that depend on the selected chain run after open.

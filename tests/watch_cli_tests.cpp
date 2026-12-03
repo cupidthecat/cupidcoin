@@ -40,7 +40,8 @@ void check_commitment() {
 
 void check_invalid(const std::filesystem::path& directory, const std::string& alice, const std::string& alias) {
     require(is_watch_command("watch-balance") && is_watch_command("watch-history") &&
-            is_watch_command("watch-pending") && !is_watch_command("history"), "watch command recognition");
+            is_watch_command("watch-pending") && is_watch_command("watch-utxos") &&
+            !is_watch_command("history"), "watch command recognition");
     reject_before_open(directory, "history", {alice}, "unknown");
     reject_before_open(directory, "watch-balance", {}, "1..256");
     reject_before_open(directory, "watch-pending", {"invalid"});
@@ -54,6 +55,11 @@ void check_invalid(const std::filesystem::path& directory, const std::string& al
     reject_before_open(directory, "watch-history", {"18446744073709551616", "1", alice});
     reject_before_open(directory, "watch-history", {"--cursor", "v1:invalid", "1", alice}, "cursor");
     reject_before_open(directory, "watch-history", {"--cursor", "1", "1"});
+    reject_before_open(directory, "watch-utxos", {"1"});
+    reject_before_open(directory, "watch-utxos", {"0", alice});
+    reject_before_open(directory, "watch-utxos", {"129", alice});
+    reject_before_open(directory, "watch-utxos", {"--cursor", "u1:invalid", "1", alice}, "cursor");
+    reject_before_open(directory, "watch-utxos", {"1", alice, alias}, "duplicate");
     std::vector<std::string_view> oversized(MAX_WATCH_OWNERS + 1, alice);
     std::ostringstream output;
     rejects("oversized watch set", [&] {
@@ -119,6 +125,43 @@ void check_commands(const std::filesystem::path& directory, const std::filesyste
             common + ",\"entries\":[{\"txid\":\"" + hex(transaction_id(pending)) +
             "\",\"received\":\"49.99999000\",\"spent\":\"50.00000000\"}]}\n",
             "pending internal transfer appears once with gross exact amounts");
+    const auto alice_first = alice.owner() < bob.owner();
+    const auto alice_coin = "{\"txid\":\"" + hex(transaction_id(first.transactions[0])) +
+        "\",\"index\":0,\"owner\":\"" + hex(alice.owner()) +
+        "\",\"amount\":\"50.00000000\",\"height\":1,\"coinbase\":true,\"mature_next_block\":true,\"reserved\":true}";
+    const auto bob_coin = "{\"txid\":\"" + hex(transaction_id(second.transactions[0])) +
+        "\",\"index\":0,\"owner\":\"" + hex(bob.owner()) +
+        "\",\"amount\":\"50.00000000\",\"height\":2,\"coinbase\":true,\"mature_next_block\":false,\"reserved\":false}";
+    const auto utxo_prefix = "u1:" + digest + ':' + hex(tip) + ':' +
+        hex(alice_first ? alice.owner() : bob.owner()) + ':' +
+        hex(transaction_id((alice_first ? first : second).transactions[0])) + ':';
+    const auto utxo_cursor = utxo_prefix + "0";
+    require(run(directory, "watch-utxos", {"1", alice_address, bob_address}) ==
+            common + ",\"cursor\":\"" + utxo_cursor + "\",\"entries\":[" +
+            (alice_first ? alice_coin : bob_coin) + "]}\n",
+            "UTXO page returns one exact row, maturity, reservation and cursor");
+    require(run(directory, "watch-utxos", {"--cursor", utxo_cursor, "1", bob_address, alice_alias}) ==
+            common + ",\"cursor\":null,\"entries\":[" + (alice_first ? bob_coin : alice_coin) + "]}\n",
+            "UTXO continuation resumes in owner order across invocations");
+    require(run(directory, "watch-utxos", {"128", alice_address, bob_address}) ==
+            common + ",\"cursor\":null,\"entries\":[" + (alice_first ? alice_coin : bob_coin) +
+            ',' + (alice_first ? bob_coin : alice_coin) + "]}\n",
+            "UTXO full page includes both selected coins without duplicates or pending receipts");
+    reject_before_open(invalid_directory, "watch-utxos", {"--cursor", utxo_cursor, "1", alice_address}, "owner set");
+    reject_before_open(invalid_directory, "watch-utxos",
+                       {"--cursor", utxo_prefix + "128", "1", alice_address, bob_address}, "anchor");
+    reject_before_open(invalid_directory, "watch-utxos",
+                       {"--cursor", utxo_prefix + "01", "1", alice_address, bob_address}, "anchor");
+    reject_before_open(invalid_directory, "watch-utxos",
+                       {"--cursor", "u2:" + utxo_cursor.substr(3), "1", alice_address, bob_address}, "cursor");
+    reject_before_open(invalid_directory, "watch-utxos",
+                       {"--cursor", utxo_prefix + "18446744073709551616", "1", alice_address, bob_address});
+    reject_before_open(invalid_directory, "watch-utxos",
+                       {"--cursor", "u1:" + digest + ':' + hex(tip) + ':' + hex(other) + ':' +
+                        hex(transaction_id(first.transactions[0])) + ":0", "1", alice_address, bob_address}, "anchor");
+    rejects("UTXO cursor nonexistent selected outpoint", [&] {
+        run(directory, "watch-utxos", {"--cursor", utxo_prefix + "1", "1", alice_address, bob_address});
+    }, "anchor");
     const auto cursor = "v1:" + digest + ':' + hex(tip) + ":2";
     const auto first_page = run(directory, "watch-history", {"1", "1", alice_address, bob_address});
     require(first_page == common + ",\"first_height\":1,\"next_height\":2,\"cursor\":\"" + cursor +
@@ -166,6 +209,11 @@ void check_commands(const std::filesystem::path& directory, const std::filesyste
         run_watch_command(directory, "watch-history", resume, failed);
     }, "tip changed");
     require(failed.str().empty(), "stale cursor emits no partial history");
+    const std::array<std::string_view, 5> resume_utxos{"--cursor", utxo_cursor, "1", alice_address, bob_address};
+    rejects("stale UTXO cursor after reorganization", [&] {
+        run_watch_command(directory, "watch-utxos", resume_utxos, failed);
+    }, "tip changed");
+    require(failed.str().empty(), "stale UTXO cursor emits no partial page");
     std::ifstream wallet(directory / "wallet.cpw");
     std::string contents;
     std::getline(wallet, contents);

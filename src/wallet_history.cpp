@@ -2,6 +2,7 @@
 #include "cupid/wallet_history.hpp"
 #include "cupid/node.hpp"
 #include <algorithm>
+#include <limits>
 
 namespace cupid {
 
@@ -137,6 +138,66 @@ WatchBalance Node::watch_balance(const WatchOwners& owners) const {
         throw CoinViewError("watch balance disagrees with selected ledger");
     }
     return result;
+}
+
+WatchUtxoPage Node::watch_utxos(const WatchOwners& owners, std::uint64_t count,
+                                std::optional<WatchUtxoCursor> cursor) const {
+    if (count == 0 || count > MAX_WATCH_UTXOS)
+        throw Error("watch UTXO count must be in 1..128");
+    const auto owner_set = owners.commitment();
+    if (cursor && cursor->owner_set != owner_set)
+        throw Error("watch UTXO cursor owner set changed; restart the scan");
+    if (cursor && (!owners.contains(cursor->after.owner) || cursor->after.point.index >= MAX_OUTPUTS))
+        throw Error("invalid watch UTXO cursor anchor");
+    const auto& selected = chain();
+    WatchUtxoPage page{owner_set, selected.tip(), selected.tip_header().height, std::nullopt, {}};
+    if (cursor && cursor->tip != page.tip)
+        throw Error("watch UTXO tip changed; restart the scan");
+    if (page.tip_height == std::numeric_limits<std::uint64_t>::max())
+        throw Error("block height exhausted");
+    page.entries.reserve(static_cast<std::size_t>(count));
+    std::optional<WatchUtxoKey> previous;
+    std::size_t visited = 0;
+    bool found_anchor = !cursor;
+    bool more = false;
+    for (const auto& owner : owners.values()) {
+        chainstate_.for_owner_coins(selected, owner, [&](const OutPoint& point, const Coin& coin) {
+            const WatchUtxoKey key{owner, point};
+            if (previous && key <= *previous)
+                throw CoinViewError("watch UTXO index returned duplicate or unordered rows");
+            previous = key;
+            ++visited;
+            if (coin.height > page.tip_height)
+                throw CoinViewError("owner coin height exceeds selected tip");
+            if (cursor && key <= cursor->after) {
+                if (key == cursor->after) found_anchor = true;
+                return;
+            }
+            if (page.entries.size() == count) {
+                more = true;
+                return;
+            }
+            const bool mature = !coin.coinbase ||
+                page.tip_height + 1 - coin.height >= selected.params().coinbase_maturity;
+            page.entries.push_back({key, coin.output.amount, coin.height, coin.coinbase,
+                                    mature, pending_.reserved.contains(point)});
+        });
+    }
+    // Returned index rows are checked against the resident ledger. Count its
+    // matching rows once to catch omitted coins, including those beyond this page.
+    std::size_t expected = 0;
+    for (const auto& [point, coin] : selected.ledger().coins)
+        if (owners.contains(coin.output.owner)) ++expected;
+    if (expected != visited) {
+        chainstate_.with_coin_view(selected, [&](const CoinView& view) {
+            for (const auto& [point, coin] : selected.ledger().coins)
+                if (owners.contains(coin.output.owner)) (void)view.coin(point);
+        });
+        throw CoinViewError("watch UTXO index disagrees with selected ledger");
+    }
+    if (!found_anchor) throw Error("watch UTXO cursor anchor is not a selected coin");
+    if (more) page.cursor = WatchUtxoCursor{owner_set, page.tip, page.entries.back().key};
+    return page;
 }
 
 PendingHistory Node::pending_history(const Hash& owner) const {

@@ -63,6 +63,33 @@ std::string encode_cursor(const Hash& owner_set, const Hash& tip, std::uint64_t 
     return "v1:" + hex(owner_set) + ':' + hex(tip) + ':' + std::to_string(next_height);
 }
 
+WatchUtxoCursor parse_utxo_cursor(std::string_view text) {
+    constexpr std::string_view prefix = "u1:";
+    constexpr auto fixed = prefix.size() + 4 * (HASH_HEX + 1);
+    if (text.size() <= fixed || text.size() > fixed + MAX_DECIMAL_DIGITS || !text.starts_with(prefix))
+        throw Error("invalid watch UTXO cursor");
+    std::array<Hash, 4> hashes{};
+    for (std::size_t i = 0; i < hashes.size(); ++i) {
+        const auto offset = prefix.size() + i * (HASH_HEX + 1);
+        if (text[offset + HASH_HEX] != ':') throw Error("invalid watch UTXO cursor");
+        const auto field = text.substr(offset, HASH_HEX);
+        hashes[i] = hash_from_hex(std::string(field));
+        if (hex(hashes[i]) != field) throw Error("noncanonical watch UTXO cursor");
+    }
+    const auto index_text = text.substr(fixed);
+    const auto index = index_text == "0" ? 0 : positive_integer(index_text);
+    if (index >= MAX_OUTPUTS || std::to_string(index) != index_text ||
+        is_zero(hashes[1]) || is_zero(hashes[2]))
+        throw Error("invalid watch UTXO cursor anchor or tip");
+    return {hashes[0], hashes[1], {hashes[2], {hashes[3], static_cast<std::uint32_t>(index)}}};
+}
+
+std::string encode_utxo_cursor(const WatchUtxoCursor& cursor) {
+    return "u1:" + hex(cursor.owner_set) + ':' + hex(cursor.tip) + ':' +
+        hex(cursor.after.owner) + ':' + hex(cursor.after.point.txid) + ':' +
+        std::to_string(cursor.after.point.index);
+}
+
 void print_amount(std::ostream& out, Amount amount) {
     out << '"' << amount / COIN << '.' << std::setw(8) << std::setfill('0') << amount % COIN << '"';
 }
@@ -124,16 +151,38 @@ void print_pending(std::ostream& out, const Hash& owner_set, const PendingHistor
     }
     out << "]}\n";
 }
+
+void print_utxos(std::ostream& out, const WatchUtxoPage& page) {
+    print_header(out, page.owner_set, page.tip, page.tip_height);
+    out << ",\"cursor\":";
+    if (page.cursor) out << '"' << encode_utxo_cursor(*page.cursor) << '"';
+    else out << "null";
+    out << ",\"entries\":[";
+    bool first = true;
+    for (const auto& entry : page.entries) {
+        if (!first) out << ',';
+        first = false;
+        out << "{\"txid\":\"" << hex(entry.key.point.txid) << "\",\"index\":" << entry.key.point.index
+            << ",\"owner\":\"" << hex(entry.key.owner) << "\",\"amount\":";
+        print_amount(out, entry.amount);
+        out << ",\"height\":" << entry.height << ",\"coinbase\":" << (entry.coinbase ? "true" : "false")
+            << ",\"mature_next_block\":" << (entry.mature_next_block ? "true" : "false")
+            << ",\"reserved\":" << (entry.reserved ? "true" : "false") << '}';
+    }
+    out << "]}\n";
+}
 } // namespace
 
 bool is_watch_command(std::string_view command) noexcept {
-    return command == "watch-balance" || command == "watch-history" || command == "watch-pending";
+    return command == "watch-balance" || command == "watch-history" || command == "watch-pending" ||
+        command == "watch-utxos";
 }
 
 void run_watch_command(const std::filesystem::path& directory, std::string_view command,
                        std::span<const std::string_view> args, std::ostream& output) {
     if (!is_watch_command(command)) throw Error("unknown watch command");
     std::optional<Cursor> cursor;
+    std::optional<WatchUtxoCursor> utxo_cursor;
     std::uint64_t first_height = 0, count = 0;
     if (command == "watch-history") {
         if (args.size() < 3 || args.size() > MAX_WATCH_OWNERS + 3)
@@ -150,11 +199,26 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
         count = positive_integer(args.front());
         if (count > MAX_HISTORY_BLOCKS) throw Error("watch history count must be in 1..16");
         args = args.subspan(1);
+    } else if (command == "watch-utxos") {
+        if (args.size() < 2 || args.size() > MAX_WATCH_OWNERS + 3)
+            throw Error("watch-utxos requires COUNT ADDRESS... or --cursor TOKEN COUNT ADDRESS...");
+        if (args.front() == "--cursor") {
+            if (args.size() < 4) throw Error("watch-utxos cursor requires TOKEN COUNT ADDRESS...");
+            utxo_cursor = parse_utxo_cursor(args[1]);
+            args = args.subspan(2);
+        }
+        count = positive_integer(args.front());
+        if (count > MAX_WATCH_UTXOS) throw Error("watch UTXO count must be in 1..128");
+        args = args.subspan(1);
     }
     const auto owners = parse_owners(args);
     const auto owner_set = owners.commitment();
     if (cursor && cursor->owner_set != owner_set)
         throw Error("watch history cursor owner set changed; restart the scan");
+    if (utxo_cursor && utxo_cursor->owner_set != owner_set)
+        throw Error("watch UTXO cursor owner set changed; restart the scan");
+    if (utxo_cursor && !owners.contains(utxo_cursor->after.owner))
+        throw Error("invalid watch UTXO cursor anchor");
 
     const Node node(directory);
     std::ostringstream record;
@@ -163,6 +227,8 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
         print_balance(record, owner_set, node.watch_balance(owners));
     } else if (command == "watch-pending") {
         print_pending(record, owner_set, node.pending_history(owners));
+    } else if (command == "watch-utxos") {
+        print_utxos(record, node.watch_utxos(owners, count, utxo_cursor));
     } else {
         const auto page = cursor
             ? watch_history(node, WatchHistoryCursor{owners, cursor->tip, first_height}, count)

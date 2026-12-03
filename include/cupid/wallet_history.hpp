@@ -7,6 +7,7 @@ namespace cupid {
 class Node;
 inline constexpr std::uint64_t MAX_HISTORY_BLOCKS = 16;
 inline constexpr std::size_t MAX_WATCH_OWNERS = 256;
+inline constexpr std::uint64_t MAX_WATCH_UTXOS = 128;
 
 /** A nonempty set of distinct public owner commitments in lexicographic order.
  * Construction rejects zero owners, duplicates and sets exceeding the limit.
@@ -65,6 +66,39 @@ struct WatchBalance {
     std::uint64_t tip_height;
     Amount confirmed{};
     Amount mature_next_block{};
+};
+
+/** UTXOs are ordered by public owner commitment, then by OutPoint. */
+struct WatchUtxoKey {
+    Hash owner;
+    OutPoint point;
+    auto operator<=>(const WatchUtxoKey&) const = default;
+};
+
+/** Resume strictly after an existing selected UTXO in the same owner set. */
+struct WatchUtxoCursor {
+    Hash owner_set;
+    Hash tip;
+    WatchUtxoKey after;
+};
+
+struct WatchUtxoEntry {
+    WatchUtxoKey key;
+    Amount amount;
+    std::uint64_t height;
+    bool coinbase;
+    bool mature_next_block;
+    bool reserved;
+};
+
+/** Selected confirmed UTXOs only. Reservation reflects the local mempool
+ * at query time and can change across pages even at an unchanged tip. */
+struct WatchUtxoPage {
+    Hash owner_set;
+    Hash tip;
+    std::uint64_t tip_height;
+    std::optional<WatchUtxoCursor> cursor;
+    std::vector<WatchUtxoEntry> entries;
 };
 
 struct PendingHistoryEntry {
