@@ -402,9 +402,16 @@ std::optional<PaymentReview> Controller::prepare_at_rate(const Hash& recipient, 
     return prepare_payment(recipient, amount, rate_per_kb, passphrase, true, approve);
 }
 
+std::optional<PaymentReview> Controller::prepare_economical(const Hash& recipient, Amount amount,
+        EconomicalPaymentPolicy policy, std::span<const Byte> passphrase,
+        const std::function<bool(const PaymentReview&)>& approve) {
+    if (!approve) throw Error("Economical payment requires explicit approval of the exact fee");
+    return prepare_payment(recipient, amount, policy.rate_per_kb, passphrase, true, approve, &policy);
+}
+
 std::optional<PaymentReview> Controller::prepare_payment(const Hash& recipient, Amount amount, Amount fee_or_rate,
         std::span<const Byte> passphrase, bool rate_based,
-        const std::function<bool(const PaymentReview&)>& approve) {
+        const std::function<bool(const PaymentReview&)>& approve, const EconomicalPaymentPolicy* policy) {
     require_vault();
     if (state_.issuance_suspended) throw Error("Resume issuance before signing payments");
     const auto selected = info();
@@ -412,6 +419,8 @@ std::optional<PaymentReview> Controller::prepare_payment(const Hash& recipient, 
     const auto minimum_fee = rate_based ? quote_fee(1, 1, fee_or_rate).fee : fee_or_rate;
     if (amount == 0 || amount > MAX_MONEY || minimum_fee > MAX_MONEY - amount || is_zero(recipient))
         throw Error("Invalid payment amount, fee or recipient");
+    if (policy && (amount < wallet_fee_costs(*policy).dust_threshold || minimum_fee > policy->max_fee))
+        throw Error("Payment amount is dust or exceeds the economical fee policy");
     if (owner_count() == 0) throw Error("Issue a receiving address before spending");
     if (rpc_ && owner_count() >= MAX_LOCAL_RPC_PAYMENT_OWNERS)
         throw Error("RPC payment preparation requires at most 1024 owners including fresh change; use Direct mode");
@@ -435,7 +444,9 @@ std::optional<PaymentReview> Controller::prepare_payment(const Hash& recipient, 
                 std::vector<Hash> commitments;
                 commitments.reserve(manifest.size());
                 for (const auto& entry : manifest) commitments.push_back(entry.owner);
-                prepared.request = rate_based ? rpc_->prepare_payment_batches_at_rate(commitments, selected.tip,
+                prepared.request = policy ? rpc_->prepare_payment_batches_economical(commitments, selected.tip,
+                    prepared.change.owner, recipient, amount, *policy) :
+                    rate_based ? rpc_->prepare_payment_batches_at_rate(commitments, selected.tip,
                     prepared.change.owner, recipient, amount, fee_or_rate) : rpc_->prepare_payment_batches(
                     commitments, selected.tip, prepared.change.owner, recipient, amount, fee_or_rate);
                 // Retain only the locators needed by the independently checked signer.
@@ -447,7 +458,9 @@ std::optional<PaymentReview> Controller::prepare_payment(const Hash& recipient, 
                 }
             }
         } else {
-            prepared = rate_based ? TestHdWallet::prepare_payment_at_rate(vault_, passphrase, node(),
+            prepared = policy ? TestHdWallet::prepare_payment_economical(vault_, passphrase, node(),
+                recipient, amount, *policy, network()) :
+                rate_based ? TestHdWallet::prepare_payment_at_rate(vault_, passphrase, node(),
                 recipient, amount, fee_or_rate, network()) : TestHdWallet::prepare_payment(vault_, passphrase,
                 node(), recipient, amount, fee_or_rate, network());
             refresh_vault(expected, passphrase);
@@ -463,15 +476,26 @@ std::optional<PaymentReview> Controller::prepare_payment(const Hash& recipient, 
             throw Error("Selected tip changed during preparation; prepare again");
         const auto quote = rate_based ? std::optional(quote_fee(prepared.request.transaction.inputs.size(),
             prepared.request.transaction.outputs.size(), fee_or_rate)) : std::nullopt;
-        const auto fee = quote ? quote->fee : fee_or_rate;
+        const auto economical = policy ? std::optional(inspect_economical_payment(prepared.request, *policy, network()))
+                                       : std::nullopt;
+        const auto fee = economical ? economical->terms.fee : quote ? quote->fee : fee_or_rate;
+        const auto excess = economical ? economical->terms.excess_fee : Amount{0};
+        const auto reviewed_policy = policy ? std::optional(*policy) : std::nullopt;
         if (checked.intent.recipient != recipient || checked.intent.amount != amount || checked.intent.fee != fee ||
             (prepared.request.transaction.outputs.size() == 2 &&
                 prepared.request.transaction.outputs[1].owner != prepared.change.owner))
             throw Error("Prepared payment differs from the reviewed intent");
         const auto rate = rate_based ? std::optional<Amount>(fee_or_rate) : std::nullopt;
+        std::vector<std::pair<OutPoint, TxOutput>> policy_inputs;
+        if (policy) {
+            policy_inputs.reserve(checked.prevouts.size());
+            for (std::size_t i = 0; i < checked.prevouts.size(); ++i)
+                policy_inputs.emplace_back(prepared.request.transaction.inputs[i].previous, checked.prevouts[i]);
+        }
         if (quote) {
             const PaymentReview unsigned_review{checked.txid, selected.tip, recipient, amount, fee,
-                prepared.change, checked.change, prepared.request.transaction.inputs.size(), quote->bytes - 4, false, rate};
+                prepared.change, checked.change, prepared.request.transaction.inputs.size(), quote->bytes - 4, false, rate,
+                reviewed_policy, excess, policy_inputs};
             if (!approve(unsigned_review)) return std::nullopt;
             verify_vault(passphrase);
             if (has_review() || info().tip != selected.tip || state_ != expected)
@@ -486,7 +510,7 @@ std::optional<PaymentReview> Controller::prepare_payment(const Hash& recipient, 
         if (quote && signed_bytes + 4 != quote->bytes) throw Error("Signed size differs from the approved rate quote");
         const PaymentReview review{transaction_id(tx), selected.tip, recipient, amount, fee,
             prepared.change, checked.change,
-            tx.inputs.size(), signed_bytes, false, rate};
+            tx.inputs.size(), signed_bytes, false, rate, reviewed_policy, excess, std::move(policy_inputs)};
         draft_ = Draft{review, std::move(tx)};
         return review;
     } catch (const std::exception& error) {

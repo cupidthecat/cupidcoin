@@ -18,6 +18,9 @@ struct PaymentReview {
     std::size_t bytes;
     bool offline = false;
     std::optional<Amount> rate_per_kb{};
+    std::optional<EconomicalPaymentPolicy> policy{};
+    Amount excess_fee{};
+    std::vector<std::pair<OutPoint, TxOutput>> policy_inputs{};
 };
 
 using SubmissionStatus = TransactionStatus;
@@ -108,6 +111,9 @@ public:
      * The approval callback must not reenter the controller. */
     std::optional<PaymentReview> prepare_at_rate(const Hash& recipient, Amount amount, Amount rate_per_kb,
         std::span<const Byte> passphrase, const std::function<bool(const PaymentReview&)>& approve);
+    std::optional<PaymentReview> prepare_economical(const Hash& recipient, Amount amount,
+        EconomicalPaymentPolicy policy, std::span<const Byte> passphrase,
+        const std::function<bool(const PaymentReview&)>& approve);
     /** Sign a multi-owner request against independently established intent and
      * an already issued change index, with no node attached. Export only. */
     PaymentReview prepare_offline(const PaymentRequest& request, const Hash& expected_txid,
@@ -146,7 +152,8 @@ private:
     WatchOwners watch_owners() const;
     std::optional<PaymentReview> prepare_payment(const Hash& recipient, Amount amount, Amount fee_or_rate,
         std::span<const Byte> passphrase, bool rate_based,
-        const std::function<bool(const PaymentReview&)>& approve);
+        const std::function<bool(const PaymentReview&)>& approve,
+        const EconomicalPaymentPolicy* policy = nullptr);
     const Draft& checked_draft(const Hash& expected_txid) const;
     std::optional<Draft> read_submission(const std::filesystem::path& vault, const Hash& anchor,
                                         std::span<const Byte> passphrase) const;

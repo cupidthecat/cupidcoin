@@ -33,8 +33,8 @@ authorization and agreement on transaction history, while specifying a new
 wire format and cryptographic rules.
 
 The implementation includes regtest, a private integration profile and the
-versioned \texttt{testnet-v1} profile. They support transactional indexed chainstate, fork
-validation, reorganization, a bounded mempool, and coordinated listeners
+versioned \texttt{testnet-v1} profile. They support transactional indexed chainstate, optional
+authenticated state for competing branches, reorganization, a bounded mempool, and coordinated listeners
 with paged synchronization over manually selected numeric IPv4 and IPv6 TCP
 endpoints. Each profile supports encrypted deterministic multi-address
 wallets, multi-owner offline payment requests and authenticated local
@@ -616,9 +616,10 @@ $D_b=(R_b,A_b,T_b)$: removed coins, added coins, and introduced transaction
 identifiers. An output created and spent within that block belongs to neither
 coin set. Connecting removes exactly the expected coins and adds entries
 without overwriting existing outputs; disconnecting applies the inverse and
-removes $T_b$. A competing parent is reconstructed by disconnecting to the
-common ancestor and connecting along the competing branch. Candidate headers
-are checked before this work.
+removes $T_b$. In the reference storage format a competing parent is reconstructed
+by disconnecting to the common ancestor and connecting along the competing branch.
+The optional authenticated format described below supplies a direct parent view
+for losing and tied candidates. Candidate headers are checked before either path.
 
 The validator obtains coins through an immutable \texttt{CoinView}. A lookup
 returns an owned optional value; another lookup cannot invalidate a coin
@@ -667,15 +668,18 @@ one \texttt{BEGIN IMMEDIATE} transaction. Matching genesis and selected-tip
 hashes alone would not bind maturity and other rules. The persisted tip must
 match the selected chain inside that transaction. Parent lookups require
 autocommit to be disabled and the main database to remain in
-\texttt{SQLITE\_TXN\_WRITE}~\cite{sqlitetxnstate}. Each requested SQL result,
-including absence and transaction history, is compared with the resident
-ledger; the ledger never replaces a failed or different stored result.
+\texttt{SQLITE\_TXN\_WRITE}~\cite{sqlitetxnstate}. Selected-base SQL results,
+including absence and transaction history, are compared with the resident
+ledger. Authenticated parent views instead verify the requested tree path.
+Neither view substitutes an unchecked value for a failed or different stored result.
 
 The shared validator produces the same net change $D_b$. After preparing
 Chain's publication state and checking the touched mirror entries, the
 coordinator ends the parent-view phase. For a winning fork it applies the
 ordered disconnections and connections before applying $D_b$. A tied or
-losing candidate adds its body and undo while preserving the selected tip. A distinct
+losing candidate adds its body and undo while preserving the selected tip. In the
+authenticated format each accepted block also publishes its root and new nodes
+in this transaction. A distinct
 selected-view phase reads the updated SQL state and compares requested
 values with Chain's prospective state. Node prepares its pending replacement
 through that view before COMMIT. Every query is finalized before control
@@ -720,7 +724,7 @@ coinbase is added last, so even a zero-maturity test profile cannot spend it
 within its own block. All transaction identifiers remain in $T$, including
 those whose outputs were created and consumed within the block.
 
-Normal active-tip acceptance retains this owned delta for undo and allocates
+Normal active-tip acceptance prepares this owned delta for undo and allocates
 separate publication nodes before persistence. Its synchronous persistence
 callback may inspect the chain but cannot mutate it or retain borrowed update
 references. After success, known spent entries are erased and prepared nodes
@@ -729,7 +733,7 @@ callback leaves accepted state unchanged. The compatibility API returning a
 complete ledger applies the same validator's delta to a copy; it does not
 maintain a second set of acceptance rules.
 
-Competing branches use a separate private overlay over the unchanged selected
+Reference-format competing branches use a separate private overlay over the unchanged selected
 ledger. Write that ledger as $(U_0,H_0)$, where $H_0$ is historical transaction-ID
 membership. For each touched outpoint the overlay owns its original and current
 optional Coin; for each touched identifier it records original and current
@@ -764,7 +768,7 @@ maintain exact coin and history cardinalities; \texttt{empty()} requires both
 counts to be zero, including during reconstruction from genesis.
 
 A losing or tied candidate exposes the unchanged selected view, while its body
-is stored on disk and its metadata/undo enters the index. A winning candidate
+and undo are stored on disk and its metadata enters the index. A winning candidate
 is composed into the overlay before persistence. Preparation checks original
 base values, records removal iterators and allocates distinct final insertion
 nodes, preserving the permanent per-block undo. After acknowledgement, Chain
@@ -779,7 +783,7 @@ divergent path. A deep fork can touch most of the active ledger. After a winning
 overlay is prepared, its untouched keys use the unchanged resident ledger for
 comparison against the updated SQL state. This preserves two distinct sources
 for the check even after SQLite starts applying the winning deltas.
-Successive losing blocks each reconstruct their parent from the selected tip.
+In the reference format, successive losing blocks reconstruct their parent from the selected tip.
 Importing an entire competing segment can therefore revisit the same divergent
 history many times. With eight common coinbase blocks, importing eight
 competing blocks through an equal-work tie executed 100 indexed coin lookups
@@ -790,9 +794,12 @@ coinbase-only fixture. The procedure is in
 \path{docs/research/persistent-forks.md}. Fork depth imposes no consensus
 validity limit.
 
-The chain index retains each header, canonical-body digest, accumulated work
-and reversible delta. It does not own historical transaction or witness
-vectors. Canonical bytes are encoded before the persistence callback and
+The chain index retains each header, canonical-body digest and accumulated work.
+Standalone chains retain their reversible deltas. Persistent chains retain the
+checked undo commitment and item count, and retrieve an immutable, owned delta
+from the store's connection when required. The provider verifies the record
+against its index entry and retains no decoded cache. The index does not own
+historical transaction or witness vectors. Canonical bytes are encoded before the persistence callback and
 passed as a borrowed span valid for that callback. The store checks their
 size and agreement with the prepared digest before insertion. This uses the
 existing storage checksum domain and changes neither database schema nor
@@ -838,7 +845,7 @@ can return zero on workspace allocation failure. A zero with no distinguishing
 diagnostic remains indistinguishable from an invalid signature at this API
 ~\cite{opensslapi}.
 
-Ordinary startup checks the schema, consensus parameters, record checksums
+Reference-format startup checks the schema, consensus parameters, record checksums
 and cumulative work. It streams body records into a temporary chain and
 derives the selected ledger from the active deltas. In the same database
 snapshot it compares every stored coin and historical identifier with that
@@ -864,24 +871,97 @@ are logical payload quantities, not disk I/O or total memory measurements.
 See \path{docs/research/startup-storage-report.md}.
 
 The database persists UTXOs, but the current application still materializes
-headers, transaction identifiers, the active ledger, and reversible changes
-in memory. Ordinary
+headers, selected transaction identifiers and the active ledger in memory.
+Persistent undo is retrieved on demand. Ordinary
 active-tip block acceptance and side-branch reconstruction use sparse changes;
 the compatibility API returning a complete ledger still makes a separate copy.
-Within a pinned persistent view, point lookups reuse prepared SQL statements,
+Within a pinned reference-format view, point lookups reuse prepared SQL statements,
 but each key is bound, executed and compared against the independent resident
 ledger anew. In a 32-block competing-suffix fixture, the number of fresh
 point statements fell from 3,136 to 64 while the number of reads remained
-3,136. This reduces statement compilation, not quadratic cumulative fork
-reconstruction. See \path{docs/research/persistent-forks.md}.
-Mining assembly reads persistent coins without making that copy. Startup
-still reads retained body records and keeps one complete selected
-ledger. Its SQLite integrity check also scans
-database rows~\cite{sqlitepragma}.
-Bounded application caches, pruning, snapshot bootstrap, large-history
-benchmarks and database-engine comparisons remain unfinished. The choice of
-SQLite establishes a concrete atomic update boundary; it does not establish
-a performance advantage over alternatives such as LevelDB.
+3,136. Reference-format fork reconstruction still has quadratic cumulative
+work in that workload. See \path{docs/research/persistent-forks.md}.
+Mining assembly reads persistent coins without making that copy.
+
+\subsection*{Authenticated competing-branch state}
+
+Schema version 3 is an opt-in local storage format. It derives a root for each
+accepted block, beginning with the empty genesis state. The root is a local
+commitment to validated state, not a consensus field or a value supplied by a peer.
+New directories default to version 2. Activation validates the entire history
+and publishes the new tables and version in one transaction. Older binaries
+that support only version 2 cannot open the activated store.
+
+The state tree is a compressed binary radix tree. Its two key domains are
+\[
+ k_U=\mathrm{tag}_U\concat\mathrm{txid}\concat\uLE{32}(i),\qquad
+ k_H=\mathrm{tag}_H\concat\mathrm{txid}\concat 0^{32}.
+\]
+Each tag is one byte, the transaction identifier is 48 bytes, and $0^{32}$
+denotes four zero bytes. The keys
+are 424 bits long. Coin leaves carry the canonical 67-byte coin record;
+historical-ID leaves establish membership. A branch contains its split
+position, masked prefix and two child hashes. Each nonempty node is identified
+by its canonical encoding hashed in the \path{CupidCoin/branch-node/v1}
+domain with SHA3-384. A zero hash denotes an empty tree. A read checks the
+node's hash, encoding and parent-prefix constraint. The full leaf key or
+authenticated prefix mismatch establishes absence; missing or malformed
+referenced data raises an operational error.
+
+Let $r_p$ be the independently derived root of a validated parent $p$. The
+shared block validator computes $D_b$ from the authenticated parent view.
+A sorted bulk update checks every removed coin and new-key absence, copies
+the affected paths and shares unchanged subtrees:
+\[
+ r_b=\operatorname{Apply}(r_p,D_b).
+\]
+Each accepted block has a retained root, and only final replacement
+nodes are persisted. A point lookup has at most 424 branch steps regardless
+of the divergence from the selected chain. This bound excludes database
+lookup costs and signature validation. The representation follows the
+persistent authenticated-state approach found in Patricia and Jellyfish
+Merkle trees~\cite{jellyfish}; its fixed-width keys and encodings are specific
+to CupidCoin.
+
+Ordinary losing and tied imports validate directly against $r_p$. Staged
+losing imports use a bounded forward overlay on their first parent's root,
+derive one root per block and independently reread first-touch keys before
+commit. The batch bounds remain 16 blocks, twice the maximum block bytes,
+and 16,384 work items. Winning reorganizations still apply their exact
+disconnect/connect suffix to the selected materialization and prepare
+pending policy before publication. The body, undo, root, nodes and selected
+changes share the SQLite transaction; in-memory roots become visible only
+after COMMIT acknowledgement.
+
+Version-3 startup streams the accepted history, revalidates each block and
+its delta and independently derives the canonical tree and root mappings.
+The selected materialization is compared against a reconstructed ledger.
+Explicit verification independently replays the reference chain, while
+reindex can rebuild derived tables from valid canonical bodies in a
+transaction. Authentication of a requested path does not check every
+unrelated stored row. The full history replay remains necessary in the
+current version; the implementation does not trust a stored root on startup
+merely because its hash is well formed.
+
+In the December 3, 2026 alternating two-fork benchmark at 512 blocks per
+fork, reference storage executed 7,869,440 counted reads including 785,920
+undo reads. Authenticated storage executed 147,238 reads, with no historical
+undo lookup during the measured losing or tied imports. Checkpointed database
+size grew from 4,689,920 to 16,592,896 bytes. Peak transient C++ allocation size
+fell from 2,307,421 to 53,517 bytes; this excludes SQLite and OpenSSL memory.
+Reopening took 0.070 and 0.596 seconds respectively in that fixture. The
+measurements count SQL operations rather than equivalent physical I/O, and
+do not establish a production latency or memory bound. See
+\path{docs/persistent-branch-state.md} and the raw CSV measurements there.
+
+The tree retains all accepted roots and reachable nodes. There is no pruning
+or automatic garbage collection. The root map, index metadata and selected
+ledger still grow; reorganization cost depends on the winning suffix.
+Startup still scans history and SQLite checks database rows~\cite{sqlitepragma}.
+Production qualification requires measured long-history operation, bounded
+resident state, a recoverable pruning or archival design, migration recovery
+and independent review. SQLite's transaction policy establishes an atomic
+update boundary; it does not establish superiority to another engine.
 
 The owner can serve a nonce-zero header over a same-user Unix socket while
 continuing to synchronize peers. The worker searches in batches of at most
@@ -2113,6 +2193,10 @@ RFC 9881, October 2025. \url{https://www.rfc-editor.org/rfc/rfc9881.html}
 \bibitem{sqlitewal}
 SQLite developers. \emph{Write-Ahead Logging}, including the WAL-reset bug
 and its fixed versions. \url{https://www.sqlite.org/wal.html}
+
+\bibitem{jellyfish}
+Diem developers. \emph{Jellyfish Merkle Tree}.
+\url{https://developers.diem.com/docs/technical-papers/jellyfish-merkle-tree-paper/}
 
 \bibitem{sqliteexpression}
 SQLite developers. \emph{Indexes on expressions}.

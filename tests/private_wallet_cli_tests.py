@@ -274,5 +274,19 @@ with tempfile.TemporaryDirectory(prefix=f"cupid-{profile}-wallet-") as temporary
               recipient, 1, rate_review["fee"], rate_signed, secret=password) == rate_review["txid"] and
           len(rate_signed.read_bytes()) + 4 == rate_review["framed_bytes"],
           "Named profile signed rate request differs from reviewed shape")
+    policy_request = root / "policy.cprq"
+    policy = (1000, 2000, "0.001", "0", 2, "spend")
+    economical = data(node, "hd-prepare-vault-policy", restored, recipient, 1, *policy, policy_request,
+                      secret=password)
+    change_index = economical.pop("change_index")
+    check(change_index == 3 and economical == data(offline, "inspect-payment-policy", policy_request, *policy) and
+          economical["network"] == profile and economical["excess_fee"] == "0.00000000" and
+          not data(node, "info")["mempool"], "Named profile economical request preserves independent review")
+    run(offline, "inspect-payment-policy", policy_request, *policy, network=other_profile, success=False)
+    policy_signed = root / "policy.tx"
+    check(run(offline, "hd-sign-payment", restored, change_index, policy_request, economical["txid"],
+              recipient, 1, economical["fee"], policy_signed, secret=password) == economical["txid"] and
+          len(policy_signed.read_bytes()) + 4 == economical["framed_bytes"],
+          "Named profile economical offline signature matches reviewed fee and shape")
 
 print(f"{checks} {profile} wallet CLI checks passed")

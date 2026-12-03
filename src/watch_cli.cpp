@@ -15,14 +15,19 @@ constexpr std::size_t HASH_HEX = Hash{}.size() * 2;
 constexpr std::size_t MAX_DECIMAL_DIGITS = 20; // uint64_t
 constexpr std::size_t MAX_ADDRESS_LENGTH = 112; // Legacy address; Bech32m is shorter.
 
-std::uint64_t positive_integer(std::string_view text) {
+std::uint64_t unsigned_integer(std::string_view text, bool positive = false) {
+    const auto error = positive ? "expected a positive unsigned decimal integer" : "expected an unsigned decimal integer";
     if (text.empty() || text.size() > MAX_DECIMAL_DIGITS)
-        throw Error("expected a positive unsigned decimal integer");
+        throw Error(error);
     std::uint64_t value = 0;
     const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || value == 0)
-        throw Error("expected a positive unsigned decimal integer");
+    if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || (positive && value == 0))
+        throw Error(error);
     return value;
+}
+
+std::uint64_t positive_integer(std::string_view text) {
+    return unsigned_integer(text, true);
 }
 
 WatchOwners parse_owners(std::span<const std::string_view> addresses, std::uint32_t network) {
@@ -155,11 +160,22 @@ void print_pending(std::ostream& out, const Hash& owner_set, const PendingHistor
     out << "]}\n";
 }
 
-void print_utxos(std::ostream& out, const WatchUtxoPage& page) {
+void print_utxos(std::ostream& out, const WatchUtxoPage& page,
+                 const std::optional<EconomicalPaymentPolicy>& policy) {
     print_header(out, page.owner_set, page.tip, page.tip_height);
     out << ",\"cursor\":";
     if (page.cursor) out << '"' << encode_utxo_cursor(*page.cursor) << '"';
     else out << "null";
+    const auto costs = policy ? std::optional(wallet_fee_costs(*policy)) : std::nullopt;
+    if (policy && costs) {
+        out << ",\"rate_per_kb\":" << policy->rate_per_kb << ",\"future_rate_per_kb\":" << policy->future_rate_per_kb
+            << ",\"input_cost\":";
+        print_amount(out, costs->input_cost);
+        out << ",\"dust_threshold\":";
+        print_amount(out, costs->dust_threshold);
+        out << ",\"minimum_change\":";
+        print_amount(out, costs->minimum_change);
+    }
     out << ",\"entries\":[";
     bool first = true;
     for (const auto& entry : page.entries) {
@@ -170,7 +186,17 @@ void print_utxos(std::ostream& out, const WatchUtxoPage& page) {
         print_amount(out, entry.amount);
         out << ",\"height\":" << entry.height << ",\"coinbase\":" << (entry.coinbase ? "true" : "false")
             << ",\"mature_next_block\":" << (entry.mature_next_block ? "true" : "false")
-            << ",\"reserved\":" << (entry.reserved ? "true" : "false") << '}';
+            << ",\"reserved\":" << (entry.reserved ? "true" : "false");
+        if (costs) {
+            const auto economic = wallet_coin_economics(entry.amount, *costs);
+            out << ",\"effective_value\":";
+            print_amount(out, economic.effective_value);
+            out << ",\"dust_at_future_rate\":" << (economic.dust_at_future_rate ? "true" : "false")
+                << ",\"economical_now\":" << (economic.economical_now ? "true" : "false")
+                << ",\"eligible_now\":" << (economic.economical_now && entry.mature_next_block && !entry.reserved
+                    ? "true" : "false");
+        }
+        out << '}';
     }
     out << "]}\n";
 }
@@ -178,7 +204,7 @@ void print_utxos(std::ostream& out, const WatchUtxoPage& page) {
 
 bool is_watch_command(std::string_view command) noexcept {
     return command == "watch-balance" || command == "watch-history" || command == "watch-pending" ||
-        command == "watch-utxos" || command == "watch-history-indexed";
+        command == "watch-utxos" || command == "watch-utxos-economical" || command == "watch-history-indexed";
 }
 
 void run_watch_command(const std::filesystem::path& directory, std::string_view command,
@@ -189,6 +215,14 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
     if (rpc && indexed) throw Error("indexed history requires direct access to the stopped node");
     std::optional<Cursor> cursor;
     std::optional<WatchUtxoCursor> utxo_cursor;
+    std::optional<EconomicalPaymentPolicy> policy;
+    const bool utxos = command == "watch-utxos" || command == "watch-utxos-economical";
+    if (command == "watch-utxos-economical") {
+        if (args.size() < 4) throw Error("watch-utxos-economical requires RATE FUTURE_RATE COUNT ADDRESS...");
+        policy = EconomicalPaymentPolicy{unsigned_integer(args[0]), unsigned_integer(args[1]), MAX_MONEY, 0};
+        (void)wallet_fee_costs(*policy);
+        args = args.subspan(2);
+    }
     std::uint64_t first_height = 0, count = 0;
     if (command == "watch-history" || indexed) {
         if (args.size() < 3 || args.size() > MAX_WATCH_OWNERS + 3)
@@ -205,7 +239,7 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
         count = positive_integer(args.front());
         if (count > MAX_HISTORY_BLOCKS) throw Error("watch history count must be in 1..16");
         args = args.subspan(1);
-    } else if (command == "watch-utxos") {
+    } else if (utxos) {
         if (args.size() < 2 || args.size() > MAX_WATCH_OWNERS + 3)
             throw Error("watch-utxos requires COUNT ADDRESS... or --cursor TOKEN COUNT ADDRESS...");
         if (args.front() == "--cursor") {
@@ -234,8 +268,8 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
             print_balance(record, owner_set, client.watch_balance(owners));
         } else if (command == "watch-pending") {
             print_pending(record, owner_set, client.watch_pending(owners));
-        } else if (command == "watch-utxos") {
-            print_utxos(record, client.watch_utxos(owners, count, utxo_cursor));
+        } else if (utxos) {
+            print_utxos(record, client.watch_utxos(owners, count, utxo_cursor), policy);
         } else {
             const auto tip = cursor ? std::optional<Hash>(cursor->tip) : std::nullopt;
             print_history(record, owner_set, client.watch_history(owners, first_height, count, tip).history);
@@ -246,8 +280,8 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
             print_balance(record, owner_set, node.watch_balance(owners));
         } else if (command == "watch-pending") {
             print_pending(record, owner_set, node.pending_history(owners));
-        } else if (command == "watch-utxos") {
-            print_utxos(record, node.watch_utxos(owners, count, utxo_cursor));
+        } else if (utxos) {
+            print_utxos(record, node.watch_utxos(owners, count, utxo_cursor), policy);
         } else if (indexed) {
             const auto tip = cursor ? std::optional<Hash>(cursor->tip) : std::nullopt;
             const auto height = node.chain().tip_header().height;

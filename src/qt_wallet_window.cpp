@@ -3,6 +3,7 @@
 #include "cupid/amount.hpp"
 #include <openssl/crypto.h>
 #include <QApplication>
+#include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
@@ -40,6 +41,14 @@ QString profile_name(std::uint32_t network) {
     return qtext(std::string(test_network_name(network)));
 }
 QString yes_no(bool value) { return value ? QStringLiteral("Yes") : QStringLiteral("No"); }
+Amount integer_rate(const QString& field) {
+    const auto text = field.toStdString();
+    Amount rate = 0;
+    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), rate);
+    if (text.empty() || text.size() > 20 || parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size())
+        throw Error("Enter an unsigned integer rate in atomic units per 1,000 framed bytes");
+    return rate;
+}
 std::filesystem::path native_path(const QString& value) {
     if (value.contains(QChar::Null)) throw Error("Invalid path");
     return std::filesystem::path(QFile::encodeName(value).toStdString());
@@ -169,9 +178,39 @@ QString review_description(const PaymentReview& review, std::uint32_t network) {
         .arg(number(review.input_count), number(review.bytes), digest(review.txid),
              review.offline ? QStringLiteral("Unavailable (offline; inputs not proven unspent)") : digest(review.tip));
     if (review.rate_per_kb)
-        description += QStringLiteral("\nRate: %1 atomic units per 1,000 framed bytes\nFramed size: %2 bytes")
+        description += QStringLiteral("\nRequested rate: %1 atomic units per 1,000 framed bytes\nFramed size: %2 bytes")
             .arg(number(*review.rate_per_kb), number(review.bytes + 4));
+    if (review.policy) {
+        const auto costs = wallet_fee_costs(*review.policy);
+        description += QStringLiteral("\nFee at requested rate: %1\nExtra no-change fee: %2\n"
+            "Fee cap: %3 | Extra fee cap: %4\nFuture rate: %5 | Minimum change: %6\n"
+            "Input limit: %7 | Consolidation preference: %8")
+            .arg(money(review.fee - review.excess_fee), money(review.excess_fee),
+                 money(review.policy->max_fee), money(review.policy->max_no_change_excess),
+                 number(review.policy->future_rate_per_kb), money(costs.minimum_change),
+                 number(review.policy->max_inputs), yes_no(review.policy->consolidate));
+    }
     return description;
+}
+
+QString input_description(const PaymentReview& review, std::uint32_t network) {
+    QString description;
+    for (const auto& [point, output] : review.policy_inputs) {
+        description += QStringLiteral("%1:%2\n%3 coins | %4\n")
+            .arg(digest(point.txid), number(point.index), money(output.amount), format_owner(output.owner, network));
+    }
+    return description;
+}
+
+bool confirm_policy(QWidget* parent, const PaymentReview& review, std::uint32_t network) {
+    QMessageBox box(QMessageBox::Question, QStringLiteral("Authorize exact fee and transaction"),
+        review_description(review, network) +
+        QStringLiteral("\n\nSign this exact transaction locally? Nothing will be queued or exported."),
+        QMessageBox::Yes | QMessageBox::No, parent);
+    box.setTextFormat(Qt::PlainText);
+    box.setDefaultButton(QMessageBox::No);
+    box.setDetailedText(input_description(review, network));
+    return box.exec() == QMessageBox::Yes;
 }
 } // namespace
 
@@ -294,15 +333,21 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
         "Selected confirmed UTXOs, 64 per page. Reservation reflects current local pending state. Inspection only; no coin-control signing.")));
     utxos_ = table({QStringLiteral("Transaction ID"), QStringLiteral("Index"), QStringLiteral("Owner address"),
         QStringLiteral("Amount"), QStringLiteral("Height"), QStringLiteral("Coinbase"),
-        QStringLiteral("Mature next block"), QStringLiteral("Reserved")}, "utxoTable");
+        QStringLiteral("Mature next block"), QStringLiteral("Reserved"), QStringLiteral("Effective value now"),
+        QStringLiteral("Future dust"), QStringLiteral("Eligible now")}, "utxoTable");
     coin_layout->addWidget(utxos_, 1);
     auto* coin_row = new QHBoxLayout;
     utxo_first_ = button(QStringLiteral("First page"), "utxoFirst");
     utxo_next_ = button(QStringLiteral("Next page"), "utxoNext");
+    utxo_assess_ = button(QStringLiteral("Assess at fee rates…"), "utxoAssess");
     coin_row->addWidget(utxo_first_);
     coin_row->addWidget(utxo_next_);
+    coin_row->addWidget(utxo_assess_);
     coin_row->addStretch();
     coin_layout->addLayout(coin_row);
+    utxo_fee_state_ = plain_label(QStringLiteral("Enter fee rates to classify the displayed UTXOs."));
+    utxo_fee_state_->setObjectName(QStringLiteral("utxoFeeState"));
+    coin_layout->addWidget(utxo_fee_state_);
     tabs->addTab(coins, QStringLiteral("UTXOs"));
 
     auto* send = new QWidget;
@@ -315,7 +360,7 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
     rate_ = field("paymentRate");
     amount_->setMaxLength(33);
     fee_->setMaxLength(33);
-    rate_->setMaxLength(20);
+    rate_->setMaxLength(21);
     amount_->setPlaceholderText(QStringLiteral("e.g. 1.25000000"));
     fee_->setPlaceholderText(QStringLiteral("Explicit fee, e.g. 0.00001000"));
     rate_->setPlaceholderText(QStringLiteral("Integer rate, e.g. 1000"));
@@ -336,9 +381,11 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
     send_layout->addWidget(fee_state_);
     prepare_ = button(QStringLiteral("Prepare signed review…"), "paymentPrepare");
     prepare_rate_ = button(QStringLiteral("Prepare at rate…"), "paymentPrepareRate");
+    prepare_economical_ = button(QStringLiteral("Economical selection…"), "paymentPrepareEconomical");
     auto* prepare_row = new QHBoxLayout;
     prepare_row->addWidget(prepare_);
     prepare_row->addWidget(prepare_rate_);
+    prepare_row->addWidget(prepare_economical_);
     prepare_row->addStretch();
     send_layout->addLayout(prepare_row);
     auto* offline_row = new QHBoxLayout;
@@ -469,6 +516,23 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
     connect(utxo_next_, &QPushButton::clicked, this, [this] { action([&] {
         if (utxo_cursor_) show_utxos(controller_.utxos(UTXO_PAGE, utxo_cursor_));
     }); });
+    connect(utxo_assess_, &QPushButton::clicked, this, [this] { action([&] {
+        bool accepted = false;
+        const auto current = QInputDialog::getText(this, QStringLiteral("Assess UTXOs"),
+            QStringLiteral("Current rate (atomic units per framed kB)"), QLineEdit::Normal, {}, &accepted);
+        if (!accepted) return;
+        const auto future = QInputDialog::getText(this, QStringLiteral("Assess UTXOs"),
+            QStringLiteral("Future rate (atomic units per framed kB)"), QLineEdit::Normal, {}, &accepted);
+        if (!accepted) return;
+        const EconomicalPaymentPolicy policy{integer_rate(current), integer_rate(future), MAX_MONEY, 0};
+        const auto costs = wallet_fee_costs(policy);
+        const auto page = controller_.utxos(UTXO_PAGE);
+        utxo_costs_ = costs;
+        utxo_fee_state_->setText(QStringLiteral("Current rate: %1 | Future rate: %2 | Marginal input fee: %3 | Dust below: %4 coins. Inspection only.")
+            .arg(number(policy.rate_per_kb), number(policy.future_rate_per_kb),
+                 money(costs.input_cost), money(costs.dust_threshold)));
+        show_utxos(page);
+    }); });
     connect(fee_observe_, &QPushButton::clicked, this, [this] { action([&] {
         const auto observation = controller_.observe_fees();
         fee_state_->setText(observation.rate_per_kb
@@ -509,6 +573,7 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
     }); });
     connect(prepare_, &QPushButton::clicked, this, [this] { action([&] { prepare_payment(); }); });
     connect(prepare_rate_, &QPushButton::clicked, this, [this] { action([&] { prepare_rate_payment(); }); });
+    connect(prepare_economical_, &QPushButton::clicked, this, [this] { action([&] { prepare_economical_payment(); }); });
     connect(offline_change_, &QPushButton::clicked, this, [this] { action([&] {
         if (!confirm(this, QStringLiteral("Reserve offline change"),
             QStringLiteral("Reserve a fresh change index for one independently prepared offline request?"))) return;
@@ -622,7 +687,7 @@ void WalletWindow::update_controls() {
         : (watch ? QStringLiteral("Watch-only: %1 explicit addresses; no signing keys.").arg(number(controller_.owner_count()))
                  : QStringLiteral("No vault open.")));
     if (!vault) receive_address_->clear();
-    for (auto* item : {refresh_, history_latest_, utxo_first_}) item->setEnabled(ready);
+    for (auto* item : {refresh_, history_latest_, utxo_first_, utxo_assess_}) item->setEnabled(ready);
     history_older_->setEnabled(ready && history_first_ > 1);
     utxo_next_->setEnabled(ready && utxo_cursor_.has_value());
     fee_observe_->setEnabled(node);
@@ -631,6 +696,7 @@ void WalletWindow::update_controls() {
     prepare_->setEnabled(controller_.can_prepare());
     rate_->setEnabled(controller_.can_prepare());
     prepare_rate_->setEnabled(controller_.can_prepare());
+    prepare_economical_->setEnabled(controller_.can_prepare());
     offline_change_->setEnabled(!node && vault && !suspended && !review &&
                                 controller_.state().change_count < MAX_HD_WALLET_COUNT);
     offline_sign_->setEnabled(!node && vault && !suspended && !review && controller_.state().change_count != 0);
@@ -640,6 +706,8 @@ void WalletWindow::update_controls() {
     check_submission_->setEnabled(node && uncertain);
     discard_->setText(uncertain ? QStringLiteral("Abandon tracking…") : QStringLiteral("Discard review"));
     auto description = payment ? review_description(*payment, controller_.network()) : QString{};
+    if (payment && !payment->policy_inputs.empty())
+        description += QStringLiteral("\n\nSelected authenticated inputs:\n") + input_description(*payment, controller_.network());
     if (uncertain)
         description += QStringLiteral("\n\nThe signed transaction is saved. Check its status before paying again.");
     if (description != review_text_->toPlainText()) review_text_->setPlainText(description);
@@ -691,9 +759,14 @@ void WalletWindow::show_utxos(const WatchUtxoPage& page) {
     utxos_->setRowCount(static_cast<int>(page.entries.size()));
     for (std::size_t i = 0; i < page.entries.size(); ++i) {
         const auto& entry = page.entries[i];
+        const auto economics = utxo_costs_ ? std::optional(wallet_coin_economics(entry.amount, *utxo_costs_))
+                                           : std::nullopt;
         cells(utxos_, static_cast<int>(i), {digest(entry.key.point.txid), number(entry.key.point.index),
             owner_address(entry.key.owner), money(entry.amount), number(entry.height), yes_no(entry.coinbase),
-            yes_no(entry.mature_next_block), yes_no(entry.reserved)});
+            yes_no(entry.mature_next_block), yes_no(entry.reserved),
+            economics ? money(economics->effective_value) : QStringLiteral("—"),
+            economics ? yes_no(economics->dust_at_future_rate) : QStringLiteral("—"),
+            economics ? yes_no(economics->economical_now && entry.mature_next_block && !entry.reserved) : QStringLiteral("—")});
     }
 }
 
@@ -721,11 +794,7 @@ void WalletWindow::prepare_rate_payment() {
         throw Error("Recipient or amount text exceeds the supported length");
     const auto recipient = parse_address(recipient_->text().toStdString(), controller_.network());
     const auto amount = parse_amount(amount_->text().toStdString());
-    const auto text = rate_->text().toStdString();
-    Amount rate = 0;
-    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), rate);
-    if (text.empty() || parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size())
-        throw Error("Enter an unsigned integer rate in atomic units per 1,000 framed bytes");
+    const auto rate = integer_rate(rate_->text());
     if (amount == 0 || quote_fee(1, 1, rate).fee > MAX_MONEY - amount)
         throw Error("Invalid payment amount or fee rate");
     if (!confirm(this, QStringLiteral("Prepare a rate-based payment"),
@@ -738,6 +807,60 @@ void WalletWindow::prepare_rate_payment() {
                 return confirm(this, QStringLiteral("Authorize exact fee and transaction"),
                     review_description(quote, controller_.network()) +
                     QStringLiteral("\n\nSign this exact transaction locally? Nothing will be queued or exported."));
+            });
+        status(review ? QStringLiteral("Signed review ready. Nothing has been queued or exported.") :
+            QStringLiteral("Quote declined. The reserved change index remains consumed; nothing was signed."));
+    })) refresh_views();
+}
+
+void WalletWindow::prepare_economical_payment() {
+    if (recipient_->text().size() > 112 || amount_->text().size() > 32)
+        throw Error("Recipient or amount text exceeds the supported length");
+    const auto recipient = parse_address(recipient_->text().toStdString(), controller_.network());
+    const auto amount = parse_amount(amount_->text().toStdString());
+    const auto rate = integer_rate(rate_->text());
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("Economical selection policy"));
+    auto* form = new QFormLayout(&dialog);
+    auto* future = field("policyFutureRate");
+    auto* maximum_fee = field("policyMaxFee");
+    auto* maximum_extra = field("policyMaxExcess");
+    auto* inputs = field("policyMaxInputs");
+    future->setMaxLength(21);
+    maximum_fee->setMaxLength(33);
+    maximum_extra->setMaxLength(33);
+    inputs->setMaxLength(4);
+    maximum_extra->setText(QStringLiteral("0"));
+    inputs->setText(number(MAX_INPUTS));
+    auto* consolidate = new QCheckBox(QStringLiteral("Prefer consolidation when the future rate is higher"));
+    consolidate->setObjectName(QStringLiteral("policyConsolidate"));
+    form->addRow(plain_label(QStringLiteral("Recipient: %1\nAmount: %2\nCurrent rate: %3 atomic units per framed kB")
+        .arg(owner_address(recipient), money(amount), number(rate))));
+    form->addRow(QStringLiteral("Future rate (atomic units per kB)"), future);
+    form->addRow(QStringLiteral("Maximum total fee (coins)"), maximum_fee);
+    form->addRow(QStringLiteral("Maximum extra fee if no change (coins)"), maximum_extra);
+    form->addRow(QStringLiteral("Maximum inputs (1–128)"), inputs);
+    form->addRow(consolidate);
+    form->addRow(plain_label(QStringLiteral("Zero extra fee requires an exact rate. Outputs below the modeled dust threshold are refused. Review the exact fee and change before signing.")));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) return;
+    if (maximum_fee->text().size() > 32 || maximum_extra->text().size() > 32 || inputs->text().size() > 3)
+        throw Error("Economical policy field exceeds the supported length");
+    const auto input_limit = integer_rate(inputs->text());
+    if (input_limit == 0 || input_limit > MAX_INPUTS) throw Error("Invalid policy input limit");
+    const EconomicalPaymentPolicy policy{rate, integer_rate(future->text()),
+        parse_amount(maximum_fee->text().toStdString()), parse_amount(maximum_extra->text().toStdString()),
+        static_cast<std::size_t>(input_limit), consolidate->isChecked()};
+    const auto costs = wallet_fee_costs(policy);
+    if (amount == 0 || amount < costs.dust_threshold || quote_fee(1, 1, rate).fee > policy.max_fee)
+        throw Error("Payment amount is dust or exceeds the fee cap");
+    if (passphrase(this, QStringLiteral("Prepare economical quote"), false, [&](auto secret) {
+        const auto review = controller_.prepare_economical(recipient, amount, policy, secret,
+            [&](const PaymentReview& quote) {
+                return confirm_policy(this, quote, controller_.network());
             });
         status(review ? QStringLiteral("Signed review ready. Nothing has been queued or exported.") :
             QStringLiteral("Quote declined. The reserved change index remains consumed; nothing was signed."));
