@@ -372,8 +372,8 @@ PaymentReview Controller::prepare(const Hash& recipient, Amount amount, Amount f
     if (amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient))
         throw Error("Invalid payment amount, fee or recipient");
     if (owner_count() == 0) throw Error("Issue a receiving address before spending");
-    if (rpc_ && owner_count() >= MAX_HD_SPEND_OWNERS)
-        throw Error("RPC payment preparation requires at most 256 owners including fresh change; use Direct mode");
+    if (rpc_ && owner_count() >= MAX_LOCAL_RPC_PAYMENT_OWNERS)
+        throw Error("RPC payment preparation requires at most 1024 owners including fresh change; use Direct mode");
     if (state_.change_count == MAX_HD_WALLET_COUNT) throw Error("Vault change issuance exhausted");
     verify_vault(passphrase);
     const auto prior = state_;
@@ -385,7 +385,24 @@ PaymentReview Controller::prepare(const Hash& recipient, Amount amount, Amount f
             prepared.change = reserve_change(passphrase);
             // reserve_change clears any inspected page. RPC preparation must
             // include every issued owner, not merely the displayed page.
-            prepared.request = rpc_->prepare_payment(watch_owners(), prepared.change.owner, recipient, amount, fee);
+            if (owner_count() <= MAX_WATCH_OWNERS) {
+                prepared.request = rpc_->prepare_payment(watch_owners(), prepared.change.owner, recipient, amount, fee);
+            } else {
+                static_assert(MAX_LOCAL_RPC_PAYMENT_OWNERS <= MAX_HD_MANIFEST_OWNERS);
+                const auto manifest = RegtestHdWallet::export_issued_manifest(vault_, passphrase, expected, vault_anchor_);
+                std::vector<Hash> commitments;
+                commitments.reserve(manifest.size());
+                for (const auto& entry : manifest) commitments.push_back(entry.owner);
+                prepared.request = rpc_->prepare_payment_batches(commitments, selected.tip,
+                    prepared.change.owner, recipient, amount, fee);
+                // Retain only the locators needed by the independently checked signer.
+                const auto inspected = inspect_payment_request(prepared.request);
+                for (const auto& entry : manifest) {
+                    if (std::any_of(inspected.prevouts.begin(), inspected.prevouts.end(),
+                            [&](const TxOutput& output) { return output.owner == entry.owner; }))
+                        prepared.input_owners.push_back(entry);
+                }
+            }
         } else {
             prepared = RegtestHdWallet::prepare_payment(vault_, passphrase, node(), recipient, amount, fee);
             refresh_vault(expected, passphrase);

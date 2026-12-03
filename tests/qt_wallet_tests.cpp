@@ -433,19 +433,64 @@ void check_large_controller(const std::filesystem::path& root) {
     {
         Service server(directory, ConsensusParams{});
         controller.attach_rpc(directory);
-        require(controller.uses_rpc() && !controller.can_prepare(), "large vault cannot prepare through finite RPC");
+        require(controller.uses_rpc() && controller.can_prepare(), "large vault can prepare through bounded manifest RPC");
         const auto prior = controller.state();
-        rejects("RPC rejects large payment before reserving change", [&] {
+        const auto anchor = RegtestHdWallet::recovery_owners(vault, bytes(pass),
+            WalletPurpose::receive, 0, 1).front().owner;
+        const auto manifest = RegtestHdWallet::export_issued_manifest(vault, bytes(pass), prior, anchor);
+        require(manifest.size() == 305 && manifest[260] == high &&
+                manifest.back() == offline_change, "manifest includes every issued owner from one authenticated snapshot");
+        rejects("manifest stale counts", [&] {
+            (void)RegtestHdWallet::export_issued_manifest(vault, bytes(pass), {300, 4}, anchor);
+        });
+        rejects("manifest mismatched identity", [&] {
+            (void)RegtestHdWallet::export_issued_manifest(vault, bytes(pass), prior, recipient);
+        });
+        rejects("RPC rejects reserved inputs", [&] {
             controller.prepare(recipient, COIN, fee, bytes(pass));
-        }, "256 owners");
-        require(controller.state() == prior && RegtestHdWallet::load(vault, bytes(pass)) == prior,
-                "RPC owner limit leaves vault counters unchanged");
+        }, "request rejected");
+        require(controller.state() == HdWalletState{300, 6} &&
+                RegtestHdWallet::load(vault, bytes(pass)) == controller.state(),
+                "failed RPC selection keeps the consumed change index");
         controller.select_issued_page(WalletPurpose::change, 2, 1, bytes(pass));
         require(controller.balance().confirmed == review.change_amount &&
                 controller.utxos(1).entries.front().reserved, "large vault can use finite RPC inspection pages");
         rejects("RPC cannot claim full direct recovery scan", [&] {
             controller.scan_recovery({300, 5}, bytes(pass));
         }, "direct node");
+        controller.detach_node();
+        server.stop();
+    }
+    {
+        Node node(directory);
+        node.mine(recipient, now + 104);
+    }
+    {
+        Service server(directory, ConsensusParams{});
+        controller.attach_rpc(directory);
+        controller.clear_issued_page();
+        require(controller.can_prepare() && !controller.has_public_view(),
+                "RPC payment needs no whole-wallet display");
+        controller.select_issued_page(WalletPurpose::receive, 0, 1, bytes(pass));
+        require(controller.balance().confirmed == 0, "displayed page has no available coins");
+        const auto online = controller.prepare(recipient, COIN, fee, bytes(pass));
+        require(online.change.index == 6 && online.input_count == 1 &&
+                online.change_amount == offline.change_amount - COIN - fee &&
+                !controller.has_issued_page(), "large RPC preparation selects outside the displayed page");
+        require(controller.submit(online.txid) == online.txid &&
+                controller.state() == HdWalletState{300, 7},
+                "independent RPC node accepts reviewed large-wallet signature");
+        controller.close_vault();
+        const auto over_cap = root / "over-cap.hd";
+        controller.create_vault(over_cap, bytes(pass));
+        controller.advance_recovery({1024, 0}, bytes(pass));
+        require(!controller.can_prepare(), "RPC needs room for a fresh change owner");
+        rejects("RPC rejects oversized wallet before reservation", [&] {
+            controller.prepare(recipient, COIN, fee, bytes(pass));
+        }, "1024 owners");
+        require(RegtestHdWallet::load(over_cap, bytes(pass)) == HdWalletState{1024, 0},
+                "oversized RPC request leaves counters unchanged");
+        controller.close_vault();
         controller.detach_node();
         server.stop();
     }
