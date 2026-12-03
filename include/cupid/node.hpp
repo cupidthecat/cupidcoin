@@ -10,12 +10,17 @@
 namespace cupid {
 inline constexpr std::size_t MAX_MEMPOOL_BYTES = 8'388'608;
 inline constexpr std::size_t MAX_MEMPOOL_TXS = 256;
+inline constexpr std::uint64_t DEFAULT_MEMPOOL_AGE_SECONDS = 14 * 24 * 60 * 60;
 
 /** Local policy limits, including the serialized count and transaction lengths. */
 struct MempoolLimits {
     std::size_t max_transactions = MAX_MEMPOOL_TXS;
     std::size_t max_bytes = MAX_MEMPOOL_BYTES;
+    std::uint64_t max_age_seconds = DEFAULT_MEMPOOL_AGE_SECONDS;
 };
+
+/** Local admission clock, independent of block and peer timestamps. */
+using MempoolClock = std::function<std::uint64_t()>;
 
 struct WalletBalance {
     Amount confirmed{};
@@ -47,13 +52,19 @@ struct PaymentPreparationLimits {
 class Node {
 public:
     explicit Node(std::filesystem::path directory, ConsensusParams params = {},
-                  ChainstateMode mode = ChainstateMode::normal, MempoolLimits limits = {});
+                  ChainstateMode mode = ChainstateMode::normal, MempoolLimits limits = {},
+                  MempoolClock clock = unix_time);
     const Chain& chain() const { chainstate_.require_usable(); return chain_; }
     const std::vector<Transaction>& pending() const { chainstate_.require_usable(); return pending_.transactions; }
     /** Cached base ID at the same index as pending(). Caller serializes access. */
     Hash pending_id(std::size_t index) const {
         chainstate_.require_usable();
         return pending_.scores.at(index).id;
+    }
+    /** Unix seconds at local admission, adjusted if the local clock moved back. */
+    std::uint64_t pending_admitted_at(std::size_t index) const {
+        chainstate_.require_usable();
+        return pending_.scores.at(index).admitted_at;
     }
     /** Borrow a validated pending transaction until the next Node mutation. */
     const Transaction* pending_transaction(const Hash& id) const;
@@ -69,6 +80,12 @@ public:
     void verify() const;
     ChainChange accept_block(const Block& block, std::uint64_t now = unix_time());
     Hash submit(const Transaction& tx);
+    /** Persist and remove expired reservations. Call from the serialized
+     * owner before serving idle-pool queries or relaying pending payments.
+     * Returns the number removed. A write failure leaves the live pool
+     * unchanged; an already renamed file may be visible on disk.
+     */
+    std::size_t expire_pending();
     /** Assemble an owned candidate from the selected tip and pending pool.
      * Releases its read snapshot before returning. Caller serializes access. */
     Block mining_template(const Hash& reward_owner, std::uint64_t now = unix_time()) const;
@@ -128,6 +145,7 @@ private:
         Hash id;
         Amount fee;
         std::size_t bytes;
+        std::uint64_t admitted_at{};
     };
     struct PendingState {
         std::vector<Transaction> transactions;
@@ -136,15 +154,21 @@ private:
         std::size_t bytes = 4;
     };
     static bool higher_fee_rate(const PendingScore& left, const PendingScore& right);
+    static void erase_pending(PendingState& state, std::size_t index);
+    bool expired(std::uint64_t admitted_at, std::uint64_t now) const;
+    bool needs_pending_maintenance(std::uint64_t now) const;
+    void prune_pending(PendingState& state, std::uint64_t now) const;
     /** Admit a validated, nonconflicting payment only if every eviction improves fee rate. */
-    bool admit_pending(PendingState& state, const Transaction& tx, const Hash& id, Amount fee) const;
-    void save_pending(const std::vector<Transaction>& transactions) const;
+    bool admit_pending(PendingState& state, const Transaction& tx, const Hash& id, Amount fee,
+                       std::uint64_t admitted_at) const;
+    void save_pending(const PendingState& state, std::uint64_t now);
     void load_pending();
     /** Prepare policy state against the prospective selected ledger. At the final
      * representable height no next-block payment is eligible.
      */
-    void reconsider_pending(PendingState& result, std::span<const Transaction> candidates,
-                            const CoinView& view, std::uint64_t selected_height) const;
+    void reconsider_pending(PendingState& result, const Transaction& tx,
+                            const CoinView& view, std::uint64_t selected_height,
+                            std::uint64_t admitted_at, std::uint64_t now) const;
     struct PaymentSelection {
         Transaction transaction;
         std::vector<Coin> coins;
@@ -162,6 +186,8 @@ private:
     BlockLog log_;
     Chainstate chainstate_;
     MempoolLimits limits_;
+    MempoolClock clock_;
     PendingState pending_;
+    bool pending_directory_synced_ = false;
 };
 } // namespace cupid
