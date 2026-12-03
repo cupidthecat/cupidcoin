@@ -23,6 +23,10 @@ inline constexpr Amount MAX_MONEY = 21'000'000 * COIN;
 inline constexpr std::uint32_t REGTEST_NETWORK = 0x43555052;
 /** Disposable private integration network; not public testnet or mainnet. */
 inline constexpr std::uint32_t PRIVATE_TEST_NETWORK = 0x43555049;
+/** Only these disposable network identities have implemented wallet profiles. */
+constexpr bool supported_test_network(std::uint32_t network) noexcept {
+    return network == REGTEST_NETWORK || network == PRIVATE_TEST_NETWORK;
+}
 inline constexpr std::uint16_t ML_DSA_65 = 1;
 inline constexpr std::size_t PUBLIC_KEY_BYTES = 1952;
 inline constexpr std::size_t SIGNATURE_BYTES = 3309;

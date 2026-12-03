@@ -26,11 +26,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         const auto encoded = cupid::encode_block(block);
         if (!std::equal(encoded.begin(),encoded.end(),bytes.begin(),bytes.end())) std::abort();
     } catch (const cupid::Error&) {}
-    try {
-        const auto request = cupid::decode_payment_request(bytes);
-        const auto encoded = cupid::encode_payment_request(request);
-        if (!std::equal(encoded.begin(), encoded.end(), bytes.begin(), bytes.end())) std::abort();
-    } catch (const cupid::Error&) {}
+    for (const auto network : {cupid::REGTEST_NETWORK, cupid::PRIVATE_TEST_NETWORK}) {
+        try {
+            const auto request = cupid::decode_payment_request(bytes, network);
+            const auto encoded = cupid::encode_payment_request(request, network);
+            if (!std::equal(encoded.begin(), encoded.end(), bytes.begin(), bytes.end())) std::abort();
+        } catch (const cupid::Error&) {}
+    }
     cupid::WitnessInclusionProof proof;
     try { proof = cupid::decode_witness_proof(bytes); }
     catch (const cupid::Error&) { return 0; }

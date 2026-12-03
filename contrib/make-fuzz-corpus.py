@@ -45,6 +45,20 @@ request += struct.pack("<II", 2, len(coinbase)) + coinbase
 request += struct.pack("<I", len(other_parent)) + other_parent
 (destination / "multi-owner-payment-request").write_bytes(request)
 
+# The same request encoding with private-test transactions and recomputed parent IDs.
+private_network = 0x43555049
+private_parent = coinbase[:4] + struct.pack("<I", private_network) + coinbase[8:]
+private_other = other_parent[:4] + struct.pack("<I", private_network) + other_parent[8:]
+private_unsigned = struct.pack("<IIBQQQI", 1, private_network, 0, 0, 0, 0, 2)
+for parent in (private_parent, private_other):
+    private_unsigned += hashlib.sha3_384(struct.pack("<I", len(tag)) + tag + parent).digest()
+    private_unsigned += struct.pack("<II", 0, 0xffffffff)
+private_unsigned += struct.pack("<I", 2) + output + other_output + bytes(16)
+private_request = b"CPRQ" + struct.pack("<II", 3, len(private_unsigned)) + private_unsigned
+private_request += struct.pack("<II", 2, len(private_parent)) + private_parent
+private_request += struct.pack("<I", len(private_other)) + private_other
+(destination / "private-test-payment-request").write_bytes(private_request)
+
 # The last leaf of five is promoted twice and has one sibling at the root.
 (destination / "witness-proof").write_bytes(struct.pack("<III", 1, 5, 4) + owner)
 
