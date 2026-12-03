@@ -94,7 +94,7 @@ endif()
 target_sources(cupid_core PRIVATE
     src/watch_cli.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
     src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp
-    src/network_exchange.cpp src/peer_discovery.cpp src/peer_cache.cpp src/local_rpc.cpp)
+    src/network_exchange.cpp src/peer_discovery.cpp src/peer_cache.cpp src/dns_bootstrap.cpp src/local_rpc.cpp)
 add_executable(cupidcoin src/main.cpp)
 target_link_libraries(cupidcoin PRIVATE cupid_core)
 target_compile_options(cupidcoin PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
@@ -239,6 +239,16 @@ if(BUILD_TESTING)
         add_test(NAME endpoint_cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/endpoint_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(endpoint_cli PROPERTIES TIMEOUT 120)
+        add_executable(dns_bootstrap_tests tests/dns_bootstrap_tests.cpp)
+        target_link_libraries(dns_bootstrap_tests PRIVATE cupid_core)
+        target_include_directories(dns_bootstrap_tests PRIVATE src)
+        target_compile_options(dns_bootstrap_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+        target_link_options(dns_bootstrap_tests PRIVATE -Wl,--wrap=getaddrinfo -Wl,--wrap=freeaddrinfo)
+        add_test(NAME dns_bootstrap COMMAND dns_bootstrap_tests)
+        set_tests_properties(dns_bootstrap PROPERTIES TIMEOUT 30)
+        add_test(NAME dns_bootstrap_cli COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/dns_bootstrap_cli_tests.py $<TARGET_FILE:cupidcoin>)
+        set_tests_properties(dns_bootstrap_cli PROPERTIES TIMEOUT 30)
         add_test(NAME endpoint_namespace COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/endpoint_namespace_tests.py $<TARGET_FILE:endpoint_tests>)
         set_tests_properties(endpoint_namespace PROPERTIES TIMEOUT 150 SKIP_RETURN_CODE 77)
