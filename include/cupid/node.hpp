@@ -68,6 +68,12 @@ public:
     /** Fully revalidate all stored branches and compare every cached ledger delta. */
     void verify() const;
     ChainChange accept_block(const Block& block, std::uint64_t now = unix_time());
+    /** Try an atomic losing/tied fork batch. Zero means the caller must use
+     * ordinary per-block acceptance (ineligible batch or a consensus rejection
+     * after rollback). No block is published on zero. Operational errors,
+     * including ambiguous commit acknowledgement, propagate without retry.
+     */
+    std::size_t try_accept_losing_batch(std::span<const Block> blocks, std::uint64_t now = unix_time());
     Hash submit(const Transaction& tx);
     /** Assemble an owned candidate from the selected tip and pending pool.
      * Releases its read snapshot before returning. Caller serializes access. */

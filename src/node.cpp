@@ -212,6 +212,18 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
     return change;
 }
 
+std::size_t Node::try_accept_losing_batch(std::span<const Block> blocks, std::uint64_t now) {
+    try {
+        return chainstate_.accept_losing_batch(chain_, blocks, now);
+    } catch (const ConsensusViolation&) {
+        // The staged attempt has no durable prefix. Only a definite consensus
+        // rejection permits per-block fallback, and failed cleanup must not be
+        // mistaken for a retryable validation result.
+        chainstate_.require_usable();
+        return 0;
+    }
+}
+
 const Transaction* Node::pending_transaction(const Hash& id) const {
     chainstate_.require_usable();
     for (std::size_t i = 0; i < pending_.scores.size(); ++i)

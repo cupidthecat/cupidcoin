@@ -104,7 +104,10 @@ SyncResult sync_peer(Node& node, const PeerEndpoint& endpoint, SyncLimits limits
         const int ready = ::poll(count == 0 ? nullptr : &event, count,
                                  transport::poll_timeout(session.deadline()));
         if (ready < 0 && errno == EINTR) continue;
-        if (ready < 0) transport::endpoint_error("poll peer data from", endpoint, errno);
+        if (ready < 0) {
+            session.poll_failure(errno);
+            continue;
+        }
         if (ready > 0) session.service(event.revents);
     }
     if (session.failure()) std::rethrow_exception(session.failure());

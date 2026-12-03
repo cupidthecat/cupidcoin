@@ -236,19 +236,19 @@ void validate_header(const BlockHeader& header, const std::vector<BlockHeader>& 
     }
     const auto height = previous.height + 1;
     if (header.version != 1 || header.network != params.network) {
-        throw Error("unsupported block version or wrong network");
+        throw ConsensusViolation("unsupported block version or wrong network");
     }
     if (header.height != height || header.previous != block_id(previous)) {
-        throw Error("block height or parent does not match ancestry");
+        throw ConsensusViolation("block height or parent does not match ancestry");
     }
     if (header.bits != required_bits(ancestry, params) || !valid_proof(header, params)) {
-        throw Error("invalid block proof of work or required difficulty");
+        throw ConsensusViolation("invalid block proof of work or required difficulty");
     }
     if (header.timestamp <= median_time(ancestry)) {
-        throw Error("block timestamp does not exceed median time");
+        throw ConsensusViolation("block timestamp does not exceed median time");
     }
     if (header.timestamp > now && header.timestamp - now > params.max_future_seconds) {
-        throw Error("block timestamp is too far in the future");
+        throw ConsensusViolation("block timestamp is too far in the future");
     }
 }
 
@@ -266,7 +266,7 @@ LedgerDelta validate_block_delta(const Block& block, const std::vector<BlockHead
     const auto height = block.header.height;
     if (block.transactions.empty() || block.transactions.size() > MAX_BLOCK_TXS ||
         !block.transactions.front().coinbase) {
-        throw Error("block requires a first coinbase and a bounded transaction count");
+        throw ConsensusViolation("block requires a first coinbase and a bounded transaction count");
     }
 
     std::size_t bytes = encode_header(block.header).size() + 4;
@@ -275,27 +275,27 @@ LedgerDelta validate_block_delta(const Block& block, const std::vector<BlockHead
     for (std::size_t index = 0; index < block.transactions.size(); ++index) {
         const auto& tx = block.transactions[index];
         check_shape(tx, params);
-        if (index != 0 && tx.coinbase) throw Error("multiple or misplaced coinbase");
+        if (index != 0 && tx.coinbase) throw ConsensusViolation("multiple or misplaced coinbase");
         if (tx.inputs.size() > MAX_BLOCK_SIGNATURES - signatures) {
-            throw Error("block signature limit exceeded");
+            throw ConsensusViolation("block signature limit exceeded");
         }
         signatures += tx.inputs.size();
         const auto transaction_bytes = encode_transaction(tx).size();
         if (transaction_bytes > MAX_TX_BYTES ||
             transaction_bytes + 4 > MAX_BLOCK_BYTES - bytes) {
-            throw Error("block or transaction byte limit exceeded");
+            throw ConsensusViolation("block or transaction byte limit exceeded");
         }
         bytes += transaction_bytes + 4;
         const auto id = transaction_id(tx);
         if (!identifiers.insert(id).second || parent.contains_transaction(id)) {
-            throw Error("duplicate transaction identifier in block or chain history");
+            throw ConsensusViolation("duplicate transaction identifier in block or chain history");
         }
     }
     if (block.header.merkle != merkle_root(block.transactions)) {
-        throw Error("block transaction commitment mismatch");
+        throw ConsensusViolation("block transaction commitment mismatch");
     }
     const auto& coinbase = block.transactions.front();
-    if (coinbase.coinbase_height != height) throw Error("coinbase height mismatch");
+    if (coinbase.coinbase_height != height) throw ConsensusViolation("coinbase height mismatch");
 
     LedgerDelta delta;
     const CoinOverlay updated(parent, &delta);
@@ -308,7 +308,7 @@ LedgerDelta validate_block_delta(const Block& block, const std::vector<BlockHead
     Amount maximum_reward = subsidy(height, params);
     add_amount(maximum_reward, fees);
     if (output_total(coinbase.outputs) > maximum_reward) {
-        throw Error("coinbase exceeds subsidy and transaction fees");
+        throw ConsensusViolation("coinbase exceeds subsidy and transaction fees");
     }
     // Empty coinbase outputs are permitted, including after the subsidy ends.
     auto outputs = prepare_outputs(coinbase, transaction_id(coinbase), updated, height);
