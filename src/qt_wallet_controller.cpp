@@ -268,7 +268,7 @@ std::vector<HdWalletAddress> Controller::recovery_owners(WalletPurpose purpose, 
 HdRecoveryScan Controller::scan_recovery(HdWalletState bounds, std::span<const Byte> passphrase,
         const std::function<void(const HdRecoveryPage&)>& visit) const {
     verify_vault(passphrase);
-    if (has_review()) throw Error("Finish or discard the current payment review first");
+    if (has_review() && !submission_uncertain()) throw Error("Finish or discard the current payment review first");
     if (!node_) throw Error("Full confirmed recovery scan requires direct node access");
     const auto result = TestHdWallet::scan_recovery(vault_, passphrase, node(), bounds, visit, info().tip, network());
     verify_vault(passphrase);
@@ -286,12 +286,14 @@ void Controller::resume_issuance(HdWalletState counts, std::span<const Byte> pas
 
 void Controller::persist_recovery(HdWalletState counts, std::span<const Byte> passphrase, bool resume) {
     require_vault();
-    if (has_review()) throw Error("Finish or discard the current payment review first");
+    if (has_review() && (resume || !submission_uncertain()))
+        throw Error("Finish or discard the current payment review first");
     if (resume && !state_.issuance_suspended) throw Error("Vault issuance is already active");
-    if (counts.receive_count < state_.receive_count || counts.change_count < state_.change_count ||
+    const auto minimum = minimum_recovery_counts();
+    if (counts.receive_count < minimum.receive_count || counts.change_count < minimum.change_count ||
         counts.receive_count > MAX_HD_WALLET_COUNT ||
         counts.change_count > MAX_HD_WALLET_COUNT)
-        throw Error("Recovery counts must not decrease or exceed the per-purpose vault limit");
+        throw Error("Recovery counts must include recorded issuance bounds and must not exceed the per-purpose vault limit");
     verify_vault(passphrase);
     try {
         counts.issuance_suspended = state_.issuance_suspended && !resume;
@@ -581,7 +583,8 @@ SubmissionStatus Controller::check_submission(const Hash& expected_txid) {
     (void)checked_draft(expected_txid);
     if (!submission_uncertain()) throw Error("No unresolved submission");
     const auto observation = rpc_ ? rpc_->transaction_status(expected_txid) : node().transaction_status(expected_txid);
-    if (observation.status != SubmissionStatus::unknown) clear_submission();
+    if (observation.status != SubmissionStatus::unknown &&
+        state_ == minimum_recovery_counts()) clear_submission();
     return observation.status;
 }
 } // namespace cupid::qt_wallet
