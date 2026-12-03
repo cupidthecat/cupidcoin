@@ -32,6 +32,24 @@ void costs_and_bounds() {
             "one unit below minimum change is refused");
     require(!economical_payment_terms(policy, costs, costs.dust_threshold - 1, 100000, 1, true),
             "recipient dust is refused");
+    // At one atomic unit per kB, both complete shapes round to six units.
+    // Creating change costs zero additional units in this particular shape.
+    const EconomicalPaymentPolicy fractional{1, 1, 100, 100, 1, false};
+    const auto rounded = wallet_fee_costs(fractional);
+    require(rounded.input_cost == 6 && rounded.future_input_cost == 6 &&
+            rounded.dust_threshold == 6 && rounded.minimum_change == 7,
+            "fractional marginal fees round up and change retains positive effective value");
+    require(!wallet_coin_economics(6, rounded).economical_now &&
+            wallet_coin_economics(7, rounded).effective_value == 1,
+            "rounded input cost determines the conservative effective value boundary");
+    const auto no_change = economical_payment_terms(fractional, rounded, 100, 112, 1, false);
+    require(no_change && no_change->quote.fee == 6 && no_change->fee == 12 && no_change->excess_fee == 6,
+            "no-change excess can equal the exact rounded cost of change");
+    require(!economical_payment_terms(fractional, rounded, 100, 113, 1, false),
+            "no-change excess cannot exceed the exact shape difference plus future cost");
+    const auto change = economical_payment_terms(fractional, rounded, 100, 113, 1, true);
+    require(change && change->fee == 6 && change->change == 7,
+            "a one-unit increase reaches the rounded viable change threshold");
     for (const auto bad : {EconomicalPaymentPolicy{1000, 2000, 10, 11},
                            EconomicalPaymentPolicy{1000, 2000, 100000, 0, 0},
                            EconomicalPaymentPolicy{1000, 2000, 100000, 0, MAX_INPUTS + 1},
