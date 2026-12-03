@@ -31,6 +31,20 @@ unsigned += struct.pack("<I", 1) + output + struct.pack("<II", 0, 0)
 request = b"CPRQ" + struct.pack("<II", 2, len(unsigned)) + unsigned
 (destination / "payment-request").write_bytes(request + struct.pack("<II", 1, len(coinbase)) + coinbase)
 
+other = bytes(range(49, 97))
+other_output = struct.pack("<QH", 5_000_000_000, 1) + other
+other_parent = struct.pack("<IIBQQQI", 1, network, 1, 0, 2, 0, 0)
+other_parent += struct.pack("<I", 1) + other_output
+other_id = hashlib.sha3_384(struct.pack("<I", len(tag)) + tag + other_parent).digest()
+unsigned = struct.pack("<IIBQQQI", 1, network, 0, 0, 0, 0, 2)
+unsigned += parent_id + struct.pack("<II", 0, 0xffffffff)
+unsigned += other_id + struct.pack("<II", 0, 0xffffffff)
+unsigned += struct.pack("<I", 2) + output + other_output + bytes(16)
+request = b"CPRQ" + struct.pack("<II", 3, len(unsigned)) + unsigned
+request += struct.pack("<II", 2, len(coinbase)) + coinbase
+request += struct.pack("<I", len(other_parent)) + other_parent
+(destination / "multi-owner-payment-request").write_bytes(request)
+
 # The last leaf of five is promoted twice and has one sibling at the root.
 (destination / "witness-proof").write_bytes(struct.pack("<III", 1, 5, 4) + owner)
 
