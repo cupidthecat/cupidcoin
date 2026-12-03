@@ -14,6 +14,10 @@ A restarted worker starts at nonce zero for the current job. An I/O or proof
 rejection stops the worker. Before restarting after a lost acknowledgment,
 check the selected chain for the submitted block.
 
+The [offline work exchange](external-mining-work.md) provides bounded,
+explicit nonce ranges and a portable proof file for separately operated
+search processes. It uses the same mining RPC and retained job.
+
 ## Job and proof
 
 The mining socket uses the authenticated, same-effective-UID Unix RPC

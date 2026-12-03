@@ -10,6 +10,7 @@
 #include "cupid/fee_estimate.hpp"
 #include "cupid/local_rpc.hpp"
 #include "local_rpc_runtime.hpp"
+#include "mining_work_cli.hpp"
 #include "watch_cli.hpp"
 #include <openssl/crypto.h>
 #include <openssl/ui.h>
@@ -166,6 +167,10 @@ void usage() {
         "fee-quote INPUTS OUTPUTS RATE     Quote fee at RATE atomic units per 1000 bytes\n"
         "mine COUNT [ADDRESS]              Mine local blocks (1..10000)\n"
         "mine-worker COUNT                 Mine on a running node (0 until stopped)\n"
+        "mining-work fetch FILE            Export the retained mining header\n"
+        "mining-work inspect FILE          Inspect exported work for this profile\n"
+        "mining-work search FILE JOB PARENT FIRST COUNT PROOF\n"
+        "mining-work submit FILE PROOF JOB PARENT\n"
         "send ADDRESS AMOUNT FEE           Sign and queue a payment; decimal coin units\n"
         "create-payment ADDRESS AMOUNT FEE FILE  Sign a transaction into a new file\n"
         "prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare an unsigned payment without a wallet\n"
@@ -927,6 +932,17 @@ int main(int argc, char** argv) {
             if (argc-index < minimum || argc-index > maximum)
                 throw Error("wrong argument count; use --help");
         };
+        if (command == "mining-work") {
+            need(2,7);
+            if (plaintext || passphrase_fd >= 0) throw Error("Mining work does not accept wallet secrets");
+            if (directory.empty() && (std::string_view(argv[index]) == "fetch" ||
+                                      std::string_view(argv[index]) == "submit"))
+                directory = default_directory(params.network);
+            std::vector<std::string_view> args;
+            for (int i = index; i < argc; ++i) args.emplace_back(argv[i]);
+            run_mining_work(directory, params, args, std::cout);
+            return 0;
+        }
         if (command == "resolve-seed") {
             need(1,1);
             if (plaintext || passphrase_fd >= 0) throw Error("DNS bootstrap does not accept wallet options");

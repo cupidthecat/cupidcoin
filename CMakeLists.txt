@@ -96,7 +96,7 @@ target_sources(cupid_core PRIVATE
     src/watch_cli.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
     src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp
     src/network_exchange.cpp src/peer_discovery.cpp src/peer_cache.cpp src/dns_bootstrap.cpp src/local_rpc.cpp)
-add_executable(cupidcoin src/main.cpp)
+add_executable(cupidcoin src/main.cpp src/mining_work_cli.cpp)
 target_link_libraries(cupidcoin PRIVATE cupid_core)
 target_compile_options(cupidcoin PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
 
@@ -365,6 +365,9 @@ if(BUILD_TESTING)
         add_test(NAME mining_worker_cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/mining_worker_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(mining_worker_cli PROPERTIES TIMEOUT 120)
+        add_test(NAME mining_work_cli COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/mining_work_cli_tests.py $<TARGET_FILE:cupidcoin>)
+        set_tests_properties(mining_work_cli PROPERTIES TIMEOUT 90)
         add_executable(mempool_tests tests/mempool_tests.cpp)
         target_link_libraries(mempool_tests PRIVATE cupid_core)
         target_compile_options(mempool_tests PRIVATE -Wall -Wextra -Wpedantic)
