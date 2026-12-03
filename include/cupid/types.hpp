@@ -21,6 +21,8 @@ using Amount = std::uint64_t;
 inline constexpr Amount COIN = 100'000'000;
 inline constexpr Amount MAX_MONEY = 21'000'000 * COIN;
 inline constexpr std::uint32_t REGTEST_NETWORK = 0x43555052;
+/** Disposable private integration network; not public testnet or mainnet. */
+inline constexpr std::uint32_t PRIVATE_TEST_NETWORK = 0x43555049;
 inline constexpr std::uint16_t ML_DSA_65 = 1;
 inline constexpr std::size_t PUBLIC_KEY_BYTES = 1952;
 inline constexpr std::size_t SIGNATURE_BYTES = 3309;
@@ -97,7 +99,7 @@ struct Ledger {
     bool operator==(const Ledger&) const = default;
 };
 
-// Regtest parameters are fixed by the executable. Alternative values are for unit tests.
+// Defaults are the existing regtest profile. Other parameter sets must be explicit.
 struct ConsensusParams {
     std::uint32_t network = REGTEST_NETWORK;
     std::uint32_t pow_limit_bits = 0x300fffffU;
@@ -109,6 +111,16 @@ struct ConsensusParams {
     std::uint64_t max_future_seconds = 7200;
     bool no_retarget = true;
 };
+
+/** Fixed, deliberately easy private integration profile. No economic or launch
+ * parameters are assigned by this fixture. All rewards are disposable.
+ */
+constexpr ConsensusParams private_test_params() noexcept {
+    ConsensusParams params;
+    params.network = PRIVATE_TEST_NETWORK;
+    ++params.genesis_timestamp;
+    return params;
+}
 
 std::string hex(std::span<const Byte> bytes);
 Bytes unhex(const std::string& text);

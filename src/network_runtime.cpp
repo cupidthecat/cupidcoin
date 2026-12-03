@@ -81,6 +81,8 @@ void validate_run_options(const RunOptions& options, bool allow_empty) {
 }
 void run_peers(Node& node, RunOptions options, RunControl& control, RunCallbacks callbacks) {
     validate_run_options(options);
+    if (options.local_rpc && node.chain().params().network != REGTEST_NETWORK)
+        throw Error("local RPC is regtest only");
     if (control.impl_->requested()) return;
     transport::run_runtime(node, std::move(options), control.impl_.get(), std::move(callbacks));
 }

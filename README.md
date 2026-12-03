@@ -2,7 +2,7 @@
 
 CupidCoin is an experimental C++20 cryptocurrency core with ML-DSA-65 transaction signatures and SHA3-384 commitments. It uses a UTXO ledger, proof of work and cumulative-work chain selection, drawing on Bitcoin's whitepaper, the original v0.1 source and modern Bitcoin Core validation rules.
 
-The executable implements regtest with manually configured IPv4 and IPv6 peers. It can create and recover encrypted single-key and deterministic multi-address test wallets, mine rewards, sign payments, validate competing branches, persist indexed chainstate, and coordinate listeners with bounded outbound synchronization over TCP. Public peer discovery, automatic propagation and a production wallet remain unfinished. Regtest coins are test data.
+The executable supports regtest and a distinct private integration network with manually configured IPv4 and IPv6 peers. Regtest can create and recover encrypted single-key and deterministic multi-address test wallets and expose same-UID local RPC from the running node. Both test networks support mining, signed transaction validation, competing branches, indexed chainstate and bounded TCP synchronization. Private-test wallet files and payment preparation are not supported yet. Public peer discovery, automatic propagation and a production wallet remain unfinished. Both networks use disposable test data.
 
 The whitepaper is available as [PDF](docs/whitepaper.pdf) and [LaTeX source](docs/whitepaper.tex). It specifies the protocol and its assumptions. The [research notes](docs/research.md) record sources and decisions; the [threat model](docs/threat-model.md) identifies trust boundaries and remaining risks. [Development work](docs/roadmap.md) lists the remaining work for a public launch, and the [protocol change process](docs/protocol-changes.md) defines how proposals are reviewed.
 
@@ -33,6 +33,24 @@ ctest --test-dir build --output-on-failure
 The builders verify the published archive digests and compile fresh extractions. OpenSSL's `no-tests` option disables its own test executables; it does not disable CupidCoin's tests. SQLite extension loading is disabled. Review upstream advisories when updating either dependency. A build lock prevents concurrent installation into the same prefix; after a hard-killed build, check that no build remains active before removing its lock directory.
 
 For WSL, run these commands from your checkout. Keep runtime wallets on a Linux filesystem, such as `$HOME/.local/share/cupidcoin`, so POSIX file permissions can be enforced. The default data directory is `$XDG_DATA_HOME/cupidcoin/regtest`, falling back to `$HOME/.local/share/cupidcoin/regtest`.
+
+The optional native Qt 6 Widgets regtest wallet is enabled with `-DCUPID_QT_WALLET=ON` and built as `cupidcoin-qt`. See [the Qt wallet guide](docs/qt-wallet.md) for build, local node access, payment review and backup instructions. Qt is not required for the default build.
+
+## Private integration network
+
+Choose `--network private-test` before the command. This profile has a separate genesis, transaction network identifier, address prefix (`cpvt1`) and default directory (`$XDG_DATA_HOME/cupidcoin/private-test`, or the corresponding HOME fallback). It keeps the deliberately easy fixed regtest mining rules so that partition and reorganization fixtures remain practical.
+
+```sh
+NODE="$PWD/build/cupidcoin"
+OWNER=$("$NODE" --network private-test owner-address "$(printf 'a5%.0s' $(seq 1 48))")
+"$NODE" --network private-test --datadir "$HOME/private-a" mine 3 "$OWNER"
+"$NODE" --network private-test --datadir "$HOME/private-a" run --listen 127.0.0.1:18451
+# In another terminal:
+"$NODE" --network private-test --datadir "$HOME/private-b" sync 127.0.0.1:18451
+"$NODE" --network private-test --datadir "$HOME/private-b" verify
+```
+
+The example owner is an arbitrary public commitment with no known private key. Use it only for disposable mining and synchronization. Mining and balance queries require explicit private-test addresses; signed private-test transactions can be submitted or relayed, but private-test wallets, offline requests and local RPC are not supported. The integration tests generate ephemeral keys in memory. Keep this network inside an isolated host or private lab. The profile name does not authenticate peers or prevent outside connections. There is no public testnet or mainnet option. See [network separation and validation](docs/research/private-test-network.md).
 
 ## Run a payment
 
