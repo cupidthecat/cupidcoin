@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "watch_cli.hpp"
 #include "cupid/node.hpp"
+#include "cupid/amount.hpp"
 #include "cupid/local_rpc.hpp"
 #include <charconv>
 #include <iomanip>
@@ -92,7 +93,7 @@ std::string encode_utxo_cursor(const WatchUtxoCursor& cursor) {
 }
 
 void print_amount(std::ostream& out, Amount amount) {
-    out << '"' << amount / COIN << '.' << std::setw(8) << std::setfill('0') << amount % COIN << '"';
+    out << '"' << format_amount(amount) << '"';
 }
 
 void print_header(std::ostream& out, const Hash& owner_set, const Hash& tip, std::uint64_t tip_height) {
