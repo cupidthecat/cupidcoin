@@ -29,6 +29,9 @@ def schema(directory):
 
 
 with tempfile.TemporaryDirectory(prefix="cupid-persistent-branch-cli-") as temporary:
+    missing = Path(temporary) / "missing"
+    invoke(missing, "enable-branch-state", "unexpected", success=False)
+    assert not missing.exists(), "invalid activation must not initialize a directory"
     directory = Path(temporary) / "node"
     owner = invoke(directory, "owner-address", "a5" * 48)
     initial = json.loads(invoke(directory, "mine", 3, owner))

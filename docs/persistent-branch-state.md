@@ -43,6 +43,23 @@ Point reads count the selected coin/history queries, authenticated node queries 
 
 The 512-block alternating case reduced point reads approximately 48-fold and peak transient C++ bytes from 2,305,837 to 51,933, but increased the database from 4.70 MB to 16.59 MB. Reopening the latter took about 1.38 seconds versus 0.11 seconds in that fixture. The depth bound concerns tree paths, not the number of entries in the database, SQL B-tree costs, signature validation, or the amount of a selected reorganization.
 
+### Combined tree and lazy undo
+
+[Combined measurements](benchmarks/persistent-branch-lazy-undo-2026-12-03.csv) repeat the same workloads with verified lazy undo enabled in both formats. The table includes the historical undo query count in the total. The point-read counts exclude the benchmark's independent post-import delta check; timings include that check. All measured tree imports were losing or tied, and none accessed historical undo.
+
+| Fork depth | Competing branches | Outputs/block | Reference total reads | Reference undo reads | Tree total reads | Maximum reads/import, reference / tree |
+|---:|---:|---:|---:|---:|---:|---:|
+| 32 | 1 | 8 | 15,520 | 1,520 | 2,738 | 640 / 131 |
+| 128 | 1 | 8 | 246,400 | 24,512 | 14,404 | 2,560 / 159 |
+| 512 | 1 | 8 | 3,934,720 | 392,960 | 73,808 | 10,240 / 215 |
+| 128 | 2 | 8 | 492,800 | 49,024 | 29,032 | 2,560 / 159 |
+| 512 | 2 | 8 | 7,869,440 | 785,920 | 147,238 | 10,240 / 215 |
+| 128 | 2 | 128 | 6,406,400 | 49,024 | 304,426 | 33,280 / 1,733 |
+
+The 512-block alternating workload uses approximately 53 times fewer counted reads. Its peak transient C++ allocation falls from 2,307,421 to 53,517 bytes, while checkpointed database size rises from 4,689,920 to 16,592,896 bytes. The tree's full-history startup checks remain more expensive (0.596 seconds versus 0.070 seconds in that run). These are separate runs with newly generated fixture keys, so the exact trie node counts need not match the standalone measurements.
+
+Both GCC Release and Clang ASan/UBSan passed all 21 selected tests on the combined code. The branch regression denies reads of the undo column: losing and tied ordinary imports succeed without a historical undo read; a winner reaches the denied query, rejects without publishing a root, and succeeds after the fault is removed. The tests also check cold undo after migration, staging, reorganization and reindex, and verify that malformed activation arguments do not create a directory or upgrade an existing database.
+
 ## Limits and follow-up
 
 All accepted roots and nodes remain stored. There is no pruning or automatic garbage collection; path sharing controls growth but does not eliminate storage amplification. Migration is a potentially large transaction, and each version-3 reopen fully validates canonical history. The root map, retained block metadata, and resident selected ledger still occupy memory proportional to the corresponding accepted state. The integrated lazy undo provider keeps only checked metadata for accepted undo records, acquiring one owned, independently verified delta at a time from the same pinned connection. The ordinary authenticated losing path does not fetch historical undo. Selected-chain changes still reconstruct the suffix to independently materialize the selected tables and policy; this cost is proportional to the actual reorganization. The fixed-size staged importer also retains its old reconstruction cost. The standalone independent replay used for verify/reindex retains its validated deltas during that operation.
