@@ -38,7 +38,11 @@ if [ ! -f "$archive" ]; then
         --output "$archive.part"
     mv "$archive.part" "$archive"
 fi
-actual=$(perl -MDigest::SHA -e 'print Digest::SHA->new(256)->addfile($ARGV[0])->hexdigest' "$archive")
+if command -v sha256sum >/dev/null 2>&1; then
+    actual=$(sha256sum "$archive" | cut -d ' ' -f 1)
+else
+    actual=$(shasum -a 256 "$archive" | cut -d ' ' -f 1)
+fi
 if [ "$actual" != "$expected" ]; then
     printf '%s\n' 'OpenSSL archive checksum mismatch' >&2
     exit 1
