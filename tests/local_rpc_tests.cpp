@@ -76,10 +76,14 @@ Socket raw_listener(const std::filesystem::path& directory, int type = SOCK_STRE
     return socket;
 }
 
-void send_bytes(int fd, std::span<const Byte> data) {
+void send_bytes(int fd, std::span<const Byte> data, bool allow_auth_close = false) {
     while (!data.empty()) {
         const auto count = ::send(fd, data.data(), data.size(), MSG_NOSIGNAL);
         if (count < 0 && errno == EINTR) continue;
+        // A credential rejection closes the connection before reading its
+        // request. Either the attempted write or the subsequent read may
+        // observe that close, depending on which thread runs first.
+        if (count < 0 && allow_auth_close && (errno == EPIPE || errno == ECONNRESET)) return;
         require(count > 0, "sent test bytes");
         data = data.subspan(static_cast<std::size_t>(count));
     }
@@ -106,9 +110,10 @@ Bytes read_response(int fd) {
     }
 }
 
-Bytes raw_request(const std::filesystem::path& directory, std::span<const Byte> wire) {
+Bytes raw_request(const std::filesystem::path& directory, std::span<const Byte> wire,
+                  bool allow_auth_close = false) {
     const auto socket = raw_connect(directory);
-    send_bytes(socket.fd(), wire);
+    send_bytes(socket.fd(), wire, allow_auth_close);
     (void)::shutdown(socket.fd(), SHUT_WR);
     return read_response(socket.fd());
 }
@@ -166,7 +171,7 @@ void check_transport(const std::filesystem::path& directory) {
     require(raw_request(directory, trailing).empty(), "trailing stream bytes closed");
 
     reject_next_peer = true;
-    require(raw_request(directory, frame(Bytes{1, 1})).empty(), "server rejected mismatched peer UID");
+    require(raw_request(directory, frame(Bytes{1, 1}), true).empty(), "server rejected mismatched peer UID");
     require(!reject_next_peer, "server performed SO_PEERCRED check");
     // The client must reject a wrong UID before sending requests. Use a
     // raw listener without an accepting server to make the injected check
