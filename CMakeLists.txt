@@ -24,7 +24,7 @@ add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp
     src/chain.cpp src/branch_state.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
     src/node.cpp src/wallet_history.cpp src/watch_cli.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
-    src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/peer_cache.cpp
+    src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/network_relay.cpp src/peer_cache.cpp
     src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/fee_estimate.cpp
     src/local_rpc.cpp)
 target_include_directories(cupid_core PUBLIC include)
@@ -159,6 +159,11 @@ if(BUILD_TESTING)
             -Wl,--wrap=bind -Wl,--wrap=read)
         add_test(NAME network_runtime COMMAND network_runtime_tests)
         set_tests_properties(network_runtime PROPERTIES TIMEOUT 240)
+        add_executable(network_relay_tests tests/network_relay_tests.cpp)
+        target_link_libraries(network_relay_tests PRIVATE cupid_core)
+        target_compile_options(network_relay_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+        add_test(NAME network_relay COMMAND network_relay_tests)
+        set_tests_properties(network_relay PROPERTIES TIMEOUT 120)
         add_executable(network_download_tests tests/network_download_tests.cpp)
         target_link_libraries(network_download_tests PRIVATE cupid_core)
         target_include_directories(network_download_tests PRIVATE src)
