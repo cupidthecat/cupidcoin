@@ -88,6 +88,8 @@ The legacy single-key wallet v1 has no network field and remains regtest-only, w
 
 The dependency review found that checking an OpenSSL archive was insufficient while its builder reused an existing extracted source directory. The builder now always extracts the checked archive into a fresh temporary directory, preserves unrelated developer sources, and serializes installations with a build lock. CI cache keys include both dependency scripts. Archive provenance and a clean build do not by themselves establish bit-for-bit reproducible releases or an independent audit.
 
+The [dependency rebuild check](research/staged-dependency-rebuild.md) compares two fresh builds of the node and its pinned libraries. In the December 3 x86-64 run, setting a fixed OpenSSL runtime prefix and staging installation removed the differences introduced by checkout paths.
+
 ## Fee-rate policy
 
 [Bitcoin Core's mempool design at the pinned revision](https://github.com/bitcoin/bitcoin/blob/5c4e8374074f1c247e88c4fc12fc5b8858e6ff6f/doc/policy/mempool-design.md) describes mining and eviction using fee rates of ordered transaction clusters. [Its fee and size terminology](https://github.com/bitcoin/bitcoin/blob/5c4e8374074f1c247e88c4fc12fc5b8858e6ff6f/doc/policy/mempool-terminology.md) also accounts for signature operations when calculating virtual size. CupidCoin currently admits only confirmed inputs, so independent transactions can be ranked without constructing dependency graphs. The policy ranks fees per canonical serialized byte plus the four-byte length prefix, with no witness discount. It retains the independent consensus signature limit. The comparison uses integer quotients and cross-multiplied remainders to avoid overflow and floating-point ties.
