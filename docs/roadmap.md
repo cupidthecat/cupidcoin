@@ -1,6 +1,6 @@
 # Development work
 
-The current milestone includes a regtest core and a distinct, disposable [private integration profile](research/private-test-network.md), with durable indexed state, network-specific deterministic test wallets and a single owner coordinating listeners and bounded synchronization through explicit numeric IPv4/IPv6 peers. Independent wallet-format review, sustained independent-host testing and public testnet protocol decisions remain open. Mainnet is not enabled by a build flag or a hidden runtime option.
+The current milestone includes regtest, a [private integration profile](research/private-test-network.md) and [testnet-v1](research/testnet-v1.md). They support durable indexed state, network-specific deterministic wallets and a node coordinating listeners and bounded synchronization through explicit numeric IPv4 and IPv6 peers. Independent wallet-format review, sustained independent-host testing, public testnet operation and mainnet readiness remain open.
 
 ## Launch sequence
 

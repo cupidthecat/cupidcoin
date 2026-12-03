@@ -119,7 +119,7 @@ std::vector<BlockHeader> Chain::ancestry(const Hash& tip) const {
 
 std::vector<BlockHeader> Chain::validation_ancestry(const Hash& tip) const {
     const auto& last = entries_.at(tip).header;
-    std::uint64_t count = 11;
+    std::uint64_t count = MEDIAN_TIME_WINDOW;
     if (params_.uses_interval_retarget() && params_.retarget_interval >= 2 &&
         last.height != std::numeric_limits<std::uint64_t>::max() &&
         (last.height + 1) % params_.retarget_interval == 0) {

@@ -697,3 +697,25 @@ Two cached Tectonic 0.17.0 builds of the 33-page paper at
 `575bdc3430959f4a4d6a2f8faea176b3856b84eab56383d90dae4f80a6efd6ae`.
 Poppler renders of pages 1 through 6 matched the previous paper. Pages 7
 through 33 were checked for the new paragraph, equations and page breaks.
+
+## Testnet-v1 profile, December 3, 2026
+
+GCC 13.3 Release and Clang 18.1.3 with ASan, UBSan and leak detection each
+passed 52 CTest suites and the two required network namespace suites. Both
+also passed the final 111-check testnet-v1 CLI fixture. Its independent
+genesis encoder matched the exported bytes. The fixture exercised separate
+wallet and node processes, cross-profile rejection, offline signing,
+confirmation, suspended backup recovery and a second spend. The derivation
+test matched 756 independently computed seeds across all three profiles.
+
+In a separate network namespace, an unprivileged testnet-v1 node served
+both IPv4 and IPv6. A client imported two blocks over IPv4, reopened in a
+fresh process, finished over IPv6 and verified the shared height-4 tip.
+These runs used one Linux host. Sustained public operation remains open.
+[Testnet-v1 rules and storage](research/testnet-v1.md)
+
+Two Tectonic 0.17.0 builds at `SOURCE_DATE_EPOCH=1796169600` reproduced
+the 33-page paper with SHA-256
+`f5b21d527a5f4d2748109b435a74d4814dd912f23f630327a9dbd3e36a099ded`.
+Poppler rendered every page. The changed pages were inspected against the
+ASERT paper, then pages 7, 15 and 17 were checked after the final corrections.

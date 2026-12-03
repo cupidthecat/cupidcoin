@@ -13,6 +13,7 @@ namespace cupid {
 namespace {
 constexpr std::string_view regtest_salt = "CupidCoin/regtest-wallet-root/v1";
 constexpr std::string_view private_test_salt = "CupidCoin/private-test-wallet-root/v1";
+constexpr std::string_view testnet_v1_salt = "CupidCoin/testnet-v1-wallet-root/v1";
 
 struct ChildSeed {
     std::array<Byte, MLDSA_SEED_BYTES> bytes{};
@@ -55,7 +56,9 @@ MldsaSeed TestWalletRoot::derive(std::uint32_t account, WalletPurpose purpose,
     Context context(algorithm ? EVP_KDF_CTX_new(algorithm.get()) : nullptr, EVP_KDF_CTX_free);
     char digest[] = "SHA384";
     int mode = EVP_KDF_HKDF_MODE_EXTRACT_AND_EXPAND;
-    const auto salt = network_ == REGTEST_NETWORK ? regtest_salt : private_test_salt;
+    auto salt = regtest_salt;
+    if (network_ == PRIVATE_TEST_NETWORK) salt = private_test_salt;
+    if (network_ == TESTNET_V1_NETWORK) salt = testnet_v1_salt;
     OSSL_PARAM parameters[] = {
         OSSL_PARAM_construct_utf8_string(OSSL_KDF_PARAM_DIGEST, digest, 0),
         OSSL_PARAM_construct_int(OSSL_KDF_PARAM_MODE, &mode),

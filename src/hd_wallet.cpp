@@ -48,7 +48,7 @@ void validate(HdWalletState state) {
 
 HdWalletState state_of(const Payload& payload) {
     HdWalletState state{read_count(payload, receive_offset), read_count(payload, change_offset)};
-    if (payload.network == PRIVATE_TEST_NETWORK) {
+    if (supports_wallet_issuance_suspension(payload.network)) {
         if (payload.data[suspension_offset] > 1) throw Error("Invalid wallet issuance suspension flag");
         state.issuance_suspended = payload.data[suspension_offset] == 1;
     }
@@ -62,7 +62,7 @@ void set_state(Payload& payload, HdWalletState state) {
         throw Error("Regtest vault does not encode issuance suspension");
     write_count(payload, receive_offset, state.receive_count);
     write_count(payload, change_offset, state.change_count);
-    if (payload.network == PRIVATE_TEST_NETWORK)
+    if (supports_wallet_issuance_suspension(payload.network))
         payload.data[suspension_offset] = state.issuance_suspended ? 1 : 0;
 }
 
@@ -256,7 +256,7 @@ void TestHdWallet::recover(const std::filesystem::path& file, std::span<const By
         throw Error("Deterministic wallet root must contain exactly 48 bytes");
     Payload payload(network);
     std::copy(root.begin(), root.end(), payload.data.begin());
-    if (network == PRIVATE_TEST_NETWORK) state.issuance_suspended = true;
+    if (supports_wallet_issuance_suspension(network)) state.issuance_suspended = true;
     set_state(payload, state);
     publish_new(file, passphrase, payload);
 }
@@ -555,8 +555,8 @@ void TestHdWallet::advance_recovery(const std::filesystem::path& file,
 
 void TestHdWallet::resume_issuance(const std::filesystem::path& file, std::span<const Byte> passphrase,
                                   HdWalletState state, std::uint32_t network) {
-    if (network != PRIVATE_TEST_NETWORK || state.issuance_suspended)
-        throw Error("Explicit issuance resumption requires private-test and confirmed bounds");
+    if (!supports_wallet_issuance_suspension(network) || state.issuance_suspended)
+        throw Error("Explicit issuance resumption requires a supported network and confirmed bounds");
     validate(state);
     Payload payload(network);
     wallet_file::Lock lock(directory(file));
@@ -577,7 +577,7 @@ void TestHdWallet::backup(const std::filesystem::path& source, std::span<const B
         wallet_file::Lock lock(directory(source));
         (void)unlock(source, source_passphrase, payload);
     }
-    if (network == PRIVATE_TEST_NETWORK) {
+    if (supports_wallet_issuance_suspension(network)) {
         auto state = state_of(payload);
         state.issuance_suspended = true;
         set_state(payload, state);

@@ -113,6 +113,15 @@ int main() {
         bytes.fill(0);
         const TestWalletRoot private_zero(bytes, PRIVATE_TEST_NETWORK);
         emit_vectors(private_zero);
+        for (std::size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<Byte>(i);
+        const TestWalletRoot testnet_first(bytes, TESTNET_V1_NETWORK);
+        emit_vectors(testnet_first);
+        for (std::size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<Byte>(255 - i);
+        const TestWalletRoot testnet_second(bytes, TESTNET_V1_NETWORK);
+        emit_vectors(testnet_second);
+        bytes.fill(0);
+        const TestWalletRoot testnet_zero(bytes, TESTNET_V1_NETWORK);
+        emit_vectors(testnet_zero);
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

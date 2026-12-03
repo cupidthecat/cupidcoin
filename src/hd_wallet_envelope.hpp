@@ -11,7 +11,7 @@ inline constexpr std::size_t max_file_bytes = 40 + private_payload_bytes + 16;
 /** Exact payload size for the caller-selected envelope; never infer the profile from file bytes. */
 inline std::size_t payload_size(std::uint32_t network) {
     if (network == REGTEST_NETWORK) return payload_bytes;
-    if (network == PRIVATE_TEST_NETWORK) return private_payload_bytes;
+    if (supports_wallet_issuance_suspension(network)) return private_payload_bytes;
     throw Error("unsupported deterministic wallet network");
 }
 inline std::size_t file_size(std::uint32_t network) { return 40 + payload_size(network) + 16; }

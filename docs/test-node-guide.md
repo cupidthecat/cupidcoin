@@ -1,6 +1,6 @@
 # Test node and wallet guide
 
-Run the examples from the repository root on Linux or WSL. Use disposable wallets and data directories for both test networks.
+Run the examples from the repository root on Linux or WSL. Use disposable wallets and separate data directories for each test network.
 
 ## Build
 
@@ -46,7 +46,30 @@ OWNER=$("$NODE" --network private-test owner-address "$(printf 'a5%.0s' $(seq 1 
 "$NODE" --network private-test --datadir "$HOME/private-b" verify
 ```
 
-The example owner is an arbitrary public commitment with no known private key. Use it only for disposable mining and synchronization. Private-test also supports the deterministic wallet commands below, including direct multi-owner preparation, offline signing, recovery scanning and watch queries. Select the same explicit network for every command. Use fresh test vaults, not regtest wallets: the private-test envelope and derivation are distinct. Backups and restored private-test copies suspend issuance and payment signing; after establishing independent safe receive and change bounds and retiring competing issuing copies, use `hd-resume-issuance FILE RECEIVE CHANGE`. A chain scan alone cannot establish those bounds. Local RPC and legacy single-key commands remain regtest-only. Keep this network inside an isolated host or private lab; its name does not authenticate peers. There is no public testnet or mainnet option. See [network separation](research/private-test-network.md) and [private wallet format and recovery](research/private-wallet-profile.md).
+The example owner is an arbitrary public commitment with no known private key. Use it only for disposable mining and synchronization. Private-test supports deterministic wallets, offline signing, recovery scans and watch queries. Select the same explicit network for every command and use a fresh vault for that network. Backups and restored copies suspend issuance and payment signing. After establishing safe receive and change bounds independently and retiring competing issuing copies, use `hd-resume-issuance FILE RECEIVE CHANGE`. Local RPC and legacy single-key commands apply to regtest. Keep private-test inside the lab. [Network separation](research/private-test-network.md) · [Private wallet recovery](research/private-wallet-profile.md)
+
+## Testnet-v1
+
+Use `--network testnet-v1` for the versioned ASERT chain. Its addresses start
+with `cpt1` and its default directory ends in `cupidcoin/testnet-v1`. In a
+local test, create a fresh encrypted vault, issue a receive address and pass
+the address to `mine`.
+
+```sh
+NODE="$PWD/build/cupidcoin"
+"$NODE" --network testnet-v1 hd-init "$HOME/testnet-v1.vault"
+"$NODE" --network testnet-v1 hd-address "$HOME/testnet-v1.vault" receive
+"$NODE" --network testnet-v1 mine 1 ADDRESS_FROM_PREVIOUS_COMMAND
+"$NODE" --network testnet-v1 run --listen 127.0.0.1:18452
+# From another terminal, use a separate node directory.
+"$NODE" --network testnet-v1 --datadir "$HOME/testnet-v1-peer" sync 127.0.0.1:18452
+"$NODE" --network testnet-v1 --datadir "$HOME/testnet-v1-peer" verify
+```
+
+Stop a local node before mining in the same directory. Coinbase outputs
+mature after 12 blocks. The backup and issuance procedures above apply, and
+the funds are valueless. Public bootstrap remains under qualification.
+[Testnet-v1 parameters and evidence](research/testnet-v1.md)
 
 ## Run a payment
 
@@ -98,7 +121,7 @@ The signer authenticates the amount, owner and scheme of each referenced output 
 
 `history ADDRESS FIRST COUNT [TIP]` reports confirmed activity for an address on the selected test network without unlocking a wallet. Start at height 1, request up to 16 blocks, and pass the returned `next_height` and `tip` to the next call. A null continuation means the scan is complete; if the selected tip changes, restart the scan. Each entry includes its block, confirmations, coinbase flag, and separate gross received and spent amounts (including change). Pending payments are excluded. A page may contain no matching entries and still have a continuation. This direct command reads stored block bodies and undo data. [History design](research/wallet-history.md).
 
-For explicit opt-in to the public history cache, use `history-indexed ADDRESS FIRST COUNT [TIP]` or `watch-history-indexed FIRST COUNT ADDRESS...` (including the existing watch-history cursor syntax). Both return the same JSON as their direct counterparts, on regtest or private-test, and require exclusive access to the node directory. They create or refresh `wallet-history.sqlite`, a separate rebuildable index bound to the selected network, genesis and consensus parameters. Every process opening the index verifies the entire selected history against the source, including an already populated cache. A one-page CLI query can therefore cost more than direct history, particularly on a long chain. In-process refreshes reuse independently checked block anchors but still check the retained rows. A cache from another network or parameter set is rejected; use separate node directories. Ordinary history and RPC commands remain independent of the cache. [Persistent history design](research/persistent-wallet-history.md).
+For explicit opt-in to the public history cache, use `history-indexed ADDRESS FIRST COUNT [TIP]` or `watch-history-indexed FIRST COUNT ADDRESS...` (including the existing watch-history cursor syntax). They return the same JSON as their direct counterparts on the selected test network and require exclusive access to the node directory. They create or refresh `wallet-history.sqlite`, a separate rebuildable index bound to the selected network, genesis and consensus parameters. Every process opening the index verifies the entire selected history against the source, including an already populated cache. A one-page CLI query can therefore cost more than direct history, particularly on a long chain. In-process refreshes reuse independently checked block anchors but still check the retained rows. Use separate node directories for each network. Ordinary history and RPC commands remain independent of the cache. [Persistent history design](research/persistent-wallet-history.md).
 
 `pending-history ADDRESS` reports gross receipts and spent confirmed outputs for payments currently in the local regtest mempool, with the selected tip hash and height. Change appears in both the receipt and debit calculation as appropriate. These entries are unconfirmed and can disappear after eviction, a conflicting block or confirmation. A reorganization can return an eligible disconnected payment to the pool. The query requires no wallet unlock, resolves inputs through a checked database snapshot and returns no partial result if an input is missing. The tip identifies the selected chain, not a version of the mempool: pending activity can change while the tip stays the same.
 

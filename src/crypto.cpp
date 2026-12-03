@@ -41,6 +41,16 @@ constexpr char KEY_NAME[] = "ML-DSA-65";
 constexpr std::array<Byte, 8> WALLET_MAGIC{'C','U','P','W','L','T',1,0};
 constexpr std::array<Byte, 8> HD_WALLET_MAGIC{'C','U','P','H','D','W',1,0};
 constexpr std::array<Byte, 8> PRIVATE_HD_WALLET_MAGIC{'C','U','P','H','D','I',1,0};
+constexpr std::array<Byte, 8> TESTNET_V1_HD_WALLET_MAGIC{'C','U','P','H','D','T',1,0};
+
+const std::array<Byte, 8>& hd_wallet_magic(std::uint32_t network) {
+    switch (network) {
+    case REGTEST_NETWORK: return HD_WALLET_MAGIC;
+    case PRIVATE_TEST_NETWORK: return PRIVATE_HD_WALLET_MAGIC;
+    case TESTNET_V1_NETWORK: return TESTNET_V1_HD_WALLET_MAGIC;
+    default: throw Error("unsupported deterministic wallet network");
+    }
+}
 constexpr std::size_t WALLET_SALT = 8;
 constexpr std::size_t WALLET_NONCE = 24;
 constexpr std::size_t WALLET_LENGTH = 36;
@@ -411,15 +421,14 @@ Bytes hd_wallet_envelope::seal(std::span<const Byte> payload,
     if (payload.size() != payload_size(network)) throw Error("Invalid deterministic wallet payload size");
     if (passphrase.size() < MIN_NEW_WALLET_PASSPHRASE_BYTES)
         throw Error("New wallet passphrase must contain at least 12 bytes");
-    return encrypt_wallet(payload, passphrase, network == REGTEST_NETWORK ? HD_WALLET_MAGIC : PRIVATE_HD_WALLET_MAGIC);
+    return encrypt_wallet(payload, passphrase, hd_wallet_magic(network));
 }
 
 void hd_wallet_envelope::open(std::span<const Byte> ciphertext, std::span<const Byte> passphrase,
                               std::span<Byte> plaintext, std::uint32_t network) {
     const auto size = payload_size(network);
     if (ciphertext.size() != file_size(network) ||
-        decrypt_wallet(ciphertext, passphrase, plaintext,
-                       network == REGTEST_NETWORK ? HD_WALLET_MAGIC : PRIVATE_HD_WALLET_MAGIC) != size)
+        decrypt_wallet(ciphertext, passphrase, plaintext, hd_wallet_magic(network)) != size)
         throw Error("Invalid deterministic wallet payload size");
 }
 

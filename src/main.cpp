@@ -49,6 +49,7 @@ std::uint64_t integer(std::string_view value) {
 std::string_view network_name(std::uint32_t network) {
     if (network == REGTEST_NETWORK) return "regtest";
     if (network == PRIVATE_TEST_NETWORK) return "private-test";
+    if (network == TESTNET_V1_NETWORK) return "testnet-v1";
     throw Error("unsupported test network");
 }
 
@@ -125,7 +126,7 @@ bool wallet_exists(const std::filesystem::path& file) {
 void usage() {
     std::cout <<
         "CupidCoin Core 0.1.0 (experimental test networks)\n"
-        "Usage: cupidcoin [--network regtest|private-test] [--datadir DIRECTORY]\n"
+        "Usage: cupidcoin [--network regtest|private-test|testnet-v1] [--datadir DIRECTORY]\n"
         "                 [--passphrase-fd FD | --plaintext-regtest] COMMAND [ARGS]\n\n"
         "init                              Create or unlock an encrypted single-key wallet\n"
         "wallet-migrate                    Encrypt an existing wallet.pem without deleting it\n"
@@ -207,7 +208,8 @@ void usage() {
         "Run status reporting is bounded: slow output can omit records, and shutdown\n"
         "does not wait for output pipes to drain.\n"
         "One coin = 100000000 units. Regtest rewards mature after 100 blocks.\n"
-        "Regtest is the default. private-test is an isolated, disposable integration profile.\n"
+        "Regtest is the default. private-test is for isolated integration tests.\n"
+        "testnet-v1 uses a separate ASERT chain with valueless test coins.\n"
         "Private-test requires explicit addresses for mining and balances and supports network-bound\n"
         "HD vaults and multi-owner payment requests. Single-key wallets and RPC remain regtest-only.\n"
         "Private-test backup copies suspend issuance and signing until explicitly resumed.\n"
@@ -744,8 +746,8 @@ void print_hd_recovery(const std::filesystem::path& file, std::span<const Byte> 
     print_hd_counts(report.scanned);
     std::cout << ",\"observed\":";
     print_hd_counts(report.observed);
-    if (network == PRIVATE_TEST_NETWORK)
-        std::cout << ",\"network\":\"private-test\",\"issuance_suspended\":"
+    if (supports_wallet_issuance_suspension(network))
+        std::cout << ",\"network\":\"" << network_name(network) << "\",\"issuance_suspended\":"
                   << (report.issued_at_start.issuance_suspended ? "true" : "false");
     std::cout << ",\"coverage\":\"confirmed_selected_chain_within_ranges\",\"issuance_complete\":false,"
                  "\"counters_advanced\":false}" << std::endl;
@@ -810,7 +812,9 @@ int main(int argc, char** argv) {
                 selected_network = true;
                 const std::string_view profile = argv[index++];
                 if (profile == "private-test") params = private_test_params();
-                else if (profile != "regtest") throw Error("unsupported network; choose regtest or private-test");
+                else if (profile == "testnet-v1") params = testnet_v1_params();
+                else if (profile != "regtest")
+                    throw Error("unsupported network; choose regtest, private-test or testnet-v1");
             } else if (option == "--datadir") {
                 if (!directory.empty() || ++index >= argc) throw Error("--datadir needs one directory");
                 directory = argv[index++];
@@ -841,17 +845,16 @@ int main(int argc, char** argv) {
             if (argc-index < minimum || argc-index > maximum)
                 throw Error("wrong argument count; use --help");
         };
-        // Private-test uses its own deterministic envelope. The legacy
-        // single-key format and current RPC protocol do not bind a network.
-        if (params.network == PRIVATE_TEST_NETWORK) {
-            const bool private_hd = command == "hd-init" || command == "hd-state" ||
+        // The legacy single-key format and current RPC protocol are regtest only.
+        if (params.network != REGTEST_NETWORK) {
+            const bool deterministic_wallet = command == "hd-init" || command == "hd-state" ||
                 command == "hd-address" || command == "hd-owners" || command == "hd-recovery-owners" ||
                 command == "hd-recovery-scan" || command == "hd-recovery-scan-indexed" ||
                 command == "hd-advance-recovery" ||
                 command == "hd-resume-issuance" || command == "hd-backup" || command == "hd-restore" ||
                 command == "hd-sign-payment" || command == "hd-send" || command == "hd-create-payment";
-            if (plaintext || (passphrase_fd >= 0 && !private_hd))
-                throw Error("private-test wallet options require a private-test deterministic vault command");
+            if (plaintext || (passphrase_fd >= 0 && !deterministic_wallet))
+                throw Error("wallet options require a deterministic vault command on the selected network");
             if (command == "mine") {
                 need(2,2);
                 (void)parse_address(argv[index+1], params.network);
@@ -866,8 +869,8 @@ int main(int argc, char** argv) {
                        command != "history" && command != "history-indexed" && command != "pending-history" &&
                        command != "fee-observe" && command != "fee-quote" &&
                        command != "hd-prepare-payment" && command != "inspect-payment" &&
-                       !private_hd && !is_watch_command(command)) {
-                throw Error("command is not supported on private-test");
+                       !deterministic_wallet && !is_watch_command(command)) {
+                throw Error("command is not supported on " + std::string(network_name(params.network)));
             }
         }
         if (command == "owner-address") {
@@ -1249,8 +1252,8 @@ int main(int argc, char** argv) {
                                   command == "hd-recovery-scan-indexed");
             } else if (command == "hd-advance-recovery" || command == "hd-resume-issuance") {
                 need(3,3);
-                if (command == "hd-resume-issuance" && params.network != PRIVATE_TEST_NETWORK)
-                    throw Error("issuance resumption is supported only by private-test vaults");
+                if (command == "hd-resume-issuance" && !supports_wallet_issuance_suspension(params.network))
+                    throw Error("issuance resumption is unavailable on the selected network");
                 const auto file = hd_path(argv[index]);
                 const HdWalletState state{hd_index(argv[index+1]), hd_index(argv[index+2])};
                 Passphrase passphrase;

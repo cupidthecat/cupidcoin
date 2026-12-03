@@ -32,11 +32,11 @@ and define the mining puzzle. The design follows Bitcoin's separation between
 authorization and agreement on transaction history, while specifying a new
 wire format and cryptographic rules.
 
-The implementation includes regtest and a distinct, disposable private
-integration profile. Both support transactional indexed chainstate, fork
+The implementation includes regtest, a private integration profile and the
+versioned \texttt{testnet-v1} profile. They support transactional indexed chainstate, fork
 validation, reorganization, a bounded mempool, and coordinated listeners
 with paged synchronization over manually selected numeric IPv4 and IPv6 TCP
-endpoints. Both profiles support encrypted deterministic multi-address
+endpoints. Each profile supports encrypted deterministic multi-address
 wallets and multi-owner offline payment requests. Legacy single-key
 wallets and local RPC remain regtest-only.
 Mainnet is disabled. Public
@@ -246,10 +246,9 @@ word has one zero padding bit. The result has 89 characters and supports
 all-lowercase or all-uppercase presentation. The decoder requires the
 selected network, known type, exact length, valid checksum and canonical
 padding. Both address forms produce the same transaction output. Older
-regtest clients can use the hexadecimal form. The private-test profile
-uses the Bech32m prefix \texttt{cpvt} and rejects the legacy format.
-The expected prefix is checked before interpreting the owner. Public
-prefixes remain open.
+regtest clients can use the hexadecimal form. Private-test uses the Bech32m
+prefix \texttt{cpvt}, and testnet-v1 uses \texttt{cpt}. The decoder checks
+the expected prefix before interpreting the owner.
 
 For one fixed owner, level-M QR symbols required 45 modules per side in
 the legacy format, 41 in lowercase Bech32m and 33 in uppercase Bech32m.
@@ -423,13 +422,18 @@ $t_h-t_0-hs$, where $s$ is the configured spacing in seconds. The calculation
 uses a signed fixed-point exponent, the published cubic and the 384-bit
 target bounds. The fixed anchor lets header validation use the ordinary
 median-time window. The chainstate records the half-life and initial target
-so a cache cannot be reused under a changed schedule. The named test profiles
-keep their fixed targets. Public testnet settings remain under review.
+so a cache cannot be reused under a changed schedule. Regtest and private-test
+keep fixed targets. Testnet-v1 selects a 60-second target spacing, a one-hour
+half-life and a 120-second future allowance. Its pinned empty genesis
+commits to the rules in its root field. Later blocks commit to transaction
+witnesses there. Peer greetings and storage use the distinct genesis and
+network identifier. The testnet-only subsidy halves every 21,000 blocks
+and its rewards mature after 12 blocks. See \path{docs/research/testnet-v1.md}.
 
 A non-genesis block must extend a known parent at the next height. Its
-timestamp must exceed the median of up to eleven ancestors and may be at
-most 7,200 seconds ahead of the node's admission clock. These checks do not
-provide exact wall-clock timing or finality. The block must begin with its
+timestamp must exceed the median of up to eleven ancestors. The maximum
+ahead of the node's admission clock is 7,200 seconds for regtest and
+private-test and 120 seconds for testnet-v1. The block must begin with its
 only coinbase, whose committed height matches the header.
 
 Side chains are fully validated against their own ancestry. When a branch
@@ -916,17 +920,18 @@ and for authenticating the expected owner.
 The command-line recovery workflow uses an intact encrypted backup and
 its passphrase. It provides no seed import or export commands. The original
 single-key format has no network field and is restricted to regtest.
-Private-test mining and balance commands require explicit network-specific
-addresses. The separate deterministic vault described below supports both
-test profiles; neither profile is a production recovery standard.
+Private-test and testnet-v1 mining and balance commands require explicit
+network-specific addresses. The deterministic vault supports all three
+profiles and remains experimental.
 Linux and WSL are the initial targets. Native publication tests, hardware
 signers and independent review remain open.
 
 The separate deterministic test wallet generates a uniformly random
 48-byte root $R$. With HKDF-SHA384~\cite{rfc5869}, it extracts
 $P=\operatorname{HMAC}_{\mathrm{SHA384}}(s,R)$, where $s$ is the ASCII string
-\path{CupidCoin/regtest-wallet-root/v1} on regtest and
-\path{CupidCoin/private-test-wallet-root/v1} on private-test, without a
+\path{CupidCoin/regtest-wallet-root/v1} on regtest,
+\path{CupidCoin/private-test-wallet-root/v1} on private-test, and
+\path{CupidCoin/testnet-v1-wallet-root/v1} on testnet-v1, without a
 terminating NUL. The
 child seed is the first 32 bytes of
 \[
@@ -954,12 +959,12 @@ returning the address. Each purpose supports at most one million issued
 indices. Backups re-encrypt a snapshot under a destination passphrase and
 refuse to overwrite an existing file.
 
-Private-test uses a separate 113-byte CHDI version-one envelope with
-\texttt{CUPHDI} in place of \texttt{CUPHDW}. Its ciphertext contains the
-same root and counters followed by a canonical suspension byte (zero
+Private-test and testnet-v1 use separate 113-byte version-one envelopes with
+\texttt{CUPHDI} and \texttt{CUPHDT} identifiers, respectively. Their ciphertexts
+contain the same root and counters followed by a canonical suspension byte (zero
 or one); the ciphertext length is 57. The caller selects the expected
 profile before authenticating the envelope. Backup, restore and root
-import destinations in this profile suspend ordinary issuance and payment
+import destinations for these profiles suspend ordinary issuance and payment
 signing. The source of a backup is unchanged. Monotone counter advancement
 does not clear suspension. Resumption requires a separate explicit
 operation supplying independently established nondecreasing bounds.
@@ -975,7 +980,7 @@ signed transfer to a newly issued owner; it preserves the old key and does
 not submit the transaction or claim to recover its independent key from the
 root. The suspension flag cannot detect rollback of an earlier active
 copy, certify retirement of another issuer or restrict a holder of the root.
-No mnemonic or public-network recovery profile is assigned.
+Mnemonic format and mainnet recovery remain open.
 
 For payments with an explicit fee, the wallet scans the owner's indexed
 unspent outputs and excludes immature and reserved coins. Let $T$ be the
@@ -1084,7 +1089,7 @@ wallet secret; they do not establish completeness of a recovered address
 set or acceptance of a pending payment by other nodes. Removal notifications
 and explicit coin control remain open.
 
-Both test profiles offer a separate, rebuildable SQLite index for confirmed
+Each test profile offers a separate, rebuildable SQLite index for confirmed
 public owner history. Each height binds a block identifier and an ordered
 digest of its owner events. A fresh process derives those events from the
 selected block bodies and undo data and checks the complete cache against
