@@ -403,6 +403,11 @@ void require_crypto() {
 std::string crypto_version() { return OpenSSL_version(OPENSSL_VERSION); }
 
 Hash tagged_hash(std::string_view tag, std::span<const Byte> data) {
+    return tagged_hash_parts(tag, {data});
+}
+
+Hash tagged_hash_parts(std::string_view tag,
+                       std::initializer_list<std::span<const Byte>> parts) {
     if (tag.size() > std::numeric_limits<std::uint32_t>::max()) throw Error("Hash tag is too long");
     Digest digest(EVP_MD_fetch(nullptr, "SHA3-384", nullptr), EVP_MD_free);
     DigestContext context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
@@ -415,9 +420,14 @@ Hash tagged_hash(std::string_view tag, std::span<const Byte> data) {
     unsigned int output_size = 0;
     if (!digest || !context || EVP_DigestInit_ex2(context.get(), digest.get(), nullptr) != 1 ||
         EVP_DigestUpdate(context.get(), encoded_length.data(), encoded_length.size()) != 1 ||
-        (!tag.empty() && EVP_DigestUpdate(context.get(), tag.data(), tag.size()) != 1) ||
-        (!data.empty() && EVP_DigestUpdate(context.get(), data.data(), data.size()) != 1) ||
-        EVP_DigestFinal_ex(context.get(), output.data(), &output_size) != 1 || output_size != output.size()) {
+        (!tag.empty() && EVP_DigestUpdate(context.get(), tag.data(), tag.size()) != 1)) {
+        crypto_error("Cannot compute SHA3-384 hash");
+    }
+    for (const auto part : parts) {
+        if (!part.empty() && EVP_DigestUpdate(context.get(), part.data(), part.size()) != 1)
+            crypto_error("Cannot compute SHA3-384 hash");
+    }
+    if (EVP_DigestFinal_ex(context.get(), output.data(), &output_size) != 1 || output_size != output.size()) {
         crypto_error("Cannot compute SHA3-384 hash");
     }
     return output;

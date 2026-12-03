@@ -2,6 +2,7 @@
 #pragma once
 #include "cupid/types.hpp"
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -10,6 +11,9 @@ namespace cupid {
 inline constexpr std::string_view SIGNING_CONTEXT = "CupidCoin/transaction/v1";
 // H(tag,data) = SHA3-384(u32le(tag.size()) || tag || data).
 Hash tagged_hash(std::string_view tag, std::span<const Byte> data);
+/** Hash consecutive byte ranges as one transcript without concatenating them. */
+Hash tagged_hash_parts(std::string_view tag,
+                       std::initializer_list<std::span<const Byte>> parts);
 Hash key_commitment(std::span<const Byte> public_key);
 void require_crypto();
 std::string crypto_version();
