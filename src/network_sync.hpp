@@ -2,6 +2,7 @@
 #pragma once
 #include "network_downloads.hpp"
 #include "network_io.hpp"
+#include <array>
 
 namespace cupid::transport {
 struct LimitReached { SyncStop reason; };
@@ -29,6 +30,12 @@ struct HeaderPage {
     std::vector<BlockHeader> headers;
 };
 
+inline constexpr std::size_t STAGED_SYNC_BLOCKS = 8;
+inline constexpr std::size_t STAGED_SYNC_BYTES = 256 * 1024;
+inline constexpr auto STAGED_SYNC_DWELL = std::chrono::milliseconds(500);
+static_assert(STAGED_SYNC_BLOCKS <= MAX_STAGED_FORK_BLOCKS);
+static_assert(STAGED_SYNC_BYTES <= MAX_STAGED_FORK_BYTES);
+
 /** One bounded pass. It never polls, sleeps, retains a SQL view or calls a callback.
  * Dial and maintain may replace descriptors, so the driver calls them only after
  * consuming its entire readiness snapshot. service retains completed sockets.
@@ -42,6 +49,7 @@ public:
     bool dial_ready() const noexcept;
     void dial();
     void service(short events);
+    void poll_failure(int error);
     int fd() const noexcept;
     short events() const noexcept;
     Clock::time_point deadline() const noexcept;
@@ -64,6 +72,12 @@ private:
     void sent();
     void dispatch();
     void next_body();
+    bool stage_body(const Block& block);
+    void accept_single(const Block& block, const Hash& id);
+    void flush_staged();
+    void clear_staged() noexcept;
+    void flush_due();
+    void stop_at_limit(SyncStop reason);
     void finish(SyncStop reason) noexcept;
     void fail();
     Node& node_;
@@ -73,7 +87,14 @@ private:
     StopSignal* stop_;
     SyncBudget budget_;
     BlockDownloadLease download_;
-    BufferBudget memory_{OUTBOUND_SLOT_BYTES};
+    bool stage_losing_;
+    BufferBudget memory_;
+    std::array<std::optional<Payload>, STAGED_SYNC_BLOCKS> staged_;
+    std::array<Hash, STAGED_SYNC_BLOCKS> staged_ids_{};
+    std::size_t staged_count_ = 0;
+    std::size_t staged_bytes_ = 0;
+    Work staged_work_{};
+    Clock::time_point staged_deadline_ = Clock::time_point::max();
     Clock::duration idle_;
     Clock::duration lifetime_;
     std::uint32_t network_ = 0;

@@ -192,11 +192,11 @@ with tempfile.TemporaryDirectory(prefix="cupid-cli-") as root:
         check(bool(readable) and server.stdout.readline().startswith("Starting regtest peer listener at 127.0.0.1:"),
               "local sync server starts")
         synced = Path(root) / "synced"
-        partial = json.loads(run(synced, "sync", port, "--max-blocks", "1"))
+        partial = json.loads(run(synced, "sync", port, "--max-blocks", "1", "--stage-losing-forks"))
         check(partial["new_blocks"] == 1 and partial["height"] == 1 and
               partial["stop"] == "block_limit" and partial["charged_bytes"] > 0,
               "sync exposes block-limited progress")
-        complete = json.loads(run(synced, "sync", port))
+        complete = json.loads(run(synced, "sync", port, "--stage-losing-forks", "--max-blocks", "10", "--max-bytes", "1000000", "--max-time-ms", "10000"))
         check(complete["new_blocks"] == 2 and complete["height"] == 3 and complete["stop"] == "complete",
               "sync resumes saved progress in a new process")
         duplicate = json.loads(run(synced, "sync", port))
@@ -207,7 +207,7 @@ with tempfile.TemporaryDirectory(prefix="cupid-cli-") as root:
             check(stopped["stop"] == reason and stopped["new_blocks"] == 0 and stopped["charged_bytes"] == 0,
                   f"zero {option} yields a normal limit result")
         synced_snapshot = chain_snapshot(synced)
-        for arguments in (("--unknown", "1"), ("--max-blocks",), ("--max-bytes", "-1"),
+        for arguments in (("--stage-losing-forks", "--stage-losing-forks"), ("--unknown", "1"), ("--max-blocks",), ("--max-bytes", "-1"),
                           ("--max-time-ms", "9223372036854775807"),
                           ("--max-blocks", "1", "--max-blocks", "2")):
             run(synced, "sync", port, *arguments, success=False)

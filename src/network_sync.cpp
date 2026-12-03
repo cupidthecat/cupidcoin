@@ -105,11 +105,13 @@ SyncSession::SyncSession(Node& node, PeerEndpoint endpoint, SyncLimits limits,
                          BlockDownloads* downloads)
     : node_(node), endpoint_(endpoint), service_(service), repeated_(repeated), stop_(stop), budget_(limits),
       download_(downloads),
+      stage_losing_(limits.stage_losing_forks && !repeated && !stop && !downloads),
+      memory_(OUTBOUND_SLOT_BYTES + (stage_losing_ ? STAGED_SYNC_BYTES : 0)),
       idle_(checked_duration(service.idle_timeout, "peer")),
       lifetime_(checked_duration(service.max_lifetime, "peer")) {
     endpoint_.require_peer();
     try { initialize(cursor); }
-    catch (const LimitReached& reached) { finish(reached.reason); }
+    catch (const LimitReached& reached) { stop_at_limit(reached.reason); }
     catch (const Error&) { fail(); }
 }
 void SyncSession::initialize(std::optional<Hash> cursor) {
@@ -134,11 +136,23 @@ void SyncSession::finish(SyncStop reason) noexcept {
     finished_ = true;
     download_.release();
     if (io_) io_->clear();
+    clear_staged();
 }
 void SyncSession::fail() {
-    const auto failure = std::current_exception();
+    auto failure = std::current_exception();
     download_.release();
-    const bool node_failure = std::exchange(node_call_, false);
+    bool node_failure = std::exchange(node_call_, false);
+    if (!node_failure && staged_count_ != 0) {
+        // A peer may disconnect, send a malformed next frame, or fail a
+        // transfer after earlier complete bodies arrived. Preserve their
+        // ordinary acceptance before reporting the transport error. If the
+        // prefix itself fails, report its earlier Node failure instead.
+        try { flush_staged(); }
+        catch (const Error&) {
+            failure = std::current_exception();
+            node_failure = std::exchange(node_call_, false);
+        }
+    }
     // No peer may continue using an unavailable store. Preserve the triggering
     // exception, including a typed lookup error, when unwinding the owner.
     try { (void)node_.chain(); }
@@ -146,6 +160,18 @@ void SyncSession::fail() {
     if (node_failure) node_failure_ = failure;
     failure_ = failure;
     finish(SyncStop::complete);
+}
+void SyncSession::stop_at_limit(SyncStop reason) {
+    // Completed queued bodies were admitted within the operation allowances.
+    // Finish that bounded unit without requesting any additional body.
+    try {
+        flush_staged();
+        finish(reason);
+    } catch (const Error&) { fail(); }
+}
+void SyncSession::poll_failure(int error) {
+    try { endpoint_error("poll peer data from", endpoint_, error); }
+    catch (const Error&) { fail(); }
 }
 void SyncSession::check_deadlines() {
     budget_.check_time();
@@ -158,6 +184,7 @@ void SyncSession::check_deadlines() {
 void SyncSession::maintain() {
     if (finished_) return;
     try {
+        flush_due();
         if (retire_connecting_) { connecting_.reset(); retire_connecting_ = false; }
         if (phase_ == Phase::next_page) {
             io_.reset();
@@ -170,7 +197,7 @@ void SyncSession::maintain() {
         check_deadlines();
         if (phase_ == Phase::body_wait && download_.available(requested_) &&
             (!stop_ || !stop_->requested())) next_body();
-    } catch (const LimitReached& reached) { finish(reached.reason); }
+    } catch (const LimitReached& reached) { stop_at_limit(reached.reason); }
       catch (const NoBufferCredit&) {
         try { throw Error("outbound frame credit exhausted: " + endpoint_.to_string()); }
         catch (const Error&) { fail(); }
@@ -211,7 +238,7 @@ void SyncSession::dial() {
             connected();
         else if (errno == EINPROGRESS) phase_ = Phase::connecting;
         else connect_failure(errno);
-    } catch (const LimitReached& reached) { finish(reached.reason); }
+    } catch (const LimitReached& reached) { stop_at_limit(reached.reason); }
       catch (const Error&) { fail(); }
 }
 int SyncSession::fd() const noexcept {
@@ -229,7 +256,7 @@ Clock::time_point SyncSession::deadline() const noexcept {
     // Another session may release its claim after our maintain turn. Wake the
     // owner once to recheck the chain, without polling an idle waiting socket.
     if (phase_ == Phase::body_wait && download_.available(requested_)) return Clock::now();
-    if (io_) return io_->deadline();
+    if (io_) return std::min(io_->deadline(), staged_deadline_);
     auto value = std::min(connect_deadline_, budget_.deadline());
     if (phase_ == Phase::waiting) value = std::min(value, next_dial_);
     return value;
@@ -251,6 +278,7 @@ void SyncSession::next_body() {
     while (body_index_ < page_.headers.size()) {
         const auto id = block_id(page_.headers[body_index_]);
         if (node_.chain().contains(id)) {
+            flush_staged();
             cursor_ = id;
             ++body_index_;
             continue;
@@ -268,9 +296,90 @@ void SyncSession::next_body() {
         phase_ = Phase::send_request;
         return;
     }
+    flush_staged();
+    budget_.check_time();
     if (!page_.more) peer_tip_ = page_.headers.empty() ? page_.anchor : *cursor_;
     io_->queue(DONE, {});
     phase_ = Phase::send_done;
+}
+void SyncSession::accept_single(const Block& block, const Hash& id) {
+    node_call_ = true;
+    const auto change = node_.accept_block(block);
+    if (change.added) ++result_.new_blocks;
+    cursor_ = id;
+    node_call_ = false;
+}
+void SyncSession::clear_staged() noexcept {
+    for (std::size_t i = 0; i < staged_count_; ++i) staged_[i].reset();
+    staged_count_ = 0;
+    staged_bytes_ = 0;
+    staged_work_ = {};
+    staged_deadline_ = Clock::time_point::max();
+}
+void SyncSession::flush_staged() {
+    if (staged_count_ == 0) return;
+    node_call_ = true;
+    std::vector<Block> blocks;
+    blocks.reserve(staged_count_);
+    for (std::size_t i = 0; i < staged_count_; ++i)
+        blocks.push_back(decode_block(staged_[i]->bytes()));
+    const auto accepted = blocks.size() > 1 ? node_.try_accept_losing_batch(blocks) : 0;
+    if (accepted != 0) {
+        result_.new_blocks += accepted;
+        cursor_ = staged_ids_[staged_count_ - 1];
+    } else {
+        // Only a declined or definitely consensus-invalid atomic attempt
+        // permits this path. Commit each valid prefix block, reconsider
+        // policy on a winner, and stop at the first ordinary rejection.
+        for (std::size_t i = 0; i < blocks.size(); ++i) accept_single(blocks[i], staged_ids_[i]);
+    }
+    node_call_ = false;
+    clear_staged();
+}
+void SyncSession::flush_due() {
+    if (staged_count_ != 0 && Clock::now() >= staged_deadline_) flush_staged();
+}
+bool SyncSession::stage_body(const Block& block) {
+    if (!stage_losing_) return false;
+    const auto bytes = io_->incoming().bytes();
+    if (bytes.size() > STAGED_SYNC_BYTES) return false;
+    if (bytes.size() > STAGED_SYNC_BYTES - staged_bytes_) {
+        flush_staged();
+        budget_.check_time();
+    }
+    node_call_ = true;
+    const auto work = [&]() -> std::optional<Work> {
+        const auto& chain = node_.chain();
+        if (chain.contains(requested_)) return std::nullopt;
+        const auto& previous = block.header.previous;
+        // The page was checked for contiguous ancestry. The queued parent has
+        // not been published yet; otherwise require an accepted parent.
+        if (staged_count_ == 0 && (!chain.contains(previous) || previous == chain.tip()))
+            return std::nullopt;
+        if (staged_count_ != 0 && previous != staged_ids_[staged_count_ - 1])
+            return std::nullopt;
+        const auto candidate = add_work(staged_count_ == 0 ? chain.entry(previous).work : staged_work_,
+                                        block_work(block.header.bits));
+        if (candidate > chain.work()) return std::nullopt;
+        return candidate;
+    }();
+    node_call_ = false;
+    if (!work) return false;
+    if (staged_count_ == 0)
+        staged_deadline_ = deadline_after(Clock::now(), STAGED_SYNC_DWELL, "staged sync");
+    auto& retained = staged_[staged_count_];
+    retained.emplace(memory_);
+    try {
+        retained->reserve(bytes.size());
+        retained->assign(bytes);
+    } catch (...) {
+        retained.reset();
+        throw;
+    }
+    staged_ids_[staged_count_++] = requested_;
+    staged_bytes_ += bytes.size();
+    staged_work_ = *work;
+    return true;
 }
 void SyncSession::dispatch() {
     io_->verify();
@@ -298,15 +407,16 @@ void SyncSession::dispatch() {
         if (stop_ && stop_->requested()) return;
         // Even if another session accepted this header while the body arrived,
         // Node must check its canonical identity. Do not replace this with contains.
-        node_call_ = true;
-        const auto change = node_.accept_block(block);
-        node_call_ = false;
+        if (!stage_body(block)) {
+            flush_staged();
+            budget_.check_time();
+            accept_single(block, requested_);
+        }
         download_.release();
-        if (change.added) ++result_.new_blocks;
-        cursor_ = requested_;
-        budget_.check_time();
         ++body_index_;
         io_->reset_input();
+        if (staged_count_ == STAGED_SYNC_BLOCKS) flush_staged();
+        budget_.check_time();
         if (stop_ && stop_->requested()) return;
         next_body();
     } else throw Error("invalid sync receive state");
@@ -314,6 +424,7 @@ void SyncSession::dispatch() {
 void SyncSession::service(short events) {
     if (finished_ || phase_ == Phase::next_page || phase_ == Phase::waiting || phase_ == Phase::body_wait) return;
     try {
+        flush_due();
         check_deadlines();
         if ((events & POLLNVAL) != 0) throw Error("invalid peer descriptor: " + endpoint_.to_string());
         if (phase_ == Phase::connecting) {
@@ -344,7 +455,7 @@ void SyncSession::service(short events) {
                 if (!io_->has_output()) sent();
             }
         }
-    } catch (const LimitReached& reached) { finish(reached.reason); }
+    } catch (const LimitReached& reached) { stop_at_limit(reached.reason); }
       catch (const NoBufferCredit&) {
         try { throw Error("outbound frame credit exhausted: " + endpoint_.to_string()); }
         catch (const Error&) { fail(); }

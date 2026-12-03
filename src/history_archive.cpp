@@ -1,0 +1,469 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#include "cupid/history_archive.hpp"
+#include "cupid/crypto.hpp"
+#include "chainstate_codec.hpp"
+#include <openssl/rand.h>
+#include <algorithm>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utility>
+#ifdef __linux__
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#endif
+#ifdef CUPID_HISTORY_ARCHIVE_TESTING
+#include "history_archive_hooks.hpp"
+#endif
+
+namespace cupid {
+#ifdef CUPID_HISTORY_ARCHIVE_TESTING
+namespace history_archive_testing {
+namespace { void (*event_hook)(Event) = nullptr; }
+void set_event_hook(void (*hook)(Event)) { event_hook = hook; }
+void event(Event point) { if (event_hook) event_hook(point); }
+}
+#define ARCHIVE_EVENT(point) history_archive_testing::event(history_archive_testing::Event::point)
+#else
+#define ARCHIVE_EVENT(point) static_cast<void>(0)
+#endif
+
+namespace {
+namespace fs = std::filesystem;
+constexpr std::array<Byte, 8> MAGIC{'C','U','P','H','I','S','0','1'};
+constexpr std::array<Byte, 8> END{'C','U','P','H','E','N','D','1'};
+constexpr std::size_t HEADER_BYTES = 8 + 48 + 48 + 8 + 48 + 64;
+constexpr std::size_t PREFIX_BYTES = 4 + 48;
+constexpr std::size_t FOOTER_BYTES = 8 + 48;
+constexpr std::size_t MIN_BODY_BYTES = BLOCK_HEADER_BYTES + 4;
+
+[[noreturn]] void io_error(const char* action) {
+    throw Error(std::string(action) + ": " + std::strerror(errno));
+}
+class Descriptor {
+public:
+    explicit Descriptor(int value) : value_(value) {}
+    ~Descriptor() { if (value_ >= 0) ::close(value_); }
+    Descriptor(const Descriptor&) = delete;
+    Descriptor& operator=(const Descriptor&) = delete;
+    int get() const { return value_; }
+    void close_checked() {
+        const auto value = std::exchange(value_, -1);
+        if (::close(value) != 0) io_error("close history archive");
+    }
+private:
+    int value_;
+};
+void write_exact(int fd, std::span<const Byte> bytes) {
+    while (!bytes.empty()) {
+        const auto count = ::write(fd, bytes.data(), bytes.size());
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) io_error("write history archive");
+        bytes = bytes.subspan(static_cast<std::size_t>(count));
+    }
+}
+void read_exact(int fd, std::span<Byte> bytes) {
+    while (!bytes.empty()) {
+        const auto count = ::read(fd, bytes.data(), bytes.size());
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) io_error("read history archive");
+        if (count == 0) throw Error("truncated history archive");
+        bytes = bytes.subspan(static_cast<std::size_t>(count));
+    }
+}
+std::uint64_t regular_size(int fd) {
+    struct stat info{};
+    if (::fstat(fd, &info) != 0) io_error("inspect history archive");
+    if (!S_ISREG(info.st_mode) || info.st_size < 0)
+        throw Error("history archive must be a regular file");
+    return static_cast<std::uint64_t>(info.st_size);
+}
+void require_eof(int fd) {
+    Byte extra{};
+    for (;;) {
+        const auto count = ::read(fd, &extra, 1);
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) io_error("read history archive end");
+        if (count != 0) throw Error("trailing history archive bytes");
+        return;
+    }
+}
+void sync_archive(int fd) {
+#ifdef __APPLE__
+    if (::fcntl(fd, F_FULLFSYNC, 0) != 0) io_error("flush history archive");
+#else
+    if (::fsync(fd) != 0) io_error("sync history archive");
+#endif
+}
+std::string temporary_name() {
+    std::array<Byte, 16> random{};
+    if (RAND_bytes(random.data(), static_cast<int>(random.size())) != 1)
+        throw Error("cannot generate history staging name");
+    return ".cupid-history-" + hex(random) + ".partial";
+}
+
+/** Owned destination parent and a single fresh sibling staging name.
+ * The caller controls the parent. Neither existing files nor empty directories
+ * are replaced. After an acknowledged rename, cleanup never removes the final
+ * name, including when the subsequent parent sync fails.
+ */
+class Destination {
+public:
+    explicit Destination(const fs::path& destination)
+        : parent_(fs::absolute(destination.parent_path().empty() ? fs::path(".") :
+                              destination.parent_path())),
+          final_(destination.filename().string()), temporary_(temporary_name()),
+          stage_(parent_ / temporary_),
+          directory_(::open(parent_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)) {
+        if (final_.empty() || final_ == "." || final_ == "..")
+            throw Error("invalid history destination name");
+        if (directory_.get() < 0) io_error("open history destination parent");
+        struct stat info{};
+        if (::fstat(directory_.get(), &info) != 0 || !S_ISDIR(info.st_mode) ||
+            info.st_uid != ::geteuid() || (info.st_mode & 0022) != 0)
+            throw Error("history destination parent must be owner-controlled");
+        if (::fstatat(directory_.get(), final_.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0)
+            throw Error("history destination already exists");
+        if (errno != ENOENT) io_error("inspect history destination");
+    }
+    ~Destination() {
+        if (!staged_) return;
+        if (directory_stage_) {
+            // Failure to clean up an unpublished staging directory must not
+            // obscure the original error or affect the intended final name.
+            try {
+                std::error_code ignored;
+                fs::remove_all(stage_, ignored);
+            } catch (...) {}
+        } else {
+            (void)::unlinkat(directory_.get(), temporary_.c_str(), 0);
+        }
+    }
+    Destination(const Destination&) = delete;
+    Destination& operator=(const Destination&) = delete;
+    int create_file() {
+        const auto fd = ::openat(directory_.get(), temporary_.c_str(),
+                                 O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+        if (fd < 0) io_error("create staged history archive");
+        staged_ = true;
+        if (::fchmod(fd, 0600) != 0) {
+            const auto saved = errno;
+            ::close(fd);
+            errno = saved;
+            io_error("restrict history archive permissions");
+        }
+        return fd;
+    }
+    void create_directory() {
+        if (::mkdirat(directory_.get(), temporary_.c_str(), 0700) != 0)
+            io_error("create history restore staging directory");
+        staged_ = directory_stage_ = true;
+    }
+    const fs::path& stage() const { return stage_; }
+    void publish() {
+        if (!staged_) throw Error("missing history staging object");
+        if (directory_stage_) {
+            Descriptor staged_directory(::openat(directory_.get(), temporary_.c_str(),
+                O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
+            if (staged_directory.get() < 0 || ::fsync(staged_directory.get()) != 0)
+                io_error("sync history restore directory");
+        }
+        ARCHIVE_EVENT(before_publish);
+#if defined(__linux__) && defined(SYS_renameat2)
+        if (::syscall(SYS_renameat2, directory_.get(), temporary_.c_str(),
+                      directory_.get(), final_.c_str(), RENAME_NOREPLACE) != 0)
+            io_error("exclusively publish history");
+#elif defined(__APPLE__)
+        if (::renameatx_np(directory_.get(), temporary_.c_str(),
+                           directory_.get(), final_.c_str(), RENAME_EXCL) != 0)
+            io_error("exclusively publish history");
+#else
+        throw Error("history publication requires an exclusive rename filesystem");
+#endif
+        staged_ = false;
+        ARCHIVE_EVENT(after_publish);
+        if (::fsync(directory_.get()) != 0)
+            io_error("history published but parent sync failed; inspect the destination");
+    }
+private:
+    fs::path parent_;
+    std::string final_;
+    std::string temporary_;
+    fs::path stage_;
+    Descriptor directory_;
+    bool staged_ = false;
+    bool directory_stage_ = false;
+};
+
+template<class T> void append_integer(Bytes& bytes, T value) {
+    for (std::size_t i = 0; i < sizeof(T); ++i)
+        bytes.push_back(static_cast<Byte>(value >> (8 * i)));
+}
+std::uint64_t integer(std::span<const Byte> bytes) {
+    std::uint64_t result = 0;
+    for (std::size_t i = 0; i < bytes.size(); ++i)
+        result |= static_cast<std::uint64_t>(bytes[i]) << (8 * i);
+    return result;
+}
+template<std::size_t N> std::array<Byte, N> take(std::span<const Byte>& bytes) {
+    if (bytes.size() < N) throw Error("truncated history archive field");
+    std::array<Byte, N> result{};
+    std::copy_n(bytes.begin(), N, result.begin());
+    bytes = bytes.subspan(N);
+    return result;
+}
+void append(Bytes& bytes, std::span<const Byte> value) {
+    bytes.insert(bytes.end(), value.begin(), value.end());
+}
+Hash parameter_hash(const ConsensusParams& params) {
+    return tagged_hash("CupidCoin/history-parameters/v1", chainstate_codec::parameters(params));
+}
+HistoryArchiveReport describe(const Chain& chain) {
+    HistoryArchiveReport result;
+    result.genesis = chain.genesis_id();
+    result.parameter_hash = parameter_hash(chain.params());
+    result.tip = chain.tip();
+    result.work = chain.work();
+    result.block_records = chain.arrival_order().size();
+    return result;
+}
+Bytes header_bytes(const HistoryArchiveReport& report) {
+    Bytes bytes(MAGIC.begin(), MAGIC.end());
+    append(bytes, report.genesis);
+    append(bytes, report.parameter_hash);
+    append_integer(bytes, report.block_records);
+    append(bytes, report.tip);
+    append(bytes, report.work);
+    return bytes;
+}
+void check_selected(const Chain& chain, const HistoryArchiveReport& report) {
+    if (chain.genesis_id() != report.genesis || chain.tip() != report.tip ||
+        chain.work() != report.work || chain.arrival_order().size() != report.block_records)
+        throw Error("history archive selected state or record count disagrees with replay");
+}
+
+/** Compare all derived records across the closed-store boundary without
+ * keeping a second resident ledger. This is internal readback accounting,
+ * separate from the archive's versioned canonical body commitment.
+ */
+Hash derived_state_digest(const Chain& chain) {
+    auto digest = tagged_hash("CupidCoin/history-derived-header/v1", header_bytes(describe(chain)));
+    for (const auto& id : chain.arrival_order()) {
+        const auto& entry = chain.entry(id);
+        const auto undo = chainstate_codec::delta(entry.delta);
+        digest = tagged_hash_parts("CupidCoin/history-derived-block/v1",
+                                   {digest, id, entry.work, entry.body_hash, undo});
+    }
+    for (const auto& [point, coin] : chain.ledger().coins) {
+        const auto key = chainstate_codec::outpoint(point);
+        const auto value = chainstate_codec::coin(coin);
+        digest = tagged_hash_parts("CupidCoin/history-derived-coin/v1", {digest, key, value});
+    }
+    for (const auto& id : chain.ledger().transaction_ids)
+        digest = tagged_hash_parts("CupidCoin/history-derived-transaction/v1", {digest, id});
+    return digest;
+}
+Bytes record_prefix(std::span<const Byte> body) {
+    if (body.size() < MIN_BODY_BYTES || body.size() > MAX_BLOCK_BYTES)
+        throw Error("history archive body exceeds canonical bounds");
+    Bytes prefix;
+    append_integer(prefix, static_cast<std::uint32_t>(body.size()));
+    append(prefix, block_body_checksum(body));
+    return prefix;
+}
+void add_record(HistoryArchiveReport& report, std::span<const Byte> prefix,
+                std::uint64_t body_size) {
+    report.commitment = tagged_hash_parts("CupidCoin/history-record/v1", {report.commitment, prefix});
+    report.body_bytes += body_size;
+    report.largest_body_bytes = std::max(report.largest_body_bytes, body_size);
+    report.archive_bytes += PREFIX_BYTES + body_size;
+}
+
+/** Visit a Node's actual retained canonical bodies in exact acceptance order.
+ * With no destination descriptor this computes the same identity for readback.
+ */
+template<class ReadBlock>
+HistoryArchiveReport stream_chain(const Chain& chain, ReadBlock&& read, int fd = -1) {
+    auto report = describe(chain);
+    const auto header = header_bytes(report);
+    report.commitment = tagged_hash("CupidCoin/history-header/v1", header);
+    report.archive_bytes = HEADER_BYTES + FOOTER_BYTES;
+    if (fd >= 0) write_exact(fd, header);
+    for (const auto& id : chain.arrival_order()) {
+        const auto body = encode_block(read(id));
+        const auto prefix = record_prefix(body);
+        add_record(report, prefix, body.size());
+        if (fd >= 0) {
+            write_exact(fd, prefix);
+            write_exact(fd, body);
+            ARCHIVE_EVENT(archive_written);
+        }
+    }
+    if (fd >= 0) {
+        write_exact(fd, END);
+        write_exact(fd, report.commitment);
+    }
+    return report;
+}
+
+/** Strict parser; the supplied replay owns its consensus state and consumes
+ * each complete canonical block synchronously. Never recover/truncate a tail.
+ */
+template<class Consume>
+HistoryArchiveReport read_archive(int fd, const ConsensusParams& params, Consume&& consume,
+                                  std::optional<Hash> expected) {
+    const auto size = regular_size(fd);
+    if (size < HEADER_BYTES + FOOTER_BYTES) throw Error("truncated history archive");
+    std::array<Byte, HEADER_BYTES> header{};
+    read_exact(fd, header);
+    std::span<const Byte> fields(header);
+    if (take<8>(fields) != MAGIC) throw Error("unknown history archive version");
+    HistoryArchiveReport report;
+    report.genesis = take<48>(fields);
+    report.parameter_hash = take<48>(fields);
+    report.block_records = integer(take<8>(fields));
+    report.tip = take<48>(fields);
+    report.work = take<64>(fields);
+    if (report.genesis != block_id(genesis_block(params).header) ||
+        report.parameter_hash != parameter_hash(params))
+        throw Error("history archive belongs to different consensus parameters");
+    // Physical file length bounds an untrusted record count, without restricting
+    // the number of valid historical blocks that can fit in an archive.
+    if (report.block_records > (size - HEADER_BYTES - FOOTER_BYTES) /
+                                   (PREFIX_BYTES + MIN_BODY_BYTES))
+        throw Error("history archive record count exceeds file length");
+    report.commitment = tagged_hash("CupidCoin/history-header/v1", header);
+    report.archive_bytes = HEADER_BYTES + FOOTER_BYTES;
+    for (std::uint64_t i = 0; i < report.block_records; ++i) {
+        std::array<Byte, PREFIX_BYTES> prefix{};
+        if (size - report.archive_bytes < PREFIX_BYTES)
+            throw Error("truncated history archive record");
+        read_exact(fd, prefix);
+        const auto length = integer(std::span<const Byte>(prefix).first(4));
+        if (length < MIN_BODY_BYTES || length > MAX_BLOCK_BYTES ||
+            length > size - report.archive_bytes - PREFIX_BYTES)
+            throw Error("history archive body length is invalid");
+        Bytes body(static_cast<std::size_t>(length));
+        read_exact(fd, body);
+        const auto digest = block_body_checksum(body);
+        if (!std::equal(digest.begin(), digest.end(), prefix.begin() + 4))
+            throw Error("history archive body checksum failed");
+        const auto block = decode_block(body);
+        if (encode_block(block) != body) throw Error("noncanonical history archive body");
+        consume(block);
+        add_record(report, prefix, length);
+    }
+    std::array<Byte, FOOTER_BYTES> footer{};
+    read_exact(fd, footer);
+    std::span<const Byte> trailer(footer);
+    if (take<8>(trailer) != END || take<48>(trailer) != report.commitment)
+        throw Error("history archive final commitment failed");
+    require_eof(fd);
+    if (report.archive_bytes != size || regular_size(fd) != size)
+        throw Error("history archive size changed or is inconsistent");
+    if (expected && report.commitment != *expected)
+        throw Error("history archive differs from expected export commitment");
+    return report;
+}
+void require_added(const ChainChange& change) {
+    if (!change.added) throw Error("duplicate history archive block");
+}
+int open_archive(const fs::path& archive) {
+    const auto fd = ::open(archive.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) io_error("open history archive");
+    return fd;
+}
+template<class ReadBlock>
+HistoryArchiveReport export_chain(const Chain& source, ReadBlock&& read, const fs::path& archive) {
+    Destination destination(archive);
+    Descriptor file(destination.create_file());
+    const auto written = stream_chain(source, read, file.get());
+    sync_archive(file.get());
+    if (::lseek(file.get(), 0, SEEK_SET) < 0) io_error("rewind staged history archive");
+    Chain replay(source.params());
+    const auto checked = read_archive(file.get(), replay.params(), [&](const Block& block) {
+        const auto id = block_id(block.header);
+        require_added(replay.add(block, std::max(unix_time(), block.header.timestamp)));
+        const auto& original = source.entry(id);
+        const auto& verified = replay.entry(id);
+        if (original.body_hash != verified.body_hash || original.work != verified.work ||
+            original.delta != verified.delta || encode_header(original.header) != encode_header(verified.header))
+            throw Error("history archive replay disagrees with source block index");
+    }, written.commitment);
+    check_selected(replay, checked);
+    if (checked != written || replay.arrival_order() != source.arrival_order() ||
+        replay.ledger() != source.ledger())
+        throw Error("history archive replay disagrees with source ledger or history");
+    file.close_checked();
+    destination.publish();
+    return checked;
+}
+} // namespace
+
+HistoryArchiveReport export_history_archive(const Node& source, const fs::path& archive) {
+    return export_chain(source.chain(), [&](const Hash& id) { return source.block(id); }, archive);
+}
+
+HistoryArchiveReport export_history_archive(const fs::path& source, const ConsensusParams& params,
+                                            const fs::path& archive) {
+    for (const auto* name : {"blocks.log", "chainstate.required", "chainstate.sqlite"}) {
+        if (!fs::is_regular_file(fs::symlink_status(source / name)))
+            throw Error("export requires an existing initialized chainstate");
+    }
+    Chain chain(params);
+    BlockLog legacy(source, chain.genesis_id(), params.network);
+    Chainstate store(source, params);
+    store.load(chain, legacy, ChainstateMode::normal);
+    if (!store.loaded_cache()) throw Error("export requires a completed cached chainstate");
+    return export_chain(chain, [&](const Hash& id) {
+        return store.read_block(id, chain.entry(id).body_hash);
+    }, archive);
+}
+
+HistoryArchiveReport verify_history_archive(const fs::path& archive, const ConsensusParams& params,
+                                            std::optional<Hash> expected) {
+    Descriptor file(open_archive(archive));
+    Chain replay(params);
+    const auto report = read_archive(file.get(), params, [&](const Block& block) {
+        require_added(replay.add(block, std::max(unix_time(), block.header.timestamp)));
+    }, expected);
+    check_selected(replay, report);
+    return report;
+}
+
+HistoryArchiveReport restore_history_archive(const fs::path& archive, const fs::path& target,
+                                             const ConsensusParams& params, const Hash& expected) {
+    Descriptor file(open_archive(archive));
+    Destination destination(target);
+    destination.create_directory();
+    HistoryArchiveReport report;
+    Hash derived{};
+    {
+        Chain chain(params);
+        BlockLog legacy(destination.stage(), chain.genesis_id(), params.network);
+        Chainstate store(destination.stage(), params);
+        store.load(chain, legacy, ChainstateMode::normal);
+        report = read_archive(file.get(), params, [&](const Block& block) {
+            require_added(store.accept_block(chain, block, std::max(unix_time(), block.header.timestamp)));
+            ARCHIVE_EVENT(restore_block_committed);
+        }, expected);
+        check_selected(chain, report);
+        derived = derived_state_digest(chain);
+    }
+    ARCHIVE_EVENT(restore_replay_finished);
+    // Reopen the closed store through normal integrity checks and compare the
+    // actual persisted history, without retaining a second replay ledger.
+    {
+        Node restored(destination.stage(), params);
+        if (!restored.loaded_chainstate() || !restored.pending().empty() ||
+            stream_chain(restored.chain(), [&](const Hash& id) { return restored.block(id); }) != report ||
+            derived_state_digest(restored.chain()) != derived)
+            throw Error("restored chainstate readback disagrees with verified history");
+    }
+    destination.publish();
+    return report;
+}
+} // namespace cupid

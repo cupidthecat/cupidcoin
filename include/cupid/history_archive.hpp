@@ -1,0 +1,56 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#pragma once
+#include "cupid/node.hpp"
+
+namespace cupid {
+/** Identity and measured payload volume of one complete retained block history.
+ * The commitment covers parameters, genesis, selected tip/work, and every
+ * canonical body in acceptance order, including losing branches. It is not
+ * a signature or a network checkpoint. Retain it independently of the archive.
+ */
+struct HistoryArchiveReport {
+    Hash genesis{};
+    Hash parameter_hash{};
+    Hash tip{};
+    Work work{};
+    Hash commitment{};
+    std::uint64_t block_records = 0;
+    std::uint64_t body_bytes = 0;
+    std::uint64_t largest_body_bytes = 0;
+    std::uint64_t archive_bytes = 0;
+    bool operator==(const HistoryArchiveReport&) const = default;
+};
+
+/** Export a locked, caller-serialized Node. Re-read the staged archive, fully
+ * validate every block and compare work, undo and ledger to the source before
+ * exclusive publication. No chain, wallet or pending state is modified.
+ * Publication requires an existing owner-controlled parent directory.
+ */
+HistoryArchiveReport export_history_archive(const Node& source,
+                                            const std::filesystem::path& archive);
+/** Offline variant. Requires an initialized source, takes its directory lock
+ * and opens the cached chainstate normally (including SQLite recovery/schema
+ * upgrade when necessary). Does not open or rewrite pending or wallet files.
+ */
+HistoryArchiveReport export_history_archive(const std::filesystem::path& source,
+                                            const ConsensusParams& params,
+                                            const std::filesystem::path& archive);
+/** Independently replay the complete archive, with no trust in cached state.
+ * An expected commitment binds verification to an independently retained
+ * export identity. Without it, validity alone cannot prove completeness
+ * relative to a particular source node.
+ */
+HistoryArchiveReport verify_history_archive(const std::filesystem::path& archive,
+                                            const ConsensusParams& params,
+                                            std::optional<Hash> expected = std::nullopt);
+/** Rebuild a new authoritative chainstate from canonical bodies, never overwrite
+ * any existing destination, and publish only after full verification, commitment
+ * comparison and cached reopen/readback. Source archives are read-only.
+ * A crash can leave an unpublished hidden staging directory. No pruning is
+ * performed or authorized. Wallets, mempool, peers and configuration are absent.
+ */
+HistoryArchiveReport restore_history_archive(const std::filesystem::path& archive,
+                                             const std::filesystem::path& destination,
+                                             const ConsensusParams& params,
+                                             const Hash& expected);
+} // namespace cupid
