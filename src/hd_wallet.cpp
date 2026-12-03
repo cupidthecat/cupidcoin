@@ -5,6 +5,7 @@
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
 #include <algorithm>
+#include <utility>
 
 namespace cupid {
 namespace {
@@ -192,6 +193,38 @@ KeyPair RegtestHdWallet::key(const std::filesystem::path& file, std::span<const 
     if (index >= read_count(payload, offset)) throw Error("Deterministic wallet address was not issued");
     const RegtestWalletRoot root(payload.root());
     return derive(root, purpose, index);
+}
+
+HdWalletSpendSession RegtestHdWallet::begin_spend(const std::filesystem::path& file,
+                                                  std::span<const Byte> passphrase) {
+    wallet_file::Lock lock(directory(file));
+    Payload payload;
+    const auto original = unlock(file, passphrase, payload);
+    const auto state = state_of(payload);
+    // Both authenticated counters have already been bounded by state_of.
+    const auto issued = state.receive_count + state.change_count;
+    if (issued >= MAX_HD_SPEND_OWNERS)
+        throw Error("Deterministic wallet spend session exceeds the 256-owner limit including fresh change");
+
+    const RegtestWalletRoot root(payload.root());
+    std::vector<HdWalletSpendKey> keys;
+    keys.reserve(issued + 1);
+    std::set<Hash> owners;
+    const auto append = [&](WalletPurpose purpose, std::uint32_t count) {
+        for (std::uint32_t index = 0; index < count; ++index) {
+            auto key = derive(root, purpose, index);
+            const auto owner = key.owner();
+            if (!owners.insert(owner).second)
+                throw Error("Deterministic wallet spend session has duplicate owner commitments");
+            keys.push_back({{purpose, index, owner}, std::move(key)});
+        }
+    };
+    append(WalletPurpose::receive, state.receive_count);
+    append(WalletPurpose::change, state.change_count + 1);
+    const auto change = keys.back().address;
+    write_count(payload, change_offset, state.change_count + 1);
+    replace(file, passphrase, payload, original);
+    return {std::move(keys), change};
 }
 
 std::vector<HdWalletAddress> RegtestHdWallet::export_owners(const std::filesystem::path& file,

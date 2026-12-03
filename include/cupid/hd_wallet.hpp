@@ -5,6 +5,7 @@
 namespace cupid {
 inline constexpr std::uint32_t MAX_HD_WALLET_COUNT = 1'000'000;
 inline constexpr std::uint32_t MAX_HD_EXPORT_PAGE = 128;
+inline constexpr std::uint32_t MAX_HD_SPEND_OWNERS = 256;
 
 /** Authenticated next indices for the account-zero regtest derivation profile. */
 struct HdWalletState {
@@ -18,6 +19,22 @@ struct HdWalletAddress {
     std::uint32_t index;
     Hash owner;
     bool operator==(const HdWalletAddress&) const = default;
+};
+
+/** An issued owner and its private signing key. Keep these entries in memory
+ * only as long as needed to construct and sign a transaction.
+ */
+struct HdWalletSpendKey {
+    HdWalletAddress address;
+    KeyPair key;
+};
+
+/** Receive keys followed by change keys in index order. The last entry is
+ * the newly reserved change key; change identifies that exact entry.
+ */
+struct HdWalletSpendSession {
+    std::vector<HdWalletSpendKey> keys;
+    HdWalletAddress change;
 };
 
 /** File-backed deterministic regtest wallet. Each operation unlocks one vault
@@ -42,6 +59,13 @@ public:
     /** Derive the signing key for an already issued address. */
     static KeyPair key(const std::filesystem::path& file, std::span<const Byte> passphrase,
                        WalletPurpose purpose, std::uint32_t index);
+    /** Authenticate one snapshot, derive every issued key and reserve one new
+     * change key. Reject if the resulting total exceeds MAX_HD_SPEND_OWNERS.
+     * Return only after persisting the incremented change counter. The
+     * reservation remains consumed even if transaction construction fails.
+     */
+    static HdWalletSpendSession begin_spend(const std::filesystem::path& file,
+                                            std::span<const Byte> passphrase);
     /** Export a finite page of issued owner commitments; no private data leaves the vault. */
     static std::vector<HdWalletAddress> export_owners(const std::filesystem::path& file,
         std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count);

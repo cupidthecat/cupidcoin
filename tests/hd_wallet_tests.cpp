@@ -231,6 +231,112 @@ void test_publication(const std::filesystem::path& directory) {
     check(Wallet::load(file, pass) == HdWalletState{2, 0}, "Uncertain publication was removed");
     check(Wallet::issue(file, pass, receive).index == 2, "Retry reused an uncertain address");
 }
+
+void test_spend_session(const std::filesystem::path& directory) {
+    const auto file = directory / "spend.chd";
+    const auto pass = bytes(password);
+    Wallet::create(file, pass);
+    const auto first = Wallet::issue(file, pass, receive);
+    const auto second = Wallet::issue(file, pass, receive);
+    const auto old_change = Wallet::issue(file, pass, change);
+    const auto fresh_change = Wallet::recovery_owners(file, pass, change, 1, 1).front();
+    const auto before = read_file(file);
+    rejects([&] { (void)Wallet::begin_spend(file, bytes(new_password)); },
+            "Opened spend session with wrong password");
+    check(read_file(file) == before, "Wrong password consumed change reservation");
+    {
+        wallet_file::Lock lock(directory);
+        rejects([&] { (void)Wallet::begin_spend(file, pass); }, "Opened spend session without directory lock");
+    }
+    {
+        const auto session = Wallet::begin_spend(file, pass);
+        const std::vector<HdWalletAddress> expected{first, second, old_change, fresh_change};
+        check(session.keys.size() == expected.size() && session.change == fresh_change,
+              "Spend session omitted keys or returned wrong change owner");
+        check(Wallet::load(file, pass) == HdWalletState{2, 2}, "Spend session returned before change reservation");
+        const Bytes message{4, 3, 2, 1};
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            const auto& entry = session.keys[i];
+            const auto standalone = Wallet::key(file, pass, expected[i].purpose, expected[i].index);
+            check(entry.address == expected[i] && entry.key.owner() == expected[i].owner &&
+                  entry.key.public_key() == standalone.public_key() &&
+                  verify_signature(standalone.public_key(), entry.key.sign(message), message),
+                  "Spend session key did not match its issued owner");
+        }
+    }
+    // Abandon the first session without constructing a transaction. The next
+    // session must still reserve a different change address.
+    const auto next = Wallet::begin_spend(file, pass);
+    check(next.keys.size() == 5 && next.keys[3].address == fresh_change &&
+          next.change.purpose == change && next.change.index == 2 &&
+          next.change.owner != fresh_change.owner && next.keys.back().address == next.change &&
+          Wallet::load(file, pass) == HdWalletState{2, 3},
+          "Abandoned spend session reused change");
+
+    const auto empty = directory / "empty-spend.chd";
+    Wallet::create(empty, pass);
+    const auto initial = Wallet::begin_spend(empty, pass);
+    check(initial.keys.size() == 1 && initial.change == initial.keys.front().address &&
+          initial.change.purpose == change && initial.change.index == 0 &&
+          initial.keys.front().key.owner() == initial.change.owner &&
+          Wallet::load(empty, pass) == HdWalletState{0, 1}, "Empty vault reserved incorrect change");
+}
+
+void test_spend_bounds(const std::filesystem::path& directory) {
+    const auto file = directory / "bounded-spend.chd";
+    const auto pass = bytes(password);
+    constexpr std::array<Byte, REGTEST_WALLET_ROOT_BYTES> root{};
+    constexpr std::uint32_t receive_count = 128;
+    constexpr std::uint32_t change_count = MAX_HD_SPEND_OWNERS - receive_count - 1;
+    Wallet::recover(file, pass, root, {receive_count, change_count});
+    const auto session = Wallet::begin_spend(file, pass);
+    check(session.keys.size() == MAX_HD_SPEND_OWNERS &&
+          session.change.purpose == change && session.change.index == change_count &&
+          session.change == session.keys.back().address &&
+          Wallet::load(file, pass) == HdWalletState{receive_count, change_count + 1},
+          "Spend session rejected or truncated the supported limit");
+    const RegtestWalletRoot reference(root);
+    std::set<Hash> owners;
+    for (std::uint32_t i = 0; i < MAX_HD_SPEND_OWNERS; ++i) {
+        const auto purpose = i < receive_count ? receive : change;
+        const auto index = purpose == receive ? i : i - receive_count;
+        const auto expected = KeyPair::derive_from_seed(reference.derive(0, purpose, index));
+        const auto& entry = session.keys[i];
+        check(entry.address == HdWalletAddress{purpose, index, expected.owner()} &&
+              entry.key.public_key() == expected.public_key() &&
+              owners.insert(entry.address.owner).second, "Bounded session omitted or duplicated an owner");
+    }
+    const auto full = read_file(file);
+    rejects([&] { (void)Wallet::begin_spend(file, pass); }, "Spend session accepted 257 owners");
+    check(read_file(file) == full, "Over-limit spend session consumed change");
+    Wallet::advance_recovery(file, pass, {MAX_HD_WALLET_COUNT, MAX_HD_WALLET_COUNT});
+    const auto oversized = read_file(file);
+    rejects([&] { (void)Wallet::begin_spend(file, pass); }, "Spend session accepted oversized counters");
+    check(read_file(file) == oversized, "Oversized spend session changed vault");
+}
+
+void test_spend_publication(const std::filesystem::path& directory) {
+    const auto file = directory / "spend-faults.chd";
+    const auto pass = bytes(password);
+    Wallet::create(file, pass);
+    const auto original = read_file(file);
+    {
+        const Hooks hooks{.sync = fail_file_sync};
+        ActiveHooks active(hooks);
+        rejects([&] { (void)Wallet::begin_spend(file, pass); }, "Spend session returned before replacement sync");
+    }
+    check(read_file(file) == original && Wallet::load(file, pass) == HdWalletState{},
+          "Prepublication failure consumed change");
+    {
+        const Hooks hooks{.sync = fail_directory_sync};
+        ActiveHooks active(hooks);
+        rejects([&] { (void)Wallet::begin_spend(file, pass); }, "Spend session returned after failed directory sync");
+    }
+    check(Wallet::load(file, pass) == HdWalletState{0, 1}, "Uncertain spend reservation was rolled back");
+    const auto next = Wallet::begin_spend(file, pass);
+    check(next.keys.size() == 2 && next.change.index == 1 && next.keys.front().address.index == 0,
+          "Spend session retried an uncertain change reservation");
+}
 } // namespace
 
 int main() {
@@ -239,6 +345,9 @@ int main() {
         test_recovery(temp.path);
         test_import_and_corruption(temp.path);
         test_publication(temp.path);
+        test_spend_session(temp.path);
+        test_spend_bounds(temp.path);
+        test_spend_publication(temp.path);
         std::cout << "Deterministic wallet recovery and publication checks passed\n";
         return 0;
     } catch (const std::exception& error) {
