@@ -243,6 +243,14 @@ Hash update(BranchNodeStore& store, const Hash& root, const Bound& bound, Mutati
     if (is_zero(root)) return build(store, values);
     return update_node(store, root, read_node(store, root, bound), values);
 }
+
+void mark_tree(const BranchNodeStore& store, const Hash& id, const Bound& bound,
+               const std::function<bool(const Hash&)>& mark) {
+    const auto node = read_node(store, id, bound);
+    if (!mark(id) || node.leaf()) return;
+    mark_tree(store, node.left, child_bound(node, false), mark);
+    mark_tree(store, node.right, child_bound(node, true), mark);
+}
 } // namespace
 
 std::optional<Coin> PersistentBranchView::coin(const OutPoint& point) const {
@@ -258,6 +266,11 @@ bool PersistentBranchView::empty() const {
     if (is_zero(root_)) return true;
     (void)read_node(store_, root_, {});
     return false;
+}
+
+void mark_branch_tree(const BranchNodeStore& store, const Hash& root,
+                      const std::function<bool(const Hash&)>& mark) {
+    if (!is_zero(root)) mark_tree(store, root, {}, mark);
 }
 
 Hash apply_branch_delta(BranchNodeStore& store, const Hash& parent, const LedgerDelta& delta) {

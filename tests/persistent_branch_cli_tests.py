@@ -32,9 +32,14 @@ with tempfile.TemporaryDirectory(prefix="cupid-persistent-branch-cli-") as tempo
     missing = Path(temporary) / "missing"
     invoke(missing, "enable-branch-state", "unexpected", success=False)
     assert not missing.exists(), "invalid activation must not initialize a directory"
+    invoke(missing, "collect-branch-garbage", "unexpected", success=False)
+    invoke(missing, "collect-branch-garbage", success=False)
+    assert not missing.exists(), "collection must not initialize a directory"
     directory = Path(temporary) / "node"
     owner = invoke(directory, "owner-address", "a5" * 48)
     initial = json.loads(invoke(directory, "mine", 3, owner))
+    assert schema(directory) == (2, 0)
+    invoke(directory, "collect-branch-garbage", success=False)
     assert schema(directory) == (2, 0)
     invoke(directory, "enable-branch-state", "unexpected", success=False)
     assert schema(directory) == (2, 0)
@@ -45,7 +50,20 @@ with tempfile.TemporaryDirectory(prefix="cupid-persistent-branch-cli-") as tempo
     extended = json.loads(invoke(directory, "mine", 2, owner))
     assert extended["height"] == 5 and schema(directory) == (3, 5)
     assert json.loads(invoke(directory, "verify")) == extended
+    with closing(sqlite3.connect(directory / "chainstate.sqlite")) as db:
+        original = db.execute("SELECT count(*) FROM branch_nodes").fetchone()[0]
+        # An unreferenced row with valid SQL field widths may still contain junk.
+        db.execute("INSERT INTO branch_nodes VALUES(?,?)", (b"\xff" * 48, b"\x00" * 54))
+        db.commit()
+    assert json.loads(invoke(directory, "collect-branch-garbage")) == {
+        "roots_verified": 5, "nodes_retained": original, "nodes_removed": 1,
+    }
+    assert json.loads(invoke(directory, "collect-branch-garbage")) == {
+        "roots_verified": 5, "nodes_retained": original, "nodes_removed": 0,
+    }
+    assert json.loads(invoke(directory, "info")) == extended
+    assert schema(directory) == (3, 5)
     assert json.loads(invoke(directory, "reindex")) == extended
     assert schema(directory) == (3, 5)
     assert json.loads(invoke(directory, "verify")) == extended
-print("persistent branch CLI activation, reopen, import, verify and reindex passed")
+print("persistent branch CLI activation, reopen, import, verification, collection and reindex passed")
