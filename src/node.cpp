@@ -2,10 +2,14 @@
 #include "cupid/node.hpp"
 #include "cupid/fee_estimate.hpp"
 #include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
 #include <limits>
 #include <numeric>
 #include <type_traits>
 #include <utility>
+#include <unistd.h>
 
 namespace cupid {
 namespace {
@@ -18,6 +22,108 @@ std::uint32_t get32(std::span<const Byte>& bytes) {
     for (unsigned i=0;i<4;++i) value |= std::uint32_t{bytes[i]} << (8*i);
     bytes=bytes.subspan(4);
     return value;
+}
+void put64(Bytes& bytes, std::uint64_t value) {
+    for (unsigned i = 0; i < 8; ++i) bytes.push_back(static_cast<Byte>(value >> (8 * i)));
+}
+std::span<const Byte> take_age(std::span<const Byte>& bytes, std::size_t size) {
+    if (size > bytes.size()) throw Error("truncated mempool age file");
+    const auto result = bytes.first(size);
+    bytes = bytes.subspan(size);
+    return result;
+}
+std::uint64_t get_age64(std::span<const Byte>& bytes) {
+    const auto field = take_age(bytes, 8);
+    std::uint64_t value = 0;
+    for (unsigned i = 0; i < 8; ++i) value |= std::uint64_t{field[i]} << (8 * i);
+    return value;
+}
+Hash get_age_hash(std::span<const Byte>& bytes) {
+    Hash value{};
+    const auto field = take_age(bytes, value.size());
+    std::copy(field.begin(), field.end(), value.begin());
+    return value;
+}
+constexpr std::array<Byte, 8> AGE_MAGIC{'C', 'U', 'P', 'P', 'O', 'O', 'L', 1};
+constexpr std::string_view AGE_TAG = "CupidCoin/mempool-age/v1";
+constexpr std::string_view POOL_TAG = "CupidCoin/mempool-file/v1";
+constexpr std::size_t MAX_AGE_FILE = AGE_MAGIC.size() + 4 + Hash{}.size() + 4 +
+    2 * (Hash{}.size() + 4 + MAX_MEMPOOL_TXS * 8) + Hash{}.size();
+
+// Each snapshot describes an exact legacy pool file in its record order.
+// Retaining the previous and proposed identities makes an interrupted pool
+// replacement recoverable without a second transaction format.
+struct AgeSnapshot {
+    Hash file;
+    std::vector<std::uint64_t> times;
+    bool operator==(const AgeSnapshot&) const = default;
+};
+std::vector<AgeSnapshot> read_ages(const std::filesystem::path& path,
+                                   std::uint32_t network, const Hash& genesis) {
+    if (!std::filesystem::exists(path)) return {};
+    const auto data = read_file(path, MAX_AGE_FILE);
+    if (data.size() < AGE_MAGIC.size() + 4 + genesis.size() + 4 + genesis.size())
+        throw Error("truncated mempool age file");
+    std::span<const Byte> cursor(data);
+    const auto payload = cursor.first(cursor.size() - genesis.size());
+    const auto checksum = tagged_hash(AGE_TAG, payload);
+    if (!std::ranges::equal(checksum, cursor.last(checksum.size())))
+        throw Error("mempool age checksum mismatch");
+    cursor = payload;
+    if (!std::ranges::equal(AGE_MAGIC, take_age(cursor, AGE_MAGIC.size())))
+        throw Error("unknown mempool age file format");
+    if (get32(cursor) != network || get_age_hash(cursor) != genesis)
+        throw Error("mempool age file belongs to another network or genesis");
+    const auto count = get32(cursor);
+    if (count == 0 || count > 2) throw Error("invalid mempool age snapshot count");
+    std::vector<AgeSnapshot> snapshots;
+    snapshots.reserve(count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        AgeSnapshot snapshot{get_age_hash(cursor), {}};
+        const auto entries = get32(cursor);
+        if (entries == 0 || entries > MAX_MEMPOOL_TXS)
+            throw Error("invalid mempool age entry count");
+        if (std::any_of(snapshots.begin(), snapshots.end(), [&](const auto& prior) {
+                return prior.file == snapshot.file;
+            })) throw Error("duplicate mempool age snapshot");
+        snapshot.times.reserve(entries);
+        for (std::uint32_t j = 0; j < entries; ++j) snapshot.times.push_back(get_age64(cursor));
+        snapshots.push_back(std::move(snapshot));
+    }
+    if (!cursor.empty()) throw Error("trailing mempool age bytes");
+    return snapshots;
+}
+void write_ages(const std::filesystem::path& path, std::uint32_t network, const Hash& genesis,
+                std::span<const AgeSnapshot> snapshots) {
+    Bytes data(AGE_MAGIC.begin(), AGE_MAGIC.end());
+    put32(data, network);
+    data.insert(data.end(), genesis.begin(), genesis.end());
+    put32(data, static_cast<std::uint32_t>(snapshots.size()));
+    for (const auto& snapshot : snapshots) {
+        data.insert(data.end(), snapshot.file.begin(), snapshot.file.end());
+        put32(data, static_cast<std::uint32_t>(snapshot.times.size()));
+        for (const auto time : snapshot.times) put64(data, time);
+    }
+    const auto checksum = tagged_hash(AGE_TAG, data);
+    data.insert(data.end(), checksum.begin(), checksum.end());
+    write_file_atomic(path, data);
+}
+const AgeSnapshot* find_ages(std::span<const AgeSnapshot> snapshots, const Hash& file,
+                            std::size_t count) {
+    for (const auto& snapshot : snapshots) {
+        if (snapshot.file != file) continue;
+        if (snapshot.times.size() != count) throw Error("mempool age count mismatch");
+        return &snapshot;
+    }
+    return nullptr;
+}
+void sync_pending_directory(const std::filesystem::path& directory) {
+    const int fd = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0) throw Error(std::string("open pending directory: ") + std::strerror(errno));
+    const int result = ::fsync(fd);
+    const int saved = errno;
+    ::close(fd);
+    if (result < 0) throw Error(std::string("sync pending directory: ") + std::strerror(saved));
 }
 std::uint64_t next_height(const Chain& chain) {
     if (chain.tip_header().height == std::numeric_limits<std::uint64_t>::max())
@@ -32,11 +138,13 @@ void check_preparation_deadline(const PaymentPreparationLimits& budget) {
 }
 
 Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMode mode,
-           MempoolLimits limits)
+           MempoolLimits limits, MempoolClock clock)
     : directory_(std::move(directory)), chain_(params),
-      log_(directory_, chain_.tip(), params.network), chainstate_(directory_, params), limits_(limits) {
+      log_(directory_, chain_.tip(), params.network), chainstate_(directory_, params), limits_(limits),
+      clock_(std::move(clock)) {
     if (limits_.max_transactions == 0 || limits_.max_transactions > MAX_MEMPOOL_TXS ||
-        limits_.max_bytes < 4 || limits_.max_bytes > MAX_MEMPOOL_BYTES)
+        limits_.max_bytes < 4 || limits_.max_bytes > MAX_MEMPOOL_BYTES ||
+        limits_.max_age_seconds == 0 || !clock_)
         throw Error("invalid mempool policy limits");
     chainstate_.load(chain_, log_, mode);
     load_pending();
@@ -79,8 +187,29 @@ bool Node::higher_fee_rate(const PendingScore& left, const PendingScore& right) 
     return (left.fee % a) * b > (right.fee % b) * a;
 }
 
-bool Node::admit_pending(PendingState& state, const Transaction& tx, const Hash& id, Amount fee) const {
-    const PendingScore incoming{id, fee, encode_transaction(tx).size() + 4};
+void Node::erase_pending(PendingState& state, std::size_t index) {
+    for (const auto& input : state.transactions[index].inputs) state.reserved.erase(input.previous);
+    state.bytes -= state.scores[index].bytes;
+    state.transactions.erase(state.transactions.begin() + static_cast<std::ptrdiff_t>(index));
+    state.scores.erase(state.scores.begin() + static_cast<std::ptrdiff_t>(index));
+}
+bool Node::expired(std::uint64_t admitted_at, std::uint64_t now) const {
+    return now >= admitted_at && now - admitted_at >= limits_.max_age_seconds;
+}
+bool Node::needs_pending_maintenance(std::uint64_t now) const {
+    return std::any_of(pending_.scores.begin(), pending_.scores.end(), [&](const auto& score) {
+        return score.admitted_at > now || expired(score.admitted_at, now);
+    });
+}
+void Node::prune_pending(PendingState& state, std::uint64_t now) const {
+    for (std::size_t i = state.scores.size(); i-- > 0;) {
+        if (expired(state.scores[i].admitted_at, now)) erase_pending(state, i);
+        else state.scores[i].admitted_at = std::min(state.scores[i].admitted_at, now);
+    }
+}
+bool Node::admit_pending(PendingState& state, const Transaction& tx, const Hash& id, Amount fee,
+                         std::uint64_t admitted_at) const {
+    const PendingScore incoming{id, fee, encode_transaction(tx).size() + 4, admitted_at};
     if (incoming.bytes > limits_.max_bytes - 4) return false;
     auto count = state.transactions.size();
     auto bytes = state.bytes;
@@ -106,10 +235,7 @@ bool Node::admit_pending(PendingState& state, const Transaction& tx, const Hash&
         if (!fits()) return false;
         for (std::size_t i = evict.size(); i-- > 0;) {
             if (!evict[i]) continue;
-            for (const auto& input : state.transactions[i].inputs)
-                state.reserved.erase(input.previous);
-            state.transactions.erase(state.transactions.begin() + static_cast<std::ptrdiff_t>(i));
-            state.scores.erase(state.scores.begin() + static_cast<std::ptrdiff_t>(i));
+            erase_pending(state, i);
         }
     }
     state.transactions.push_back(tx);
@@ -119,39 +245,85 @@ bool Node::admit_pending(PendingState& state, const Transaction& tx, const Hash&
     return true;
 }
 
-void Node::reconsider_pending(PendingState& result, std::span<const Transaction> candidates,
-                              const CoinView& view, std::uint64_t selected_height) const {
-    if (selected_height == std::numeric_limits<std::uint64_t>::max()) return;
+void Node::reconsider_pending(PendingState& result, const Transaction& tx,
+                              const CoinView& view, std::uint64_t selected_height,
+                              std::uint64_t admitted_at, std::uint64_t now) const {
+    if (selected_height == std::numeric_limits<std::uint64_t>::max() ||
+        tx.coinbase || expired(admitted_at, now)) return;
     const auto height = selected_height + 1;
-    for (const auto& tx : candidates) {
-        if (tx.coinbase) continue;
-        const auto id = transaction_id(tx);
-        if (std::any_of(result.scores.begin(), result.scores.end(),
-                        [&](const auto& score) { return score.id == id; })) continue;
-        if (std::any_of(tx.inputs.begin(), tx.inputs.end(), [&](const TxInput& input) {
-                return result.reserved.contains(input.previous);
-            })) continue;
-        Amount fee;
-        try {
-            fee = check_transaction(tx, view, height, chain_.params());
-        } catch (const ConsensusViolation&) {
-            // A new tip can spend an input or make a reward immature again.
-            continue;
-        }
-        (void)admit_pending(result, tx, id, fee);
+    const auto id = transaction_id(tx);
+    if (std::any_of(result.scores.begin(), result.scores.end(),
+                    [&](const auto& score) { return score.id == id; })) return;
+    if (std::any_of(tx.inputs.begin(), tx.inputs.end(), [&](const TxInput& input) {
+            return result.reserved.contains(input.previous);
+        })) return;
+    Amount fee;
+    try {
+        fee = check_transaction(tx, view, height, chain_.params());
+    } catch (const ConsensusViolation&) {
+        // A new tip can spend an input or make a reward immature again.
+        return;
     }
+    (void)admit_pending(result, tx, id, fee, std::min(admitted_at, now));
 }
 
-void Node::save_pending(const std::vector<Transaction>& transactions) const {
+void Node::save_pending(const PendingState& state, std::uint64_t now) {
     Bytes data;
-    put32(data, static_cast<std::uint32_t>(transactions.size()));
-    for (const auto& tx : transactions) {
+    put32(data, static_cast<std::uint32_t>(state.transactions.size()));
+    for (const auto& tx : state.transactions) {
         const auto encoded = encode_transaction(tx);
         put32(data, static_cast<std::uint32_t>(encoded.size()));
         data.insert(data.end(), encoded.begin(), encoded.end());
     }
     if (data.size() > MAX_MEMPOOL_BYTES) throw Error("mempool byte limit exceeded");
-    write_file_atomic(directory_ / "mempool.dat", data);
+    const auto file = directory_ / "mempool.dat";
+    const auto age_file = directory_ / "mempool.age";
+    const auto& genesis = chain_.genesis_id();
+    const auto network = chain_.params().network;
+    std::optional<Bytes> old;
+    if (std::filesystem::exists(file)) old = read_file(file, MAX_MEMPOOL_BYTES);
+    std::size_t old_count = 0;
+    if (old) {
+        std::span<const Byte> cursor(*old);
+        old_count = get32(cursor);
+        if (old_count > MAX_MEMPOOL_TXS) throw Error("mempool count limit exceeded");
+    }
+    const bool same_file = old && *old == data;
+    // A prior rename may have been visible without its directory sync. Before
+    // replacing the two age snapshots, make the observed old identity durable.
+    // A newly opened Node cannot know how its predecessor stopped.
+    if (old && !pending_directory_synced_) {
+        sync_pending_directory(directory_);
+        pending_directory_synced_ = true;
+    }
+    if (old_count != 0 || !state.transactions.empty()) {
+        const auto saved = read_ages(age_file, network, genesis);
+        std::vector<AgeSnapshot> publication;
+        AgeSnapshot next{tagged_hash(POOL_TAG, data), {}};
+        next.times.reserve(state.scores.size());
+        for (const auto& score : state.scores) next.times.push_back(score.admitted_at);
+        if (old_count != 0) {
+            const auto digest = same_file ? next.file : tagged_hash(POOL_TAG, *old);
+            const auto* previous = find_ages(saved, digest, old_count);
+            if (same_file && previous && *previous == next) return;
+            if (!same_file) {
+                // Preserve the file actually on disk, including after an earlier
+                // unsuccessful or interrupted publication. Untracked legacy
+                // entries have no age before our first observation.
+                if (previous) publication.push_back(*previous);
+                else publication.push_back({digest, std::vector<std::uint64_t>(old_count, now)});
+            }
+        }
+        if (!next.times.empty()) publication.push_back(std::move(next));
+        pending_directory_synced_ = false;
+        write_ages(age_file, network, genesis, publication);
+    }
+    // If the bytes did not change, the age file is the only publication.
+    if (!same_file) {
+        pending_directory_synced_ = false;
+        write_file_atomic(file, data);
+    }
+    pending_directory_synced_ = true;
 }
 
 void Node::load_pending() {
@@ -172,14 +344,20 @@ void Node::load_pending() {
     }
     if (!cursor.empty()) throw Error("trailing mempool bytes");
     if (records.empty()) return;
+    const auto now = clock_();
+    const auto ages = read_ages(directory_ / "mempool.age", chain_.params().network, chain_.genesis_id());
+    const auto* snapshot = find_ages(ages, tagged_hash(POOL_TAG, data), count);
     PendingState restored;
     chainstate_.with_coin_view(chain_, [&](const CoinView& view) {
-        for (const auto record : records) {
-            const auto tx = decode_transaction(record);
-            reconsider_pending(restored, std::span(&tx, 1), view, chain_.tip_header().height);
+        for (std::size_t i = 0; i < records.size(); ++i) {
+            const auto tx = decode_transaction(records[i]);
+            reconsider_pending(restored, tx, view, chain_.tip_header().height,
+                               snapshot ? snapshot->times[i] : now, now);
         }
     });
-    if (restored.transactions.size() != count) save_pending(restored.transactions);
+    if (restored.transactions.size() != count || !snapshot ||
+        std::any_of(snapshot->times.begin(), snapshot->times.end(), [&](auto time) { return time > now; }))
+        save_pending(restored, now);
     pending_ = std::move(restored);
 }
 
@@ -187,17 +365,22 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
     chainstate_.require_usable();
     static_assert(std::is_nothrow_move_assignable_v<PendingState>);
     PendingState prepared_pending;
+    std::uint64_t observed_at = 0;
     auto change = chainstate_.accept_block(chain_, block, now,
-        [this, &prepared_pending](const ChainUpdate& update) {
+        [this, &prepared_pending, &observed_at](const ChainUpdate& update) {
             if (update.tip_changed) {
-                reconsider_pending(prepared_pending, pending_.transactions,
-                                   update.selected_view, update.selected_height);
+                observed_at = clock_();
+                for (std::size_t i = 0; i < pending_.transactions.size(); ++i)
+                    reconsider_pending(prepared_pending, pending_.transactions[i],
+                                       update.selected_view, update.selected_height,
+                                       pending_.scores[i].admitted_at, observed_at);
                 // Preserve ancestor-to-tip priority. Only admitted transactions
                 // need to survive the lifetime of their disconnected body.
                 for (auto it = update.disconnect.rbegin(); it != update.disconnect.rend(); ++it) {
                     const auto disconnected = this->block(*it);
-                    reconsider_pending(prepared_pending, disconnected.transactions,
-                                       update.selected_view, update.selected_height);
+                    for (const auto& tx : disconnected.transactions)
+                        reconsider_pending(prepared_pending, tx, update.selected_view,
+                                           update.selected_height, observed_at, observed_at);
                 }
             }
         });
@@ -205,7 +388,7 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
         // Both Chain and policy state were prepared before durability. Publishing
         // this state cannot allocate; its separate file is written afterward.
         pending_ = std::move(prepared_pending);
-        try { save_pending(pending_.transactions); }
+        try { save_pending(pending_, observed_at); }
         catch (const Error& e) {
             throw Error(std::string("block was saved, but mempool persistence failed: ") + e.what());
         }
@@ -237,15 +420,43 @@ Hash Node::submit(const Transaction& tx) {
         fee = check_transaction(tx, view, next_height(chain_), chain_.params());
     });
     // A failed read or snapshot cleanup must precede every pending-state change.
-    for (const auto& score : pending_.scores)
-        if (score.id == id) return id;
-    for (const auto& input : tx.inputs)
-        if (pending_.reserved.contains(input.previous)) throw Error("input already reserved by a pending transaction");
+    const auto now = clock_();
+    const bool maintenance = needs_pending_maintenance(now);
+    if (!maintenance && pending_transaction(id)) return id;
+    if (!maintenance) {
+        for (const auto& input : tx.inputs)
+            if (pending_.reserved.contains(input.previous))
+                throw Error("input already reserved by a pending transaction");
+    }
     auto candidate = pending_;
-    if (!admit_pending(candidate, tx, id, fee)) throw Error("mempool limit or insufficient fee rate");
-    save_pending(candidate.transactions);
+    prune_pending(candidate, now);
+    for (const auto& score : candidate.scores) {
+        if (score.id != id) continue;
+        save_pending(candidate, now);
+        pending_ = std::move(candidate);
+        return id;
+    }
+    if (maintenance) {
+        for (const auto& input : tx.inputs)
+            if (candidate.reserved.contains(input.previous))
+                throw Error("input already reserved by a pending transaction");
+    }
+    if (!admit_pending(candidate, tx, id, fee, now)) throw Error("mempool limit or insufficient fee rate");
+    save_pending(candidate, now);
     pending_ = std::move(candidate);
     return id;
+}
+
+std::size_t Node::expire_pending() {
+    chainstate_.require_usable();
+    const auto now = clock_();
+    if (!needs_pending_maintenance(now)) return 0;
+    auto candidate = pending_;
+    prune_pending(candidate, now);
+    const auto removed = pending_.transactions.size() - candidate.transactions.size();
+    save_pending(candidate, now);
+    pending_ = std::move(candidate);
+    return removed;
 }
 
 Block Node::mining_template(const Hash& reward_owner, std::uint64_t now) const {
@@ -268,16 +479,20 @@ Block Node::mining_template(const Hash& reward_owner, std::uint64_t now) const {
     reward.coinbase_height = height;
     block.transactions.push_back(reward);
     Amount fees = 0;
+    const auto observed_at = clock_();
     chainstate_.with_coin_view(parent, [&](const CoinView& view) {
         // Derive mining order and fees from validated transactions in one snapshot.
-        std::vector<PendingScore> scores;
-        scores.reserve(pending_.transactions.size());
-        for (const auto& tx : pending_.transactions) {
+        auto scores = pending_.scores;
+        std::vector<std::size_t> order;
+        order.reserve(scores.size());
+        for (std::size_t i = 0; i < scores.size(); ++i) {
+            if (expired(scores[i].admitted_at, observed_at)) continue;
+            const auto& tx = pending_.transactions[i];
             const auto fee = check_transaction(tx, view, height, chain_.params());
-            scores.push_back({transaction_id(tx), fee, encode_transaction(tx).size() + 4});
+            scores[i] = {transaction_id(tx), fee, encode_transaction(tx).size() + 4,
+                         scores[i].admitted_at};
+            order.push_back(i);
         }
-        std::vector<std::size_t> order(scores.size());
-        std::iota(order.begin(), order.end(), 0);
         std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
             return higher_fee_rate(scores[a], scores[b]);
         });
