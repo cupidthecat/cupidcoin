@@ -107,8 +107,8 @@ struct RunOptions {
     std::vector<PeerEndpoint> connect;
     /** max_peers and inbound source limits apply as in serve; max_buffer_bytes covers both directions.
      * Each effective outbound slot retains a fixed entitlement before the
-     * remaining frame credit becomes available to inbound sessions. Sync and
-     * best-effort pending transaction relay share these outbound slots.
+     * remaining frame credit becomes available to inbound sessions. Sync,
+     * discovery and relay share the outbound slots.
      */
     ServeLimits service;
     SyncLimits sync;
@@ -127,6 +127,8 @@ struct RunOptions {
     std::vector<PeerEndpoint> advertise;
     /** Persist successfully used learned routes as fallible, network-bound restart hints. */
     bool remember_discovered = false;
+    /** Offer accepted active blocks to destinations after their first complete sync. */
+    bool announce_blocks = false;
 };
 
 /** Validate without opening Node or sockets. There may be at most one listener

@@ -378,6 +378,97 @@ void claim_unwind() {
     rejects([] { BlockDownloads excessive(65); }, "capacity");
 }
 
+void offer_claim() {
+    using cupid::transport::BlockDownloads;
+    using cupid::transport::BlockDownloadLease;
+    Hash first{}; first[0] = 1;
+    Hash second{}; second[0] = 2;
+    Hash third{}; third[0] = 3;
+    BlockDownloads downloads(1);
+    BlockDownloadLease sync(&downloads), offer(&downloads), another_offer(&downloads);
+    require(sync.try_acquire(first), "sync claims its own slot");
+    require(!offer.try_acquire_offer(first), "offer shares sync deduplication");
+    require(offer.try_acquire_offer(second), "offer has one separate slot even during sync");
+    require(!another_offer.try_acquire_offer(third), "parallel offers cannot take more slots");
+    sync.release();
+    require(!sync.try_acquire(second), "sync shares offer deduplication");
+    require(sync.try_acquire(third), "offer cannot take the reserved sync slot");
+    offer.release();
+    require(another_offer.try_acquire_offer(second), "offer slot is reusable after release");
+}
+
+void offer_admission(const std::filesystem::path& directory, const KeyPair& key) {
+    const auto first = block(genesis.header, key.owner(), params, 400);
+    const auto second = block(first.header, key.owner(), params, 401);
+    auto settings = options();
+    const auto endpoint = free_endpoint("127.0.0.1");
+    settings.listen = {endpoint};
+    Node node(directory, params);
+    RunControl control;
+    Event operational;
+    Threads peers([&] { control.request_stop(); });
+    peers.add([&] {
+        require(operational.wait(), "block offer waits for listener");
+        const auto greet = [&] {
+            auto peer = connect(endpoint);
+            client_hello(peer.get(), params);
+            return peer;
+        };
+        const auto announce = [&](const BlockHeader& header) {
+            auto peer = greet();
+            send_all(peer.get(), frame(cupid::wire::OFFER_BLOCK, encode_header(header)));
+            return peer;
+        };
+        {
+            auto peer = greet();
+            send_all(peer.get(), frame(BLOCK, encode_block(first)));
+            require(expect(peer.get(), cupid::wire::FAILURE).empty(), "unsolicited body is rejected");
+        }
+        {
+            auto peer = announce(second.header);
+            require(expect(peer.get(), cupid::wire::DEFER_BLOCK).empty(), "unknown parent does not solicit a body");
+        }
+        {
+            auto invalid = first.header;
+            ++invalid.height;
+            auto peer = announce(invalid);
+            require(expect(peer.get(), cupid::wire::FAILURE).empty(), "invalid header does not solicit a body");
+        }
+        {
+            auto peer = announce(first.header);
+            requested(peer.get(), first);
+            auto duplicate = announce(first.header);
+            require(expect(duplicate.get(), cupid::wire::DEFER_BLOCK).empty(), "pending offer can be requested once");
+            send_all(peer.get(), frame(BLOCK, encode_block(second)));
+            require(expect(peer.get(), cupid::wire::FAILURE).empty(), "another block cannot satisfy the request");
+        }
+        {
+            auto peer = announce(first.header);
+            requested(peer.get(), first);
+            auto invalid = first;
+            --invalid.transactions[0].outputs[0].amount;
+            send_all(peer.get(), frame(BLOCK, encode_block(invalid)));
+            require(expect(peer.get(), cupid::wire::FAILURE).empty(), "invalid body is never acknowledged");
+        }
+        {
+            auto peer = announce(first.header);
+            requested(peer.get(), first);
+            send_all(peer.get(), frame(BLOCK, encode_block(first)));
+            require(get_hash(expect(peer.get(), ACK)) == id(first), "valid requested body is acknowledged");
+        }
+        {
+            auto peer = announce(first.header);
+            require(get_hash(expect(peer.get(), ACK)) == id(first), "known body needs no second transfer");
+        }
+        control.request_stop();
+    });
+    Probe probe;
+    drive(node, settings, control, {[&] { operational.set(); }, {}}, peers, probe);
+    require(node.chain().tip() == id(first) && node.chain().arrival_order() == std::vector<Hash>{id(first)},
+            "only the valid solicited body reaches accepted state");
+    node.verify();
+}
+
 template<class Action> void run_case(const char* name, Action action) {
     try { action(); }
     catch (...) { std::fprintf(stderr, "download case failed: %s\n", name); throw; }
@@ -396,6 +487,8 @@ int main() {
         run_case("owner deadline", [&] { owner_deadline(temporary.path / "deadline", key); });
         run_case("one-shot synchronization", [&] { one_shot(temporary.path / "one-shot", key); });
         run_case("claim exception cleanup", claim_unwind);
+        run_case("shared offer ownership", offer_claim);
+        run_case("offer admission", [&] { offer_admission(temporary.path / "offer", key); });
         std::cout << checks.load() << " shared download checks passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

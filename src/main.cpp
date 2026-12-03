@@ -204,6 +204,7 @@ void usage() {
         "  --remember-discovered-peers (keep verified learned routes across restarts)\n"
         "  --local-rpc (serve same-UID Unix RPC alongside peers)\n"
         "  --mine-to ADDRESS (serve mining-only Unix RPC alongside peers)\n"
+        "  --announce-blocks (offer accepted blocks to outbound peers)\n"
         "  --max-outbound N --max-peers N --max-buffer-bytes N\n"
         "  --max-blocks N --max-bytes N --max-time-ms N (per synchronization pass)\n"
         "  --refresh-ms N --limit-interval-ms N --retry-initial-ms N --retry-max-ms N\n"
@@ -292,6 +293,11 @@ RunOptions run_options(int argc, char** argv, int index, bool& remember_peers, s
         if (option == "--remember-discovered-peers") {
             if (options.remember_discovered) throw Error("--remember-discovered-peers cannot repeat");
             options.remember_discovered = true;
+            continue;
+        }
+        if (option == "--announce-blocks") {
+            if (options.announce_blocks) throw Error("--announce-blocks cannot repeat");
+            options.announce_blocks = true;
             continue;
         }
         if (option == "--listen" || option == "--connect" || option == "--advertise") {

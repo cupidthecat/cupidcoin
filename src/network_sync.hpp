@@ -50,6 +50,8 @@ public:
     std::exception_ptr failure() const noexcept { return failure_; }
     std::exception_ptr node_failure() const noexcept { return node_failure_; }
     const std::optional<Hash>& cursor() const noexcept { return cursor_; }
+    /** The claimed tip of a completed, validated final page. */
+    const std::optional<Hash>& peer_tip() const noexcept { return peer_tip_; }
     const PeerEndpoint& endpoint() const noexcept { return endpoint_; }
 private:
     enum class Phase { waiting, connecting, send_hello, hello, send_locator, page,
@@ -81,6 +83,7 @@ private:
     std::size_t body_index_ = 0;
     Hash requested_{};
     std::optional<Hash> cursor_;
+    std::optional<Hash> peer_tip_;
     Socket connecting_;
     std::unique_ptr<FrameIO> io_;
     Clock::time_point connect_deadline_{};
