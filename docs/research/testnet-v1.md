@@ -77,7 +77,6 @@ qualification.
 This profile can be tested locally before bootstrap infrastructure is
 available. Public operation still needs versioned releases, independent
 operators, sustained synchronization and mining, and reliable wallet
-recovery across hosts. The current CLI constructs and mines a block while
-holding the node directory lock and stops a nonce search after ten million
-trials. Sustained mining at higher difficulty needs a way to refresh work
-while the node continues serving peers.
+recovery across hosts. A [local mining worker](mining-worker.md) can refresh
+work while its node continues serving peers and synchronize its submissions
+with changes to the selected tip.

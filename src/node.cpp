@@ -238,7 +238,7 @@ Hash Node::submit(const Transaction& tx) {
     return id;
 }
 
-Block Node::mine(const Hash& reward_owner, std::uint64_t now) {
+Block Node::mining_template(const Hash& reward_owner, std::uint64_t now) const {
     chainstate_.require_usable();
     if (is_zero(reward_owner)) throw Error("reward owner must be nonzero");
     const auto parent = chain_.tip();
@@ -301,6 +301,11 @@ Block Node::mine(const Hash& reward_owner, std::uint64_t now) {
     if (reward_amount + fees != 0)
         block.transactions.front().outputs.push_back({reward_amount + fees, ML_DSA_65, reward_owner});
     block.header.merkle = merkle_root(block.transactions);
+    return block;
+}
+
+Block Node::mine(const Hash& reward_owner, std::uint64_t now) {
+    auto block = mining_template(reward_owner, now);
     mine_header(block.header, chain_.params());
     accept_block(block, now);
     return block;

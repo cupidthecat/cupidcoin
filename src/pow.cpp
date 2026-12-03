@@ -279,20 +279,23 @@ std::uint64_t median_time(const std::vector<BlockHeader>& ancestry) {
     return times[count / 2];
 }
 
-void mine_header(BlockHeader& header, const ConsensusParams& params,
-                 std::uint64_t max_attempts) {
+bool search_header(BlockHeader& header, const ConsensusParams& params, std::uint64_t max_attempts) {
     const auto target = target_from_bits(header.bits);
     if (target > target_from_bits(params.pow_limit_bits)) {
         throw Error("mining target exceeds proof-of-work limit");
     }
     for (std::uint64_t attempt = 0; attempt < max_attempts; ++attempt) {
-        if (block_id(header) <= target) return;
+        if (block_id(header) <= target) return true;
         if (header.nonce == std::numeric_limits<std::uint64_t>::max()) {
             throw Error("mining nonce exhausted");
         }
         ++header.nonce;
     }
-    throw Error("mining attempt limit reached");
+    return false;
+}
+
+void mine_header(BlockHeader& header, const ConsensusParams& params, std::uint64_t max_attempts) {
+    if (!search_header(header, params, max_attempts)) throw Error("mining attempt limit reached");
 }
 
 Block genesis_block(const ConsensusParams& params) {

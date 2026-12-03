@@ -66,10 +66,29 @@ NODE="$PWD/build/cupidcoin"
 "$NODE" --network testnet-v1 --datadir "$HOME/testnet-v1-peer" verify
 ```
 
-Stop a local node before mining in the same directory. Coinbase outputs
-mature after 12 blocks. The backup and issuance procedures above apply, and
-the funds are valueless. Public bootstrap remains under qualification.
+Coinbase outputs mature after 12 blocks. The backup and issuance procedures
+above apply, and the funds are valueless. Public bootstrap remains under
+qualification.
 [Testnet-v1 parameters and evidence](research/testnet-v1.md)
+
+### Mine while the node serves peers
+
+Use a private node directory owned by your Linux user with mode `0700`.
+Start the peer service with a testnet reward address. Run a worker under the
+same user in another terminal. Replace `ADDRESS` with a `cpt1` address from
+the wallet you want to receive rewards.
+
+```sh
+"$NODE" --network testnet-v1 run --listen 127.0.0.1:18452 --mine-to ADDRESS
+# From another terminal:
+"$NODE" --network testnet-v1 mine-worker 0
+```
+
+Give `mine-worker` a positive count to stop after that many acknowledgments.
+Stop either command with Ctrl+C. The worker refreshes its header after each
+nonce batch and resumes with the same job when the tip and template agree.
+Use one worker per node. The mining socket requires the same account and
+network. [Job format and validation](research/mining-worker.md)
 
 ## Run a payment
 

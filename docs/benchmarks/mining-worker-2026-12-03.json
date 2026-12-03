@@ -1,0 +1,10 @@
+{
+  "height": 2,
+  "block": "0000005398834a557a775bab7916bb31f745f3874db415f59e98b562c4a62153afb38be5f0fe6254e862d3156e834037",
+  "nonce": 45364299,
+  "batches": 693,
+  "elapsed_seconds": 46.545,
+  "verified_syncs_while_mining": 132,
+  "median_sync_seconds": 0.1,
+  "max_sync_seconds": 0.2739
+}

@@ -79,6 +79,11 @@ public:
      * Node independently validates the supplied complete signed transaction.
      */
     Hash submit(const Transaction& tx, const Hash& expected_txid) const;
+    /** Fetch the retained nonce-zero job from a mining-only node. Both
+     * operations bind the selected network and genesis. A stale submission
+     * returns nullopt. Invalid proof or transport failure throws. */
+    BlockHeader mining_header(std::uint32_t network, const Hash& genesis) const;
+    std::optional<Hash> submit_mining_proof(const BlockHeader& solved, const Hash& genesis) const;
 private:
     Bytes exchange(Byte operation, std::span<const Byte> body) const;
     std::filesystem::path directory_;

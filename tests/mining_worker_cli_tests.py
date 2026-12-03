@@ -1,0 +1,198 @@
+"""Exercise the testnet mining worker, live peers and stale work after a reorganization."""
+
+from contextlib import contextmanager
+import hashlib
+import json
+from pathlib import Path
+import select
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+
+binary = str(Path(sys.argv[1]).resolve(strict=True))
+network = 0x43555054
+password = "disposable testnet mining password\n"
+checks = 0
+
+
+def check(condition, message):
+    global checks
+    if not condition:
+        raise AssertionError(message)
+    checks += 1
+
+
+def command(directory, *args, password_input=None, profile="testnet-v1"):
+    options = [] if password_input is None else ["--passphrase-fd", "0"]
+    return [binary, "--network", profile, "--datadir", str(directory), *options, *map(str, args)]
+
+
+def run(directory, *args, password_input=None, profile="testnet-v1", success=True):
+    result = subprocess.run(command(directory, *args, password_input=password_input, profile=profile),
+                            input=password_input, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, timeout=45)
+    check((result.returncode == 0) == success,
+          f"{args[0]} exit {result.returncode}: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def data(directory, *args, **kwargs):
+    return json.loads(run(directory, *args, **kwargs))
+
+
+def endpoints():
+    with socket.socket() as one, socket.socket() as two:
+        one.bind(("127.0.0.1", 0))
+        two.bind(("127.0.0.1", 0))
+        return (f"127.0.0.1:{one.getsockname()[1]}", f"127.0.0.1:{two.getsockname()[1]}")
+
+
+@contextmanager
+def service(directory, *options):
+    process = subprocess.Popen(command(directory, "run", *options),
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        ready, _, _ = select.select([process.stdout], [], [], 10)
+        check(ready and process.stdout.readline().startswith("Running testnet-v1 peer service"),
+              "node did not start its listeners")
+        yield
+    finally:
+        process.terminate()
+        try:
+            _, error = process.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate(timeout=5)
+            raise AssertionError("mining node did not stop")
+        check(process.returncode == 0, f"mining node exit {process.returncode}: {error}")
+        check(not (directory / "local-rpc.sock").exists(), "node left the mining socket")
+
+
+def request(directory, operation, body=b""):
+    with socket.socket(socket.AF_UNIX) as peer:
+        peer.settimeout(5)
+        peer.connect(str(directory / "local-rpc.sock"))
+        payload = bytes((1, operation)) + body
+        peer.sendall(struct.pack("<I", len(payload)) + payload)
+        peer.shutdown(socket.SHUT_WR)
+        reply = bytearray()
+        while received := peer.recv(1024):
+            reply.extend(received)
+    check(len(reply) >= 7 and struct.unpack_from("<I", reply)[0] == len(reply) - 4 and
+          reply[4:6] == bytes((1, operation)), "malformed local mining response")
+    return bytes(reply[6:])
+
+
+def work(directory, scope):
+    reply = request(directory, 11, scope)
+    check(len(reply) == 133 and reply[0] == 0 and reply[-8:] == bytes(8), "invalid mining job")
+    return reply[1:]
+
+
+def get_nonce(header, valid):
+    tag = b"CupidCoin/block/v1"
+    prefix = struct.pack("<I", len(tag)) + tag + header[:-8]
+    bits = struct.unpack_from("<I", header, 112)[0]
+    target = (bits & 0x7fffff) << (8 * ((bits >> 24) - 3))
+    for nonce in range(5_000_000):
+        proof = hashlib.sha3_384(prefix + struct.pack("<Q", nonce)).digest()
+        if (int.from_bytes(proof, "big") <= target) == valid:
+            return nonce
+    raise AssertionError("test mining proof search exceeded its bound")
+
+
+def job_id(header):
+    tag = b"CupidCoin/block/v1"
+    return hashlib.sha3_384(struct.pack("<I", len(tag)) + tag + header).digest()
+
+
+def submit(directory, scope, job, nonce):
+    return request(directory, 12, scope + job_id(job) + struct.pack("<Q", nonce))
+
+
+def wait_parent(directory, scope, expected):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        job = work(directory, scope)
+        if job[8:56].hex() == expected:
+            return job
+        time.sleep(0.04)
+    raise AssertionError("mining job did not follow the new selected tip")
+
+
+with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
+    root = Path(temporary)
+    node, rival, follower = (root / name for name in ("node", "rival", "follower"))
+    node.mkdir(mode=0o700)
+    genesis = bytes.fromhex(data(node, "info")["tip"])
+    scope = struct.pack("<I", network) + genesis
+    vault, payment = root / "wallet.vault", root / "payment.tx"
+    run(node, "hd-init", vault, password_input=password * 2)
+    reward = data(node, "hd-address", vault, "receive", password_input=password)["address"]
+    recipient = run(node, "owner-address", "a5" * 48)
+    rival_reward = run(node, "owner-address", "b6" * 48)
+    funded = data(node, "mine", 13, reward)
+    txid = data(node, "hd-create-payment", vault, recipient, 1, "0.001", payment,
+                password_input=password)["txid"]
+    node_endpoint, rival_endpoint = endpoints()
+    with service(node, "--listen", node_endpoint, "--connect", rival_endpoint, "--mine-to", reward,
+                 "--refresh-ms", 100, "--retry-initial-ms", 50, "--retry-max-ms", 150):
+        check(data(rival, "sync", node_endpoint)["height"] == funded["height"],
+              "peer did not synchronize while the mining socket was active")
+        competing = data(rival, "mine", 3, rival_reward)
+        check(run(follower, "relay", node_endpoint, payment, txid) == txid, "payment relay failed")
+        job = work(node, scope)
+        check(job == work(node, scope), "stable job changed between requests")
+        check(request(node, 11, scope[:-1] + bytes((scope[-1] ^ 1,))) == b"\x01" and
+              request(node, 1) == b"\x01", "mining socket admitted the wrong genesis or wallet RPC")
+        run(node, "mine-worker", 1, profile="private-test", success=False)
+        check(submit(node, scope, job, get_nonce(job, False)) == b"\x01",
+              "invalid proof was not rejected")
+        changed = job[:56] + bytes((job[56] ^ 1,)) + job[57:]
+        check(submit(node, scope, changed, 0) == b"\x00\x00" and work(node, scope) == job,
+              "altered job changed the mining state")
+        solved = data(node, "mine-worker", 1)
+        check(solved["height"] == 14 and solved["batches"] > 0, "worker did not accept its solved block")
+        check(data(follower, "sync", node_endpoint)["height"] == 14 and
+              data(follower, "balance", recipient)["confirmed"] == "1.00000000",
+              "peer did not see the payment confirmed by the running node")
+
+        stale = work(node, scope)
+        stale_nonce = get_nonce(stale, True)
+        with service(rival, "--listen", rival_endpoint):
+            replacement = wait_parent(node, scope, competing["tip"])
+            check(submit(node, scope, stale, stale_nonce) == b"\x00\x00" and
+                  work(node, scope) == replacement, "valid proof on the old tip affected the new job")
+            solved_again = data(node, "mine-worker", 1)
+            check(solved_again["height"] == 17, "worker did not mine on the new selected branch")
+        check(data(follower, "sync", node_endpoint)["height"] == 17 and
+              data(follower, "balance", recipient)["confirmed"] == "1.00000000",
+              "disconnected payment was not confirmed again")
+    check(data(node, "verify")["tip"] == solved_again["block"], "reopening did not verify the mined tip")
+    with service(node, "--mine-to", reward):
+        restarted = data(node, "mine-worker", 1)
+        check(restarted["height"] == 18, "restarted mining node did not continue from the persisted tip")
+        worker = subprocess.Popen(command(node, "mine-worker", 0), stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, bufsize=0)
+        try:
+            ready, _, _ = select.select([worker.stdout], [], [], 10)
+            check(ready, "continuous worker did not report an accepted block")
+            first = json.loads(worker.stdout.readline())
+            check(first["height"] == 19, "continuous worker did not extend the previous result")
+        finally:
+            worker.terminate()
+            try:
+                remaining, error = worker.communicate(timeout=8)
+            except subprocess.TimeoutExpired:
+                worker.kill()
+                worker.communicate(timeout=5)
+                raise AssertionError("continuous worker did not stop after a batch")
+            check(worker.returncode == 0, f"worker shutdown failed: {error}")
+        last = [first, *(json.loads(line) for line in remaining.splitlines())][-1]
+    check(data(node, "verify")["tip"] == last["block"], "worker or node shutdown lost accepted work")
+
+print(f"{checks} mining worker and peer checks passed")
