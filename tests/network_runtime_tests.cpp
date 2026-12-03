@@ -358,12 +358,12 @@ void outstanding_identity(const std::filesystem::path& directory, const KeyPair&
     const auto next = block(genesis.header, key.owner(), params, 5);
     auto changed = next;
     --changed.transactions.front().outputs.front().amount;
-    Listener delayed("127.0.0.1"), immediate("::1");
+    Listener delayed("127.0.0.1");
     auto configuration = options();
-    configuration.connect = {delayed.named(), immediate.named()};
+    configuration.connect = {delayed.named()};
     RunControl control;
-    Event requested, accepted;
-    Threads threads([&] { accepted.set(); control.request_stop(); });
+    Event requested;
+    Threads threads([&] { control.request_stop(); });
     threads.add([&] {
         auto socket = delayed.accept();
         server_hello(socket.get(), params);
@@ -372,29 +372,27 @@ void outstanding_identity(const std::filesystem::path& directory, const KeyPair&
         send_all(socket.get(), frame(HEADERS, page(id(genesis), std::span<const Block>(&next, 1))));
         require(get_hash(expect(socket.get(), GETBLOCK)) == id(next), "first pass admits its outstanding request once");
         requested.set();
-        require(accepted.wait(), "other session accepts the requested header before this response is sent");
         send_all(socket.get(), frame(BLOCK, encode_block(altered ? changed : next)));
         if (!altered) (void)expect(socket.get(), DONE);
         else require(!receive_or_close(socket.get()), "changed known body terminates its failed pass without DONE");
     });
-    threads.add([&] {
-        require(requested.wait(), "second session cannot win the identity race before a request is outstanding");
-        auto socket = immediate.accept();
-        const auto served = serve_chain_page(socket.get(), params, {next});
-        require(served.done, "independent session finishes the same requested block");
-    });
     std::vector<PeerSyncOutcome> outcomes;
-    outcomes.reserve(2);
+    outcomes.reserve(1);
     Probe probe;
     probe.database = capture.get();
+    bool accepted = false;
+    probe.after_receive = [&] {
+        if (accepted || !requested.is_set()) return;
+        // Interleave another admission on the owner thread before the received
+        // response reaches the decoder. Scripted peers never access the Node.
+        require(node.accept_block(next).added, "another owner action accepts the outstanding block first");
+        accepted = true;
+    };
     drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
-        if (outcome.endpoint == immediate.named()) {
-            require(result(outcome).new_blocks == 1, "only the first accepting session counts a new block");
-            accepted.set();
-        }
         outcomes.push_back(std::move(outcome));
-        if (outcomes.size() == 2) control.request_stop();
+        control.request_stop();
     }}, threads, probe);
+    require(accepted, "canonical body becomes known while its requested response is outstanding");
     const auto found = std::find_if(outcomes.begin(), outcomes.end(), [&](const auto& outcome) { return outcome.endpoint == delayed.named(); });
     require(found != outcomes.end(), "outstanding response produces its own owned outcome");
     if (altered) require(error_text(*found).find("different body") != std::string::npos,
@@ -459,9 +457,7 @@ void independent_body_credit(const std::filesystem::path& directory, const KeyPa
     persistent_test::ConnectionCapture capture;
     Node node(directory, params);
     const auto next = block(genesis.header, key.owner(), params, 30);
-    auto padded = encode_block(next);
-    padded.resize(MAX_BLOCK_BYTES, 0);
-    const auto maximum_frame = frame(BLOCK, padded);
+    const auto alternative = block(genesis.header, key.owner(), params, 130);
     Listener first("127.0.0.1"), second("::1");
     auto configuration = options();
     configuration.connect = {first.named(), second.named()};
@@ -471,12 +467,16 @@ void independent_body_credit(const std::filesystem::path& directory, const KeyPa
     Event release;
     Threads threads([&] { release.set(); control.request_stop(); });
     for (const auto* listener : {&first, &second}) threads.add([&, listener] {
+        const auto& candidate = listener == &first ? next : alternative;
+        auto padded = encode_block(candidate);
+        padded.resize(MAX_BLOCK_BYTES, 0);
+        const auto maximum_frame = frame(BLOCK, padded);
         {
             auto socket = listener->accept();
             server_hello(socket.get(), params);
             (void)request_locator(socket.get());
-            send_all(socket.get(), frame(HEADERS, page(id(genesis), std::span<const Block>(&next, 1))));
-            require(get_hash(expect(socket.get(), GETBLOCK)) == id(next), "each outbound slot reserves its own requested body");
+            send_all(socket.get(), frame(HEADERS, page(id(genesis), std::span<const Block>(&candidate, 1))));
+            require(get_hash(expect(socket.get(), GETBLOCK)) == id(candidate), "each outbound slot reserves a distinct requested body");
             send_all(socket.get(), std::span<const Byte>(maximum_frame).first(FRAME_BYTES + 1));
             require(until([&] { return probe.admitted_maximum_bodies.load() == 2 || release.is_set(); }) &&
                         probe.admitted_maximum_bodies.load() == 2,
@@ -485,7 +485,7 @@ void independent_body_credit(const std::filesystem::path& directory, const KeyPa
             require(!receive_or_close(socket.get()), "complete padded body fails canonical decoding without DONE");
         }
         auto retry = listener->accept();
-        const auto served = serve_chain_page(retry.get(), params, {next});
+        const auto served = serve_chain_page(retry.get(), params, {candidate});
         require(served.done, "a released slot receives a valid retry after its maximum-sized invalid body");
     });
     std::size_t errors = 0, successes = 0, additions = 0;
@@ -499,9 +499,13 @@ void independent_body_credit(const std::filesystem::path& directory, const KeyPa
             if (++successes == 2) control.request_stop();
         }
     }}, threads, probe);
-    require(errors == 2 && successes == 2 && additions == 1 && probe.maximum_body_allocations >= 2,
-            "both fixed entitlements release after error and one identical valid block is accepted exactly once");
-    Ledger expected; expected_apply(expected, next); verify(node, expected, id(next));
+    require(errors == 2 && successes == 2 && additions == 2 && probe.maximum_body_allocations >= 2,
+            "both fixed entitlements release after error and distinct valid blocks are accepted exactly once");
+    require(node.chain().contains(id(next)) && node.chain().contains(id(alternative)),
+            "both independently downloaded competing blocks remain available");
+    const auto tip = node.chain().tip();
+    require(tip == id(next) || tip == id(alternative), "one equal-work sibling remains selected");
+    Ledger expected; expected_apply(expected, tip == id(next) ? next : alternative); verify(node, expected, tip);
 }
 
 void oversized_body_header(const std::filesystem::path& directory, const KeyPair& key) {

@@ -41,6 +41,7 @@ struct Probe {
     std::atomic<std::size_t> admitted_partial_pages{0};
     std::atomic<bool> blocked_output{false};
     std::uint16_t block_output_port = 0;
+    std::function<void()> after_receive;
     void finish_turn() {
         max_accepts = std::max(max_accepts, turn_accepts);
         max_connects = std::max(max_connects, turn_connects);
@@ -229,6 +230,7 @@ extern "C" ssize_t __wrap_recv(int fd, void* bytes, std::size_t size, int flags)
         record->turn_bytes += static_cast<std::uint64_t>(result);
         runtime_io::received_frames(*record, {static_cast<const runtime_test::Byte*>(bytes), static_cast<std::size_t>(result)});
         if (static_cast<std::size_t>(result) < size) ++probe->short_reads;
+        if (probe->after_receive) probe->after_receive();
     }
     return result;
 }

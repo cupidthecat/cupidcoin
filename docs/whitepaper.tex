@@ -1071,6 +1071,21 @@ An unavailable Node, allocation failure or callback exception stops the owner;
 local storage failures are not assigned a peer misconduct score. A later
 pending-file error can follow an already durable and coherently published block.
 
+Outbound passes share a fixed request table with at most one hash per effective
+slot and no more than 64 entries. A session claims its next unknown body before
+charging a request or reserving its payload. Another session offering that hash
+waits without either charge, retaining its original pass, idle and lifetime
+deadlines. Waiting sockets are omitted from polling. Completion, failure or
+destruction releases ownership; a waiting session then rechecks the accepted
+chain and either reuses the body or requests it. Ownership is not validation:
+Node validates each new block and compares the complete canonical body when
+a response's header has already been accepted.
+Bitcoin Core's shared request tracking provides the comparison, while its
+compact-block paths allow separately bounded redundancy~\cite{coreblockrequests}.
+Different hashes can download concurrently, but each pass retains page order.
+A slow owner can delay the other offers until its existing deadline or failure;
+the table does not establish a node-wide bandwidth or work bound.
+
 Stop notification uses an owned nonblocking pipe with one consumer. A prior
 notification prevents socket work; an observed byte sets a sticky owner flag
 without draining a pipe that writers might continually replenish. The CLI
@@ -1896,6 +1911,12 @@ Bitcoin Core contributors.
 \emph{Peer connections and address management}, release 32.1,
 revision \path{f0de87f040621468b956f01f526a43a010310501}.
 \url{https://github.com/bitcoin/bitcoin/tree/f0de87f040621468b956f01f526a43a010310501/src}.
+
+\bibitem{coreblockrequests}
+Bitcoin Core contributors. \emph{Block request tracking and peer cleanup}.
+\texttt{src/net\_processing.cpp}, revision
+\path{0bc1e88dd332476e143eaee3c74911f4ce91f0a1}, inspected December 2, 2026.
+\url{https://github.com/bitcoin/bitcoin/blob/0bc1e88dd332476e143eaee3c74911f4ce91f0a1/src/net_processing.cpp}.
 
 \bibitem{peerbips}
 Bitcoin Improvement Proposals 31, 130 and 155.

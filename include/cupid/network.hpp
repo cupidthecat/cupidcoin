@@ -169,6 +169,9 @@ private:
 /** Run coordinated listeners and repeated outbound passes on the calling thread.
  * The caller gives this function exclusive Node access until it returns. Options
  * and callbacks are owned for the call. No CoinView or SQL scope crosses a wait.
+ * Outbound passes share one active body request per hash. Waiting for another
+ * pass consumes no body allowance and retains the original deadlines; failure
+ * releases ownership so another pass can retry. Each pass keeps page order.
  * Explicit IPv6 listeners stay V6ONLY; no DNS or family fallback is performed.
  * Transport/validation Errors close the affected pass and reach sync_finished;
  * poisoned Node state, allocation failures and callback failures stop the owner

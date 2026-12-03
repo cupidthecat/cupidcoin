@@ -101,8 +101,10 @@ void check_page(const Chain& chain, const HeaderPage& page, const std::vector<Ha
 } // namespace
 
 SyncSession::SyncSession(Node& node, PeerEndpoint endpoint, SyncLimits limits,
-                         ServeLimits service, std::optional<Hash> cursor, bool repeated, StopSignal* stop)
+                         ServeLimits service, std::optional<Hash> cursor, bool repeated, StopSignal* stop,
+                         BlockDownloads* downloads)
     : node_(node), endpoint_(endpoint), service_(service), repeated_(repeated), stop_(stop), budget_(limits),
+      download_(downloads),
       idle_(checked_duration(service.idle_timeout, "peer")),
       lifetime_(checked_duration(service.max_lifetime, "peer")) {
     endpoint_.require_peer();
@@ -130,10 +132,12 @@ void SyncSession::finish(SyncStop reason) noexcept {
     result_.stop = reason;
     result_.charged_bytes = budget_.charged_bytes();
     finished_ = true;
+    download_.release();
     if (io_) io_->clear();
 }
 void SyncSession::fail() {
     const auto failure = std::current_exception();
+    download_.release();
     const bool node_failure = std::exchange(node_call_, false);
     // No peer may continue using an unavailable store. Preserve the triggering
     // exception, including a typed lookup error, when unwinding the owner.
@@ -164,8 +168,13 @@ void SyncSession::maintain() {
             new_connection();
         }
         check_deadlines();
+        if (phase_ == Phase::body_wait && download_.available(requested_) &&
+            (!stop_ || !stop_->requested())) next_body();
     } catch (const LimitReached& reached) { finish(reached.reason); }
-      catch (const Error&) { fail(); }
+      catch (const NoBufferCredit&) {
+        try { throw Error("outbound frame credit exhausted: " + endpoint_.to_string()); }
+        catch (const Error&) { fail(); }
+    } catch (const Error&) { fail(); }
 }
 bool SyncSession::dial_ready() const noexcept {
     return !finished_ && phase_ == Phase::waiting && Clock::now() >= next_dial_;
@@ -206,7 +215,8 @@ void SyncSession::dial() {
       catch (const Error&) { fail(); }
 }
 int SyncSession::fd() const noexcept {
-    if (finished_ || phase_ == Phase::waiting || phase_ == Phase::next_page) return -1;
+    if (finished_ || phase_ == Phase::waiting || phase_ == Phase::next_page || phase_ == Phase::body_wait)
+        return -1;
     return io_ ? io_->fd() : connecting_.get();
 }
 short SyncSession::events() const noexcept {
@@ -216,6 +226,9 @@ short SyncSession::events() const noexcept {
 Clock::time_point SyncSession::deadline() const noexcept {
     if (finished_) return Clock::time_point::max();
     if (phase_ == Phase::next_page) return Clock::now();
+    // Another session may release its claim after our maintain turn. Wake the
+    // owner once to recheck the chain, without polling an idle waiting socket.
+    if (phase_ == Phase::body_wait && download_.available(requested_)) return Clock::now();
     if (io_) return io_->deadline();
     auto value = std::min(connect_deadline_, budget_.deadline());
     if (phase_ == Phase::waiting) value = std::min(value, next_dial_);
@@ -242,8 +255,12 @@ void SyncSession::next_body() {
             ++body_index_;
             continue;
         }
-        budget_.begin_block();
         requested_ = id;
+        if (!download_.try_acquire(id)) {
+            phase_ = Phase::body_wait;
+            return;
+        }
+        budget_.begin_block();
         // This is memory credit, not an operation-byte charge. The request can
         // coexist with the full response entitlement without waiting on a peer.
         io_->incoming().reserve(MAX_BLOCK_BYTES);
@@ -283,6 +300,7 @@ void SyncSession::dispatch() {
         node_call_ = true;
         const auto change = node_.accept_block(block);
         node_call_ = false;
+        download_.release();
         if (change.added) ++result_.new_blocks;
         cursor_ = requested_;
         budget_.check_time();
@@ -293,7 +311,7 @@ void SyncSession::dispatch() {
     } else throw Error("invalid sync receive state");
 }
 void SyncSession::service(short events) {
-    if (finished_ || phase_ == Phase::next_page || phase_ == Phase::waiting) return;
+    if (finished_ || phase_ == Phase::next_page || phase_ == Phase::waiting || phase_ == Phase::body_wait) return;
     try {
         check_deadlines();
         if ((events & POLLNVAL) != 0) throw Error("invalid peer descriptor: " + endpoint_.to_string());
