@@ -336,27 +336,27 @@ Node::PaymentSelection Node::select_payment(const WatchOwners& owners, const Has
     std::vector<Candidate> candidates;
     std::optional<Candidate> exact;
     for (const auto& owner : owners.values()) {
-      chainstate_.visit_owner_coins_while(chain_, owner, [&](const OutPoint& point, const Coin& coin) {
-        if (coin.height >= height) throw CoinViewError("owner coin height exceeds selected tip");
-        if (pending_.reserved.contains(point) ||
-            (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)) return true;
-        Candidate candidate{point, coin};
-        // The first exact coin in an owner's range wins within that range.
-        // Compare exact candidates across all owners by outpoint.
-        if (coin.output.amount == target) {
-            if (!exact || point < exact->point) exact = candidate;
-            return false;
-        }
-        if (exact) return true;
-        if (candidates.size() == MAX_INPUTS) {
-            if (!preferred(candidate, candidates.front())) return true;
-            std::pop_heap(candidates.begin(), candidates.end(), preferred);
-            candidates.pop_back();
-        }
-        candidates.push_back(candidate);
-        std::push_heap(candidates.begin(), candidates.end(), preferred);
-        return true;
-      });
+        chainstate_.visit_owner_coins_while(chain_, owner, [&](const OutPoint& point, const Coin& coin) {
+            if (coin.height >= height) throw CoinViewError("owner coin height exceeds selected tip");
+            if (pending_.reserved.contains(point) ||
+                (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)) return true;
+            Candidate candidate{point, coin};
+            // The first exact coin in an owner's range wins within that range.
+            // Compare exact candidates across all owners by outpoint.
+            if (coin.output.amount == target) {
+                if (!exact || point < exact->point) exact = candidate;
+                return false;
+            }
+            if (exact) return true;
+            if (candidates.size() == MAX_INPUTS) {
+                if (!preferred(candidate, candidates.front())) return true;
+                std::pop_heap(candidates.begin(), candidates.end(), preferred);
+                candidates.pop_back();
+            }
+            candidates.push_back(candidate);
+            std::push_heap(candidates.begin(), candidates.end(), preferred);
+            return true;
+        });
     }
     if (exact) candidates.assign(1, *exact);
     else std::sort_heap(candidates.begin(), candidates.end(), preferred);

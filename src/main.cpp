@@ -4,6 +4,8 @@
 #include "wallet_file.hpp"
 #include "cupid/wallet_history.hpp"
 #include "cupid/hd_wallet.hpp"
+#include "cupid/fee_estimate.hpp"
+#include "watch_cli.hpp"
 #include <openssl/crypto.h>
 #include <openssl/ui.h>
 #include <sqlite3.h>
@@ -157,6 +159,14 @@ void usage() {
         "balance [ADDRESS]                 Show confirmed and next-block mature funds\n"
         "history ADDRESS FIRST COUNT [TIP] Scan up to 16 selected blocks for address activity\n"
         "pending-history ADDRESS           Show current local pending address activity\n"
+        "watch-balance ADDRESS...          Aggregate confirmed funds for 1..256 owners\n"
+        "watch-history FIRST COUNT ADDRESS...  Scan confirmed history for those owners\n"
+        "watch-history --cursor TOKEN COUNT ADDRESS...  Continue at the same selected tip\n"
+        "watch-pending ADDRESS...          Aggregate current local pending activity\n"
+        "watch-utxos COUNT ADDRESS...      List up to 128 selected coins for those owners\n"
+        "watch-utxos --cursor TOKEN COUNT ADDRESS...  Continue at the same selected tip\n"
+        "fee-observe [BLOCKS] [TIP]        Observe fees in up to 16 selected blocks\n"
+        "fee-quote INPUTS OUTPUTS RATE     Quote fee at RATE atomic units per 1000 bytes\n"
         "mine COUNT [ADDRESS]              Mine local blocks (1..10000)\n"
         "send ADDRESS AMOUNT FEE           Sign and queue a payment; decimal coin units\n"
         "create-payment ADDRESS AMOUNT FEE FILE  Sign a transaction into a new file\n"
@@ -809,6 +819,45 @@ int main(int argc, char** argv) {
             std::cout << hex(node.submit(tx)) << '\n';
             return 0;
         }
+        if (command == "fee-quote") {
+            need(3,3);
+            const auto inputs = integer(argv[index]);
+            const auto outputs = integer(argv[index+1]);
+            if (inputs > MAX_INPUTS || outputs > MAX_OUTPUTS) throw Error("Fee quote count exceeds limit");
+            const auto quote = quote_fee(static_cast<std::size_t>(inputs), static_cast<std::size_t>(outputs),
+                                         integer(argv[index+2]));
+            std::cout << "{\"bytes\":" << quote.bytes << ",\"fee\":\"" << format_amount(quote.fee) << "\"}\n";
+            return 0;
+        }
+        if (command == "fee-observe") {
+            need(0,2);
+            const auto count = argc-index >= 1 ? integer(argv[index]) : MAX_FEE_OBSERVATION_BLOCKS;
+            if (count == 0 || count > MAX_FEE_OBSERVATION_BLOCKS) throw Error("Fee observation requires 1..16 blocks");
+            const auto tip = argc-index == 2 ? std::optional<Hash>(hash_from_hex(argv[index+1])) : std::nullopt;
+            if (directory.empty()) directory = default_directory();
+            const Node node(directory);
+            const auto sample = observe_fee_rate(node, count, tip);
+            const auto status = sample.status == FeeObservationStatus::no_data ? "no_data" :
+                sample.status == FeeObservationStatus::low_sample ? "low_sample" : "observed";
+            std::cout << "{\"tip\":\"" << hex(sample.tip) << "\",\"tip_height\":" << sample.tip_height
+                      << ",\"scanned_blocks\":" << sample.scanned_blocks << ",\"sample_blocks\":" << sample.sample_blocks
+                      << ",\"transactions\":" << sample.transactions << ",\"total_fee_units\":" << sample.total_fee
+                      << ",\"total_bytes\":" << sample.total_bytes << ",\"status\":\"" << status
+                      << "\",\"rate_per_kb\":";
+            if (sample.rate_per_kb) std::cout << *sample.rate_per_kb;
+            else std::cout << "null";
+            std::cout << "}\n";
+            return 0;
+        }
+        if (is_watch_command(command)) {
+            if (static_cast<std::size_t>(argc-index) > MAX_WATCH_OWNERS + 3)
+                throw Error("too many watch command arguments");
+            std::vector<std::string_view> args;
+            for (int i = index; i < argc; ++i) args.emplace_back(argv[i]);
+            if (directory.empty()) directory = default_directory();
+            run_watch_command(directory, command, args, std::cout);
+            return 0;
+        }
         if (command.starts_with("hd-")) {
             if (plaintext) throw Error("Deterministic wallets require encryption");
             if (command == "hd-init" || command == "hd-state") {
@@ -884,7 +933,9 @@ int main(int argc, char** argv) {
                 const auto tx = node.payment(keys, session.change.owner, recipient, amount, fee);
                 if (save) write_file_new(argv[index+4], encode_transaction(tx));
                 else node.submit(tx);
-                std::cout << "{\"txid\":\"" << hex(transaction_id(tx)) << "\",\"fee\":\"" << format_amount(fee)
+                std::cout << "{\"txid\":\"" << hex(transaction_id(tx)) << "\",\"amount\":\"" << format_amount(amount)
+                          << "\",\"fee\":\"" << format_amount(fee) << "\",\"input_count\":" << tx.inputs.size()
+                          << ",\"change_amount\":\"" << format_amount(tx.outputs.size() == 2 ? tx.outputs[1].amount : 0)
                           << "\",\"change\":";
                 print_hd_address(session.change);
                 std::cout << "}\n";
@@ -908,7 +959,8 @@ int main(int argc, char** argv) {
                 const auto recipient = RegtestHdWallet::issue(destination, destination_passphrase.value(), WalletPurpose::receive);
                 const auto tx = node.payment(legacy, recipient.owner, amount, fee);
                 write_file_new(argv[index+4], encode_transaction(tx));
-                std::cout << "{\"txid\":\"" << hex(transaction_id(tx)) << "\",\"recipient\":";
+                std::cout << "{\"txid\":\"" << hex(transaction_id(tx)) << "\",\"amount\":\"" << format_amount(amount)
+                          << "\",\"fee\":\"" << format_amount(fee) << "\",\"recipient\":";
                 print_hd_address(recipient);
                 std::cout << "}\n";
             } else throw Error("unknown deterministic wallet command; use --help");
