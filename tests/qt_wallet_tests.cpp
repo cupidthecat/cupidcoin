@@ -159,6 +159,9 @@ void check_controller(const std::filesystem::path& root) {
             controller.pending().entries.size() == 1,
             "export preserves exact reviewed transaction and leaves local mempool unchanged");
     const auto before_rate = controller.state().change_count;
+    const auto sparse = controller.estimate_fee(6);
+    require(sparse.target == 6 && !sparse.rate_per_kb && sparse.status != ConfirmationFeeStatus::estimated &&
+            controller.state().change_count == before_rate, "direct fee evidence is read-only and sparse-safe");
     const Amount rate = 1000;
     const auto quote = quote_fee(1, 2, rate);
     rejects("rate preparation requires approval callback", [&] {
@@ -643,6 +646,20 @@ void check_rpc_widgets(const std::filesystem::path& root) {
     require(widget<QLabel>(window, "balanceText").text().contains(QStringLiteral("Selected height: 4")) &&
             widget<QPushButton>(window, "paymentPrepare").isEnabled(),
             "RPC GUI shows real selected chain and enables authorized payment preparation");
+    auto& estimate_button = widget<QPushButton>(window, "feeEstimate");
+    require(estimate_button.isEnabled(), "connected RPC wallet can query confirmation evidence");
+    auto& rate_input = widget<QLineEdit>(window, "paymentRate");
+    rate_input.setText(QStringLiteral("777"));
+    QTimer::singleShot(0, &window, [&] {
+        if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+            dialog->setIntValue(3);
+            dialog->accept();
+        }
+    });
+    estimate_button.click();
+    const auto evidence = widget<QLabel>(window, "feeEvidence").text();
+    require(evidence.contains(QStringLiteral("No estimate:")) && evidence.contains(QStringLiteral("Target: 3 blocks")) &&
+            rate_input.text() == QStringLiteral("777"), "sparse RPC estimate does not overwrite an explicit rate");
     const auto prior_rate = RegtestHdWallet::load(root / "rpc.hd", bytes(pass));
     auto& prepare_rate = widget<QPushButton>(window, "paymentPrepareRate");
     require(prepare_rate.isEnabled(), "funded RPC wallet exposes rate preparation");
@@ -683,7 +700,8 @@ void check_rpc_widgets(const std::filesystem::path& root) {
             RegtestHdWallet::load(root / "rpc.hd", bytes(pass)).change_count == prior_rate.change_count + 1,
             "Qt asks for exact fee and ID approval before signing a rate quote; rejection consumes only change");
     widget<QPushButton>(window, "nodeDisconnect").click();
-    require(!widget<QPushButton>(window, "paymentPrepare").isEnabled(), "RPC disconnect disables payment");
+    require(!widget<QPushButton>(window, "paymentPrepare").isEnabled() && !estimate_button.isEnabled(),
+            "RPC disconnect disables payment and confirmation evidence queries");
     server.stop();
 }
 

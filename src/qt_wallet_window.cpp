@@ -162,7 +162,7 @@ bool confirm(QWidget* parent, const QString& title, const QString& message) {
 
 QString review_description(const PaymentReview& review, std::uint32_t network) {
     auto description = QStringLiteral("Recipient: %1\nAmount: %2\nFee: %3\nAmount + fee: %4\n"
-                          "Change: %5\nChange address: %6\nInputs: %7 | Signed bytes: %8\n"
+                          "Change: %5\nChange address: %6\nInputs: %7 | Signed size: %8 bytes\n"
                           "Transaction ID: %9\nSelected tip: %10")
         .arg(format_owner(review.recipient, network), money(review.amount), money(review.fee),
              money(review.amount + review.fee), money(review.change_amount), format_owner(review.change.owner, network))
@@ -325,8 +325,14 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
     payment_fields->addRow(QStringLiteral("Rate (atomic units per framed kB)"), rate_);
     send_layout->addLayout(payment_fields);
     fee_observe_ = button(QStringLiteral("Observe recent fees"), "feeObserve");
-    send_layout->addWidget(fee_observe_, 0, Qt::AlignLeft);
+    fee_estimate_ = button(QStringLiteral("Estimate for block target…"), "feeEstimate");
+    auto* fee_row = new QHBoxLayout;
+    fee_row->addWidget(fee_observe_);
+    fee_row->addWidget(fee_estimate_);
+    fee_row->addStretch();
+    send_layout->addLayout(fee_row);
     fee_state_ = plain_label(QStringLiteral("Choose an exact fee or an explicit rate. One framed kB is 1,000 bytes."));
+    fee_state_->setObjectName(QStringLiteral("feeEvidence"));
     send_layout->addWidget(fee_state_);
     prepare_ = button(QStringLiteral("Prepare signed review…"), "paymentPrepare");
     prepare_rate_ = button(QStringLiteral("Prepare at rate…"), "paymentPrepareRate");
@@ -471,6 +477,36 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
                      observation.status == FeeObservationStatus::low_sample ? QStringLiteral("Low sample.") : QStringLiteral("Historical only."))
             : QStringLiteral("No observed transaction fee data in recent selected blocks."));
     }); });
+    connect(fee_estimate_, &QPushButton::clicked, this, [this] { action([&] {
+        bool ok = false;
+        const auto target = QInputDialog::getInt(this, QStringLiteral("Confirmation target"),
+            QStringLiteral("Number of blocks after local admission"), 6, 1,
+            static_cast<int>(MAX_CONFIRMATION_FEE_TARGET), 1, &ok);
+        if (!ok) return;
+        const auto estimate = controller_.estimate_fee(static_cast<std::uint64_t>(target));
+        QString result;
+        switch (estimate.status) {
+        case ConfirmationFeeStatus::estimated:
+            if (!estimate.rate_per_kb) throw Error("Missing candidate fee rate");
+            result = QStringLiteral("Candidate: %1 atomic units per 1,000 framed bytes (%2/%3 successes in candidate bucket, %4/%5 at this rate and above). Enter a rate explicitly to use it.")
+                .arg(number(*estimate.rate_per_kb), number(estimate.sample_successes), number(estimate.sample_count),
+                     number(estimate.tail_successes), number(estimate.tail_count));
+            break;
+        case ConfirmationFeeStatus::insufficient_samples:
+            result = QStringLiteral("No estimate: insufficient samples or no passing rate bucket.");
+            break;
+        case ConfirmationFeeStatus::unknown_pending:
+            result = QStringLiteral("No estimate: %1 pending transactions lack continuous admission evidence.")
+                .arg(number(estimate.unknown_pending));
+            break;
+        case ConfirmationFeeStatus::unavailable:
+            result = QStringLiteral("No estimate: local observation history is unavailable.");
+            break;
+        }
+        fee_state_->setText(result + QStringLiteral("\nTarget: %1 blocks | Height: %2 | Mature observations: %3 | Timely: %4 | Immature: %5 | Removed: %6\nTip: %7\nLocal empirical evidence, not a confirmation guarantee.")
+            .arg(number(estimate.target), number(estimate.tip_height), number(estimate.observations),
+                 number(estimate.successes), number(estimate.immature), number(estimate.removed), digest(estimate.tip)));
+    }); });
     connect(prepare_, &QPushButton::clicked, this, [this] { action([&] { prepare_payment(); }); });
     connect(prepare_rate_, &QPushButton::clicked, this, [this] { action([&] { prepare_rate_payment(); }); });
     connect(offline_change_, &QPushButton::clicked, this, [this] { action([&] {
@@ -590,6 +626,7 @@ void WalletWindow::update_controls() {
     history_older_->setEnabled(ready && history_first_ > 1);
     utxo_next_->setEnabled(ready && utxo_cursor_.has_value());
     fee_observe_->setEnabled(node);
+    fee_estimate_->setEnabled(node);
     for (auto* item : {recipient_, amount_, fee_}) item->setEnabled(vault && !suspended && !review);
     prepare_->setEnabled(controller_.can_prepare());
     rate_->setEnabled(controller_.can_prepare());

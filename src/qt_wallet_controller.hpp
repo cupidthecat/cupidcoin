@@ -96,6 +96,7 @@ public:
     PendingHistory pending() const;
     WatchUtxoPage utxos(std::uint64_t count, std::optional<WatchUtxoCursor> cursor = std::nullopt) const;
     FeeObservation observe_fees() const;
+    ConfirmationFeeEstimate estimate_fee(std::uint64_t target) const;
 
     /** Reserve fresh change and build a signed payment, without submitting.
      * The reservation remains consumed even if signing fails or review is discarded. */

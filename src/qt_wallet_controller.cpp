@@ -359,6 +359,11 @@ FeeObservation Controller::observe_fees() const {
     return rpc_ ? rpc_->fee_observe() : observe_fee_rate(node());
 }
 
+ConfirmationFeeEstimate Controller::estimate_fee(std::uint64_t target) const {
+    const auto selected = info();
+    return rpc_ ? rpc_->fee_estimate(target, selected.tip) : node().estimate_confirmation_fee(target, selected.tip);
+}
+
 PaymentReview Controller::prepare_offline(const PaymentRequest& request, const Hash& expected_txid,
         std::uint32_t change_index, const Hash& recipient, Amount amount, Amount fee,
         std::span<const Byte> passphrase) {

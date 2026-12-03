@@ -48,7 +48,7 @@ private:
     QLabel *status_{}, *node_state_{}, *vault_state_{}, *balance_{}, *history_range_{}, *fee_state_{};
     QPushButton *node_browse_{}, *node_open_{}, *node_close_{}, *vault_browse_{}, *vault_open_{},
         *vault_create_{}, *vault_close_{}, *backup_{}, *restore_{}, *receive_{}, *refresh_{},
-        *history_older_{}, *history_latest_{}, *utxo_next_{}, *utxo_first_{}, *fee_observe_{},
+        *history_older_{}, *history_latest_{}, *utxo_next_{}, *utxo_first_{}, *fee_observe_{}, *fee_estimate_{},
         *prepare_{}, *prepare_rate_{}, *export_{}, *submit_{}, *discard_{}, *rpc_open_{}, *watch_open_{},
         *watch_close_{}, *recovery_preview_{}, *recovery_advance_{}, *check_submission_{},
         *resume_issuance_{},
