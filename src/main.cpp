@@ -195,6 +195,8 @@ void usage() {
         "                                  Same arguments and output as corresponding watch commands\n"
         "rpc-prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare a single-owner request locally\n"
         "rpc-hd-prepare-payment CHANGE RECIPIENT AMOUNT FEE REQUEST OWNER...  Prepare a multi-owner request\n"
+        "rpc-hd-prepare-batches TIP CHANGE RECIPIENT AMOUNT FEE REQUEST OWNER...  Prepare a bounded owner manifest\n"
+        "rpc-hd-prepare-batches TIP CHANGE RECIPIENT AMOUNT FEE REQUEST --owners-file FILE\n"
         "rpc-fee-observe [BLOCKS] [TIP]    Observe recent selected-chain fees over local RPC\n"
         "rpc-submit FILE TXID              Submit signed transaction with mandatory reviewed ID\n"
         "verify                            Fully validate stored blocks and compare chainstate\n"
@@ -846,6 +848,32 @@ int main(int argc, char** argv) {
                     throw Error("invalid payment intent or change owner");
                 if (wallet_exists(destination)) throw Error("payment request destination already exists");
                 const auto request = client.prepare_payment(set, change, recipient, amount, fee);
+                write_file_new(destination, encode_payment_request(request));
+                std::cout << hex(transaction_id(request.transaction)) << '\n';
+            } else if (command == "rpc-hd-prepare-batches") {
+                need(7, static_cast<int>(MAX_LOCAL_RPC_PAYMENT_OWNERS + 6));
+                const auto tip = hash_from_hex(argv[index]);
+                const auto change = parse_address(argv[index+1], REGTEST_NETWORK);
+                const auto recipient = parse_address(argv[index+2], REGTEST_NETWORK);
+                const auto amount = parse_amount(argv[index+3]);
+                const auto fee = parse_amount(argv[index+4]);
+                const auto destination = hd_path(argv[index+5]);
+                if (wallet_exists(destination)) throw Error("payment request destination already exists");
+                std::vector<Hash> owners;
+                if (std::string_view(argv[index+6]) == "--owners-file") {
+                    need(8,8);
+                    std::ifstream input(hd_path(argv[index+7]), std::ios::binary);
+                    if (!input) throw Error("cannot open public owner file");
+                    while (const auto owner = read_public_owner(input)) {
+                        if (owners.size() == MAX_LOCAL_RPC_PAYMENT_OWNERS)
+                            throw Error("Local RPC payment manifest owner count exceeds limit");
+                        owners.push_back(*owner);
+                    }
+                } else {
+                    for (int i = index+6; i < argc; ++i)
+                        owners.push_back(parse_address(argv[i], REGTEST_NETWORK));
+                }
+                const auto request = client.prepare_payment_batches(owners, tip, change, recipient, amount, fee);
                 write_file_new(destination, encode_payment_request(request));
                 std::cout << hex(transaction_id(request.transaction)) << '\n';
             } else if (command == "rpc-fee-observe") {

@@ -21,7 +21,8 @@ using Deadline = Clock::time_point;
 using Milliseconds = std::chrono::milliseconds;
 constexpr Byte version = 1;
 enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history = 5,
-                        submit = 6, prepare = 7, prepare_multi = 8, observe_fee = 9 };
+                        submit = 6, prepare = 7, prepare_multi = 8, observe_fee = 9,
+                        prepare_batches = 10 };
 constexpr Byte ok = 0, rejected = 1;
 constexpr auto max_history_entries = MAX_HISTORY_BLOCKS * (MAX_BLOCK_SIGNATURES + 1);
 
@@ -363,6 +364,38 @@ WatchOwners owners_read(Reader& reader) {
     return WatchOwners(owners);
 }
 
+void validate_payment_manifest(std::span<const Hash> owners) {
+    if (owners.empty() || owners.size() > MAX_LOCAL_RPC_PAYMENT_OWNERS)
+        throw Error("Local RPC payment manifest owner count exceeds limit");
+    if (is_zero(owners.front()) || !std::is_sorted(owners.begin(), owners.end()) ||
+        std::adjacent_find(owners.begin(), owners.end()) != owners.end())
+        throw Error("Noncanonical or duplicate local RPC payment manifest owners");
+}
+
+std::vector<Hash> payment_manifest_read(Reader& reader) {
+    const auto count = reader.count(MAX_LOCAL_RPC_PAYMENT_OWNERS, Hash{}.size());
+    std::vector<Hash> owners;
+    owners.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) owners.push_back(reader.hash());
+    validate_payment_manifest(owners);
+    return owners;
+}
+
+Hash payment_manifest_commitment(std::span<const Hash> owners) {
+    Writer encoded;
+    encoded.integer(static_cast<std::uint32_t>(owners.size()));
+    for (const auto& owner : owners) encoded.hash(owner);
+    return tagged_hash("CupidCoin/rpc-payment-owners/v1", encoded.data);
+}
+
+void validate_batch_intent(std::span<const Hash> owners, const Hash& expected_tip,
+                           const Hash& change, const Hash& recipient, Amount amount, Amount fee) {
+    if (is_zero(expected_tip) || is_zero(recipient) || is_zero(change) ||
+        !std::binary_search(owners.begin(), owners.end(), change) ||
+        amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount)
+        throw Error("Invalid local RPC payment manifest intent or tip");
+}
+
 void key_write(Writer& writer, const WatchUtxoKey& key) {
     writer.hash(key.owner);
     writer.hash(key.point.txid);
@@ -521,6 +554,37 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         reply.flag(result.rate_per_kb.has_value());
         if (result.rate_per_kb) reply.integer(*result.rate_per_kb);
         reply.integer(static_cast<Byte>(result.status));
+        return;
+    }
+    case Operation::prepare_batches: {
+        const auto deadline = Clock::now() + LOCAL_RPC_PAYMENT_WORK_TIMEOUT;
+        const auto owners = payment_manifest_read(reader);
+        const auto expected_tip = reader.hash();
+        const auto change = reader.hash();
+        const auto recipient = reader.hash();
+        const auto amount = reader.amount();
+        const auto fee = reader.amount();
+        reader.finish();
+        validate_batch_intent(owners, expected_tip, change, recipient, amount, fee);
+        if (node.chain().tip() != expected_tip) throw Error("Local RPC payment preparation tip changed");
+        const PaymentPreparationLimits budget{MAX_LOCAL_RPC_PAYMENT_COIN_ROWS,
+            MAX_LOCAL_RPC_PAYMENT_PARENT_BLOCKS, deadline};
+        std::size_t offset = 0;
+        const auto request = node.prepare_payment_batches([&]() -> std::optional<WatchOwners> {
+            if (offset == owners.size()) return std::nullopt;
+            const auto page = std::span(owners).subspan(offset,
+                std::min(MAX_WATCH_OWNERS, owners.size() - offset));
+            offset += page.size();
+            return WatchOwners(page);
+        }, change, recipient, amount, fee, budget);
+        const auto encoded = encode_payment_request(request);
+        if (encoded.size() > MAX_LOCAL_RPC_REPLY - 3 - 2 * Hash{}.size())
+            throw Error("Local RPC payment manifest reply exceeds limit");
+        if (Clock::now() >= deadline || node.chain().tip() != expected_tip)
+            throw Error("Local RPC payment preparation expired or tip changed");
+        reply.hash(expected_tip);
+        reply.hash(payment_manifest_commitment(owners));
+        reply.append(encoded);
         return;
     }
     default:
@@ -882,6 +946,39 @@ PaymentRequest LocalRpcClient::prepare_payment(const WatchOwners& owners, const 
         !std::all_of(checked.prevouts.begin(), checked.prevouts.end(),
                      [&](const auto& output) { return owners.contains(output.owner); }))
         throw Error("Local RPC multi-owner payment preparation intent mismatch");
+    return request;
+}
+
+PaymentRequest LocalRpcClient::prepare_payment_batches(std::span<const Hash> owners,
+        const Hash& expected_tip, const Hash& change_owner, const Hash& recipient,
+        Amount amount, Amount fee) const {
+    if (owners.empty() || owners.size() > MAX_LOCAL_RPC_PAYMENT_OWNERS)
+        throw Error("Local RPC payment manifest owner count exceeds limit");
+    std::vector<Hash> manifest(owners.begin(), owners.end());
+    std::sort(manifest.begin(), manifest.end());
+    validate_payment_manifest(manifest);
+    validate_batch_intent(manifest, expected_tip, change_owner, recipient, amount, fee);
+    Writer writer;
+    writer.integer(static_cast<std::uint32_t>(manifest.size()));
+    for (const auto& owner : manifest) writer.hash(owner);
+    writer.hash(expected_tip);
+    writer.hash(change_owner);
+    writer.hash(recipient);
+    writer.integer(amount);
+    writer.integer(fee);
+    const auto response = exchange(Operation::prepare_batches, writer.data);
+    Reader reader(response);
+    if (reader.hash() != expected_tip || reader.hash() != payment_manifest_commitment(manifest))
+        throw Error("Local RPC payment preparation snapshot mismatch");
+    auto request = decode_payment_request(reader.rest());
+    const auto checked = inspect_payment_request(request);
+    if (request.mode != PaymentRequestMode::multi_owner || checked.intent.recipient != recipient ||
+        checked.intent.amount != amount || checked.intent.fee != fee ||
+        (request.transaction.outputs.size() == 2 && request.transaction.outputs[1].owner != change_owner) ||
+        !std::all_of(checked.prevouts.begin(), checked.prevouts.end(), [&](const auto& output) {
+            return std::binary_search(manifest.begin(), manifest.end(), output.owner);
+        }))
+        throw Error("Local RPC payment manifest preparation intent mismatch");
     return request;
 }
 

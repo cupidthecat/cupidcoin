@@ -1,8 +1,10 @@
 """Exercise RPC and TCP sessions on one regtest Node owner."""
 from contextlib import contextmanager
+import hashlib
 import json
 from pathlib import Path
 import select
+import shutil
 import socket
 import struct
 import subprocess
@@ -114,7 +116,7 @@ def fake_reply(directory, args, wire, operation):
                 request = receive_all(peer)
                 check(len(request) >= 6 and request[4:6] == bytes([1, operation]),
                       "client used wrong protocol operation")
-                peer.sendall(wire)
+                peer.sendall(wire(request) if callable(wire) else wire)
             output, _ = process.communicate(timeout=7)
             check(process.returncode != 0 and not output, "client accepted invalid typed reply")
         finally:
@@ -122,6 +124,28 @@ def fake_reply(directory, args, wire, operation):
                 process.kill()
                 process.communicate(timeout=5)
             path.unlink()
+
+
+def tagged_hash(tag, data):
+    tag = tag.encode("ascii")
+    return hashlib.sha3_384(struct.pack("<I", len(tag)) + tag + data).digest()
+
+
+def public_address(owner):
+    checksum = tagged_hash("CupidCoin/address/v1", struct.pack("<IH", 0x43555052, 1) + owner)
+    return "cpr1" + owner.hex() + checksum[:6].hex()
+
+
+def batch_reply(request, payment, *, wrong_tip=False, wrong_manifest=False):
+    count = struct.unpack_from("<I", request, 6)[0]
+    end = 10 + 48 * count
+    commitment = tagged_hash("CupidCoin/rpc-payment-owners/v1", request[6:end])
+    tip = request[end:end + 48]
+    if wrong_tip:
+        tip = bytes([tip[0] ^ 1]) + tip[1:]
+    if wrong_manifest:
+        commitment = bytes([commitment[0] ^ 1]) + commitment[1:]
+    return frame(b"\x01\x0a\x00" + tip + commitment + payment)
 
 
 with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
@@ -143,6 +167,11 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
         target_endpoint = endpoint()
     request, signed = root / "request.cprq", root / "signed.bin"
     wrong_change = root / "wrong-change.cprq"
+    small_request = root / "small-request.cprq"
+    manifest = root / "owners.txt"
+    fillers = [public_address((index + 1).to_bytes(48, "little")) for index in range(1021)]
+    manifest.write_text("\n".join([*owners, *fillers, change]) + "\n", encoding="ascii")
+    rejected = root / "rejected-manifest.cprq"
     options = ("--listen", target_endpoint, "--connect", source_endpoint, "--local-rpc")
 
     with runtime(source, "--listen", source_endpoint):
@@ -152,6 +181,8 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
         initial = data(sync_client, "sync", source_endpoint, "--max-blocks", 102)
         check(initial["new_blocks"] == 102 and initial["height"] == 102,
               "could not stage one-block synchronization fixture")
+        batch_sync_client = root / "batch-sync-client"
+        shutil.copytree(sync_client, batch_sync_client)
         with runtime(target, *options):
             info = wait_height(target, 103)
             check(data(target, "rpc-fee-observe", 16, info["tip"])["status"] == "no_data",
@@ -187,10 +218,38 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
                         sync_process.kill()
                         sync_process.communicate(timeout=5)
             check(data(target, "rpc-info")["pending_count"] == 1, "relay admission not visible through RPC")
-            txid = run(target, "rpc-hd-prepare-payment", change, foreign, "60", "0.001",
-                       request, *owners, change)
+            old_txid = run(target, "rpc-hd-prepare-payment", change, foreign, "60", "0.001",
+                           small_request, *owners, change)
             run(target, "rpc-hd-prepare-payment", other_change, foreign, "60", "0.001",
                 wrong_change, *owners, other_change)
+            batch_args = ("rpc-hd-prepare-batches", info["tip"], change, foreign,
+                          "60", "0.001", request, "--owners-file", manifest)
+            start = time.monotonic()
+            batch = subprocess.Popen(command(target, *batch_args), text=True,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                sync = data(batch_sync_client, "sync", target_endpoint, timeout=5)
+                check(sync["new_blocks"] == 1, "TCP sync did not complete during manifest preparation")
+                output, error = batch.communicate(timeout=5)
+                check(batch.returncode == 0 and output.strip() == old_txid,
+                      f"1024-owner runtime preparation failed: {error}")
+                print(f"1024-owner RPC preparation and TCP sync: {time.monotonic() - start:.3f}s")
+            finally:
+                if batch.poll() is None:
+                    batch.kill()
+                    batch.communicate(timeout=5)
+            txid = output.strip()
+            check(request.read_bytes() == small_request.read_bytes(),
+                  "manifest selection differs from existing multi-owner selection")
+            run(target, "rpc-hd-prepare-batches", "01" * 48, change, foreign, "60", "0.001",
+                rejected, "--owners-file", manifest, success=False)
+            check(not rejected.exists(), "stale-tip request published a payment file")
+            oversized = root / "oversized.txt"
+            oversized.write_text(manifest.read_text(encoding="ascii") + public_address(b"\xff" * 48) + "\n",
+                                 encoding="ascii")
+            run(target, "rpc-hd-prepare-batches", info["tip"], change, foreign, "60", "0.001",
+                rejected, "--owners-file", oversized, success=False)
+            check(not rejected.exists(), "oversized manifest published a payment file")
             review = data(offline, "inspect-payment", request)
             check(review["txid"] == txid and review["request_version"] == 3 and
                   len({item["owner"] for item in review["inputs"]}) == 2,
@@ -236,5 +295,30 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
                              direct["total_fee_units"], direct["total_bytes"]) +
                  b"\x01" + struct.pack("<Q", direct["rate_per_kb"] + 1) + b"\x01")
     fake_reply(fake, ("rpc-fee-observe", 1), frame(fee_reply), 9)
+
+    # Bind even structurally valid unsigned requests to the caller's own
+    # manifest, selected tip and independently established payment intent.
+    batch_args = ("rpc-hd-prepare-batches", info["tip"], change, foreign, "60", "0.001",
+                  rejected, "--owners-file", manifest)
+    payment = request.read_bytes()
+    for malicious in (
+        lambda wire: batch_reply(wire, payment, wrong_tip=True),
+        lambda wire: batch_reply(wire, payment, wrong_manifest=True),
+        lambda wire: batch_reply(wire, wrong_change.read_bytes()),
+        lambda wire: batch_reply(wire, altered),
+        lambda wire: frame(b"\x01\x0a\x00"),
+    ):
+        fake_reply(fake, batch_args, malicious, 10)
+        check(not rejected.exists(), "malformed or mismatched reply published a payment")
+    missing = root / "missing-owner.txt"
+    missing.write_text("\n".join([owners[1], *fillers, change]) + "\n", encoding="ascii")
+    fake_reply(fake, (*batch_args[:-1], missing), lambda wire: batch_reply(wire, payment), 10)
+    check(not rejected.exists(), "foreign input owner accepted by manifest client")
+    wrong_fee = (*batch_args[:5], "0.002", *batch_args[6:])
+    fake_reply(fake, wrong_fee, lambda wire: batch_reply(wire, payment), 10)
+    check(not rejected.exists(), "wrong fee accepted by manifest client")
+    wrong_recipient = (*batch_args[:3], other_change, *batch_args[4:])
+    fake_reply(fake, wrong_recipient, lambda wire: batch_reply(wire, payment), 10)
+    check(not rejected.exists(), "wrong recipient accepted by manifest client")
 
 print(f"{checks} concurrent local RPC runtime checks passed")
