@@ -22,17 +22,18 @@ Amount checked_output_total(const std::vector<TxOutput>& outputs) {
 
 } // namespace
 
-PaymentInspection inspect_payment_request(const PaymentRequest& request) {
+PaymentInspection inspect_payment_request(const PaymentRequest& request, std::uint32_t network) {
     if (request.mode != PaymentRequestMode::single_owner && request.mode != PaymentRequestMode::multi_owner)
         throw Error("unsupported payment request mode");
     const bool single_owner = request.mode == PaymentRequestMode::single_owner;
     const auto& tx = request.transaction;
-    if (tx.version != 1 || tx.network != REGTEST_NETWORK || tx.coinbase ||
+    if (!supported_test_network(network) || (single_owner && network != REGTEST_NETWORK) ||
+        tx.version != 1 || tx.network != network || tx.coinbase ||
         tx.lock_height != 0 || tx.coinbase_height != 0 || tx.coinbase_nonce != 0 ||
         tx.inputs.empty() || tx.inputs.size() > MAX_INPUTS ||
         tx.outputs.empty() || tx.outputs.size() > 2 || request.parents.empty() ||
         request.parents.size() > tx.inputs.size())
-        throw Error("invalid unsigned regtest payment shape");
+        throw Error("invalid unsigned payment shape or network");
 
     std::map<Hash, const Transaction*> parents;
     std::size_t next_parent = 0;
@@ -47,7 +48,7 @@ PaymentInspection inspect_payment_request(const PaymentRequest& request) {
         if (found == parents.end()) {
             if (next_parent == request.parents.size()) throw Error("missing payment parent transaction");
             const auto& parent = request.parents[next_parent++];
-            if (parent.version != 1 || parent.network != REGTEST_NETWORK || parent.outputs.empty() ||
+            if (parent.version != 1 || parent.network != network || parent.outputs.empty() ||
                 parent.outputs.size() > MAX_OUTPUTS || parent.inputs.size() > MAX_INPUTS ||
                 (parent.coinbase ? !parent.inputs.empty() || parent.lock_height != 0 :
                  parent.inputs.empty() || parent.coinbase_height != 0 || parent.coinbase_nonce != 0))
@@ -127,8 +128,8 @@ Transaction sign_payment_request(const PaymentRequest& request, const KeyPair& w
 
 Transaction sign_payment_request(const PaymentRequest& request, std::span<const KeyPair> wallets,
                                  const Hash& change_owner, const Hash& expected_txid,
-                                 const Hash& recipient, Amount amount, Amount fee) {
-    const auto checked = inspect_payment_request(request);
+                                 const Hash& recipient, Amount amount, Amount fee, std::uint32_t network) {
+    const auto checked = inspect_payment_request(request, network);
     const auto& intent = checked.intent;
     if (request.mode != PaymentRequestMode::multi_owner || checked.txid != expected_txid ||
         intent.recipient != recipient || intent.amount != amount || intent.fee != fee ||

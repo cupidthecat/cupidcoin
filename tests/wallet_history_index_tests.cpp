@@ -427,6 +427,60 @@ void check_large_recovery(const std::filesystem::path& directory, const KeyPair&
             Wallet::load(stale, pass) == HdWalletState{1, 0},
             "winning fork removes disconnected receipt history without mutating backup counters");
 }
+
+void check_network_binding(const std::filesystem::path& directory, const KeyPair& miner) {
+    const auto regtest = directory / "regtest";
+    const auto private_test = directory / "private-test";
+    const auto changed_params = directory / "changed-params";
+    constexpr auto private_profile = private_test_params();
+    const WatchOwners owners(std::array<Hash, 1>{miner.owner()});
+    const auto cache_name = "wallet-history.sqlite";
+    {
+        Node node(regtest);
+        node.mine(miner.owner(), now);
+        WalletHistoryIndex history(node);
+        require(history.first_receipts(owners).entries.front().height == 1,
+                "regtest history contains funded owner");
+    }
+    {
+        Node node(private_test, private_profile);
+        std::filesystem::copy_file(regtest / cache_name, private_test / cache_name);
+        const auto original = read_file(private_test / cache_name, 1024 * 1024);
+        rejects("regtest cache rejected by private-test", [&] {
+            WalletHistoryIndex history(node);
+        }, "another chain or parameter set");
+        rejects("explicit rebuild cannot repurpose a regtest cache", [&] {
+            WalletHistoryIndex history(node, HistoryIndexMode::rebuild);
+        }, "another chain or parameter set");
+        require(read_file(private_test / cache_name, 1024 * 1024) == original,
+                "foreign cache not overwritten");
+        std::filesystem::remove(private_test / cache_name);
+        node.mine(miner.owner(), now);
+        WalletHistoryIndex history(node);
+        check_queries(history, node, owners);
+        require(history.first_receipts(owners).entries.front().height == 1,
+                "private-test history contains funded owner");
+    }
+    {
+        Node node(regtest);
+        std::filesystem::copy_file(private_test / cache_name, regtest / cache_name,
+                                   std::filesystem::copy_options::overwrite_existing);
+        rejects("private-test cache rejected by regtest", [&] {
+            WalletHistoryIndex history(node);
+        }, "another chain or parameter set");
+    }
+    {
+        auto other = private_profile;
+        ++other.coinbase_maturity;
+        Node node(changed_params, other);
+        require(node.chain().genesis_id() == block_id(genesis_block(private_profile).header),
+                "parameter binding test shares genesis");
+        std::filesystem::copy_file(private_test / cache_name, changed_params / cache_name);
+        rejects("same genesis with different consensus parameters", [&] {
+            WalletHistoryIndex history(node);
+        }, "another chain or parameter set");
+    }
+}
 } // namespace
 
 int main() {
@@ -438,6 +492,7 @@ int main() {
         check_corruption(temporary.path / "corruption", alice, bob);
         check_interruption(temporary.path / "interruption", alice, bob);
         check_large_recovery(temporary.path / "large", bob);
+        check_network_binding(temporary.path / "profiles", bob);
         std::cout << checks << " persistent history checks passed\n";
         return 0;
     } catch (const std::exception& error) {

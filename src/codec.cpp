@@ -251,8 +251,8 @@ Transaction decode_transaction(std::span<const Byte> bytes) {
     return tx;
 }
 
-Bytes encode_payment_request(const PaymentRequest& request) {
-    (void)inspect_payment_request(request);
+Bytes encode_payment_request(const PaymentRequest& request, std::uint32_t network) {
+    (void)inspect_payment_request(request, network);
     Writer writer(MAX_PAYMENT_REQUEST_BYTES);
     writer.text("CPRQ");
     writer.integer(static_cast<std::uint32_t>(request.mode));
@@ -263,7 +263,7 @@ Bytes encode_payment_request(const PaymentRequest& request) {
     return writer.finish();
 }
 
-PaymentRequest decode_payment_request(std::span<const Byte> bytes) {
+PaymentRequest decode_payment_request(std::span<const Byte> bytes, std::uint32_t network) {
     if (bytes.size() > MAX_PAYMENT_REQUEST_BYTES) throw Error("payment request exceeds size limit");
     Reader reader(bytes);
     constexpr std::array<Byte, 4> magic{'C', 'P', 'R', 'Q'};
@@ -284,7 +284,7 @@ PaymentRequest decode_payment_request(std::span<const Byte> bytes) {
         request.parents.push_back(decode_transaction(reader.take(length)));
     }
     reader.finish();
-    (void)inspect_payment_request(request);
+    (void)inspect_payment_request(request, network);
     return request;
 }
 
@@ -514,15 +514,18 @@ std::string address(const Hash& owner) {
 
 namespace {
 std::string_view address_prefix(std::uint32_t network) {
-    if (network != REGTEST_NETWORK) throw Error("unsupported payment address network");
-    return "cprt";
+    if (network == REGTEST_NETWORK) return "cprt";
+    if (network == PRIVATE_TEST_NETWORK) return "cpvt";
+    throw Error("unsupported payment address network");
 }
 }
 
 std::string address(const Hash& owner, std::uint32_t network, AddressFormat format) {
     const auto prefix = address_prefix(network);
     switch (format) {
-    case AddressFormat::legacy: return address(owner);
+    case AddressFormat::legacy:
+        if (network != REGTEST_NETWORK) throw Error("legacy addresses are regtest only");
+        return address(owner);
     case AddressFormat::bech32m: return bech32m::owner_address(prefix, owner);
     }
     throw Error("unsupported payment address format");
@@ -535,6 +538,7 @@ Hash parse_address(const std::string& value) {
 Hash parse_address(const std::string& value, std::uint32_t network) {
     const auto prefix = address_prefix(network);
     if (!value.starts_with("cpr1")) return bech32m::parse_owner(prefix, value);
+    if (network != REGTEST_NETWORK) throw Error("legacy addresses are regtest only");
     if (value.size() != 112)
         throw Error("expected a CupidCoin regtest address");
     for (std::size_t i = 4; i < value.size(); ++i) {

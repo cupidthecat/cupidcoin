@@ -56,10 +56,11 @@ def listener(directory):
             process.communicate(timeout=5)
 
 
-def scan(node, wallet, receive, change, tip=None):
+def scan(node, wallet, receive, change, tip=None, indexed=False):
     args = [] if tip is None else [tip]
     records = [json.loads(line) for line in run(
-        node, "hd-recovery-scan", wallet, receive, change, *args, secret=password).splitlines()]
+        node, "hd-recovery-scan-indexed" if indexed else "hd-recovery-scan",
+        wallet, receive, change, *args, secret=password).splitlines()]
     summary = records[-1]
     check(summary["type"] == "summary" and summary["coverage"] == "confirmed_selected_chain_within_ranges" and
           summary["scanned"] == {"receive_count": receive, "change_count": change} and
@@ -177,6 +178,20 @@ with tempfile.TemporaryDirectory(prefix="cupid-scalable-cli-") as temporary:
           matches[high]["first_received_height"] == 2 and matches[high]["confirmed"] == "0.00000000" and
           matches[change_owner]["confirmed"] == "39.99900000" and unused not in matches and
           stale.read_bytes() == stale_original, "Recovery lost spent history or invented issuance")
+    cache = node / "wallet-history.sqlite"
+    check(not cache.exists(), "Direct recovery unexpectedly created persistent history")
+    direct_page = data(node, "history", high, 1, 16, report["tip"])
+    check(not cache.exists(), "Direct public history unexpectedly created persistent history")
+    check(data(node, "history-indexed", high, 1, 16, report["tip"]) == direct_page and cache.is_file(),
+          "Indexed single-owner history differs from direct history")
+    watched = data(node, "watch-history", 1, 1, first["address"], high)
+    check(data(node, "watch-history-indexed", 1, 1, high, first["address"]) == watched,
+          "Indexed multi-owner history changed the canonical page")
+    check(data(node, "watch-history-indexed", "--cursor", watched["cursor"], 16, high, first["address"]) ==
+          data(node, "watch-history", "--cursor", watched["cursor"], 16, first["address"], high),
+          "Direct cursor could not continue through indexed history")
+    check(scan(node, stale, 300, 2, report["tip"], indexed=True) == (report, matches) and
+          stale.read_bytes() == stale_original, "Indexed recovery differs across 302 addresses")
     empty, empty_matches = scan(node, stale, 0, 0, report["tip"])
     check(not empty_matches and empty["observed"] == {"receive_count": 0, "change_count": 0},
           "Empty recovery range did not produce an explicit summary")
@@ -188,11 +203,17 @@ with tempfile.TemporaryDirectory(prefix="cupid-scalable-cli-") as temporary:
         check(data(node, "sync", port)["height"] == 104, "Competing branch did not win")
     check(not run(node, "hd-recovery-scan", stale, 300, 2, report["tip"], secret=password, success=False),
           "Old tip emitted recovery progress")
+    check(not run(node, "hd-recovery-scan-indexed", stale, 300, 2, report["tip"], secret=password, success=False),
+          "Indexed recovery emitted progress at stale tip")
+    run(node, "history-indexed", high, 1, 16, report["tip"], success=False)
+    run(node, "watch-history-indexed", "--cursor", watched["cursor"], 16, high, first["address"], success=False)
     fresh, matches = scan(node, stale, 300, 2)
     check(fresh["tip"] != report["tip"] and fresh["observed"] == {"receive_count": 271, "change_count": 0} and
           change_owner not in matches and matches[high]["confirmed"] == "50.00000000" and
           matches[fork_owner]["confirmed"] == "100.00000000",
           "Reorganization did not replace the selected recovery history")
+    check(scan(node, stale, 300, 2, fresh["tip"], indexed=True) == (fresh, matches),
+          "Indexed recovery retained disconnected history after reorganization")
     check(data(node, "pending-history", recipient)["entries"][0]["txid"] == txid,
           "Disconnected offline payment did not return to the pool")
     run(node, "mine", 1, miner)

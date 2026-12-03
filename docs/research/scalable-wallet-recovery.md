@@ -92,7 +92,10 @@ for recording independently established conservative issuance bounds.
 
 The optional [persistent public history cache](persistent-wallet-history.md)
 provides indexed first-receipt discovery through the reusable
-`scan_recovery_indexed` API. The direct recovery path remains available.
+`TestHdWallet::scan_recovery_indexed` API and the opt-in
+`hd-recovery-scan-indexed` command on both test networks. Each initial index
+open verifies the full selected source; private-test recovery preserves
+issuance suspension. The direct recovery path remains available.
 Preparing a payment derives public owner commitments linearly across
 the issued range, then locates the selected owners in a second bounded pass.
 With supplied locators, signing derives only the distinct input keys and

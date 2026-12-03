@@ -114,14 +114,14 @@ SyncResult sync_peer(Node& node, std::uint16_t port, SyncLimits limits) {
     return sync_peer(node, PeerEndpoint::loopback(port), limits);
 }
 
-Hash relay_transaction(const Transaction& tx, const PeerEndpoint& endpoint) {
+Hash relay_transaction(const Transaction& tx, const PeerEndpoint& endpoint,
+                       const ConsensusParams& params) {
+    if (tx.network != params.network) throw Error("transaction belongs to another network");
     auto socket = connect_relay(endpoint);
     BufferBudget memory(OUTBOUND_SLOT_BYTES);
     FrameIO io(std::move(socket), endpoint, memory, tx.network,
                std::chrono::seconds(5), std::chrono::seconds(60), nullptr, true);
-    ConsensusParams params;
-    params.network = tx.network;
-    const auto hello = greeting(tx.network, block_id(genesis_block(params).header));
+    const auto hello = greeting(params.network, block_id(genesis_block(params).header));
     send_frame(io, endpoint, HELLO, hello);
     receive_frame(io, endpoint, {HELLO});
     check_greeting(io.message_type(), io.incoming().bytes(), hello);

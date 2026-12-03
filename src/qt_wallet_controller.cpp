@@ -1,0 +1,512 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#include "qt_wallet_controller.hpp"
+#include <algorithm>
+
+namespace cupid::qt_wallet {
+namespace {
+std::filesystem::path explicit_file(const std::filesystem::path& path) {
+    if (path.empty() || path.filename().empty() || path.filename() == "." || path.filename() == "..")
+        throw Error("Choose an explicit file path");
+    return std::filesystem::absolute(path).lexically_normal();
+}
+
+struct PublicVault {
+    HdWalletState state;
+    Hash anchor;
+    std::vector<HdWalletAddress> owners;
+};
+
+Hash vault_anchor(const std::filesystem::path& file, std::span<const Byte> passphrase) {
+    return RegtestHdWallet::recovery_owners(file, passphrase, WalletPurpose::receive, 0, 1).front().owner;
+}
+
+PublicVault read_public_vault(const std::filesystem::path& file, std::span<const Byte> passphrase) {
+    PublicVault result{RegtestHdWallet::load(file, passphrase), vault_anchor(file, passphrase), {}};
+    const auto count = result.state.receive_count + result.state.change_count;
+    // Never materialize the entire owner set of a large vault. The user can
+    // unlock a finite issued page for public inspection when needed.
+    if (count <= MAX_WATCH_OWNERS) {
+        result.owners.reserve(count);
+        const auto append = [&](WalletPurpose purpose, std::uint32_t limit) {
+            for (std::uint32_t start = 0; start < limit;) {
+                const auto size = std::min(MAX_HD_EXPORT_PAGE, limit - start);
+                auto page = RegtestHdWallet::export_owners(file, passphrase, purpose, start, size);
+                result.owners.insert(result.owners.end(), page.begin(), page.end());
+                start += size;
+            }
+        };
+        append(WalletPurpose::receive, result.state.receive_count);
+        append(WalletPurpose::change, result.state.change_count);
+    }
+    if (RegtestHdWallet::load(file, passphrase) != result.state ||
+        vault_anchor(file, passphrase) != result.anchor)
+        throw Error("Vault changed while opening; close other wallet tools and try again");
+    if (!result.owners.empty()) {
+        std::vector<Hash> hashes;
+        for (const auto& entry : result.owners) hashes.push_back(entry.owner);
+        (void)WatchOwners(hashes);
+    }
+    return result;
+}
+} // namespace
+
+void Controller::attach_node(const std::filesystem::path& directory) {
+    if (has_node()) throw Error("Disconnect the current local node first");
+    if (has_review()) throw Error("Finish or discard the current payment review first");
+    if (directory.empty() || !std::filesystem::is_directory(directory))
+        throw Error("Choose an existing local regtest data directory");
+    auto path = std::filesystem::absolute(directory).lexically_normal();
+    auto node = std::make_unique<Node>(path);
+    node_directory_ = std::move(path);
+    node_ = std::move(node);
+}
+
+void Controller::attach_rpc(const std::filesystem::path& directory) {
+    if (has_node()) throw Error("Disconnect the current local node first");
+    if (has_review()) throw Error("Finish or discard the current payment review first");
+    if (directory.empty() || !std::filesystem::is_directory(directory))
+        throw Error("Choose an existing local regtest data directory");
+    auto path = std::filesystem::absolute(directory).lexically_normal();
+    auto client = std::make_unique<LocalRpcClient>(path);
+    (void)client->info();
+    node_directory_ = std::move(path);
+    rpc_ = std::move(client);
+}
+
+void Controller::require_resolved() const {
+    if (submission_uncertain())
+        throw Error("Submission outcome is unresolved; check its ID or explicitly abandon the review first");
+}
+
+void Controller::detach_node() {
+    require_resolved();
+    discard();
+    node_.reset();
+    rpc_.reset();
+    node_directory_.clear();
+}
+
+const Node& Controller::node() const {
+    if (!node_) throw Error("Connect to the local regtest data directory first");
+    return *node_;
+}
+
+const std::filesystem::path& Controller::node_directory() const {
+    if (!has_node()) throw Error("Connect to the local regtest node first");
+    return node_directory_;
+}
+
+LocalRpcInfo Controller::info() const {
+    if (rpc_) return rpc_->info();
+    const auto& local = node();
+    return {local.chain().tip(), local.chain().tip_header().height, local.pending().size()};
+}
+
+void Controller::require_vault() const {
+    if (!has_vault()) throw Error("Open a deterministic wallet vault first");
+}
+
+void Controller::require_subject() const {
+    if (!has_subject()) throw Error("Open a vault or an explicit watch-only address set first");
+}
+
+void Controller::require_public_view() const {
+    require_subject();
+    if (!has_public_view())
+        throw Error("Large vault: select an issued owner page before inspecting balances or history");
+}
+
+void Controller::verify_vault(std::span<const Byte> passphrase) const {
+    require_vault();
+    if (RegtestHdWallet::load(vault_, passphrase) != state_ ||
+        vault_anchor(vault_, passphrase) != vault_anchor_)
+        throw Error("Vault changed; close and reopen it");
+}
+
+void Controller::refresh_vault(HdWalletState expected, std::span<const Byte> passphrase) {
+    auto snapshot = read_public_vault(vault_, passphrase);
+    if (snapshot.state != expected || snapshot.anchor != vault_anchor_)
+        throw Error("Vault changed during operation; preserve it and reopen");
+    if (!snapshot.owners.empty()) {
+        for (const auto& prior : owners_) {
+            const auto offset = prior.purpose == WalletPurpose::receive ? prior.index :
+                expected.receive_count + prior.index;
+            if (snapshot.owners.at(offset) != prior)
+                throw Error("Vault owner changed during operation; preserve it and reopen");
+        }
+    }
+    state_ = snapshot.state;
+    owners_ = std::move(snapshot.owners);
+    view_page_.reset();
+}
+
+void Controller::create_vault(const std::filesystem::path& file, std::span<const Byte> passphrase) {
+    if (has_subject()) throw Error("Close the current vault or watch-only set first");
+    const auto path = explicit_file(file);
+    RegtestHdWallet::create(path, passphrase);
+    open_vault(path, passphrase);
+}
+
+void Controller::open_vault(const std::filesystem::path& file, std::span<const Byte> passphrase) {
+    if (has_subject()) throw Error("Close the current vault or watch-only set first");
+    const auto path = explicit_file(file);
+    auto snapshot = read_public_vault(path, passphrase);
+    vault_ = path;
+    state_ = snapshot.state;
+    vault_anchor_ = snapshot.anchor;
+    owners_ = std::move(snapshot.owners);
+}
+
+void Controller::close_vault() {
+    require_resolved();
+    discard();
+    vault_.clear();
+    state_ = {};
+    vault_anchor_ = {};
+    owners_.clear();
+    view_page_.reset();
+}
+
+HdWalletAddress Controller::receive(std::span<const Byte> passphrase) {
+    return issue(WalletPurpose::receive, passphrase);
+}
+
+HdWalletAddress Controller::reserve_change(std::span<const Byte> passphrase) {
+    return issue(WalletPurpose::change, passphrase);
+}
+
+HdWalletAddress Controller::issue(WalletPurpose purpose, std::span<const Byte> passphrase) {
+    require_vault();
+    if (has_review()) throw Error("Finish or discard the current payment review first");
+    verify_vault(passphrase);
+    auto expected_state = state_;
+    auto& next = purpose == WalletPurpose::receive ? expected_state.receive_count : expected_state.change_count;
+    if (next >= MAX_HD_WALLET_COUNT) throw Error("Vault address issuance exhausted");
+    const auto issued = next++;
+    // Preserve the previous public snapshot if authentication fails. Once
+    // issuance is attempted, any failure requires a fresh vault open.
+    try {
+        const auto entry = RegtestHdWallet::issue(vault_, passphrase, purpose);
+        refresh_vault(expected_state, passphrase);
+        if (entry.purpose != purpose || entry.index != issued ||
+            RegtestHdWallet::export_owners(vault_, passphrase, purpose, issued, 1).front() != entry)
+            throw Error("Vault changed during address issuance; preserve the vault and reopen it");
+        verify_vault(passphrase);
+        return entry;
+    } catch (...) {
+        close_vault();
+        throw;
+    }
+}
+
+void Controller::backup(const std::filesystem::path& destination, std::span<const Byte> passphrase,
+                        std::span<const Byte> destination_passphrase) const {
+    require_vault();
+    RegtestHdWallet::backup(vault_, passphrase, explicit_file(destination), destination_passphrase);
+}
+
+void Controller::restore(const std::filesystem::path& source, std::span<const Byte> passphrase,
+                         const std::filesystem::path& destination,
+                         std::span<const Byte> destination_passphrase) {
+    if (has_subject()) throw Error("Close the current vault or watch-only set before restoring a backup");
+    const auto path = explicit_file(destination);
+    RegtestHdWallet::restore(explicit_file(source), passphrase, path, destination_passphrase);
+    open_vault(path, destination_passphrase);
+}
+
+WatchOwners Controller::watch_owners() const {
+    require_public_view();
+    if (watch_only_) return *watch_only_;
+    if (view_page_) return *view_page_;
+    std::vector<Hash> hashes;
+    hashes.reserve(owners_.size());
+    for (const auto& owner : owners_) hashes.push_back(owner.owner);
+    return WatchOwners(hashes);
+}
+
+void Controller::select_issued_page(WalletPurpose purpose, std::uint32_t start, std::uint32_t count,
+                                    std::span<const Byte> passphrase) {
+    verify_vault(passphrase);
+    if (has_review()) throw Error("Finish or discard the current payment review first");
+    const auto limit = purpose == WalletPurpose::receive ? state_.receive_count : state_.change_count;
+    if (count == 0 || count > MAX_HD_EXPORT_PAGE || start >= limit || count > limit - start)
+        throw Error("Invalid issued owner page range");
+    const auto page = RegtestHdWallet::export_owners(vault_, passphrase, purpose, start, count);
+    std::vector<Hash> hashes;
+    hashes.reserve(page.size());
+    for (const auto& entry : page) hashes.push_back(entry.owner);
+    verify_vault(passphrase);
+    view_page_ = WatchOwners(hashes);
+}
+
+void Controller::open_watch_only(const WatchOwners& owners) {
+    if (has_subject()) throw Error("Close the current vault or watch-only set first");
+    watch_only_ = owners;
+}
+
+std::vector<HdWalletAddress> Controller::recovery_owners(WalletPurpose purpose, std::uint32_t start,
+        std::uint32_t count, std::span<const Byte> passphrase) const {
+    require_vault();
+    if (count == 0 || count > MAX_HD_EXPORT_PAGE || start > MAX_HD_WALLET_COUNT ||
+        count > MAX_HD_WALLET_COUNT - start)
+        throw Error("Invalid recovery preview range");
+    verify_vault(passphrase);
+    auto result = RegtestHdWallet::recovery_owners(vault_, passphrase, purpose, start, count);
+    verify_vault(passphrase);
+    return result;
+}
+
+HdRecoveryScan Controller::scan_recovery(HdWalletState bounds, std::span<const Byte> passphrase,
+        const std::function<void(const HdRecoveryPage&)>& visit) const {
+    verify_vault(passphrase);
+    if (has_review()) throw Error("Finish or discard the current payment review first");
+    if (!node_) throw Error("Full confirmed recovery scan requires direct node access");
+    const auto result = RegtestHdWallet::scan_recovery(vault_, passphrase, node(), bounds, visit, info().tip);
+    verify_vault(passphrase);
+    if (result.issued_at_start != state_) throw Error("Vault changed during recovery scan");
+    return result;
+}
+
+void Controller::advance_recovery(HdWalletState counts, std::span<const Byte> passphrase) {
+    require_vault();
+    if (has_review()) throw Error("Finish or discard the current payment review first");
+    if (counts.receive_count < state_.receive_count || counts.change_count < state_.change_count ||
+        counts.receive_count > MAX_HD_WALLET_COUNT ||
+        counts.change_count > MAX_HD_WALLET_COUNT)
+        throw Error("Recovery counts must not decrease or exceed the per-purpose vault limit");
+    verify_vault(passphrase);
+    try {
+        RegtestHdWallet::advance_recovery(vault_, passphrase, counts);
+        refresh_vault(counts, passphrase);
+    } catch (...) {
+        close_vault();
+        throw;
+    }
+}
+
+WatchBalance Controller::inspect_owners(const WatchOwners& owners) const {
+    return rpc_ ? rpc_->watch_balance(owners) : node().watch_balance(owners);
+}
+
+WatchBalance Controller::balance() const {
+    require_public_view();
+    if (view_owner_count() == 0) {
+        const auto selected = info();
+        return {selected.tip, selected.tip_height, 0, 0};
+    }
+    return inspect_owners(watch_owners());
+}
+
+HistoryPage Controller::history(std::uint64_t first, std::uint64_t count,
+                                std::optional<Hash> expected_tip) const {
+    require_public_view();
+    if (first == 0 || count == 0 || count > MAX_HISTORY_BLOCKS)
+        throw Error("Invalid history page range");
+    if (view_owner_count() == 0) {
+        const auto selected = info();
+        if (expected_tip && *expected_tip != selected.tip) throw Error("Selected tip changed; refresh");
+        return {selected.tip, selected.tip_height, first, std::nullopt, {}};
+    }
+    const auto owners = watch_owners();
+    if (rpc_) return rpc_->watch_history(owners, first, count, expected_tip).history;
+    if (expected_tip) return watch_history(node(), WatchHistoryCursor{owners, *expected_tip, first}, count).history;
+    return watch_history(node(), owners, first, count).history;
+}
+
+PendingHistory Controller::pending() const {
+    require_public_view();
+    if (view_owner_count() == 0) {
+        const auto selected = info();
+        return {selected.tip, selected.tip_height, {}};
+    }
+    const auto owners = watch_owners();
+    return rpc_ ? rpc_->watch_pending(owners) : node().pending_history(owners);
+}
+
+WatchUtxoPage Controller::utxos(std::uint64_t count, std::optional<WatchUtxoCursor> cursor) const {
+    require_public_view();
+    if (count == 0 || count > MAX_WATCH_UTXOS) throw Error("Invalid UTXO page limit");
+    if (view_owner_count() == 0) {
+        if (cursor) throw Error("No issued addresses for UTXO continuation");
+        const auto selected = info();
+        return {{}, selected.tip, selected.tip_height, std::nullopt, {}};
+    }
+    const auto owners = watch_owners();
+    return rpc_ ? rpc_->watch_utxos(owners, count, cursor) : node().watch_utxos(owners, count, cursor);
+}
+
+FeeObservation Controller::observe_fees() const {
+    return rpc_ ? rpc_->fee_observe() : observe_fee_rate(node());
+}
+
+PaymentReview Controller::prepare_offline(const PaymentRequest& request, const Hash& expected_txid,
+        std::uint32_t change_index, const Hash& recipient, Amount amount, Amount fee,
+        std::span<const Byte> passphrase) {
+    require_vault();
+    if (has_node()) throw Error("Disconnect the node before offline signing");
+    if (has_review()) throw Error("Finish or discard the current payment review first");
+    if (change_index >= state_.change_count) throw Error("Change index was not issued by this vault");
+    const auto checked = inspect_payment_request(request);
+    if (request.mode != PaymentRequestMode::multi_owner || checked.txid != expected_txid ||
+        checked.intent.recipient != recipient || checked.intent.amount != amount || checked.intent.fee != fee)
+        throw Error("Offline request does not match the independently reviewed payment intent");
+    verify_vault(passphrase);
+    const auto change = RegtestHdWallet::export_owners(vault_, passphrase,
+        WalletPurpose::change, change_index, 1).front();
+    auto tx = RegtestHdWallet::sign_payment(vault_, passphrase, request, change_index,
+        expected_txid, recipient, amount, fee);
+    verify_vault(passphrase);
+    if (tx.outputs.size() == 2 && tx.outputs[1].owner != change.owner)
+        throw Error("Signed change differs from the reviewed vault address");
+    const PaymentReview review{transaction_id(tx), {}, recipient, amount, fee, change,
+        checked.change, tx.inputs.size(), encode_transaction(tx).size(), true};
+    draft_ = Draft{review, std::move(tx)};
+    return review;
+}
+
+PaymentReview Controller::prepare(const Hash& recipient, Amount amount, Amount fee,
+                                  std::span<const Byte> passphrase) {
+    require_vault();
+    const auto selected = info();
+    if (has_review()) throw Error("Finish or discard the current payment review first");
+    if (amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient))
+        throw Error("Invalid payment amount, fee or recipient");
+    if (owner_count() == 0) throw Error("Issue a receiving address before spending");
+    if (rpc_ && owner_count() >= MAX_HD_SPEND_OWNERS)
+        throw Error("RPC payment preparation requires at most 256 owners including fresh change; use Direct mode");
+    if (state_.change_count == MAX_HD_WALLET_COUNT) throw Error("Vault change issuance exhausted");
+    verify_vault(passphrase);
+    const auto prior = state_;
+    auto expected = prior;
+    ++expected.change_count;
+    HdWalletPreparedPayment prepared;
+    try {
+        if (rpc_) {
+            prepared.change = reserve_change(passphrase);
+            // reserve_change clears any inspected page. RPC preparation must
+            // include every issued owner, not merely the displayed page.
+            prepared.request = rpc_->prepare_payment(watch_owners(), prepared.change.owner, recipient, amount, fee);
+        } else {
+            prepared = RegtestHdWallet::prepare_payment(vault_, passphrase, node(), recipient, amount, fee);
+            refresh_vault(expected, passphrase);
+        }
+        if (prepared.change.purpose != WalletPurpose::change || prepared.change.index != prior.change_count ||
+            state_ != expected ||
+            RegtestHdWallet::export_owners(vault_, passphrase, WalletPurpose::change,
+                prior.change_count, 1).front() != prepared.change)
+            throw Error("Vault changed during preparation; reopen it");
+        verify_vault(passphrase);
+        const auto checked = inspect_payment_request(prepared.request);
+        if (info().tip != selected.tip)
+            throw Error("Selected tip changed during preparation; prepare again");
+        auto tx = RegtestHdWallet::sign_payment(vault_, passphrase, prepared.request,
+            prepared.change.index, checked.txid, recipient, amount, fee, prepared.input_owners);
+        verify_vault(passphrase);
+        if (tx.outputs.size() == 2 && tx.outputs[1].owner != prepared.change.owner)
+            throw Error("Signed change differs from the reviewed vault address");
+        const PaymentReview review{transaction_id(tx), selected.tip, recipient, amount, fee,
+            prepared.change, checked.change,
+            tx.inputs.size(), encode_transaction(tx).size()};
+        draft_ = Draft{review, std::move(tx)};
+        return review;
+    } catch (const std::exception& error) {
+        // Publication precedes selection in the direct backend. Refresh the
+        // authenticated counters even when selection fails; never reuse change.
+        // If the current vault cannot be verified, force a fresh open.
+        if (has_vault()) {
+            try {
+                const auto current = RegtestHdWallet::load(vault_, passphrase);
+                if (current != prior && current != expected)
+                    throw Error("Unexpected issuance counters");
+                refresh_vault(current, passphrase);
+            } catch (...) { close_vault(); }
+        }
+        throw Error(std::string("Payment preparation failed; a change index may have been reserved. ") + error.what());
+    }
+}
+
+const Controller::Draft& Controller::checked_draft(const Hash& expected_txid) const {
+    if (!draft_ || draft_->review.txid != expected_txid || transaction_id(draft_->transaction) != expected_txid)
+        throw Error("The payment does not match the current review");
+    return *draft_;
+}
+
+void Controller::discard() {
+    require_resolved();
+    draft_.reset();
+}
+
+void Controller::forget_uncertain() {
+    if (!submission_uncertain()) throw Error("No unresolved submission");
+    draft_.reset();
+}
+
+void Controller::export_payment(const Hash& expected_txid, const std::filesystem::path& destination) {
+    const auto& draft = checked_draft(expected_txid);
+    write_file_new(explicit_file(destination), encode_transaction(draft.transaction));
+    if (!draft.uncertain) discard();
+}
+
+Hash Controller::submit(const Hash& expected_txid) {
+    require_resolved();
+    const auto& draft = checked_draft(expected_txid);
+    if (draft.review.offline) throw Error("Offline review can only be exported");
+    if (info().tip != draft.review.tip) throw Error("Selected tip changed; discard and prepare again");
+    // A failed exchange can happen after durable admission. Keep exact bytes,
+    // block new payments, and never retry automatically.
+    draft_->uncertain = true;
+    try {
+        const auto id = rpc_ ? rpc_->submit(draft.transaction, expected_txid) : node_->submit(draft.transaction);
+        if (id != expected_txid) throw Error("Submission returned an unexpected transaction ID");
+        draft_.reset();
+        return id;
+    } catch (const std::exception& error) {
+        throw Error(std::string("Submission not acknowledged; check the exact transaction ID before another payment: ") +
+                    error.what());
+    }
+}
+
+SubmissionStatus Controller::check_submission(const Hash& expected_txid) {
+    (void)checked_draft(expected_txid);
+    if (!submission_uncertain()) throw Error("No unresolved submission");
+    if (node_) {
+        const auto& local = node();
+        for (const auto& tx : local.pending()) {
+            if (transaction_id(tx) == expected_txid) {
+                draft_.reset();
+                return SubmissionStatus::pending;
+            }
+        }
+        const auto& chain = local.chain();
+        auto height = chain.tip_header().height;
+        for (std::uint64_t scanned = 0; height != 0 && scanned < MAX_HISTORY_BLOCKS; --height, ++scanned) {
+            for (const auto& tx : local.block(chain.active_id(height)).transactions) {
+                if (transaction_id(tx) == expected_txid) {
+                    draft_.reset();
+                    return SubmissionStatus::confirmed;
+                }
+            }
+        }
+        return SubmissionStatus::unknown;
+    }
+    const auto activity = pending();
+    if (std::any_of(activity.entries.begin(), activity.entries.end(), [&](const auto& entry) {
+            return entry.txid == expected_txid;
+        })) {
+        draft_.reset();
+        return SubmissionStatus::pending;
+    }
+    if (activity.tip_height != 0) {
+        const auto first = activity.tip_height > MAX_HISTORY_BLOCKS ?
+            activity.tip_height - MAX_HISTORY_BLOCKS + 1 : 1;
+        const auto confirmed = history(first, MAX_HISTORY_BLOCKS, activity.tip);
+        if (std::any_of(confirmed.entries.begin(), confirmed.entries.end(), [&](const auto& entry) {
+                return entry.txid == expected_txid;
+            })) {
+            draft_.reset();
+            return SubmissionStatus::confirmed;
+        }
+    }
+    return SubmissionStatus::unknown;
+}
+} // namespace cupid::qt_wallet

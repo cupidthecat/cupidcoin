@@ -50,7 +50,7 @@ event rows must match. Recomputing a digest after deleting or altering rows
 cannot make them valid.
 
 The application and schema versions, exact table and index definitions,
-parameter binding, contiguous height coverage, tip and referential integrity
+network and consensus parameter binding, genesis, contiguous height coverage, tip and referential integrity
 are checked. SQLite's full
 [integrity check](https://www.sqlite.org/pragma.html#pragma_integrity_check)
 checks the table and secondary-index structures; foreign-key checks separately
@@ -134,12 +134,14 @@ order, confirmations and separate gross amounts. `first_receipts(owners,
 expected_tip)` performs one indexed lookup per owner and returns an optional
 first confirmed receipt height, including owners with no remaining UTXOs.
 
-`RegtestHdWallet::scan_recovery_indexed` derives the requested receive and
+`TestHdWallet::scan_recovery_indexed` derives the requested receive and
 change ranges from an authenticated vault snapshot in bounded owner pages.
 It uses the history index for first receipts and the existing checked
 selected UTXO API for balances and maturity. The original direct scan remains
 available. No private wallet data or newly derived owners are written to the
-index. A wallet with more than 256 issued owners scans several bounded pages
+index. The explicit test-network parameter must match both the Node and
+vault envelope. Private-test suspended backups can be scanned without
+clearing their authenticated suspension flag. A wallet with more than 256 issued owners scans several bounded pages
 without rereading all block bodies for each page.
 
 The index covers confirmed selected-chain history only. Pending activity
@@ -151,11 +153,20 @@ continues to report explicitly requested ranges and observed indices,
 leaves vault counters unchanged, and requires independent authorization
 and issuance records to advance them.
 
+The direct CLI commands `history-indexed`, `watch-history-indexed` and
+`hd-recovery-scan-indexed` opt in to the index on either test profile. They
+require exclusive access to the Node directory, preserve the original
+history/recovery output and cursor semantics, and do not change the existing
+direct or RPC paths. Each CLI invocation creates a new index instance and
+therefore reads the entire selected source once, even when the cache already
+exists. A small history page may be cheaper to obtain through the direct
+command; indexed recovery can avoid reading that source once per owner page.
+
 Index construction and refresh retain one digest and block ID per selected
 height in memory, bounded working records per block, and database pages.
 The index grows with confirmed public owner activity. Query storage is
 bounded by owner and block-page limits. This first implementation does
-not include a background indexer, an automatic RPC refresh, a CLI command,
+not include a background indexer, an automatic RPC refresh,
 or an authoritative chainstate migration. It does not persist wallet
 derivation counters, select coins, or authorize signatures. The checked
 UTXO query can still scan resident ledger rows; further optimization must

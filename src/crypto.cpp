@@ -40,6 +40,7 @@ constexpr char KEY_NAME[] = "ML-DSA-65";
 // Fixed Argon2id parameters prevent untrusted headers from choosing resource costs.
 constexpr std::array<Byte, 8> WALLET_MAGIC{'C','U','P','W','L','T',1,0};
 constexpr std::array<Byte, 8> HD_WALLET_MAGIC{'C','U','P','H','D','W',1,0};
+constexpr std::array<Byte, 8> PRIVATE_HD_WALLET_MAGIC{'C','U','P','H','D','I',1,0};
 constexpr std::size_t WALLET_SALT = 8;
 constexpr std::size_t WALLET_NONCE = 24;
 constexpr std::size_t WALLET_LENGTH = 36;
@@ -405,17 +406,20 @@ void write_private_file(const std::filesystem::path& path, std::span<const Byte>
 #endif
 } // namespace
 
-Bytes hd_wallet_envelope::seal(std::span<const Byte, payload_bytes> payload,
-                              std::span<const Byte> passphrase) {
+Bytes hd_wallet_envelope::seal(std::span<const Byte> payload,
+                              std::span<const Byte> passphrase, std::uint32_t network) {
+    if (payload.size() != payload_size(network)) throw Error("Invalid deterministic wallet payload size");
     if (passphrase.size() < MIN_NEW_WALLET_PASSPHRASE_BYTES)
         throw Error("New wallet passphrase must contain at least 12 bytes");
-    return encrypt_wallet(payload, passphrase, HD_WALLET_MAGIC);
+    return encrypt_wallet(payload, passphrase, network == REGTEST_NETWORK ? HD_WALLET_MAGIC : PRIVATE_HD_WALLET_MAGIC);
 }
 
 void hd_wallet_envelope::open(std::span<const Byte> ciphertext, std::span<const Byte> passphrase,
-                              std::span<Byte, payload_bytes + 1> plaintext) {
-    if (ciphertext.size() != file_bytes ||
-        decrypt_wallet(ciphertext, passphrase, plaintext, HD_WALLET_MAGIC) != payload_bytes)
+                              std::span<Byte> plaintext, std::uint32_t network) {
+    const auto size = payload_size(network);
+    if (ciphertext.size() != file_size(network) ||
+        decrypt_wallet(ciphertext, passphrase, plaintext,
+                       network == REGTEST_NETWORK ? HD_WALLET_MAGIC : PRIVATE_HD_WALLET_MAGIC) != size)
         throw Error("Invalid deterministic wallet payload size");
 }
 

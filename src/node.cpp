@@ -413,14 +413,14 @@ PaymentRequest Node::prepare_payment(const Hash& owner, const Hash& recipient, A
 
 PaymentRequest Node::prepare_payment(const WatchOwners& owners, const Hash& change_owner,
                                      const Hash& recipient, Amount amount, Amount fee) const {
-    if (chain_.params().network != REGTEST_NETWORK) throw Error("offline payment format is regtest only");
+    if (!supported_test_network(chain_.params().network)) throw Error("unsupported offline payment network");
     return prepare_selected_payment(select_payment(owners, change_owner, recipient, amount, fee),
                                     PaymentRequestMode::multi_owner);
 }
 
 PaymentRequest Node::prepare_payment_batches(const PaymentOwnerPages& next, const Hash& change_owner,
                                              const Hash& recipient, Amount amount, Amount fee) const {
-    if (chain().params().network != REGTEST_NETWORK) throw Error("offline payment format is regtest only");
+    if (!supported_test_network(chain_.params().network)) throw Error("unsupported offline payment network");
     return prepare_selected_payment(select_payment(next, change_owner, recipient, amount, fee),
                                     PaymentRequestMode::multi_owner);
 }
@@ -463,7 +463,7 @@ PaymentRequest Node::prepare_selected_payment(PaymentSelection selection, Paymen
             parent.coinbase != coin.coinbase)
             throw CoinViewError("selected coin differs from stored payment parent");
     }
-    (void)inspect_payment_request(request);
+    (void)inspect_payment_request(request, chain_.params().network);
     return request;
 }
 

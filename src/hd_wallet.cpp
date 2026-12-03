@@ -15,14 +15,17 @@ namespace {
 using namespace hd_wallet_envelope;
 constexpr std::size_t receive_offset = REGTEST_WALLET_ROOT_BYTES;
 constexpr std::size_t change_offset = receive_offset + 4;
+constexpr std::size_t suspension_offset = payload_bytes;
 
 struct Payload {
-    std::array<Byte, payload_bytes + 1> data{};
+    std::array<Byte, private_payload_bytes + 1> data{};
+    const std::uint32_t network;
+    const std::size_t size;
     ~Payload() { OPENSSL_cleanse(data.data(), data.size()); }
-    Payload() = default;
+    explicit Payload(std::uint32_t selected) : network(selected), size(payload_size(selected)) {}
     Payload(const Payload&) = delete;
     Payload& operator=(const Payload&) = delete;
-    auto bytes() const { return std::span<const Byte, payload_bytes + 1>(data).first<payload_bytes>(); }
+    auto bytes() const { return std::span<const Byte>(data).first(size); }
     auto root() const { return bytes().first<REGTEST_WALLET_ROOT_BYTES>(); }
 };
 
@@ -45,14 +48,27 @@ void validate(HdWalletState state) {
 
 HdWalletState state_of(const Payload& payload) {
     HdWalletState state{read_count(payload, receive_offset), read_count(payload, change_offset)};
+    if (payload.network == PRIVATE_TEST_NETWORK) {
+        if (payload.data[suspension_offset] > 1) throw Error("Invalid wallet issuance suspension flag");
+        state.issuance_suspended = payload.data[suspension_offset] == 1;
+    }
     validate(state);
     return state;
 }
 
 void set_state(Payload& payload, HdWalletState state) {
     validate(state);
+    if (payload.network == REGTEST_NETWORK && state.issuance_suspended)
+        throw Error("Regtest vault does not encode issuance suspension");
     write_count(payload, receive_offset, state.receive_count);
     write_count(payload, change_offset, state.change_count);
+    if (payload.network == PRIVATE_TEST_NETWORK)
+        payload.data[suspension_offset] = state.issuance_suspended ? 1 : 0;
+}
+
+void require_active(HdWalletState state) {
+    if (state.issuance_suspended)
+        throw Error("Wallet issuance is suspended; establish independent issuance bounds and resume explicitly");
 }
 
 std::size_t offset_for(WalletPurpose purpose) {
@@ -74,26 +90,27 @@ std::filesystem::path directory(const std::filesystem::path& file) {
     return file.parent_path().empty() ? std::filesystem::path(".") : file.parent_path();
 }
 
-Bytes read_ciphertext(const std::filesystem::path& file) {
-    Bytes bytes(file_bytes + 1);
-    const auto size = wallet_file::read_private(file, bytes, file_bytes);
-    if (size != file_bytes) throw Error("Invalid deterministic wallet file size");
+Bytes read_ciphertext(const std::filesystem::path& file, std::uint32_t network) {
+    const auto expected = file_size(network);
+    Bytes bytes(expected + 1);
+    const auto size = wallet_file::read_private(file, bytes, expected);
+    if (size != expected) throw Error("Invalid deterministic wallet file size");
     bytes.resize(size);
     return bytes;
 }
 
 Bytes unlock(const std::filesystem::path& file, std::span<const Byte> passphrase, Payload& payload) {
-    auto original = read_ciphertext(file);
-    hd_wallet_envelope::open(original, passphrase, payload.data);
+    auto original = read_ciphertext(file, payload.network);
+    hd_wallet_envelope::open(original, passphrase, payload.data, payload.network);
     (void)state_of(payload);
     return original;
 }
 
 Bytes seal_checked(const Payload& payload, std::span<const Byte> passphrase) {
-    auto ciphertext = seal(payload.bytes(), passphrase);
-    Payload verified;
-    hd_wallet_envelope::open(ciphertext, passphrase, verified.data);
-    if (CRYPTO_memcmp(payload.data.data(), verified.data.data(), payload_bytes) != 0)
+    auto ciphertext = seal(payload.bytes(), passphrase, payload.network);
+    Payload verified(payload.network);
+    hd_wallet_envelope::open(ciphertext, passphrase, verified.data, payload.network);
+    if (CRYPTO_memcmp(payload.data.data(), verified.data.data(), payload.size) != 0)
         throw Error("Deterministic wallet encryption did not reproduce its payload");
     return ciphertext;
 }
@@ -104,7 +121,7 @@ void publish_new(const std::filesystem::path& file, std::span<const Byte> passph
     wallet_file::Lock lock(directory(file));
     wallet_file::write_private(file, ciphertext);
     try {
-        if (read_ciphertext(file) != ciphertext)
+        if (read_ciphertext(file, payload.network) != ciphertext)
             throw Error("Published bytes differ from verified ciphertext");
     } catch (const std::exception& error) {
         throw Error(std::string("Deterministic wallet was published but verification failed; preserve the file: ") +
@@ -183,9 +200,10 @@ std::vector<HdWalletAddress> locate_owners(const RegtestWalletRoot& root, HdWall
 
 HdWalletSpendSession derive_spend_session(const Payload& payload, HdWalletState state,
                                           std::uint32_t change_index) {
+    require_active(state);
     if (state.receive_count + state.change_count > MAX_HD_SPEND_OWNERS || change_index >= state.change_count)
         throw Error("Invalid deterministic spend session or unissued change index");
-    const RegtestWalletRoot root(payload.root());
+    const TestWalletRoot root(payload.root(), payload.network);
     std::vector<HdWalletSpendKey> keys;
     keys.reserve(state.receive_count + state.change_count);
     std::set<Hash> owners;
@@ -206,12 +224,12 @@ HdWalletSpendSession derive_spend_session(const Payload& payload, HdWalletState 
 
 std::vector<HdWalletAddress> owners(const std::filesystem::path& file,
     std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start,
-    std::uint32_t count, bool recovery) {
+    std::uint32_t count, bool recovery, std::uint32_t network) {
     const auto offset = offset_for(purpose);
     if (count > MAX_HD_EXPORT_PAGE || start > MAX_HD_WALLET_COUNT ||
         count > MAX_HD_WALLET_COUNT - start)
         throw Error("Invalid deterministic wallet owner export range");
-    Payload payload;
+    Payload payload(network);
     {
         wallet_file::Lock lock(directory(file));
         (void)unlock(file, passphrase, payload);
@@ -219,70 +237,76 @@ std::vector<HdWalletAddress> owners(const std::filesystem::path& file,
     const auto limit = recovery ? MAX_HD_WALLET_COUNT : read_count(payload, offset);
     if (start > limit || count > limit - start)
         throw Error("Owner export range exceeds issued addresses");
-    const RegtestWalletRoot root(payload.root());
+    const TestWalletRoot root(payload.root(), network);
     return derive_owner_page(root, purpose, start, count);
 }
 } // namespace
 
-void RegtestHdWallet::create(const std::filesystem::path& file, std::span<const Byte> passphrase) {
-    Payload payload;
+void TestHdWallet::create(const std::filesystem::path& file, std::span<const Byte> passphrase,
+                          std::uint32_t network) {
+    Payload payload(network);
     if (RAND_priv_bytes(payload.data.data(), static_cast<int>(REGTEST_WALLET_ROOT_BYTES)) != 1)
         throw Error("Cannot generate deterministic wallet root");
     publish_new(file, passphrase, payload);
 }
 
-void RegtestHdWallet::recover(const std::filesystem::path& file, std::span<const Byte> passphrase,
-                              std::span<const Byte> root, HdWalletState state) {
+void TestHdWallet::recover(const std::filesystem::path& file, std::span<const Byte> passphrase,
+                           std::span<const Byte> root, HdWalletState state, std::uint32_t network) {
     if (root.size() != REGTEST_WALLET_ROOT_BYTES)
         throw Error("Deterministic wallet root must contain exactly 48 bytes");
-    Payload payload;
+    Payload payload(network);
     std::copy(root.begin(), root.end(), payload.data.begin());
+    if (network == PRIVATE_TEST_NETWORK) state.issuance_suspended = true;
     set_state(payload, state);
     publish_new(file, passphrase, payload);
 }
 
-HdWalletState RegtestHdWallet::load(const std::filesystem::path& file, std::span<const Byte> passphrase) {
+HdWalletState TestHdWallet::load(const std::filesystem::path& file, std::span<const Byte> passphrase,
+                                std::uint32_t network) {
+    Payload payload(network);
     wallet_file::Lock lock(directory(file));
-    Payload payload;
     (void)unlock(file, passphrase, payload);
     return state_of(payload);
 }
 
-HdWalletAddress RegtestHdWallet::issue(const std::filesystem::path& file,
-                                       std::span<const Byte> passphrase, WalletPurpose purpose) {
+HdWalletAddress TestHdWallet::issue(const std::filesystem::path& file,
+                                    std::span<const Byte> passphrase, WalletPurpose purpose,
+                                    std::uint32_t network) {
     const auto offset = offset_for(purpose);
+    Payload payload(network);
     wallet_file::Lock lock(directory(file));
-    Payload payload;
     const auto original = unlock(file, passphrase, payload);
+    require_active(state_of(payload));
     const auto index = read_count(payload, offset);
     if (index == MAX_HD_WALLET_COUNT)
         throw Error("Deterministic wallet address issuance exhausted");
-    const RegtestWalletRoot root(payload.root());
+    const TestWalletRoot root(payload.root(), network);
     const HdWalletAddress address{purpose, index, derive(root, purpose, index).owner()};
     write_count(payload, offset, index + 1);
     replace(file, passphrase, payload, original);
     return address;
 }
 
-KeyPair RegtestHdWallet::key(const std::filesystem::path& file, std::span<const Byte> passphrase,
-                            WalletPurpose purpose, std::uint32_t index) {
+KeyPair TestHdWallet::key(const std::filesystem::path& file, std::span<const Byte> passphrase,
+                         WalletPurpose purpose, std::uint32_t index, std::uint32_t network) {
     const auto offset = offset_for(purpose);
-    Payload payload;
+    Payload payload(network);
     {
         wallet_file::Lock lock(directory(file));
         (void)unlock(file, passphrase, payload);
     }
     if (index >= read_count(payload, offset)) throw Error("Deterministic wallet address was not issued");
-    const RegtestWalletRoot root(payload.root());
+    const TestWalletRoot root(payload.root(), network);
     return derive(root, purpose, index);
 }
 
-HdWalletSpendSession RegtestHdWallet::begin_spend(const std::filesystem::path& file,
-                                                  std::span<const Byte> passphrase) {
+HdWalletSpendSession TestHdWallet::begin_spend(const std::filesystem::path& file,
+                                               std::span<const Byte> passphrase, std::uint32_t network) {
+    Payload payload(network);
     wallet_file::Lock lock(directory(file));
-    Payload payload;
     const auto original = unlock(file, passphrase, payload);
     const auto state = state_of(payload);
+    require_active(state);
     // Both authenticated counters have already been bounded by state_of.
     const auto issued = state.receive_count + state.change_count;
     if (issued >= MAX_HD_SPEND_OWNERS)
@@ -294,9 +318,10 @@ HdWalletSpendSession RegtestHdWallet::begin_spend(const std::filesystem::path& f
     return session;
 }
 
-HdWalletSpendSession RegtestHdWallet::resume_spend(const std::filesystem::path& file,
-                                                   std::span<const Byte> passphrase, std::uint32_t change_index) {
-    Payload payload;
+HdWalletSpendSession TestHdWallet::resume_spend(const std::filesystem::path& file,
+                                                std::span<const Byte> passphrase, std::uint32_t change_index,
+                                                std::uint32_t network) {
+    Payload payload(network);
     {
         wallet_file::Lock lock(directory(file));
         (void)unlock(file, passphrase, payload);
@@ -304,17 +329,19 @@ HdWalletSpendSession RegtestHdWallet::resume_spend(const std::filesystem::path& 
     return derive_spend_session(payload, state_of(payload), change_index);
 }
 
-HdWalletPreparedPayment RegtestHdWallet::prepare_payment(const std::filesystem::path& file,
-    std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount, Amount fee) {
-    if (node.chain().params().network != REGTEST_NETWORK)
-        throw Error("deterministic wallet payments are regtest only");
+HdWalletPreparedPayment TestHdWallet::prepare_payment(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount, Amount fee,
+    std::uint32_t network) {
+    if (node.chain().params().network != network)
+        throw Error("deterministic wallet and node networks differ");
+    Payload payload(network);
     wallet_file::Lock lock(directory(file));
-    Payload payload;
     const auto original = unlock(file, passphrase, payload);
     auto state = state_of(payload);
+    require_active(state);
     if (state.change_count == MAX_HD_WALLET_COUNT)
         throw Error("deterministic wallet change issuance exhausted");
-    const RegtestWalletRoot root(payload.root());
+    const TestWalletRoot root(payload.root(), network);
     const HdWalletAddress change{WalletPurpose::change, state.change_count,
                                  derive(root, WalletPurpose::change, state.change_count).owner()};
     ++state.change_count;
@@ -327,24 +354,25 @@ HdWalletPreparedPayment RegtestHdWallet::prepare_payment(const std::filesystem::
         if (page.empty()) return std::nullopt;
         return watch_owners(page);
     }, change.owner, recipient, amount, fee);
-    auto locators = locate_owners(root, state, selected_owners(inspect_payment_request(request)));
+    auto locators = locate_owners(root, state, selected_owners(inspect_payment_request(request, network)));
     return {std::move(request), change, std::move(locators)};
 }
 
-Transaction RegtestHdWallet::sign_payment(const std::filesystem::path& file,
+Transaction TestHdWallet::sign_payment(const std::filesystem::path& file,
     std::span<const Byte> passphrase, const PaymentRequest& request, std::uint32_t change_index,
     const Hash& expected_txid, const Hash& recipient, Amount amount, Amount fee,
-    std::span<const HdWalletAddress> input_owners) {
-    const auto checked = inspect_payment_request(request);
+    std::span<const HdWalletAddress> input_owners, std::uint32_t network) {
+    const auto checked = inspect_payment_request(request, network);
     if (request.mode != PaymentRequestMode::multi_owner || checked.txid != expected_txid ||
         checked.intent.recipient != recipient || checked.intent.amount != amount || checked.intent.fee != fee)
         throw Error("payment does not match reviewed deterministic payment");
+    Payload payload(network);
     wallet_file::Lock lock(directory(file));
-    Payload payload;
     (void)unlock(file, passphrase, payload);
     const auto state = state_of(payload);
+    require_active(state);
     if (change_index >= state.change_count) throw Error("deterministic wallet change address was not issued");
-    const RegtestWalletRoot root(payload.root());
+    const TestWalletRoot root(payload.root(), network);
     auto change_key = derive(root, WalletPurpose::change, change_index);
     const auto change_owner = change_key.owner();
     if (request.transaction.outputs.size() == 2 && request.transaction.outputs[1].owner != change_owner)
@@ -371,37 +399,39 @@ Transaction RegtestHdWallet::sign_payment(const std::filesystem::path& file,
     }
     if (!needed.empty()) throw Error("missing deterministic input locator");
     keys.push_back(std::move(change_key));
-    return sign_payment_request(request, keys, change_owner, expected_txid, recipient, amount, fee);
+    return sign_payment_request(request, keys, change_owner, expected_txid, recipient, amount, fee, network);
 }
 
-std::vector<HdWalletAddress> RegtestHdWallet::export_owners(const std::filesystem::path& file,
-    std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count) {
-    return owners(file, passphrase, purpose, start, count, false);
+std::vector<HdWalletAddress> TestHdWallet::export_owners(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count,
+    std::uint32_t network) {
+    return owners(file, passphrase, purpose, start, count, false, network);
 }
 
-std::vector<HdWalletAddress> RegtestHdWallet::recovery_owners(const std::filesystem::path& file,
-    std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count) {
-    return owners(file, passphrase, purpose, start, count, true);
+std::vector<HdWalletAddress> TestHdWallet::recovery_owners(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count,
+    std::uint32_t network) {
+    return owners(file, passphrase, purpose, start, count, true, network);
 }
 
 namespace {
 HdRecoveryScan scan_recovery_impl(const std::filesystem::path& file,
     std::span<const Byte> passphrase, const Node& node, HdWalletState bounds,
     const std::function<void(const HdRecoveryPage&)>& visit, std::optional<Hash> expected_tip,
-    const WalletHistoryIndex* history) {
+    std::uint32_t network, const WalletHistoryIndex* history) {
     validate(bounds);
     const auto& chain = node.chain();
-    if (chain.params().network != REGTEST_NETWORK) throw Error("deterministic recovery is regtest only");
+    if (chain.params().network != network) throw Error("deterministic wallet and node networks differ");
     const auto tip = chain.tip();
     const auto tip_height = chain.tip_header().height;
     if (expected_tip && *expected_tip != tip) throw Error("recovery tip changed; restart the scan");
     if (history && history->last_refresh().tip != tip)
         throw Error("wallet history tip changed; refresh before recovery");
     if (tip_height == std::numeric_limits<std::uint64_t>::max()) throw Error("block height exhausted");
+    Payload payload(network);
     wallet_file::Lock lock(directory(file));
-    Payload payload;
     (void)unlock(file, passphrase, payload);
-    const RegtestWalletRoot root(payload.root());
+    const TestWalletRoot root(payload.root(), network);
     HdRecoveryScan result{tip, tip_height, state_of(payload), bounds, {}};
     OwnerPages pages(root, bounds);
     for (auto addresses = pages.next(); !addresses.empty(); addresses = pages.next()) {
@@ -463,47 +493,72 @@ HdRecoveryScan scan_recovery_impl(const std::filesystem::path& file,
 }
 } // namespace
 
-HdRecoveryScan RegtestHdWallet::scan_recovery(const std::filesystem::path& file,
+HdRecoveryScan TestHdWallet::scan_recovery(const std::filesystem::path& file,
     std::span<const Byte> passphrase, const Node& node, HdWalletState bounds,
-    const std::function<void(const HdRecoveryPage&)>& visit, std::optional<Hash> expected_tip) {
-    return scan_recovery_impl(file, passphrase, node, bounds, visit, expected_tip, nullptr);
+    const std::function<void(const HdRecoveryPage&)>& visit, std::optional<Hash> expected_tip,
+    std::uint32_t network) {
+    return scan_recovery_impl(file, passphrase, node, bounds, visit, expected_tip, network, nullptr);
 }
 
-HdRecoveryScan RegtestHdWallet::scan_recovery_indexed(const std::filesystem::path& file,
+HdRecoveryScan TestHdWallet::scan_recovery_indexed(const std::filesystem::path& file,
     std::span<const Byte> passphrase, const WalletHistoryIndex& history, HdWalletState bounds,
-    const std::function<void(const HdRecoveryPage&)>& visit, std::optional<Hash> expected_tip) {
-    return scan_recovery_impl(file, passphrase, history.node(), bounds, visit, expected_tip, &history);
+    const std::function<void(const HdRecoveryPage&)>& visit, std::optional<Hash> expected_tip,
+    std::uint32_t network) {
+    return scan_recovery_impl(file, passphrase, history.node(), bounds, visit, expected_tip, network, &history);
 }
 
-void RegtestHdWallet::advance_recovery(const std::filesystem::path& file,
-                                      std::span<const Byte> passphrase, HdWalletState state) {
+void TestHdWallet::advance_recovery(const std::filesystem::path& file,
+                                   std::span<const Byte> passphrase, HdWalletState state,
+                                   std::uint32_t network) {
     validate(state);
+    Payload payload(network);
     wallet_file::Lock lock(directory(file));
-    Payload payload;
     const auto original = unlock(file, passphrase, payload);
     const auto prior = state_of(payload);
     if (state.receive_count < prior.receive_count || state.change_count < prior.change_count)
         throw Error("Deterministic wallet issuance counts cannot decrease");
+    state.issuance_suspended = prior.issuance_suspended;
     if (state == prior) return;
     set_state(payload, state);
     replace(file, passphrase, payload, original);
 }
 
-void RegtestHdWallet::backup(const std::filesystem::path& source, std::span<const Byte> source_passphrase,
-                             const std::filesystem::path& destination,
-                             std::span<const Byte> destination_passphrase) {
-    Payload payload;
+void TestHdWallet::resume_issuance(const std::filesystem::path& file, std::span<const Byte> passphrase,
+                                  HdWalletState state, std::uint32_t network) {
+    if (network != PRIVATE_TEST_NETWORK || state.issuance_suspended)
+        throw Error("Explicit issuance resumption requires private-test and confirmed bounds");
+    validate(state);
+    Payload payload(network);
+    wallet_file::Lock lock(directory(file));
+    const auto original = unlock(file, passphrase, payload);
+    const auto prior = state_of(payload);
+    if (!prior.issuance_suspended) throw Error("Wallet issuance is already active");
+    if (state.receive_count < prior.receive_count || state.change_count < prior.change_count)
+        throw Error("Deterministic wallet issuance counts cannot decrease");
+    set_state(payload, state);
+    replace(file, passphrase, payload, original);
+}
+
+void TestHdWallet::backup(const std::filesystem::path& source, std::span<const Byte> source_passphrase,
+                          const std::filesystem::path& destination,
+                          std::span<const Byte> destination_passphrase, std::uint32_t network) {
+    Payload payload(network);
     {
         wallet_file::Lock lock(directory(source));
         (void)unlock(source, source_passphrase, payload);
     }
+    if (network == PRIVATE_TEST_NETWORK) {
+        auto state = state_of(payload);
+        state.issuance_suspended = true;
+        set_state(payload, state);
+    }
     publish_new(destination, destination_passphrase, payload);
 }
 
-void RegtestHdWallet::restore(const std::filesystem::path& backup_file,
-                              std::span<const Byte> backup_passphrase,
-                              const std::filesystem::path& destination,
-                              std::span<const Byte> destination_passphrase) {
-    backup(backup_file, backup_passphrase, destination, destination_passphrase);
+void TestHdWallet::restore(const std::filesystem::path& backup_file,
+                           std::span<const Byte> backup_passphrase,
+                           const std::filesystem::path& destination,
+                           std::span<const Byte> destination_passphrase, std::uint32_t network) {
+    backup(backup_file, backup_passphrase, destination, destination_passphrase, network);
 }
 } // namespace cupid

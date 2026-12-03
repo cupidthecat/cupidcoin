@@ -1,7 +1,9 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "watch_cli.hpp"
 #include "cupid/node.hpp"
+#include "cupid/amount.hpp"
 #include "cupid/local_rpc.hpp"
+#include "cupid/wallet_history_index.hpp"
 #include <charconv>
 #include <iomanip>
 #include <locale>
@@ -23,14 +25,14 @@ std::uint64_t positive_integer(std::string_view text) {
     return value;
 }
 
-WatchOwners parse_owners(std::span<const std::string_view> addresses) {
+WatchOwners parse_owners(std::span<const std::string_view> addresses, std::uint32_t network) {
     if (addresses.empty() || addresses.size() > MAX_WATCH_OWNERS)
-        throw Error("watch commands require 1..256 distinct regtest addresses");
+        throw Error("watch commands require 1..256 distinct addresses on the selected network");
     std::vector<Hash> owners;
     owners.reserve(addresses.size());
     for (const auto address : addresses) {
         if (address.size() > MAX_ADDRESS_LENGTH) throw Error("invalid watch address length");
-        owners.push_back(parse_address(std::string(address), REGTEST_NETWORK));
+        owners.push_back(parse_address(std::string(address), network));
     }
     return WatchOwners(owners);
 }
@@ -92,7 +94,7 @@ std::string encode_utxo_cursor(const WatchUtxoCursor& cursor) {
 }
 
 void print_amount(std::ostream& out, Amount amount) {
-    out << '"' << amount / COIN << '.' << std::setw(8) << std::setfill('0') << amount % COIN << '"';
+    out << '"' << format_amount(amount) << '"';
 }
 
 void print_header(std::ostream& out, const Hash& owner_set, const Hash& tip, std::uint64_t tip_height) {
@@ -176,16 +178,20 @@ void print_utxos(std::ostream& out, const WatchUtxoPage& page) {
 
 bool is_watch_command(std::string_view command) noexcept {
     return command == "watch-balance" || command == "watch-history" || command == "watch-pending" ||
-        command == "watch-utxos";
+        command == "watch-utxos" || command == "watch-history-indexed";
 }
 
 void run_watch_command(const std::filesystem::path& directory, std::string_view command,
-                       std::span<const std::string_view> args, std::ostream& output, bool rpc) {
+                       std::span<const std::string_view> args, std::ostream& output, bool rpc,
+                       ConsensusParams params) {
     if (!is_watch_command(command)) throw Error("unknown watch command");
+    if (rpc && params.network != REGTEST_NETWORK) throw Error("local RPC is regtest only");
+    const bool indexed = command == "watch-history-indexed";
+    if (rpc && indexed) throw Error("indexed history requires direct access to the stopped node");
     std::optional<Cursor> cursor;
     std::optional<WatchUtxoCursor> utxo_cursor;
     std::uint64_t first_height = 0, count = 0;
-    if (command == "watch-history") {
+    if (command == "watch-history" || indexed) {
         if (args.size() < 3 || args.size() > MAX_WATCH_OWNERS + 3)
             throw Error("watch-history requires FIRST COUNT ADDRESS... or --cursor TOKEN COUNT ADDRESS...");
         if (args.front() == "--cursor") {
@@ -212,7 +218,7 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
         if (count > MAX_WATCH_UTXOS) throw Error("watch UTXO count must be in 1..128");
         args = args.subspan(1);
     }
-    const auto owners = parse_owners(args);
+    const auto owners = parse_owners(args, params.network);
     const auto owner_set = owners.commitment();
     if (cursor && cursor->owner_set != owner_set)
         throw Error("watch history cursor owner set changed; restart the scan");
@@ -236,13 +242,21 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
             print_history(record, owner_set, client.watch_history(owners, first_height, count, tip).history);
         }
     } else {
-        const Node node(directory);
+        const Node node(directory, params);
         if (command == "watch-balance") {
             print_balance(record, owner_set, node.watch_balance(owners));
         } else if (command == "watch-pending") {
             print_pending(record, owner_set, node.pending_history(owners));
         } else if (command == "watch-utxos") {
             print_utxos(record, node.watch_utxos(owners, count, utxo_cursor));
+        } else if (indexed) {
+            const auto tip = cursor ? std::optional<Hash>(cursor->tip) : std::nullopt;
+            const auto height = node.chain().tip_header().height;
+            if (tip && *tip != node.chain().tip()) throw Error("history tip changed; restart the scan");
+            if (first_height > height && first_height - height != 1)
+                throw Error("history starts beyond the selected tip");
+            const WalletHistoryIndex history(node);
+            print_history(record, owner_set, history.history(owners, first_height, count, tip).history);
         } else {
             const auto page = cursor
                 ? watch_history(node, WatchHistoryCursor{owners, cursor->tip, first_height}, count)

@@ -100,6 +100,14 @@ void mutations() {
     rejects([&] { address(owner, REGTEST_NETWORK + 1, AddressFormat::bech32m); });
     rejects([&] { address(owner, REGTEST_NETWORK + 1, AddressFormat::legacy); });
     rejects([&] { address(Hash{}, REGTEST_NETWORK, AddressFormat::bech32m); });
+    const auto private_address = address(owner, PRIVATE_TEST_NETWORK, AddressFormat::bech32m);
+    require(private_address.size() == 89 && private_address.starts_with("cpvt1") &&
+            parse_address(private_address, PRIVATE_TEST_NETWORK) == owner,
+            "private-test address layout and round trip");
+    rejects([&] { parse_address(private_address); });
+    rejects([&] { parse_address(text, PRIVATE_TEST_NETWORK); });
+    rejects([&] { parse_address(address(owner), PRIVATE_TEST_NETWORK); });
+    rejects([&] { address(owner, PRIVATE_TEST_NETWORK, AddressFormat::legacy); });
     rejects([] { bech32m::encode("lab", Bytes{32}); });
     rejects([] { bech32m::encode("", {}); });
     rejects([] { bech32m::encode("LAB", {}); });
