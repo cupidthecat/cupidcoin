@@ -561,8 +561,9 @@ Blocks can still contain ordered normal transactions that consume outputs
 created earlier in that block. Before a selected-chain commit, the node filters
 pending transactions against the prospective ledger, including any rewards
 that will become immature. The same bounded admission policy applies during
-recovery. The node has no dynamic relay fee floor, fee estimator, or transaction
-replacement rule.
+recovery. A historical fee observation and explicit rate-based quote are
+available; neither predicts confirmation delay. The node has no dynamic relay
+fee floor or transaction replacement rule.
 
 \section{Durable chainstate and recovery}
 
@@ -854,11 +855,25 @@ controls the node's storage. Reindex cannot recover canonical block bytes
 that are themselves unreadable or corrupt; that requires an intact backup
 or independent peers.
 
+Successful cached restoration now records counts of stored non-genesis blocks,
+canonical body and undo bytes, the largest combined record, and selected coin
+and historical-ID counts. The counters use the existing scan, rather than
+adding another traversal. At 1,000 blocks with 225 signed payments, the
+diagnostic fixture read 1,473,350 body bytes and 274,125 undo bytes. These
+are logical payload quantities, not disk I/O or total memory measurements.
+See \path{docs/research/startup-storage-report.md}.
+
 The database persists UTXOs, but the current application still materializes
 headers, transaction identifiers, the active ledger, and reversible changes
 in memory. Ordinary
 active-tip block acceptance and side-branch reconstruction use sparse changes;
 the compatibility API returning a complete ledger still makes a separate copy.
+Within a pinned persistent view, point lookups reuse prepared SQL statements,
+but each key is bound, executed and compared against the independent resident
+ledger anew. In a 32-block competing-suffix fixture, the number of fresh
+point statements fell from 3,136 to 64 while the number of reads remained
+3,136. This reduces statement compilation, not quadratic cumulative fork
+reconstruction. See \path{docs/research/persistent-forks.md}.
 Mining assembly reads persistent coins without making that copy. Startup
 still reads retained body records and keeps one complete selected
 ledger. Its SQLite integrity check also scans
@@ -1135,6 +1150,20 @@ The Qt wallet derives its manifest from an authenticated vault snapshot and
 signs selected inputs locally. Finite RPC queries do not prove chain validity
 or spendability, and larger wallets can use direct paginated preparation.
 
+Direct and authenticated RPC rate preparation choose an unsigned transaction
+shape for an explicitly supplied rate $r$ in atomic units per 1,000 framed
+bytes. If $n$ inputs and $m$ outputs fit the version-one limits, the exact fee is
+\[
+  F(n,m,r)=\left\lceil\frac{r(45+5325n+58m)}{1000}\right\rceil.
+\]
+Selection prefers an exact single coin, then the smallest sufficient coin
+with positive change, and finally tests prefixes of up to 128 largest
+eligible coins. It can miss an exact feasible
+subset and must report failure rather than silently increase the rate or
+donate excess value. The offline signer still requires the independently
+approved absolute fee, recipient, transaction ID and authorized change.
+See \path{docs/research/selected-fee-observation.md}.
+
 \section{Peer transport and owner scheduling}
 
 Operators can create payments, submit transaction files, mine local blocks,
@@ -1397,6 +1426,16 @@ address records~\cite{peerbips}. BIP 324's
 specified ephemeral secp256k1 ECDH handshake is not a post-quantum transport
 ~\cite{bip324}. Eclipse research shows why simultaneous sockets and independent
 consensus checks alone do not ensure honest information sources~\cite{eclipse}.
+The independent peer probe synchronizes each explicitly chosen endpoint into
+its own fresh local directory, then fully verifies the resulting history. It
+reports the locally computed work and tip; it cannot establish that a peer
+has disclosed all valid blocks. The December 3, 2026 public IPv4 observation
+verified height 14 against the existing valueless testnet seed. A server-local
+IPv6 synchronization obtained the same tip, but external IPv6 reachability
+was not established. The service advertises only IPv4. Both observed routes
+were under one operator; agreement is not evidence of independent public
+participation. See \path{docs/research/testnet-peer-probe.md} and
+\path{docs/research/testnet-dual-stack-2026-12-03.md}.
 Public bootstrap, inventory negotiation, encrypted
 transport and compact-block relay remain open. Per-pass and frame limits do
 not bound repeated bandwidth or total accepted history. Sustained work policy,
