@@ -93,12 +93,16 @@ if(CUPID_WALLET_STORAGE_TESTS_ONLY)
 endif()
 
 target_sources(cupid_core PRIVATE
+    src/history_archive.cpp
     src/watch_cli.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
     src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp
     src/network_exchange.cpp src/peer_discovery.cpp src/peer_cache.cpp src/dns_bootstrap.cpp src/local_rpc.cpp)
 add_executable(cupidcoin src/main.cpp src/mining_work_cli.cpp)
 target_link_libraries(cupidcoin PRIVATE cupid_core)
 target_compile_options(cupidcoin PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+add_executable(cupidcoin-history src/history_archive_main.cpp)
+target_link_libraries(cupidcoin-history PRIVATE cupid_core)
+target_compile_options(cupidcoin-history PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
 
 if(CUPID_QT_WALLET)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -133,6 +137,17 @@ if(BUILD_TESTING)
         add_test(NAME ${suite} COMMAND ${suite}_tests)
         set_tests_properties(${suite} PROPERTIES TIMEOUT 90)
     endforeach()
+    add_executable(history_archive_tests tests/history_archive_tests.cpp src/history_archive.cpp)
+    target_include_directories(history_archive_tests PRIVATE src)
+    target_compile_definitions(history_archive_tests PRIVATE CUPID_HISTORY_ARCHIVE_TESTING)
+    target_link_libraries(history_archive_tests PRIVATE cupid_core)
+    target_compile_options(history_archive_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+    add_test(NAME history_archive COMMAND history_archive_tests)
+    set_tests_properties(history_archive PROPERTIES TIMEOUT 120)
+    add_test(NAME history_archive_cli COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/history_archive_cli_tests.py
+        $<TARGET_FILE:cupidcoin> $<TARGET_FILE:cupidcoin-history>)
+    set_tests_properties(history_archive_cli PROPERTIES TIMEOUT 90)
     add_executable(wire_checksum_tests tests/wire_checksum_tests.cpp)
     target_link_libraries(wire_checksum_tests PRIVATE cupid_core)
     target_compile_options(wire_checksum_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -357,6 +372,11 @@ if(BUILD_TESTING)
         target_compile_options(staged_fork_tests PRIVATE -Wall -Wextra -Wpedantic)
         add_test(NAME staged_fork COMMAND staged_fork_tests)
         set_tests_properties(staged_fork PROPERTIES TIMEOUT 120)
+        add_executable(staged_sync_tests tests/staged_sync_tests.cpp)
+        target_link_libraries(staged_sync_tests PRIVATE cupid_core)
+        target_compile_options(staged_sync_tests PRIVATE -Wall -Wextra -Wpedantic)
+        add_test(NAME staged_sync COMMAND staged_sync_tests)
+        set_tests_properties(staged_sync PROPERTIES TIMEOUT 120)
         add_executable(mining_tests tests/mining_tests.cpp)
         target_link_libraries(mining_tests PRIVATE cupid_core)
         target_compile_options(mining_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -414,6 +434,13 @@ if(BUILD_TESTING)
         set_tests_properties(wallet_cli PROPERTIES TIMEOUT 120)
         add_test(NAME offline_payment COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/offline_payment_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(offline_payment PROPERTIES TIMEOUT 120)
+        # Suites that release a temporary TCP port before binding it can race
+        # with each other. Keep them exclusive while other tests run in parallel.
+        set_tests_properties(network network_server endpoint endpoint_cli
+            network_runtime network_relay network_download runtime_cli
+            testnet_peer_probe private_test_cli local_rpc_runtime mining_worker_cli
+            cli scalable_hd_cli private_wallet_cli testnet_v1_wallet_cli
+            hd_wallet_cli wallet_cli offline_payment PROPERTIES RESOURCE_LOCK loopback_tcp)
     endif()
     add_test(NAME dependency_build COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dependency_build_tests.py)
     set_tests_properties(dependency_build PROPERTIES TIMEOUT 60)
@@ -476,10 +503,13 @@ if(CUPID_BENCHMARKS)
     target_link_libraries(staged_fork_bench PRIVATE cupid_core)
     target_compile_options(staged_fork_bench PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_definitions(staged_fork_bench PRIVATE CUPID_BENCH_ALLOCATIONS=1)
+    add_executable(history_archive_fixture benchmarks/history_archive_fixture.cpp)
+    target_link_libraries(history_archive_fixture PRIVATE cupid_core)
+    target_compile_options(history_archive_fixture PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
     add_executable(crypto_bench benchmarks/crypto_bench.cpp)
     target_include_directories(crypto_bench PRIVATE include)
     target_link_libraries(crypto_bench PRIVATE OpenSSL::Crypto Threads::Threads ${CMAKE_DL_LIBS})
     target_compile_options(crypto_bench PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
 endif()
 
-install(TARGETS cupidcoin RUNTIME DESTINATION bin)
+install(TARGETS cupidcoin cupidcoin-history RUNTIME DESTINATION bin)

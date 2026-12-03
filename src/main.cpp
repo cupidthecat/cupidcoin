@@ -183,7 +183,7 @@ void usage() {
         "run [--listen ENDPOINT]... [--connect ENDPOINT]... [--remember-peers] [--local-rpc]\n"
         "                                  Serve and repeatedly sync until SIGINT or SIGTERM\n"
         "resolve-seed HOSTNAME:PORT        List numeric testnet-v1 bootstrap candidates\n"
-        "sync ENDPOINT [--max-blocks N] [--max-bytes N] [--max-time-ms N]\n"
+        "sync ENDPOINT [--max-blocks N] [--max-bytes N] [--max-time-ms N] [--stage-losing-forks]\n"
         "                                  Fetch a bounded batch from a peer; repeat to resume\n"
         "relay ENDPOINT FILE [TXID]        Send a transaction to a numeric peer\n"
         "rpc-serve                         Own the local node and serve same-UID Unix RPC until SIGINT/SIGTERM\n"
@@ -249,6 +249,11 @@ SyncLimits sync_limits(int argc, char** argv, int index) {
     unsigned seen = 0;
     while (index < argc) {
         const std::string_view option(argv[index++]);
+        if (option == "--stage-losing-forks") {
+            if (limits.stage_losing_forks) throw Error("sync option cannot repeat");
+            limits.stage_losing_forks = true;
+            continue;
+        }
         unsigned flag = 0;
         if (option == "--max-blocks") flag = 1;
         else if (option == "--max-bytes") flag = 2;
@@ -1168,7 +1173,7 @@ int main(int argc, char** argv) {
         }
         if (command == "serve" || command == "sync") {
             const bool syncing = command == "sync";
-            need(1, syncing ? 7 : 1);
+            need(1, syncing ? 8 : 1);
             const auto endpoint = endpoint_argument(argv[index]);
             SyncLimits limits;
             if (syncing) {

@@ -24,6 +24,10 @@ on:
       - tests/**
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -36,11 +40,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify and extract the pinned OpenSSL archive
+      - name: Check source inventory and native toolchain
+        id: toolchain
         shell: pwsh
         run: |
           python contrib/source-sbom.py --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -version '[17.0,18.0)' -property installationPath
+          if ($LASTEXITCODE -ne 0 -or !$vs) { throw 'Visual Studio 2022 is required' }
+          $version = & $vswhere -latest -products * -version '[17.0,18.0)' -property installationVersion
+          if ($LASTEXITCODE -ne 0 -or !$version) { throw 'Visual Studio version is required' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          $source = Join-Path $env:RUNNER_TEMP 'cupidcoin-openssl-source'
+          $install = Join-Path $env:RUNNER_TEMP 'cupidcoin-openssl'
+          @("CUPID_OPENSSL_SOURCE=$source", "CUPID_OPENSSL_ROOT=$install", "CUPID_VCVARS=$vcvars") |
+            Add-Content $env:GITHUB_ENV
+          @("image=$env:ImageVersion", "version=$version") | Add-Content $env:GITHUB_OUTPUT
+      - name: Cache pinned OpenSSL
+        id: dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cupidcoin-openssl
+          key: cupid-openssl-windows2022-x64-${{ steps.toolchain.outputs.image }}-${{ steps.toolchain.outputs.version }}-${{ hashFiles('.github/workflows/windows-wallet-storage.yml', 'docs/source-sbom.cdx.json', 'contrib/source-sbom.py') }}
+      - name: Verify and extract the pinned OpenSSL archive
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
           $inventory = Get-Content docs/source-sbom.cdx.json -Raw | ConvertFrom-Json
           $openssl = $inventory.components | Where-Object { $_.'bom-ref' -eq 'openssl' }
           $archive = Join-Path $env:RUNNER_TEMP "openssl-$($openssl.version).tar.gz"
@@ -48,18 +74,11 @@ jobs:
           if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $openssl.hashes[0].content) {
             throw 'OpenSSL archive SHA-256 mismatch'
           }
-          $source = Join-Path $env:RUNNER_TEMP 'cupidcoin-openssl-source'
-          $install = Join-Path $env:RUNNER_TEMP 'cupidcoin-openssl'
-          New-Item -ItemType Directory -Path $source | Out-Null
-          tar.exe -xzf $archive --strip-components=1 -C $source
+          New-Item -ItemType Directory -Path $env:CUPID_OPENSSL_SOURCE | Out-Null
+          tar.exe -xzf $archive --strip-components=1 -C $env:CUPID_OPENSSL_SOURCE
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $vs = & $vswhere -latest -products * -version '[17.0,18.0)' -property installationPath
-          if ($LASTEXITCODE -ne 0 -or !$vs) { throw 'Visual Studio 2022 is required' }
-          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
-          @("CUPID_OPENSSL_SOURCE=$source", "CUPID_OPENSSL_ROOT=$install", "CUPID_VCVARS=$vcvars") |
-            Add-Content $env:GITHUB_ENV
       - name: Build native OpenSSL
+        if: steps.dependencies.outputs.cache-hit != 'true'
         shell: cmd
         run: |
           call "%CUPID_VCVARS%"
@@ -71,6 +90,9 @@ jobs:
           if errorlevel 1 exit /b 1
           nmake /nologo install_sw
           if errorlevel 1 exit /b 1
+      - name: Check pinned OpenSSL installation
+        shell: cmd
+        run: |
           "%CUPID_OPENSSL_ROOT%\bin\openssl.exe" version
       - name: Build the offline wallet tests
         shell: pwsh

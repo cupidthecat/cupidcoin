@@ -16,6 +16,12 @@ struct SyncLimits {
     std::size_t max_blocks = 256;
     std::size_t max_bytes = 134'217'728;
     std::chrono::milliseconds max_duration{30'000};
+    /** Opt into bounded staging in one-shot sync_peer calls. At most eight
+     * fully received bodies (256 KiB encoded) form one validation unit,
+     * with a 500 ms collection window starting at the first retained body.
+     * Repeated multi-peer runtime passes retain immediate acceptance.
+     */
+    bool stage_losing_forks = false;
 };
 
 /** Check duration/deadline representability without opening a node or socket. */
@@ -88,6 +94,9 @@ void serve(Node& node, std::uint16_t port, std::size_t max_connections = 0,
  * Accepted blocks survive a limit stop, interruption, or process restart; call
  * again to resume. Completion means reaching this peer's reported tip and
  * sending DONE within the allowances, not agreement with the entire network.
+ * With staged losing forks, fully received queued bodies are validated before
+ * returning on a limit or peer failure. This admitted unit may finish after
+ * the deadline. Abrupt process exit can discard unaccepted queued bodies.
  */
 SyncResult sync_peer(Node& node, const PeerEndpoint& endpoint, SyncLimits limits = {});
 /** Legacy port-only calls connect to 127.0.0.1; port zero remains invalid. */
