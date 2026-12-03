@@ -63,6 +63,11 @@ jobs:
           epoch=$(git show -s --format=%ct "$GITHUB_SHA")
           python3 contrib/testnet_package.py "build/packages/$archive" --revision "$GITHUB_SHA" \
             --source-date-epoch "$epoch" | tee build/packages/qualification.json
+          if python3 contrib/testnet_package.py "build/packages/$archive" --revision "$GITHUB_SHA" \
+            --source-date-epoch "$epoch" --layout 1 >/dev/null 2>&1; then
+            echo 'The legacy verifier accepted a layout 2 package' >&2
+            exit 1
+          fi
           cd build/packages
           sha256sum "$archive" > SHA256SUMS
         shell: bash
