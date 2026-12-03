@@ -2,6 +2,7 @@
 #include "mldsa_vectors.hpp"
 #include "cupid/codec.hpp"
 #include "cupid/consensus.hpp"
+#include "cupid/wallet_derivation.hpp"
 #include <mldsa_native.h>
 #include <algorithm>
 #include <array>
@@ -132,6 +133,35 @@ void rejects(Action action, const char* message) {
     throw Error(message);
 }
 
+void derived_seed_interoperability() {
+    // The root and paths are public fixtures. The oracle computes the expected
+    // owner before calling the checked production seed import.
+    std::array<Byte, REGTEST_WALLET_ROOT_BYTES> bytes{};
+    for (std::size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<Byte>(i);
+    const RegtestWalletRoot root(bytes);
+    const Bytes message{'d','e','r','i','v','e','d',0,0xff};
+    Hash previous_owner{};
+    for (const auto purpose : {WalletPurpose::receive, WalletPurpose::change}) {
+        const auto seed = root.derive(7, purpose, 13);
+        Bytes public_key(PUBLIC_KEY_BYTES), private_key(PRIVATE_KEY_BYTES);
+        check(cupid_test_mldsa65_keypair_internal(public_key.data(), private_key.data(), seed.bytes().data()) == 0,
+              "independent derived key expansion failed");
+        const auto owner = key_commitment(public_key);
+        check(owner != previous_owner, "derived wallet purposes share an owner");
+        previous_owner = owner;
+        const auto recovered = KeyPair::from_seed(seed, owner);
+        check(recovered.public_key() == public_key, "derived seed recovers a different public key");
+        const auto retained = recovered.recovery_seed();
+        check(retained && std::equal(retained->bytes().begin(), retained->bytes().end(), seed.bytes().begin()),
+              "derived seed export differs");
+        check(native_verify({0, true, public_key, message, application_context(), recovered.sign(message)}),
+              "independent verifier rejected a derived-key signature");
+        auto wrong_owner = owner;
+        wrong_owner.front() ^= 1;
+        rejects([&] { (void)KeyPair::from_seed(seed, wrong_owner); }, "derived seed accepted a wrong owner");
+    }
+}
+
 void transaction_interoperability(const KeygenVector& vector) {
     const auto owner = key_commitment(vector.public_key);
     const OutPoint previous{tagged_hash("CupidCoin/test/interop", Bytes{1, 2, 3}), 7};
@@ -181,9 +211,10 @@ int main(int argc, char** argv) {
         const auto vectors = mldsa_test::load_vectors(argv[1]);
         native_known_answers(vectors);
         production_interoperability(vectors.keygen.front());
+        derived_seed_interoperability();
         transaction_interoperability(vectors.keygen.front());
         std::cout << "ML-DSA-65 independent tests: 70 NIST and 210 Wycheproof cases, "
-                     "25 production seed imports, 11 bidirectional message lengths and consensus transcript; "
+                     "25 production seed imports, two derived-key imports, 11 bidirectional message lengths and consensus transcript; "
                   << mldsa_test::checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {
