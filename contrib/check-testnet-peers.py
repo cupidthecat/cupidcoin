@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Compare independently verified views obtained from explicit test-network peers."""
 import argparse
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import ipaddress
+from itertools import combinations
 import json
 from pathlib import Path
 import re
@@ -71,14 +73,16 @@ def valid_verified(value, network, height):
             isinstance(value.get("chainwork"), str) and re.fullmatch(r"[0-9a-f]{128}", value["chainwork"]))
 
 
-def check_peer(args, peer):
+def check_peer(args, peer, directory=None):
     start = time.monotonic()
     result = {"endpoint": peer, "status": "incomplete", "passes": [], "verified": None,
               "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     try:
         # A fresh directory per peer prevents a previous peer's selected work from
         # masking a behind or divergent peer. No wallet or existing node is opened.
-        with tempfile.TemporaryDirectory(prefix="cupid-peer-probe-") as directory:
+        context = (tempfile.TemporaryDirectory(prefix="cupid-peer-probe-")
+                   if directory is None else nullcontext(str(directory)))
+        with context as directory:
             command = [str(args.node), "--network", args.network, "--datadir", directory]
             for _ in range(args.max_passes):
                 value = run_json(command + ["sync", peer, "--max-blocks", str(args.max_blocks),
@@ -108,6 +112,61 @@ def check_peer(args, peer):
     return result
 
 
+def compare_ancestry(args, results, directories):
+    if any(r["status"] != "complete" for r in results):
+        return {"status": "incomplete", "pairs": [], "reason": "one or more views incomplete"}
+    views = [r["verified"] for r in results]
+    anchors = []
+    try:
+        for view, directory in zip(views, directories):
+            heights = sorted({v["height"] for v in views if v["height"] < view["height"]})
+            known = {view["height"]: view["tip"]}
+            if heights:
+                command = [str(args.node), "--network", args.network, "--datadir", str(directory),
+                           "chain-anchors", view["tip"], *map(str, heights)]
+                value = run_json(command, timeout=60)
+                if (not valid_verified(value, args.network, view["height"]) or
+                        value["tip"] != view["tip"] or value["chainwork"] != view["chainwork"]):
+                    raise ValueError("anchor lookup differs from verified view")
+                records = value.get("anchors")
+                if not isinstance(records, list) or len(records) != len(heights):
+                    raise ValueError("invalid anchor count")
+                for record, height in zip(records, heights):
+                    if (not isinstance(record, dict) or not unsigned(record.get("height"), 2**64 - 1) or
+                            record["height"] != height or not isinstance(record.get("hash"), str) or
+                            not re.fullmatch(r"[0-9a-f]{96}", record["hash"])):
+                        raise ValueError("invalid chain anchor")
+                    known[height] = record["hash"]
+            anchors.append(known)
+
+        pairs = []
+        for i, j in combinations(range(len(views)), 2):
+            left, right = views[i], views[j]
+            height = min(left["height"], right["height"])
+            left_hash, right_hash = anchors[i][height], anchors[j][height]
+            pair = {"left": results[i]["endpoint"], "right": results[j]["endpoint"],
+                    "comparison_height": height, "left_hash": left_hash, "right_hash": right_hash}
+            if left["tip"] == right["tip"] and left != right:
+                raise ValueError("matching tips have inconsistent verified metadata")
+            if left_hash != right_hash:
+                pair["relation"] = "fork"
+            elif left["height"] == right["height"]:
+                pair["relation"] = "identical"
+            else:
+                shorter, taller = (i, j) if left["height"] < right["height"] else (j, i)
+                if views[shorter]["chainwork"] >= views[taller]["chainwork"]:
+                    raise ValueError("matching ancestry has inconsistent accumulated work")
+                pair["relation"] = "prefix"
+                pair["shorter"] = results[shorter]["endpoint"]
+            pairs.append(pair)
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        return {"status": "incomplete", "pairs": [], "reason": str(exc)[:600]}
+    relations = {pair["relation"] for pair in pairs}
+    status = ("single_peer" if not pairs else "conflicting_forks" if "fork" in relations else
+              "compatible_prefixes" if "prefix" in relations else "agreement")
+    return {"status": status, "pairs": pairs}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("node", type=Path, help="path to a trusted cupidcoin executable")
@@ -117,6 +176,8 @@ def main():
     parser.add_argument("--max-blocks", type=bounded_int(256), default=64)
     parser.add_argument("--max-bytes", type=bounded_int(32 * 1024 * 1024), default=16 * 1024 * 1024)
     parser.add_argument("--max-time-ms", type=bounded_int(30_000), default=10_000)
+    parser.add_argument("--compare-ancestry", action="store_true",
+                        help="retain separate verified chains and compare their shared heights")
     args = parser.parse_args()
     if len(args.peers) > 8 or len(set(args.peers)) != len(args.peers):
         parser.error("supply one to eight distinct numeric endpoints")
@@ -127,19 +188,29 @@ def main():
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
-    results = [check_peer(args, peer) for peer in args.peers]
+    ancestry = None
+    if args.compare_ancestry:
+        with tempfile.TemporaryDirectory(prefix="cupid-peer-ancestry-") as root:
+            directories = [Path(root) / str(i) for i in range(len(args.peers))]
+            results = [check_peer(args, peer, directory) for peer, directory in zip(args.peers, directories)]
+            ancestry = compare_ancestry(args, results, directories)
+    else:
+        results = [check_peer(args, peer) for peer in args.peers]
     tips = {(r["verified"]["tip"], r["verified"]["chainwork"], r["verified"]["height"])
             for r in results if r["status"] == "complete"}
-    if any(r["status"] != "complete" for r in results):
+    if any(r["status"] != "complete" for r in results) or (ancestry and ancestry["status"] == "incomplete"):
         status, exit_code = "incomplete", 2
     elif len(tips) > 1:
         status, exit_code = "divergent", 3
     else:
         status, exit_code = ("single_peer" if len(results) == 1 else "agreement"), 0
-    print(json.dumps({"network": args.network, "status": status, "distinct_verified_tips": len(tips),
+    report = {"network": args.network, "status": status, "distinct_verified_tips": len(tips),
                       "limits": {key: getattr(args, key) for key in
                                  ("max_passes", "max_blocks", "max_bytes", "max_time_ms")},
-                      "peers": results}, indent=2))
+                      "peers": results}
+    if ancestry is not None:
+        report["ancestry"] = ancestry
+    print(json.dumps(report, indent=2))
     return exit_code
 
 
