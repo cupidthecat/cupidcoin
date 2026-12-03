@@ -24,7 +24,7 @@ add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp
     src/chain.cpp src/branch_state.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
     src/node.cpp src/wallet_history.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
-    src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/wallet_file.cpp)
+    src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/peer_cache.cpp src/wallet_file.cpp)
 target_include_directories(cupid_core PUBLIC include)
 target_link_libraries(cupid_core PUBLIC OpenSSL::Crypto SQLite::SQLite3 Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_options(cupid_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
@@ -150,6 +150,13 @@ if(BUILD_TESTING)
         add_test(NAME runtime_cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(runtime_cli PROPERTIES TIMEOUT 180)
+        add_executable(peer_cache_tests tests/peer_cache_tests.cpp)
+        target_link_libraries(peer_cache_tests PRIVATE cupid_core)
+        target_include_directories(peer_cache_tests PRIVATE src)
+        target_compile_options(peer_cache_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_link_options(peer_cache_tests PRIVATE -Wl,--wrap=rename)
+        add_test(NAME peer_cache COMMAND peer_cache_tests)
+        set_tests_properties(peer_cache PROPERTIES TIMEOUT 30)
         add_test(NAME runtime_namespace COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_namespace_tests.py $<TARGET_FILE:network_runtime_tests>)
         set_tests_properties(runtime_namespace PROPERTIES TIMEOUT 180 SKIP_RETURN_CODE 77)

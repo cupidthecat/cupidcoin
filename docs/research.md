@@ -212,6 +212,10 @@ The [runtime decision](research/peer-runtime-2026-12-02.md) compares explicit pe
 
 Shutdown wakes the poll loop through an owned pipe and finishes an executing Node unit before closing sessions. It preserves an unreported Node error and never invents a successful partial-pass result. The CLI uses bounded best-effort reporting for pipes, sockets and direct devpts slaves without changing inherited open-file-description flags. The analysis states the limits for files, other devices, callbacks, retained history and repeated bandwidth. Initial paired focused gates exposed two failures and are preserved in the evidence record; scheduling, shutdown and reporting claims require the subsequent corrected gates. Manual coordination supplies neither decentralized discovery nor authenticated peer diversity.
 
+## Local peer cache
+
+The [peer cache decision](research/peer-cache.md) compares restart convenience with the address-poisoning risks studied in Bitcoin. An opt-in regtest command retains up to 64 explicitly selected destinations after complete synchronization, with network and genesis binding, bounded decoding and atomic local publication. The file does not contain validation cursors, and no wire-supplied address is admitted. Public address discovery and independent peer selection require a separate design.
+
 ## Identity-preserving ML-DSA seed recovery
 
 The [seed recovery decision](research/mldsa-seed-recovery-2026-12-02.md) uses the documented OpenSSL seed import to recover an existing owner. It records the distinction between an absent retained seed and a provider error, the evidence from official key-generation fixtures and an independent implementation, and the open design questions around wallet-wide recovery.

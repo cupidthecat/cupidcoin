@@ -968,8 +968,14 @@ one-shot restart offers the most recently accepted side-branch block as well as
 active ancestors. The coordinated runtime retains a separate accepted-or-known
 cursor for each configured peer, with active-chain and genesis fallbacks.
 Unrelated arrivals cannot overwrite another peer's cursor, and unvalidated
-headers never become accepted progress. These cursors are process-local; no
-persistent peer database is introduced. If the server reorganizes away from a continuation anchor, the
+headers never become accepted progress. These cursors are process-local.
+An opt-in local cache stores up to 64 manually selected endpoints that complete
+synchronization, including previously saved endpoints. Its versioned encoding
+binds the network and genesis identifier, and a tagged SHA3-384 checksum detects
+accidental corruption. Publication replaces the file atomically under the node's
+data-directory lock. Explicit destinations take precedence over the saved list.
+This cache supplies restart convenience; it does not learn addresses from other
+peers, authenticate endpoints or retain validation cursors. If the server reorganizes away from a continuation anchor, the
 request fails while retaining accepted progress; a later synchronization
 finds the new common ancestor.
 

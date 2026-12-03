@@ -114,9 +114,11 @@ struct RunOptions {
  * per family and 64 distinct unicast destinations, with at least one endpoint.
  * Outbound slots must be 1..64. Repeated sync allowances and all intervals are
  * positive; retry_initial must not exceed retry_max. Credit and deadline
- * arithmetic must be representable. Invalid options throw Error.
+ * arithmetic must be representable. Invalid options throw Error. allow_empty
+ * is for preliminary CLI validation before loading a local peer cache; the
+ * resolved options must pass validation again before opening sockets.
  */
-void validate_run_options(const RunOptions& options);
+void validate_run_options(const RunOptions& options, bool allow_empty = false);
 
 /** One owned completed pass or recoverable peer failure, with its original type.
  * A failed pass has no successful SyncResult. Blocks accepted before the failure
