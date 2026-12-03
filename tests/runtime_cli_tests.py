@@ -170,6 +170,8 @@ def invalid_arguments(root):
     base = ["--listen", "127.0.0.1:29001"]
     cases = [[], ["--listen"], ["--connect"], ["--unknown", "1"],
              [*base, "--remember-peers", "--remember-peers"],
+             [*base, "--remember-discovered-peers"],
+             [*base, "--discover-port", "29001", "--remember-discovered-peers", "--remember-discovered-peers"],
              [*base, "--discover-port", "443"], [*base, "--discover-port", "65536"],
              [*base, "--discover-port", "29001", "--discover-port", "29001"],
              [*base, "--advertise", "11.0.17.2:29001"],

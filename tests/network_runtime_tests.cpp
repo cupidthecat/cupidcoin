@@ -76,6 +76,7 @@ void option_boundaries(const std::filesystem::path& directory) {
     add([](auto& value) { value.connect = {endpoint("0.0.0.0", 29003)}; });
     add([](auto& value) { value.max_outbound = 0; });
     add([](auto& value) { value.max_outbound = 65; });
+    add([](auto& value) { value.remember_discovered = true; });
     add([](auto& value) { value.discovery_port = 443; });
     add([](auto& value) { value.advertise = {endpoint("11.0.17.2", 29003)}; });
     add([](auto& value) { value.discovery_port = 29003; value.advertise = {endpoint("11.0.17.2", 29003)}; });
@@ -451,8 +452,8 @@ void discovery_encoding() {
 }
 
 void discover_then_synchronize(const std::filesystem::path& directory, const KeyPair& key,
-                               const ConsensusParams& profile) {
-    Node joining(directory / "joining", profile);
+                               const ConsensusParams& profile, bool restart = false) {
+    auto joining = std::make_unique<Node>(directory / "joining", profile);
     Node bootstrap(directory / "bootstrap", profile);
     Node first(directory / "ipv4", profile);
     Node second(directory / "ipv6", profile);
@@ -468,11 +469,12 @@ void discover_then_synchronize(const std::filesystem::path& directory, const Key
     join_options.connect = {seed};
     join_options.discovery_port = v4.port();
     join_options.refresh_interval = 100ms;
-    RunControl end4, end6, end_seed, end_join, end_restarted;
+    join_options.remember_discovered = restart;
+    RunControl end4, end6, end_seed, end_join, end_restarted, end_reopened;
     Event ready4, ready6, seed_routes_known, seed_closed, learned_block;
     Threads threads([&] {
         end4.request_stop(); end6.request_stop(); end_seed.request_stop();
-        end_join.request_stop(); end_restarted.request_stop();
+        end_join.request_stop(); end_restarted.request_stop(); end_reopened.request_stop();
     });
     threads.add([&] {
         auto listener = options(); listener.listen = {v4};
@@ -527,7 +529,7 @@ void discover_then_synchronize(const std::filesystem::path& directory, const Key
                     "a listener can explicitly advertise its own IPv6 endpoint without outbound peers");
         }
         bool discovered4 = false, discovered6 = false;
-        run_peers(joining, join_options, end_join, {{}, [&](PeerSyncOutcome outcome) {
+        run_peers(*joining, join_options, end_join, {{}, [&](PeerSyncOutcome outcome) {
             if (const auto* result = std::get_if<SyncResult>(&outcome.outcome);
                 result && result->stop == SyncStop::complete) {
                 require(outcome.learned == (outcome.endpoint != seed), "discovery preserves endpoint provenance");
@@ -535,7 +537,8 @@ void discover_then_synchronize(const std::filesystem::path& directory, const Key
                 discovered6 |= outcome.endpoint == v6;
                 if (discovered4 && discovered6) {
                     end_seed.request_stop();
-                    end4.request_stop();
+                    if (restart) end_join.request_stop();
+                    else end4.request_stop();
                 }
                 if (result->new_blocks != 0) {
                     require(outcome.endpoint == v4 && outcome.learned && result->new_blocks == 1,
@@ -545,12 +548,64 @@ void discover_then_synchronize(const std::filesystem::path& directory, const Key
                 }
             }
         }});
+        if (restart) {
+            require(discovered4 && discovered6 && joining->chain().tip() == id(genesis_block(profile)),
+                    "the first process exits after successfully using both learned routes");
+            joining.reset();
+            require(seed_closed.wait(), "the configured bootstrap stays offline on restart");
+            end4.request_stop();
+            join_options.connect.clear();
+            joining = std::make_unique<Node>(directory / "joining", profile);
+            run_peers(*joining, join_options, end_reopened, {{}, [&](PeerSyncOutcome outcome) {
+                require(outcome.learned && (outcome.endpoint == v4 || outcome.endpoint == v6),
+                        "restored routes retain their learned provenance");
+                if (const auto* result = std::get_if<SyncResult>(&outcome.outcome);
+                    result && result->stop == SyncStop::complete && result->new_blocks == 1) {
+                    require(outcome.endpoint == v4, "a restored route supplies the newly validated block");
+                    learned_block.set();
+                    end_reopened.request_stop();
+                }
+            }, [&](std::string_view) { throw Error("valid learned cache failed to open or publish"); }});
+        }
     } catch (...) { threads.cancel(); throw; }
     threads.cancel();
     threads.finish();
     Ledger expected;
     expected_apply(expected, next);
-    verify(joining, expected, id(next));
+    verify(*joining, expected, id(next));
+}
+
+void reject_bad_learned_cache(const std::filesystem::path& directory) {
+    Node node(directory, params);
+    const Bytes malformed{1, 2, 3};
+    const auto path = directory / "learned-peers.dat";
+    write_file_atomic(path, malformed);
+    auto configuration = options();
+    configuration.remember_discovered = true;
+    configuration.discovery_port = 29001;
+    RunControl no_peer;
+    Probe probe;
+    std::size_t warnings = 0, ready = 0;
+    {
+        runtime_io::Scope observe(probe);
+        rejects([&] {
+            run_peers(node, configuration, no_peer, {
+                [&] { ++ready; }, {}, [&](std::string_view) { ++warnings; }});
+        }, "needs a listener or eligible peer");
+    }
+    require(warnings == 1 && ready == 0 && probe.socket_calls == 0,
+            "cache-only startup rejects corruption before any socket is opened");
+    configuration.listen = {free_endpoint("127.0.0.1")};
+    RunControl with_listener;
+    {
+        runtime_io::Scope observe(probe);
+        run_peers(node, configuration, with_listener, {
+            [&] { ++ready; with_listener.request_stop(); }, {}, [&](std::string_view) { ++warnings; }});
+    }
+    require(warnings == 2 && ready == 1 && probe.bind_calls == 1 && probe.connect_calls == 0,
+            "the same bad cache leaves a configured listener available");
+    require(read_file(path, 2048) == malformed, "corruption remains available for diagnosis");
+    probe.check_closed();
 }
 
 void bound_discovered_candidates(const std::filesystem::path& directory) {
@@ -1487,11 +1542,19 @@ int main(int argc, char** argv) {
             run_case("private-test-discover-then-synchronize", [&] {
                 discover_then_synchronize(temporary.path / "private-discover", alice, private_test_params());
             });
+            run_case("private-test-restore-learned", [&] {
+                discover_then_synchronize(temporary.path / "restore-discover", alice, private_test_params(), true);
+            });
+            run_case("regtest-restore-learned", [&] {
+                discover_then_synchronize(temporary.path / "regtest-restore-discover", alice,
+                                          ConsensusParams{}, true);
+            });
             run_case("discovery-candidate-bounds", [&] {
                 bound_discovered_candidates(temporary.path / "discovery-bounds");
             });
         } else {
             run_case("discovery-encoding", discovery_encoding);
+            run_case("reject-learned-cache", [&] { reject_bad_learned_cache(temporary.path / "bad-learned"); });
             run_case("options", [&] { option_boundaries(temporary.path / "options"); });
             run_case("binding", [&] { coordinated_binding(temporary.path / "binding"); });
             run_case("listeners", [&] { two_listeners(temporary.path / "listeners", alice); });
