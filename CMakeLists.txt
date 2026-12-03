@@ -192,6 +192,13 @@ if(BUILD_TESTING)
         add_test(NAME runtime_cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(runtime_cli PROPERTIES TIMEOUT 180)
+        add_executable(private_test_fixture tests/private_test_fixture.cpp)
+        target_link_libraries(private_test_fixture PRIVATE cupid_core)
+        target_compile_options(private_test_fixture PRIVATE -Wall -Wextra -Wpedantic)
+        add_test(NAME private_test_cli COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/private_test_cli_tests.py
+            $<TARGET_FILE:cupidcoin> $<TARGET_FILE:private_test_fixture>)
+        set_tests_properties(private_test_cli PROPERTIES TIMEOUT 240)
         add_executable(peer_cache_tests tests/peer_cache_tests.cpp)
         target_link_libraries(peer_cache_tests PRIVATE cupid_core)
         target_include_directories(peer_cache_tests PRIVATE src)

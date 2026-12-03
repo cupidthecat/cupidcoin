@@ -1,6 +1,6 @@
 # Development work
 
-The current milestone is a regtest core with durable indexed state and a single owner coordinating listeners and bounded synchronization through explicit numeric IPv4/IPv6 peers. A public testnet needs further protocol decisions and engineering. Mainnet is not enabled by a build flag or a hidden runtime option.
+The current milestone includes a regtest core and a distinct, disposable [private integration profile](research/private-test-network.md), with durable indexed state and a single owner coordinating listeners and bounded synchronization through explicit numeric IPv4/IPv6 peers. Private-test wallet formats, sustained independent-host testing and public testnet protocol decisions remain open. Mainnet is not enabled by a build flag or a hidden runtime option.
 
 ## Launch sequence
 

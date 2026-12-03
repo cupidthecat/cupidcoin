@@ -1,6 +1,6 @@
 # Threat model
 
-This model describes the regtest implementation. It records which boundaries the code checks and which assumptions still need engineering or review before a public network. The [whitepaper](whitepaper.tex) specifies the protocol; [validation.md](validation.md) records executed checks.
+This model describes the regtest and disposable private-test implementations. It records which boundaries the code checks and which assumptions still need engineering or review before a public network. The [whitepaper](whitepaper.tex) specifies the protocol; [validation.md](validation.md) records executed checks.
 
 ## Assets and trusted components
 
@@ -68,6 +68,10 @@ There is no public address discovery, independent outbound-peer selection, encry
 The opt-in regtest peer cache retains at most 64 locally selected endpoints after complete synchronization passes. Network and genesis binding, exact record lengths and a checksum detect incompatible or damaged files before any socket is opened. The checksum is unkeyed. An actor able to edit the data directory can replace the saved destinations and direct a restart toward controlled peers. A successful pass establishes reachability and a valid reported chain view, not honesty or independent ownership. No inbound address, advertised address or partially completed pass enters the cache. See the [peer cache design](research/peer-cache.md) for the admission and restart limits.
 
 Proof-of-work safety assumes sufficient honest work and suitable network delivery. Post-quantum signatures do not remove majority attacks, partitions, censorship, mining concentration or a possible quantum advantage in proof-of-work search. The regtest difficulty is deliberately easy and provides no economic attack-cost evidence.
+
+The private-test profile uses the same easy proof-of-work rules with distinct network and genesis identifiers. A private-test address is rejected under regtest and vice versa. The transaction signature binds the network field; a signed transaction cannot be rebound by editing that field. Chainstate metadata and peer greetings also bind the configured network and genesis. These checks do not authenticate a peer operator or prevent someone with access to a listener from participating. Use isolated infrastructure and disposable keys. Encrypted wallet formats, offline requests and local RPC remain regtest-only. The [network profile notes](research/private-test-network.md) describe the remaining separation and public-testnet work.
+
+The [local RPC interface](research/local-rpc.md) authenticates Linux peers by same-UID credentials and owner-only paths. It serves public queries, preparation and signed submission without unlocking a wallet or sharing node ownership. It does not isolate hostile processes with the same UID. One local connection and bounded frame I/O constrain transport memory and delay, but cannot preempt synchronous database or validation work. The signing wallet must independently authenticate parent contents, the designated change and the reviewed transaction. A lost submission acknowledgement does not establish rejection.
 
 ## Cryptographic assurance and migration
 
