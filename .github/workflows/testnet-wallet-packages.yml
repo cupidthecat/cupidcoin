@@ -17,6 +17,8 @@ on:
       - docs/deployment/testnet-wallet-ubuntu.md
       - docs/source-sbom.cdx.json
       - src/qt_wallet_*
+      - src/history_archive*
+      - include/cupid/history_archive.hpp
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
@@ -99,6 +101,11 @@ jobs:
           test "${#packages[@]}" -eq 1
           epoch=$(git show -s --format=%ct "$GITHUB_SHA")
           python3 contrib/wallet_package.py "${packages[0]}" --revision "$GITHUB_SHA" --source-date-epoch "$epoch"
+          if python3 contrib/wallet_package.py "${packages[0]}" --revision "$GITHUB_SHA" \
+            --source-date-epoch "$epoch" --layout 1 >/dev/null 2>&1; then
+            echo 'The legacy verifier accepted a layout 2 package' >&2
+            exit 1
+          fi
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends "$PWD/${packages[0]}" xvfb xauth x11-utils desktop-file-utils
           desktop-file-validate /usr/share/applications/cupidcoin-testnet-wallet.desktop

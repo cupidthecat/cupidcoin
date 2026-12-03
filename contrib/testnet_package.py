@@ -23,6 +23,9 @@ SOURCE_FILES = {
     "source-sbom.cdx.json": "docs/source-sbom.cdx.json",
 }
 ELF_MACHINES = {"x86_64": 62, "aarch64": 183}
+PACKAGE_LAYOUT = 2
+LEGACY_BINARIES = ("bin/cupidcoin",)
+BINARIES = (*LEGACY_BINARIES, "bin/cupidcoin-history")
 GENESIS = {
     "regtest": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
     "private-test": "0a4411e50b429d6adcf2a2f4408c82aacac20e91ddab04ec3844152daeb9c934adc6dcc960077745ece7657130483340",
@@ -66,6 +69,73 @@ def _runtime_inputs(binary, env):
     return {"needed": sorted(needed), "symbol_versions": required}
 
 
+def _check_layout(info, layout):
+    # Layout 1 was implicit. Never infer it from a missing executable in a
+    # newly qualified package; the caller must explicitly request it.
+    if layout not in (1, PACKAGE_LAYOUT) or (layout == 1 and "package_layout" in info) or (
+            layout == PACKAGE_LAYOUT and info.get("package_layout") != PACKAGE_LAYOUT):
+        raise ValueError("build inventory does not match the requested package layout")
+
+
+def _check_elf(executable, machine, name):
+    if (len(executable) < 64 or executable[:7] != b"\x7fELF\x02\x01\x01" or
+            int.from_bytes(executable[18:20], "little") != ELF_MACHINES[machine]):
+        raise ValueError(f"{name} is not a native little-endian ELF64 executable")
+
+
+def _check_static_runtime(runtime, name):
+    if any(library.startswith(("libcrypto.so", "libsqlite3.so")) for library in runtime["needed"]):
+        raise ValueError(f"{name} does not link the pinned static libraries")
+
+
+def qualify_history(node, utility, scratch):
+    """Round-trip disposable regtest blocks with the actual packaged programs."""
+    source = scratch / "history-source"
+    archive = scratch / "history.archive"
+    restored = scratch / "history-restored"
+    profile = "regtest"
+
+    def core(*args, directory=source):
+        return subprocess.check_output(
+            [node, "--network", profile, "--datadir", directory, *map(str, args)],
+            text=True, timeout=30)
+
+    def history(*args):
+        return json.loads(subprocess.check_output(
+            [utility, *map(str, args)], text=True, timeout=30))
+
+    owner = core("owner-address", "ab" * 48).strip()
+    mined = json.loads(core("mine", 3, owner))
+    exported = history("export", profile, source, archive)
+    if (exported["genesis"], exported["tip"], exported["block_records"], exported["source_bound"]) != (
+            GENESIS[profile], mined["tip"], 3, True):
+        raise ValueError("packaged history export did not identify the disposable chain")
+    commitment = exported["commitment"]
+    if not re.fullmatch(r"[0-9a-f]{96}", commitment) or commitment == "0" * 96:
+        raise ValueError("invalid packaged history commitment")
+    unbound = history("verify", profile, archive)
+    if unbound != dict(exported, source_bound=False):
+        raise ValueError("packaged history verification without commitment differs from export")
+    if history("verify", profile, archive, commitment) != exported:
+        raise ValueError("packaged history verification differs from committed export")
+    rejected = subprocess.run(
+        [utility, "restore", profile, archive, restored, "0" * 96],
+        capture_output=True, text=True, timeout=30)
+    if rejected.returncode == 0 or rejected.stdout or restored.exists():
+        raise ValueError("packaged history restore accepted an incorrect commitment")
+    if history("restore", profile, archive, restored, commitment) != exported:
+        raise ValueError("packaged history restore differs from verified export")
+    checked = json.loads(core("verify", directory=restored))
+    if (checked["network"], checked["height"], checked["tip"], checked["stored_blocks"]) != (
+            profile, 3, exported["tip"], 3):
+        raise ValueError("packaged node cannot fully verify restored history")
+    return {"profile": profile, "genesis": exported["genesis"], "tip": exported["tip"],
+            "block_records": exported["block_records"], "commitment": commitment,
+            "archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+            "verified_without_commitment": True, "verified_with_commitment": True,
+            "rejected_wrong_commitment": True, "restored_and_node_verified": True}
+
+
 def _openssl_license(tree):
     archives = list((tree / ".deps").glob("openssl-*.tar.gz"))
     if len(archives) != 1:
@@ -81,15 +151,13 @@ def _openssl_license(tree):
 
 def make_package(tree, build, revision, epoch, dependency_hashes, env):
     machine = _native_machine()
-    binary = build / "cupidcoin"
     contents = {name: (tree / source).read_bytes() for name, source in SOURCE_FILES.items()}
-    contents.update({
-        "bin/cupidcoin": binary.read_bytes(),
-        "licenses/OpenSSL-LICENSE.txt": _openssl_license(tree),
-    })
+    contents.update({name: (build / Path(name).name).read_bytes() for name in BINARIES})
+    contents["licenses/OpenSSL-LICENSE.txt"] = _openssl_license(tree)
     # The C++ compiler is the one CMake selected. The dependency builders use CC.
     cxx = _compiler(build, "CXX")
     metadata = {
+        "package_layout": PACKAGE_LAYOUT,
         "profile": "testnet-v1",
         "source_revision": revision,
         "source_date_epoch": epoch,
@@ -100,7 +168,7 @@ def make_package(tree, build, revision, epoch, dependency_hashes, env):
             "cmake": _first_line(["cmake", "--version"], env),
             "libc": _first_line(["getconf", "GNU_LIBC_VERSION"], env),
         },
-        "elf_runtime": _runtime_inputs(binary, env),
+        "elf_runtime": {name: _runtime_inputs(build / Path(name).name, env) for name in BINARIES},
         "linked_static_libraries": dependency_hashes,
         "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in contents.items()},
     }
@@ -112,7 +180,7 @@ def make_package(tree, build, revision, epoch, dependency_hashes, env):
             with tarfile.open(fileobj=compressed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
                 for name, data in sorted(contents.items()):
                     member = tarfile.TarInfo(f"{basename}/{name}")
-                    member.mode = 0o755 if name == "bin/cupidcoin" else 0o644
+                    member.mode = 0o755 if name in BINARIES else 0o644
                     member.mtime = epoch
                     member.size = len(data)
                     archive.addfile(member, io.BytesIO(data))
@@ -136,12 +204,13 @@ def publish_package(archive, directory):
     return destination
 
 
-def verify_package(path, revision, epoch):
+def verify_package(path, revision, epoch, *, layout=PACKAGE_LAYOUT):
     machine = _native_machine()
     top = _package_basename(revision, machine)
     if path.name != top + ".tar.gz":
         raise ValueError("archive name does not match the native architecture and source revision")
-    payloads = {*SOURCE_FILES, "bin/cupidcoin", "licenses/OpenSSL-LICENSE.txt"}
+    binaries = LEGACY_BINARIES if layout == 1 else BINARIES
+    payloads = {*SOURCE_FILES, *binaries, "licenses/OpenSSL-LICENSE.txt"}
     expected = sorted(f"{top}/{name}" for name in payloads | {"BUILD-INFO.json"})
 
     with tarfile.open(path, "r:gz") as archive:
@@ -149,13 +218,14 @@ def verify_package(path, revision, epoch):
         if [member.name for member in members] != expected or any(not member.isfile() for member in members):
             raise ValueError("package member list does not match the release layout")
         metadata = json.load(archive.extractfile(f"{top}/BUILD-INFO.json"))
+        _check_layout(metadata, layout)
         if (metadata["profile"], metadata["target"], metadata["source_revision"], metadata["source_date_epoch"]) != (
                 "testnet-v1", f"linux-{machine}", revision, epoch):
             raise ValueError("package metadata differs from the requested profile, host or revision")
         observed = {}
         for member in members:
             name = member.name.split("/", 1)[1]
-            mode = 0o755 if name == "bin/cupidcoin" else 0o644
+            mode = 0o755 if name in binaries else 0o644
             if (member.mode, member.uid, member.gid, member.mtime) != (mode, 0, 0, epoch):
                 raise ValueError(f"invalid archive metadata for {name}")
             if name in payloads:
@@ -163,26 +233,37 @@ def verify_package(path, revision, epoch):
                     observed[name] = hashlib.sha256(stream.read()).hexdigest()
         if observed != metadata["sha256"]:
             raise ValueError("package member digests differ from the build inventory")
-        executable = archive.extractfile(f"{top}/bin/cupidcoin").read()
+        executables = {name: archive.extractfile(f"{top}/{name}").read() for name in binaries}
 
-    if executable[:7] != b"\x7fELF\x02\x01\x01" or int.from_bytes(executable[18:20], "little") != ELF_MACHINES[machine]:
-        raise ValueError("the executable is not a native little-endian ELF64 node")
-
+    expected_runtime = ({"bin/cupidcoin": metadata["elf_runtime"]} if layout == 1 else metadata["elf_runtime"])
+    if expected_runtime.keys() != set(binaries):
+        raise ValueError("package ELF inventory does not match the requested binary set")
+    runtime = {}
+    qualification = {"source_revision": revision, "target": metadata["target"], "package_layout": layout,
+                     "binary_sha256": {name: observed[name] for name in binaries},
+                     "verified_genesis": GENESIS}
     with tempfile.TemporaryDirectory(prefix="cupid-package-check-") as temporary:
         root = Path(temporary)
-        binary = root / "cupidcoin"
-        binary.write_bytes(executable)
-        binary.chmod(0o700)
-        runtime = _runtime_inputs(binary, dict(os.environ, LC_ALL="C"))
-        if runtime != metadata["elf_runtime"]:
-            raise ValueError("the executable runtime differs from the build inventory")
+        for name, executable in executables.items():
+            _check_elf(executable, machine, name)
+            binary = root / Path(name).name
+            binary.write_bytes(executable)
+            binary.chmod(0o700)
+            runtime[name] = _runtime_inputs(binary, dict(os.environ, LC_ALL="C"))
+            if runtime[name] != expected_runtime[name]:
+                raise ValueError(f"ELF runtime differs from the build inventory: {name}")
+            if layout == PACKAGE_LAYOUT:
+                _check_static_runtime(runtime[name], name)
         for profile, genesis in GENESIS.items():
             state = json.loads(subprocess.check_output(
-                [binary, "--network", profile, "--datadir", root / profile, "verify"], text=True, timeout=20))
+                [root / "cupidcoin", "--network", profile, "--datadir", root / profile, "verify"],
+                text=True, timeout=20))
             if (state["network"], state["height"], state["tip"]) != (profile, 0, genesis):
                 raise ValueError(f"unexpected genesis from the packaged {profile} node")
-    return {"source_revision": revision, "target": metadata["target"], "elf_runtime": runtime,
-            "verified_genesis": GENESIS}
+        if layout == PACKAGE_LAYOUT:
+            qualification["history_archive"] = qualify_history(root / "cupidcoin", root / "cupidcoin-history", root)
+    qualification["elf_runtime"] = runtime
+    return qualification
 
 
 if __name__ == "__main__":
@@ -190,5 +271,8 @@ if __name__ == "__main__":
     parser.add_argument("archive", type=Path)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--source-date-epoch", required=True, type=int)
+    parser.add_argument("--layout", type=int, choices=(1, PACKAGE_LAYOUT), default=PACKAGE_LAYOUT,
+                        help="explicitly select layout 1 for older node-only releases (default: 2)")
     options = parser.parse_args()
-    print(json.dumps(verify_package(options.archive, options.revision, options.source_date_epoch), sort_keys=True))
+    print(json.dumps(verify_package(options.archive, options.revision, options.source_date_epoch,
+                                    layout=options.layout), sort_keys=True))
