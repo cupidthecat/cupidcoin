@@ -82,9 +82,10 @@ void check_pending(Node& node, const Forks& fixture, bool winner) {
     else pending_is(node.pending(), {transaction_id(fixture.t)});
 }
 
-void success_and_winner(const std::filesystem::path& path, const Forks& fixture) {
+void success_and_winner(const std::filesystem::path& path, const Forks& fixture,
+                        ChainstateMode mode = ChainstateMode::normal) {
     ConnectionCapture capture;
-    Node node(path, params);
+    Node node(path, params, mode);
     selected(node, fixture);
     const auto chain = remote(fixture);
     net::Listener peer("127.0.0.1");
@@ -117,6 +118,11 @@ void success_and_winner(const std::filesystem::path& path, const Forks& fixture)
     check_pending(node, fixture, true);
     require_closed(capture.get());
     node.verify();
+    if (node.persistent_branches()) {
+        Database db(path);
+        require(db.scalar("SELECT count(*) FROM branch_roots") == 8,
+                "wire staging and ordinary winner both publish authenticated roots");
+    }
 }
 
 enum class Interruption { disconnect, invalid_tail, block_limit, time_limit, byte_limit };
@@ -436,6 +442,7 @@ int main() {
         const auto bob = KeyPair::generate();
         const Forks fixture(alice, bob);
         success_and_winner(temp.path / "success", fixture);
+        success_and_winner(temp.path / "persistent-success", fixture, ChainstateMode::persistent_branches);
         prefix_and_resume(temp.path / "disconnect", fixture, Interruption::disconnect);
         prefix_and_resume(temp.path / "invalid-tail", fixture, Interruption::invalid_tail);
         prefix_and_resume(temp.path / "block-limit", fixture, Interruption::block_limit);

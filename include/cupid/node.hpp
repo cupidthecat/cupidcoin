@@ -78,6 +78,7 @@ public:
     const std::filesystem::path& directory() const { return directory_; }
     bool recovered_tail() const { return log_.recovered_tail(); }
     bool loaded_chainstate() const { return chainstate_.loaded_cache(); }
+    bool persistent_branches() const { return chainstate_.persistent_branches(); }
     std::size_t replayed_blocks() const { return chainstate_.replayed_blocks(); }
     std::optional<StartupStorageReport> startup_storage_report() const {
         return chainstate_.startup_storage_report();

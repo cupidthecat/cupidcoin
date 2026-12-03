@@ -147,6 +147,20 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
         check(run(follower, "relay", node_endpoint, payment, txid) == txid, "payment relay failed")
         job = work(node, scope)
         check(job == work(node, scope), "stable job changed between requests")
+        template = root / "with-payment.template"
+        disclosure = data(node, "mining-work", "fetch-template", template)
+        check(disclosure["header"] == job.hex() and disclosure["reward_address"] == reward and
+              disclosure["reward_atoms"] == 5_000_100_000 and len(disclosure["transactions"]) == 2 and
+              disclosure["transactions"][1]["txid"] == txid,
+              "full template omitted the relayed payment or its fee")
+        raw = template.read_bytes()
+        count, reward_size = struct.unpack_from("<II", raw, 188)
+        payment_offset = 196 + reward_size
+        payment_size = struct.unpack_from("<I", raw, payment_offset)[0]
+        check(count == 2 and payment_size == len(raw) - payment_offset - 4 and
+              raw[payment_offset + 4:] == payment.read_bytes(), "template changed signed payment bytes")
+        check(request(node, 16, scope[:-1] + bytes((scope[-1] ^ 1,))) == b"\x01",
+              "template operation accepted the wrong genesis")
         check(request(node, 11, scope[:-1] + bytes((scope[-1] ^ 1,))) == b"\x01" and
               request(node, 1) == b"\x01", "mining socket admitted the wrong genesis or wallet RPC")
         run(node, "mine-worker", 1, profile="private-test", success=False)

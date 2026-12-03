@@ -393,7 +393,7 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
         lambda wire: batch_reply(wire, foreign_policy_change),
         lambda wire: batch_reply(wire, altered),
     ):
-        fake_reply(fake, policy_args, malicious, 16)
+        fake_reply(fake, policy_args, malicious, 17)
         check(not rejected.exists(), "invalid economical reply published an unsigned payment")
     # Independently tightened policy must reject even a structurally valid,
     # correctly tip-bound reply that was produced under looser limits.
@@ -403,9 +403,9 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
         (1000, 1000000000, "0.001", "0", 2, "spend"),
     ):
         args = (*policy_args[:5], *tighter, *policy_args[11:])
-        fake_reply(fake, args, lambda wire: batch_reply(wire, policy_payment), 16)
+        fake_reply(fake, args, lambda wire: batch_reply(wire, policy_payment), 17)
         check(not rejected.exists(), "client accepted unaffordable fee, excessive inputs or dust change")
-    fake_reply(fake, (*policy_args[:-1], missing), lambda wire: batch_reply(wire, policy_payment), 16)
+    fake_reply(fake, (*policy_args[:-1], missing), lambda wire: batch_reply(wire, policy_payment), 17)
     check(not rejected.exists(), "policy client accepted an unrequested input owner")
 
 print(f"{checks} concurrent local RPC runtime checks passed")

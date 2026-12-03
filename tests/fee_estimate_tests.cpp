@@ -44,8 +44,9 @@ void check_fork(const std::filesystem::path& directory, const KeyPair& alice, co
                    pair_bytes, FeeObservationStatus::low_sample);
     // P pays a recipient and returns change; Q spends the recipient output in
     // the same block. Its previous output is absent from the net delta.
-    require(!node.chain().entry(id(fixture.a2)).delta.spent.contains(point(fixture.p)) &&
-            !node.chain().entry(id(fixture.a2)).delta.created.contains(point(fixture.p)),
+    const auto pair_undo = node.chain().delta(id(fixture.a2));
+    require(!pair_undo->spent.contains(point(fixture.p)) &&
+            !pair_undo->created.contains(point(fixture.p)),
             "fixture contains a canceled intra-block output");
     node.accept_block(fixture.a3, now);
     node.accept_block(fixture.a4, now);
@@ -65,24 +66,34 @@ void check_fork(const std::filesystem::path& directory, const KeyPair& alice, co
     observation_is(observe_fee_rate(node, 2), fixture.b5, 2, 1, 1, 6000,
                    framed_size(fixture.z), FeeObservationStatus::low_sample);
 
-    // Corrupt the loaded undo in memory in this disposable fixture. The
-    // altered amount still fits MAX_MONEY, but the signature commits the
-    // original prevout and must prevent returning a misleading rate.
-    auto& delta = const_cast<LedgerDelta&>(node.chain().entry(id(fixture.b4)).delta);
-    const auto original = delta;
+    // Rewrite the persistent undo with a recomputed checksum. Historical
+    // reads must compare it with the independently retained index digest.
+    Database database(directory);
+    const auto block = id(fixture.b4);
+    const auto original = *node.chain().delta(block);
+    auto delta = original;
+    const auto replace = [&](const LedgerDelta& value) {
+        const auto undo = stored_delta(value);
+        const auto hash = tagged_hash_parts("CupidCoin/chainstate-record/v1",
+                                            {block, node.chain().entry(block).work, undo});
+        database.execute("UPDATE blocks SET undo=" + blob(undo) + ",state_hash=" + blob(hash) +
+                         " WHERE id=" + blob(block));
+    };
     ++delta.spent.begin()->second.output.amount;
-    rejects("corrupt undo amount", [&] { observe_fee_rate(node); });
+    replace(delta);
+    rejects("corrupt undo amount", [&] { observe_fee_rate(node); }, "undo commitment");
     delta = original;
     delta.spent.clear();
-    rejects("missing undo input", [&] { observe_fee_rate(node); });
+    replace(delta);
+    rejects("missing undo input", [&] { observe_fee_rate(node); }, "undo commitment");
     delta = original;
     delta.created.erase(delta.created.begin());
-    rejects("missing delta creation", [&] { observe_fee_rate(node); }, "delta disagree");
-    delta = original;
+    replace(delta);
+    rejects("missing delta creation", [&] { observe_fee_rate(node); }, "undo commitment");
+    replace(original);
 
     // A body outside the requested window must not be read; a corrupted body
     // within the window must abort the observation entirely.
-    Database database(directory);
     database.execute("UPDATE blocks SET body_hash=zeroblob(48) WHERE id=" + blob(id(fixture.b3)));
     observation_is(observe_fee_rate(node, 2), fixture.b5, 2, 1, 1, 6000,
                    framed_size(fixture.z), FeeObservationStatus::low_sample);

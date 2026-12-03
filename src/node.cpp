@@ -189,12 +189,13 @@ void Node::verify() const {
         const auto& checked = verified.entry(id);
         if (encode_header(original.header) != encode_header(checked.header) ||
             original.body_hash != checked.body_hash ||
-            original.work != checked.work || original.delta != checked.delta)
+            original.work != checked.work || *chain_.delta(id) != *verified.delta(id))
             throw Error("cached side-branch work or ledger delta differs from full validation");
     }
     if (verified.tip() != chain_.tip() || verified.work() != chain_.work() ||
         verified.ledger() != chain_.ledger())
         throw Error("cached chainstate differs from full validation");
+    chainstate_.verify_branch_state(verified);
 }
 
 bool Node::higher_fee_rate(const PendingScore& left, const PendingScore& right) {

@@ -185,6 +185,9 @@ void usage() {
         "mine-worker COUNT                 Mine on a running node (0 until stopped)\n"
         "mining-work fetch FILE            Export the retained mining header\n"
         "mining-work inspect FILE          Inspect exported work for this profile\n"
+        "mining-work fetch-template FILE   Export the complete retained block template\n"
+        "mining-work inspect-template FILE Inspect the committed transactions and payout\n"
+        "mining-work review-template FILE JOB PARENT ADDRESS ATOMS WORK\n"
         "mining-work search FILE JOB PARENT FIRST COUNT PROOF\n"
         "mining-work submit FILE PROOF JOB PARENT\n"
         "send ADDRESS AMOUNT FEE           Sign and queue a payment; decimal coin units\n"
@@ -219,6 +222,7 @@ void usage() {
         "rpc-submit FILE TXID              Submit signed transaction with mandatory reviewed ID\n"
         "verify                            Fully validate stored blocks and compare chainstate\n"
         "reindex                           Rebuild chainstate by validating stored blocks\n"
+        "enable-branch-state               Validate history and enable persistent branch roots\n"
         "--version                         Print the core and dependency versions\n\n"
         "POLICY is RATE FUTURE_RATE MAX_FEE MAX_EXCESS MAX_INPUTS spend|consolidate.\n"
         "Rates are integer atomic units per 1,000 framed bytes; fee limits are decimal coins.\n"
@@ -1016,7 +1020,7 @@ int main(int argc, char** argv) {
                 (void)parse_address(argv[index], params.network);
             } else if (command != "owner-address" && command != "info" &&
                        command != "chain-anchors" &&
-                       command != "verify" && command != "reindex" &&
+                       command != "verify" && command != "reindex" && command != "enable-branch-state" &&
                        command != "run" && command != "serve" && command != "sync" && command != "mine-worker" &&
                        command != "relay" && command != "submit" &&
                        command != "export-block" && command != "import-block" &&
@@ -1606,7 +1610,7 @@ int main(int argc, char** argv) {
             } else throw Error("unknown deterministic wallet command; use --help");
             return 0;
         }
-        if (command == "reindex") need(0,0);
+        if (command == "reindex" || command == "enable-branch-state") need(0,0);
         if (directory.empty()) directory = default_directory(params.network);
         const auto legacy_path = directory / "wallet.pem";
         const auto wallet_path = directory / "wallet.cpw";
@@ -1735,12 +1739,14 @@ int main(int argc, char** argv) {
             std::cout << "]}\n";
             return 0;
         }
-        Node node(directory, params, command == "reindex" ? ChainstateMode::reindex : ChainstateMode::normal);
+        const auto mode = command == "reindex" ? ChainstateMode::reindex :
+            command == "enable-branch-state" ? ChainstateMode::persistent_branches : ChainstateMode::normal;
+        Node node(directory, params, mode);
         const auto load_wallet = [&]() {
             const wallet_file::Lock lock(directory);
             return read_wallet();
         };
-        if (command == "info" || command == "verify" || command == "reindex") {
+        if (command == "info" || command == "verify" || command == "reindex" || command == "enable-branch-state") {
             need(0,0);
             if (command == "verify") node.verify();
             print_info(node);

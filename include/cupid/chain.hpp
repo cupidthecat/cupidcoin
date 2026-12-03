@@ -2,9 +2,10 @@
 #pragma once
 #include "cupid/consensus.hpp"
 #include <functional>
+#include <memory>
 
 namespace cupid {
-namespace detail { class BranchState; }
+namespace detail { class BranchState; class UndoSource; }
 
 /** Optional staged-import resource bounds. They are not consensus limits:
  * callers use ordinary single-block acceptance when a batch is ineligible.
@@ -17,13 +18,26 @@ struct ChainEntry {
     BlockHeader header;
     Hash body_hash{};
     Work work{};
-    LedgerDelta delta;
+    ChainEntry(BlockHeader header, const Hash& body_hash, const Work& work, LedgerDelta delta);
+    /** Available only for a standalone chain or an entry prepared for commit. */
+    const LedgerDelta& resident_delta() const;
+    bool has_resident_delta() const noexcept { return static_cast<bool>(resident_); }
+    const std::optional<Hash>& undo_hash() const noexcept { return undo_hash_; }
+    std::size_t undo_items() const noexcept { return undo_items_; }
+private:
+    friend class Chain;
+    ChainEntry(BlockHeader header, const Hash& body_hash, const Work& work,
+               const Hash& undo_hash, std::size_t undo_items);
+    std::optional<Hash> undo_hash_;
+    std::size_t undo_items_ = 0;
+    std::shared_ptr<const LedgerDelta> resident_;
 };
 /** One owned record for synchronous cache restoration; its body is not retained. */
 struct CachedBlock {
     Block block;
     Work work{};
     LedgerDelta delta;
+    Hash state_hash{};
 };
 using CachedBlockConsumer = std::function<void(CachedBlock)>;
 using CachedBlockSource = std::function<void(const CachedBlockConsumer&)>;
@@ -43,6 +57,8 @@ struct ChainUpdate {
     std::span<const Byte> body; // Canonical bytes, valid only during the callback.
     const Hash& previous_tip;
     bool tip_changed;
+    // Persistent losing imports do not reconstruct a selected transition;
+    // their path vectors are empty. Winners always supply the exact suffixes.
     const std::vector<Hash>& disconnect;
     const std::vector<Hash>& connect;
     /** The selected state after publication; unchanged for a losing branch. */
@@ -78,6 +94,11 @@ public:
     /** Metadata references remain valid across additions and reorganizations. */
     const BlockHeader& header(const Hash& id) const { return entries_.at(id).header; }
     const ChainEntry& entry(const Hash& id) const { return entries_.at(id); }
+    /** Return an immutable owning undo handle. Persistent entries are checked
+     * on demand; no decoded history cache is retained. A copied Chain still
+     * needs its original store for historical reads until the handle is acquired.
+     */
+    std::shared_ptr<const LedgerDelta> delta(const Hash& id) const;
     const std::vector<Hash>& arrival_order() const { return arrival_order_; }
     std::vector<Hash> path(const Hash& tip) const;
     std::vector<BlockHeader> ancestry(const Hash& tip) const;
@@ -93,18 +114,32 @@ public:
 private:
     friend class Chainstate;
     /** Derive one candidate ledger from cached active deltas. The caller must
-     * verify the independently stored selected state before publication.
+     * verify the independently stored selected state before publication. An
+     * optional verifier checks each record against its already verified parent
+     * while the ordered record scan still owns the body and delta.
      */
-    Chain reconstruct_cached(const CachedBlockSource& source, const Hash& tip) const;
+    using CachedRecordVerifier = std::function<void(const Hash&, const CachedBlock&,
+                                                    const std::vector<BlockHeader>&)>;
+    Chain reconstruct_cached(const CachedBlockSource& source, const Hash& tip,
+                             const std::shared_ptr<const detail::UndoSource>& undo = {},
+                             const CachedRecordVerifier& verify = {}) const;
+    void adopt_persistent_undo(const std::shared_ptr<const detail::UndoSource>& undo);
+    ChainEntry prepare_entry(const Hash& id, const BlockHeader& header, const Hash& body_hash,
+                             const Work& work, LedgerDelta delta) const;
     /** Chainstate supplies the selected tip's view in its owned write transaction.
-     * Competing parents are reconstructed over that same view.
+     * An optional authenticated parent is the primary validation view. The
+     * selected-state reconstruction remains an independent check for winners.
      */
     ChainChange add_from_selected(const Block& block, std::uint64_t now,
                                   const Hash& expected_tip, const CoinView& selected,
-                                  const std::function<void(const ChainUpdate&)>& persist);
+                                  const std::function<void(const ChainUpdate&)>& persist,
+                                  const CoinView* authenticated_parent = nullptr,
+                                  bool* disagreement = nullptr);
     ChainChange add_impl(const Block& block, std::uint64_t now,
                          const std::function<void(const ChainUpdate&)>& persist,
-                         const CoinView* selected_base);
+                         const CoinView* selected_base,
+                         const CoinView* authenticated_parent = nullptr,
+                         bool* disagreement = nullptr);
     struct StagedForkBody {
         Hash id;
         Bytes body;
@@ -113,7 +148,8 @@ private:
     std::size_t add_losing_batch_from_selected(std::span<const Block> blocks, std::uint64_t now,
         const Hash& expected_tip, const CoinView& selected,
         const std::function<void(const StagedForkEntries&, std::span<const StagedForkBody>,
-                                 const detail::BranchState&)>& persist);
+                                 const detail::BranchState&)>& persist,
+        const CoinView* authenticated_parent = nullptr);
     void reserve_arrivals(std::size_t count);
     struct BranchPaths {
         std::vector<Hash> disconnect; // tip to common ancestor (exclusive)
@@ -127,5 +163,7 @@ private:
     std::vector<Hash> active_; // Genesis through selected tip, indexed by height.
     Hash tip_{};
     Ledger ledger_;
+    bool persistent_undo_ = false;
+    std::weak_ptr<const detail::UndoSource> undo_source_;
 };
 } // namespace cupid

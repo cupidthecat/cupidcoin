@@ -59,7 +59,8 @@ endif()
 
 add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp src/amount.cpp
-    src/chain.cpp src/branch_state.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
+    src/chain.cpp src/branch_state.cpp src/persistent_branch_tree.cpp
+    src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp src/persistent_undo.cpp
     src/node.cpp src/wallet_history.cpp src/wallet_history_index.cpp
     src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/fee_estimate.cpp
     src/confirmation_fee_estimator.cpp src/wallet_economics.cpp src/wallet_selection.cpp)
@@ -144,6 +145,11 @@ if(BUILD_TESTING)
     target_compile_options(history_archive_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
     add_test(NAME history_archive COMMAND history_archive_tests)
     set_tests_properties(history_archive PROPERTIES TIMEOUT 120)
+    add_executable(lazy_undo_tests tests/lazy_undo_tests.cpp)
+    target_link_libraries(lazy_undo_tests PRIVATE cupid_core)
+    target_compile_options(lazy_undo_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+    add_test(NAME lazy_undo COMMAND lazy_undo_tests)
+    set_tests_properties(lazy_undo PROPERTIES TIMEOUT 120)
     add_test(NAME history_archive_cli COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/history_archive_cli_tests.py
         $<TARGET_FILE:cupidcoin> $<TARGET_FILE:cupidcoin-history>)
@@ -377,6 +383,15 @@ if(BUILD_TESTING)
         target_compile_options(staged_fork_tests PRIVATE -Wall -Wextra -Wpedantic)
         add_test(NAME staged_fork COMMAND staged_fork_tests)
         set_tests_properties(staged_fork PROPERTIES TIMEOUT 120)
+        add_executable(persistent_branch_tests tests/persistent_branch_tests.cpp)
+        target_include_directories(persistent_branch_tests PRIVATE src)
+        target_link_libraries(persistent_branch_tests PRIVATE cupid_core)
+        target_compile_options(persistent_branch_tests PRIVATE -Wall -Wextra -Wpedantic)
+        add_test(NAME persistent_branch COMMAND persistent_branch_tests)
+        set_tests_properties(persistent_branch PROPERTIES TIMEOUT 180)
+        add_test(NAME persistent_branch_cli COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/persistent_branch_cli_tests.py $<TARGET_FILE:cupidcoin>)
+        set_tests_properties(persistent_branch_cli PROPERTIES TIMEOUT 180)
         add_executable(staged_sync_tests tests/staged_sync_tests.cpp)
         target_link_libraries(staged_sync_tests PRIVATE cupid_core)
         target_compile_options(staged_sync_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -508,6 +523,10 @@ if(CUPID_BENCHMARKS)
     target_link_libraries(staged_fork_bench PRIVATE cupid_core)
     target_compile_options(staged_fork_bench PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_definitions(staged_fork_bench PRIVATE CUPID_BENCH_ALLOCATIONS=1)
+    add_executable(persistent_branch_bench benchmarks/persistent_branch_bench.cpp)
+    target_link_libraries(persistent_branch_bench PRIVATE cupid_core)
+    target_compile_options(persistent_branch_bench PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_definitions(persistent_branch_bench PRIVATE CUPID_BENCH_ALLOCATIONS=1)
     add_executable(history_archive_fixture benchmarks/history_archive_fixture.cpp)
     target_link_libraries(history_archive_fixture PRIVATE cupid_core)
     target_compile_options(history_archive_fixture PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
