@@ -377,8 +377,19 @@ Node::PaymentSelection Node::select_payment(const WatchOwners& owners, const Has
 
 PaymentRequest Node::prepare_payment(const Hash& owner, const Hash& recipient, Amount amount, Amount fee) const {
     if (chain_.params().network != REGTEST_NETWORK) throw Error("offline payment format is regtest only");
-    auto selection = select_payment(WatchOwners(std::span(&owner, 1)), owner, recipient, amount, fee);
-    PaymentRequest request{std::move(selection.transaction), {}};
+    return prepare_selected_payment(select_payment(WatchOwners(std::span(&owner, 1)), owner, recipient, amount, fee),
+                                    PaymentRequestMode::single_owner);
+}
+
+PaymentRequest Node::prepare_payment(const WatchOwners& owners, const Hash& change_owner,
+                                     const Hash& recipient, Amount amount, Amount fee) const {
+    if (chain_.params().network != REGTEST_NETWORK) throw Error("offline payment format is regtest only");
+    return prepare_selected_payment(select_payment(owners, change_owner, recipient, amount, fee),
+                                    PaymentRequestMode::multi_owner);
+}
+
+PaymentRequest Node::prepare_selected_payment(PaymentSelection selection, PaymentRequestMode mode) const {
+    PaymentRequest request{std::move(selection.transaction), {}, mode};
     // Use the indexed creation heights of the selected coins, not a historical
     // full-chain scan. Read at most one body per distinct selected height.
     std::map<std::uint64_t, std::set<Hash>> needed;

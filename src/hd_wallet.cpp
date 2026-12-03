@@ -118,6 +118,29 @@ KeyPair derive(const RegtestWalletRoot& root, WalletPurpose purpose, std::uint32
     return KeyPair::derive_from_seed(root.derive(0, purpose, index));
 }
 
+HdWalletSpendSession derive_spend_session(const Payload& payload, HdWalletState state,
+                                          std::uint32_t change_index) {
+    if (state.receive_count + state.change_count > MAX_HD_SPEND_OWNERS || change_index >= state.change_count)
+        throw Error("Invalid deterministic spend session or unissued change index");
+    const RegtestWalletRoot root(payload.root());
+    std::vector<HdWalletSpendKey> keys;
+    keys.reserve(state.receive_count + state.change_count);
+    std::set<Hash> owners;
+    const auto append = [&](WalletPurpose purpose, std::uint32_t count) {
+        for (std::uint32_t index = 0; index < count; ++index) {
+            auto key = derive(root, purpose, index);
+            const auto owner = key.owner();
+            if (!owners.insert(owner).second)
+                throw Error("Deterministic wallet spend session has duplicate owner commitments");
+            keys.push_back({{purpose, index, owner}, std::move(key)});
+        }
+    };
+    append(WalletPurpose::receive, state.receive_count);
+    append(WalletPurpose::change, state.change_count);
+    const auto change = keys[state.receive_count + change_index].address;
+    return {std::move(keys), change};
+}
+
 std::vector<HdWalletAddress> owners(const std::filesystem::path& file,
     std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start,
     std::uint32_t count, bool recovery) {
@@ -206,25 +229,20 @@ HdWalletSpendSession RegtestHdWallet::begin_spend(const std::filesystem::path& f
     if (issued >= MAX_HD_SPEND_OWNERS)
         throw Error("Deterministic wallet spend session exceeds the 256-owner limit including fresh change");
 
-    const RegtestWalletRoot root(payload.root());
-    std::vector<HdWalletSpendKey> keys;
-    keys.reserve(issued + 1);
-    std::set<Hash> owners;
-    const auto append = [&](WalletPurpose purpose, std::uint32_t count) {
-        for (std::uint32_t index = 0; index < count; ++index) {
-            auto key = derive(root, purpose, index);
-            const auto owner = key.owner();
-            if (!owners.insert(owner).second)
-                throw Error("Deterministic wallet spend session has duplicate owner commitments");
-            keys.push_back({{purpose, index, owner}, std::move(key)});
-        }
-    };
-    append(WalletPurpose::receive, state.receive_count);
-    append(WalletPurpose::change, state.change_count + 1);
-    const auto change = keys.back().address;
+    auto session = derive_spend_session(payload, {state.receive_count, state.change_count + 1}, state.change_count);
     write_count(payload, change_offset, state.change_count + 1);
     replace(file, passphrase, payload, original);
-    return {std::move(keys), change};
+    return session;
+}
+
+HdWalletSpendSession RegtestHdWallet::resume_spend(const std::filesystem::path& file,
+                                                   std::span<const Byte> passphrase, std::uint32_t change_index) {
+    Payload payload;
+    {
+        wallet_file::Lock lock(directory(file));
+        (void)unlock(file, passphrase, payload);
+    }
+    return derive_spend_session(payload, state_of(payload), change_index);
 }
 
 std::vector<HdWalletAddress> RegtestHdWallet::export_owners(const std::filesystem::path& file,

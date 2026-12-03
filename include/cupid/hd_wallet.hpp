@@ -66,6 +66,11 @@ public:
      */
     static HdWalletSpendSession begin_spend(const std::filesystem::path& file,
                                             std::span<const Byte> passphrase);
+    /** Derive a bounded issued-key snapshot including an independently chosen,
+     * already issued change index. Does not advance counters or establish that
+     * the index is unused. Use a freshly issued change address for each request. */
+    static HdWalletSpendSession resume_spend(const std::filesystem::path& file,
+                                             std::span<const Byte> passphrase, std::uint32_t change_index);
     /** Export a finite page of issued owner commitments; no private data leaves the vault. */
     static std::vector<HdWalletAddress> export_owners(const std::filesystem::path& file,
         std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count);
