@@ -139,6 +139,7 @@ void usage() {
         "wallet-migrate                    Encrypt an existing wallet.pem without deleting it\n"
         "wallet-backup FILE                Write a new encrypted backup with the same passphrase\n"
         "wallet-restore FILE               Restore an encrypted backup into an empty wallet directory\n"
+        "wallet-passphrase-change          Re-encrypt the wallet with a confirmed new passphrase\n"
         "address [legacy|bech32m]           Print this wallet's regtest address (default: legacy)\n"
         "info                              Show the persisted accepted chain state\n"
         "balance [ADDRESS]                 Show confirmed and next-block mature funds\n"
@@ -724,7 +725,8 @@ int main(int argc, char** argv) {
             return KeyPair::load_encrypted(wallet_path, passphrase.value());
         };
         const bool wallet_command = command == "init" || command == "address" ||
-            command == "wallet-backup" || command == "wallet-restore" || command == "wallet-migrate";
+            command == "wallet-backup" || command == "wallet-restore" || command == "wallet-migrate" ||
+            command == "wallet-passphrase-change";
         if (wallet_command) {
             const bool file_argument = command == "wallet-backup" || command == "wallet-restore";
             need(file_argument ? 1 : 0, file_argument || command == "address" ? 1 : 0);
@@ -734,8 +736,8 @@ int main(int argc, char** argv) {
                 if (arg == "bech32m") format = AddressFormat::bech32m;
                 else if (arg != "legacy") throw Error("address format must be legacy or bech32m");
             }
-            if (plaintext && (file_argument || command == "wallet-migrate"))
-                throw Error("Wallet backup, migration and restore require encryption");
+            if (plaintext && (file_argument || command == "wallet-migrate" || command == "wallet-passphrase-change"))
+                throw Error("Wallet backup, migration, restore and passphrase rotation require encryption");
             if (file_argument) {
                 const std::filesystem::path file(argv[index]);
                 if (file.empty() || file.filename().empty() || file.filename() == "." || file.filename() == "..")
@@ -770,6 +772,15 @@ int main(int argc, char** argv) {
                 key.save_encrypted(wallet_path, passphrase.value());
                 if (!restore) std::cerr << "Legacy wallet.pem is still plaintext. Protect it and retire it separately after verifying your backup.\n";
                 std::cout << address(key.owner()) << '\n';
+            } else if (command == "wallet-passphrase-change") {
+                if (!wallet_exists(wallet_path)) throw Error("No encrypted wallet to rotate");
+                Passphrase old_passphrase, new_passphrase;
+                read_passphrase(passphrase_fd, old_passphrase, false);
+                read_passphrase(passphrase_fd, new_passphrase, true);
+                const auto owner = KeyPair::rotate_encrypted(wallet_path, old_passphrase.value(),
+                                                             new_passphrase.value());
+                std::cerr << "Create and verify a new encrypted backup. Earlier backups and any plaintext copies still grant access to this key.\n";
+                std::cout << address(owner) << '\n';
             } else if (command == "wallet-backup") {
                 Passphrase passphrase;
                 read_passphrase(passphrase_fd, passphrase, false);

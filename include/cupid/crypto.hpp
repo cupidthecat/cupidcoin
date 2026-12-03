@@ -59,6 +59,13 @@ public:
     // Versioned, authenticated single-key wallet. Passphrases are never stored.
     static KeyPair load_encrypted(const std::filesystem::path& file, std::span<const Byte> passphrase);
     void save_encrypted(const std::filesystem::path& file, std::span<const Byte> passphrase) const;
+    /** Re-encrypt the same authenticated private-key payload and return its owner.
+     * Linux only. Caller must hold the wallet directory lock. Older backups
+     * retain their former passphrases. An error after rename leaves the new file
+     * in place and reports uncertain durability. */
+    static Hash rotate_encrypted(const std::filesystem::path& file,
+                                 std::span<const Byte> old_passphrase,
+                                 std::span<const Byte> new_passphrase);
     Bytes public_key() const;
     Bytes sign(std::span<const Byte> message) const;
     Hash owner() const;

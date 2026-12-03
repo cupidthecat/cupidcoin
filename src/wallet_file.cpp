@@ -2,7 +2,9 @@
 #include "wallet_file.hpp"
 #include "cupid/storage.hpp"
 #include <openssl/rand.h>
+#include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <fcntl.h>
 #include <string>
 #include <sys/file.h>
@@ -91,14 +93,19 @@ void check_private_file(int fd) {
         throw Error("Wallet must be an owner-only regular file; use a filesystem with private permissions");
 }
 
-void publish(int directory, const char* temporary, const char* name) {
+void publish(int directory, const char* temporary, const char* name, bool replacing) {
 #ifdef CUPID_WALLET_FILE_TESTING
     if (hooks && hooks->publish) {
         if (hooks->publish(directory, temporary, name) != 0)
-            throw Error("Cannot publish wallet file; existing files are never overwritten");
+            throw Error("Cannot publish wallet file");
         return;
     }
 #endif
+    if (replacing) {
+        if (::renameat(directory, temporary, directory, name) != 0)
+            throw Error("Cannot replace wallet file");
+        return;
+    }
 #if defined(__linux__) && defined(SYS_renameat2)
     if (::syscall(SYS_renameat2, directory, temporary, directory, name, RENAME_NOREPLACE) != 0)
         throw Error("Cannot publish wallet file; existing files are never overwritten");
@@ -110,6 +117,31 @@ void publish(int directory, const char* temporary, const char* name) {
     if (::unlinkat(directory, temporary, 0) != 0)
         throw Error("Wallet was published but temporary link cleanup failed");
 #endif
+}
+
+// The bytes here are authenticated ciphertext. Read through the same directory
+// descriptor used for publication, with a fixed-size comparison buffer.
+void check_contents(int directory, const char* name, std::span<const Byte> expected,
+                    const char* error) {
+    FileDescriptor file(::openat(directory, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
+    if (file.get() < 0) throw Error(error);
+    check_private_file(file.get());
+    std::array<Byte, 4096> buffer{};
+    std::size_t offset = 0;
+    while (offset < expected.size()) {
+        const auto size = std::min(buffer.size(), expected.size() - offset);
+        const auto count = read_bytes(file.get(), buffer.data(), size);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) throw Error(error);
+        const auto length = static_cast<std::size_t>(count);
+        if (length > size ||
+            !std::equal(buffer.data(), buffer.data() + length, expected.data() + offset))
+            throw Error(error);
+        offset += length;
+    }
+    ssize_t extra;
+    do { extra = read_bytes(file.get(), buffer.data(), 1); } while (extra < 0 && errno == EINTR);
+    if (extra != 0) throw Error(error);
 }
 } // namespace
 
@@ -159,11 +191,15 @@ std::size_t read_private(const std::filesystem::path& path, std::span<Byte> byte
     return size;
 }
 
-void write_private(const std::filesystem::path& path, std::span<const Byte> bytes) {
+namespace {
+void write_private_impl(const std::filesystem::path& path, std::span<const Byte> bytes,
+                        std::span<const Byte> expected) {
     const auto parent = path.parent_path().empty() ? std::filesystem::path(".") : path.parent_path();
     const auto name = path.filename().native();
     if (name.empty() || name == "." || name == "..") throw Error("Invalid wallet filename");
-    FileDescriptor directory(::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    const bool replacing = !expected.empty();
+    FileDescriptor directory(::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC |
+                                    (replacing ? O_NOFOLLOW : 0)));
     if (directory.get() < 0) throw Error("Cannot open wallet directory");
     check_directory(directory.get());
     std::array<Byte, 16> random{};
@@ -194,12 +230,27 @@ void write_private(const std::filesystem::path& path, std::span<const Byte> byte
     WALLET_EVENT(file_synced);
     file.close_checked();
     WALLET_EVENT(file_closed);
-    publish(directory.get(), temporary.c_str(), name.c_str());
+    if (replacing) {
+        check_contents(directory.get(), temporary.c_str(), bytes, "Cannot verify staged wallet file");
+        check_contents(directory.get(), name.c_str(), expected, "Original wallet changed before replacement");
+    }
+    publish(directory.get(), temporary.c_str(), name.c_str(), replacing);
     cleanup.active = false;
     WALLET_EVENT(published);
     if (sync_file(directory.get(), true) != 0)
         throw Error("Wallet was written, but its directory could not be flushed; preserve the file before retrying");
     WALLET_EVENT(directory_synced);
+}
+} // namespace
+
+void write_private(const std::filesystem::path& path, std::span<const Byte> bytes) {
+    write_private_impl(path, bytes, {});
+}
+
+void replace_private(const std::filesystem::path& path, std::span<const Byte> expected,
+                     std::span<const Byte> bytes) {
+    if (expected.empty() || bytes.empty()) throw Error("Cannot replace an empty wallet file");
+    write_private_impl(path, bytes, expected);
 }
 #undef WALLET_EVENT
 } // namespace cupid::wallet_file

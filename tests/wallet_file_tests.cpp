@@ -67,7 +67,7 @@ std::size_t temporaries(const std::filesystem::path& directory) {
 }
 
 enum class Fault { none, short_interrupt, write, file_sync, close_io, close_interrupt,
-                   publish, directory_sync, readback, damaged_write };
+                   publish, directory_sync, readback, damaged_write, staged_read };
 struct Injection {
     Fault fault = Fault::none;
     std::size_t writes = 0;
@@ -99,7 +99,8 @@ ssize_t test_write(int fd, const void* data, std::size_t size) {
 }
 
 ssize_t test_read(int fd, void* data, std::size_t size) {
-    if (injection.fault == Fault::readback) {
+    if (injection.fault == Fault::readback ||
+        (injection.fault == Fault::staged_read && injection.writes != 0)) {
         injection.reached = true; errno = EIO; return -1;
     }
     return ::read(fd, data, size);
@@ -341,6 +342,113 @@ void restored_publication(const std::filesystem::path& base, const Bytes& encode
     }
 }
 
+void rotation_tests(const std::filesystem::path& base, const Bytes& encoded,
+                    const Bytes& password, const Bytes& public_key) {
+    const std::string next_text = "a different disposable passphrase";
+    const Bytes next(next_text.begin(), next_text.end());
+    const auto owner = key_commitment(public_key);
+    std::size_t number = 0;
+    for (const auto fault : {Fault::write, Fault::file_sync, Fault::close_io,
+                             Fault::close_interrupt, Fault::publish, Fault::directory_sync,
+                             Fault::readback, Fault::damaged_write, Fault::staged_read}) {
+        const auto directory = base / ("rotation-failure-" + std::to_string(number++));
+        const wallet_file::Lock lock(directory);
+        const auto path = directory / "wallet.cpw";
+        wallet_file::write_private(path, encoded);
+        std::string error;
+        {
+            ActiveHooks hooks(fault);
+            error = rejects([&] { (void)KeyPair::rotate_encrypted(path, password, next); });
+            check(injection.reached, "Requested rotation failure did not occur");
+            if (injection.reused >= 0) {
+                check(::fcntl(injection.reused, F_GETFD) >= 0, "Rotation retried close");
+                check(::close(injection.reused) == 0, "Cannot close reused test descriptor");
+            }
+        }
+        if (fault == Fault::directory_sync) {
+            check(error.find("directory could not be flushed") != std::string::npos,
+                  "Rotation omitted durability uncertainty");
+            require_key(path, next, public_key);
+            rejects([&] { (void)KeyPair::load_encrypted(path, password); });
+        } else {
+            check(read_bytes(path) == encoded, "Prepublication rotation failure replaced the wallet");
+            require_key(path, password, public_key);
+        }
+        check(temporaries(directory) == 0, "Ordinary rotation failure left a temporary file");
+    }
+
+    for (const auto point : {Event::temporary_created, Event::write_progress, Event::file_synced,
+                             Event::file_closed, Event::published, Event::directory_synced}) {
+        const auto directory = base / ("rotation-interruption-" + std::to_string(number++));
+        create_directories_durable(directory);
+        const auto path = directory / "wallet.cpw";
+        wallet_file::write_private(path, encoded);
+        const auto child = ::fork();
+        check(child >= 0, "Cannot fork rotation test");
+        if (child == 0) {
+            try {
+                const wallet_file::Lock lock(directory);
+                ActiveHooks hooks(Fault::none);
+                injection.crash = true;
+                injection.stop = point;
+                (void)KeyPair::rotate_encrypted(path, password, next);
+            } catch (...) { ::_exit(96); }
+            ::_exit(99);
+        }
+        int status = 0;
+        check(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 88,
+              "Child missed the requested rotation boundary");
+        const bool published = point == Event::published || point == Event::directory_synced;
+        check(temporaries(directory) == (published ? 0U : 1U), "Unexpected rotation temporary files");
+        if (!published) check(read_bytes(path) == encoded, "Interrupted rotation changed old bytes");
+        require_key(path, published ? next : password, public_key);
+    }
+
+    const auto directory = base / "rotation-success";
+    const wallet_file::Lock lock(directory);
+    const auto path = directory / "wallet.cpw";
+    wallet_file::write_private(path, encoded);
+    const auto old_seed = KeyPair::load_encrypted(path, password).recovery_seed();
+    rejects([&] { (void)KeyPair::rotate_encrypted(path, next, password); });
+    rejects([&] { (void)KeyPair::rotate_encrypted(path, password, Bytes{1}); });
+    check(read_bytes(path) == encoded, "Rejected rotation changed the wallet");
+    {
+        ActiveHooks hooks(Fault::short_interrupt);
+        check(KeyPair::rotate_encrypted(path, password, next) == owner, "Rotation changed owner");
+        check(injection.reached, "Rotation missed short/interrupted writes");
+    }
+    const auto rotated = read_bytes(path);
+    check(rotated.size() == encoded.size(), "Rotation changed the encoded payload length");
+    check(!std::equal(encoded.begin() + 8, encoded.begin() + 24, rotated.begin() + 8),
+          "Rotation reused the salt");
+    check(!std::equal(encoded.begin() + 24, encoded.begin() + 36, rotated.begin() + 24),
+          "Rotation reused the nonce");
+    require_key(path, next, public_key);
+    rejects([&] { (void)KeyPair::load_encrypted(path, password); });
+    const auto new_seed = KeyPair::load_encrypted(path, next).recovery_seed();
+    check(old_seed && new_seed &&
+          std::equal(old_seed->bytes().begin(), old_seed->bytes().end(), new_seed->bytes().begin()),
+          "Rotation did not preserve the retained seed");
+    check(temporaries(directory) == 0, "Successful rotation left a temporary file");
+
+    rejects([&] { wallet_file::replace_private(path, encoded, encoded); });
+    check(read_bytes(path) == rotated, "Stale authenticated bytes replaced the active wallet");
+    const auto missing = directory / "missing.cpw";
+    rejects([&] { wallet_file::replace_private(missing, encoded, rotated); });
+    check(!std::filesystem::exists(missing), "Replacement created a missing wallet");
+    const auto linked = directory / "linked.cpw";
+    std::filesystem::create_symlink(path, linked);
+    rejects([&] { wallet_file::replace_private(linked, rotated, encoded); });
+    check(std::filesystem::is_symlink(linked) && read_bytes(path) == rotated,
+          "Replacement changed a symbolic link or its target");
+    std::filesystem::remove(linked);
+    std::filesystem::create_hard_link(path, linked);
+    rejects([&] { wallet_file::replace_private(path, rotated, encoded); });
+    check(read_bytes(linked) == rotated && read_bytes(path) == rotated,
+          "Replacement changed a multiply linked wallet");
+    check(temporaries(directory) == 0, "Rejected replacement left temporary files");
+}
+
 void lock_tests(const std::filesystem::path& base) {
     const auto directory = base / "nested" / "wallet";
     ino_t inode = 0;
@@ -401,9 +509,10 @@ int main() {
         file_failures(directory.path, encoded, password, public_key);
         process_interruption(directory.path, encoded, password, public_key);
         restored_publication(directory.path / "seed-recovery", encoded, password, public_key);
+        rotation_tests(directory.path, encoded, password, public_key);
         lock_tests(directory.path);
         std::cout << "wallet_file: " << checks
-                  << " checks passed; six raw and six seed-restored process-interruption boundaries\n";
+                  << " checks passed; raw, seed-restored and rotation interruption boundaries\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "wallet_file: " << error.what() << '\n';
