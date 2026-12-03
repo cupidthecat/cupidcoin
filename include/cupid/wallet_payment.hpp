@@ -50,4 +50,8 @@ Transaction sign_payment_request(const PaymentRequest& request, const KeyPair& w
  * already authenticated by the caller through the ledger or parent transaction IDs. */
 Transaction sign_selected_payment(Transaction tx, const std::vector<TxOutput>& prevouts,
                                   const KeyPair& wallet);
+/** Sign each input with its owning key, after resolving every owner in the
+ * trusted prevouts. At most 256 distinct keys may be supplied. */
+Transaction sign_selected_payment(Transaction tx, const std::vector<TxOutput>& prevouts,
+                                  std::span<const KeyPair> wallets);
 } // namespace cupid

@@ -39,6 +39,10 @@ public:
     Block mine(const Hash& reward_owner, std::uint64_t now = unix_time());
     Transaction payment(const KeyPair& wallet, const Hash& recipient,
                         Amount amount, Amount fee) const;
+    /** Select and sign across a finite wallet key set. Change must belong to
+     * that set; no input is reserved until submit succeeds. */
+    Transaction payment(std::span<const KeyPair> wallets, const Hash& change_owner,
+                        const Hash& recipient, Amount amount, Amount fee) const;
     /** Select mature unreserved inputs using only the owner's public commitment.
      * The request neither reserves inputs nor proves they remain spendable later.
      */
@@ -87,7 +91,8 @@ private:
         std::vector<Coin> coins;
     };
     /** Shared selection at the selected tip; each coin corresponds to one input. */
-    PaymentSelection select_payment(const Hash& owner, const Hash& recipient, Amount amount, Amount fee) const;
+    PaymentSelection select_payment(const WatchOwners& owners, const Hash& change_owner,
+                                    const Hash& recipient, Amount amount, Amount fee) const;
     std::filesystem::path directory_;
     Chain chain_;
     BlockLog log_;

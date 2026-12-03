@@ -79,13 +79,33 @@ PaymentInspection inspect_payment_request(const PaymentRequest& request) {
 
 Transaction sign_selected_payment(Transaction tx, const std::vector<TxOutput>& prevouts,
                                   const KeyPair& wallet) {
-    const auto public_key = wallet.public_key();
-    const auto owner = key_commitment(public_key);
-    for (const auto& output : prevouts)
-        if (output.owner != owner || output.scheme != ML_DSA_65) throw Error("payment input belongs to another owner");
+    return sign_selected_payment(std::move(tx), prevouts, std::span(&wallet, 1));
+}
+
+Transaction sign_selected_payment(Transaction tx, const std::vector<TxOutput>& prevouts,
+                                  std::span<const KeyPair> wallets) {
+    if (wallets.empty() || wallets.size() > 256 || tx.inputs.empty() ||
+        tx.inputs.size() != prevouts.size()) throw Error("invalid payment signing key or input count");
+    struct Signer { const KeyPair* key; Bytes public_key; };
+    std::map<Hash, Signer> signers;
+    for (const auto& wallet : wallets) {
+        auto public_key = wallet.public_key();
+        const auto owner = key_commitment(public_key);
+        if (!signers.emplace(owner, Signer{&wallet, std::move(public_key)}).second)
+            throw Error("duplicate payment signing owner");
+    }
+    std::vector<const Signer*> selected;
+    selected.reserve(prevouts.size());
+    for (std::size_t i = 0; i < prevouts.size(); ++i) {
+        const auto& output = prevouts[i];
+        const auto found = signers.find(output.owner);
+        if (!unsigned_input(tx.inputs[i]) || output.scheme != ML_DSA_65 || found == signers.end())
+            throw Error("invalid unsigned input or missing owning payment key");
+        selected.push_back(&found->second);
+    }
     for_each_signing_message(tx, prevouts, [&](std::size_t i, std::span<const Byte> message) {
-        tx.inputs[i].public_key = public_key;
-        tx.inputs[i].signature = wallet.sign(message);
+        tx.inputs[i].public_key = selected[i]->public_key;
+        tx.inputs[i].signature = selected[i]->key->sign(message);
     });
     // Check the completed encoding before returning anything to the caller.
     (void)encode_transaction(tx);
