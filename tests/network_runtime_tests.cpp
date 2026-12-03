@@ -2,6 +2,7 @@
 #include "network_runtime_io.hpp"
 #include "network_runtime_storage.hpp"
 #include "../src/peer_discovery.hpp"
+#include "../src/peer_cache.hpp"
 #include <cstdio>
 
 // Only explicitly armed owner-thread scopes fail ordinary C++ allocations.
@@ -657,6 +658,65 @@ void bound_discovered_candidates(const std::filesystem::path& directory) {
     }}, threads, probe);
     require(std::ranges::is_permutation(observed, expected) && probe.connect_calls == 6,
             "one reporter contributes at most four distinct prefix candidates");
+}
+
+void configured_progress_under_learned_stall(const std::filesystem::path& directory, const KeyPair& key) {
+    Node node(directory, params);
+    Listener configured("127.0.0.1");
+    Listener stalled4("11.0.17.2");
+    Listener stalled6("2600:1234:5678::2", stalled4.port());
+    {
+        using namespace cupid::transport;
+        const auto now = unix_time();
+        LearnedPeerCache cache(directory / "learned-peers.dat", params.network, id(genesis),
+                               stalled4.port(), now);
+        const auto source = address_group(configured.named());
+        cache.remember(stalled4.named(), source, now);
+        cache.remember(stalled6.named(), source, now);
+    }
+    const auto next = block(genesis.header, key.owner(), params, 71);
+    auto configuration = options();
+    configuration.connect = {configured.named()};
+    configuration.sync_only = configuration.connect;
+    configuration.discovery_port = stalled4.port();
+    configuration.remember_discovered = true;
+    configuration.max_outbound = 2;
+    configuration.refresh_interval = 500ms;
+    configuration.sync.max_duration = 15s;
+    configuration.service.idle_timeout = 15s;
+    configuration.service.max_lifetime = 20s;
+    RunControl control;
+    Threads threads([&] { control.request_stop(); });
+    threads.add([&] {
+        auto first = configured.accept();
+        // The first cached route connects but never supplies a greeting.
+        // Leave its listening socket open for the entire test.
+        ready(stalled4.get(), POLLIN, Clock::now() + 5s);
+        require(serve_chain_page(first.get(), params, {}).done, "configured route completes initial pass");
+        first.reset();
+        // This deadline is substantially shorter than either stalled pass.
+        auto second = configured.accept(Clock::now() + 4s);
+        require(serve_chain_page(second.get(), params, {next}).done,
+                "configured route supplies a later block while a learned route stalls");
+    });
+    std::size_t completed = 0;
+    Probe probe;
+    drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+        require(!outcome.learned && outcome.endpoint == configured.named(),
+                "neither stalled route completes before the configured route");
+        const auto& pass = result(outcome);
+        require(pass.stop == SyncStop::complete, "configured route completes both passes");
+        if (++completed == 2) {
+            require(pass.new_blocks == 1, "configured route advances the chain");
+            control.request_stop();
+        }
+    }}, threads, probe);
+    require(completed == 2 && probe.connect_calls == 3 && probe.max_active_sockets == 2,
+            "the second learned route cannot claim the reserved slot");
+    require(probe.polls < 500, "an overdue learned route excluded by the reserve cannot busy-poll");
+    Ledger expected;
+    expected_apply(expected, next);
+    verify(node, expected, id(next));
 }
 
 void outstanding_identity(const std::filesystem::path& directory, const KeyPair& key, bool altered) {
@@ -1562,6 +1622,9 @@ int main(int argc, char** argv) {
             });
             run_case("discovery-candidate-bounds", [&] {
                 bound_discovered_candidates(temporary.path / "discovery-bounds");
+            });
+            run_case("configured-progress-under-learned-stall", [&] {
+                configured_progress_under_learned_stall(temporary.path / "learned-stall", alice);
             });
         } else {
             run_case("discovery-encoding", discovery_encoding);
