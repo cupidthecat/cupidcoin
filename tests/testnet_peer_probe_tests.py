@@ -51,8 +51,22 @@ def probe(*args, network="regtest", expected=0):
 with tempfile.TemporaryDirectory(prefix="cupid-probe-test-") as scratch:
     root = Path(scratch)
     first, second, different = root / "first", root / "second", root / "different"
+    behind = root / "behind"
     node(first, "init")
-    first_info = json.loads(node(first, "mine", "3"))
+    behind_info = json.loads(node(first, "mine", "2"))
+    with serving(first) as initial:
+        node(behind, "sync", initial)
+    first_info = json.loads(node(first, "mine", "1"))
+    anchors = json.loads(node(first, "chain-anchors", first_info["tip"], "2", "3"))
+    assert anchors["tip"] == first_info["tip"] and anchors["chainwork"] == first_info["chainwork"]
+    assert anchors["anchors"] == [{"height": 2, "hash": behind_info["tip"]},
+                                  {"height": 3, "hash": first_info["tip"]}]
+    for args in ((behind_info["tip"], "2"), (first_info["tip"], "4"),
+                 (first_info["tip"], "2", "2"), (first_info["tip"],),
+                 (first_info["tip"], "-1"), (first_info["tip"], *map(str, range(9)))):
+        bad = subprocess.run([NODE, "--network", "regtest", "--datadir", str(first),
+                              "chain-anchors", *args], capture_output=True, text=True, timeout=10)
+        assert bad.returncode != 0 and not bad.stdout, bad
     node(different, "init")
     different_info = json.loads(node(different, "mine", "2"))
     with serving(first) as a, serving(different) as c:
@@ -67,12 +81,30 @@ with tempfile.TemporaryDirectory(prefix="cupid-probe-test-") as scratch:
                 assert peer["verified"]["chainwork"] == first_info["chainwork"]
             single = probe(a)
             assert single["status"] == "single_peer" and single["distinct_verified_tips"] == 1
+            assert "ancestry" not in single
+            assert probe(a, "--compare-ancestry")["ancestry"] == {"status": "single_peer", "pairs": []}
+            assert probe(a, b, "--compare-ancestry")["ancestry"]["status"] == "agreement"
             report = probe(a, c, expected=3)
             assert report["status"] == "divergent" and report["distinct_verified_tips"] == 2
             assert report["peers"][1]["verified"]["tip"] == different_info["tip"]
+            with serving(behind) as d:
+                prefix = probe(a, d, "--compare-ancestry", expected=3)
+                assert prefix["ancestry"]["status"] == "compatible_prefixes"
+                assert prefix["ancestry"]["pairs"] == [
+                    {"left": a, "right": d, "comparison_height": 2,
+                     "left_hash": behind_info["tip"], "right_hash": behind_info["tip"],
+                     "relation": "prefix", "shorter": d}]
+                fork = probe(a, c, d, "--compare-ancestry", expected=3)
+                assert fork["ancestry"]["status"] == "conflicting_forks"
+                assert [p["relation"] for p in fork["ancestry"]["pairs"]] == ["fork", "prefix", "fork"]
+                assert all(p["comparison_height"] == 2 for p in fork["ancestry"]["pairs"])
             incomplete = probe(a, b, "--max-blocks", "1", "--max-passes", "1", expected=2)
             assert incomplete["status"] == "incomplete" and incomplete["distinct_verified_tips"] == 0
             assert all(p["status"] == "incomplete" and p["verified"] is None for p in incomplete["peers"])
+            incomplete = probe(a, b, "--max-blocks", "1", "--max-passes", "1",
+                               "--compare-ancestry", expected=2)
+            assert incomplete["ancestry"]["status"] == "incomplete"
+            assert incomplete["ancestry"]["pairs"] == []
             stalled = probe(a, "--max-bytes", "1", expected=2)
             assert stalled["peers"][0]["passes"][0]["stop"] == "byte_limit"
             assert len(stalled["peers"][0]["passes"]) == 1
@@ -91,4 +123,4 @@ with tempfile.TemporaryDirectory(prefix="cupid-probe-test-") as scratch:
                                      timeout=5)
                 assert bad.returncode == 2 and not bad.stdout, bad
 
-print("Testnet peer probe: agreement, divergence, bounded progress and network rejection passed")
+print("Testnet peer probe: agreement, ancestry, divergence, bounded progress and network rejection passed")
