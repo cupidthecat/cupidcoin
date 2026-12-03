@@ -1,0 +1,86 @@
+name: Windows wallet storage
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/windows-wallet-storage.yml
+      - CMakeLists.txt
+      - contrib/build-openssl.sh
+      - contrib/source-sbom.py
+      - docs/source-sbom.cdx.json
+      - include/**
+      - src/**
+      - tests/**
+  pull_request:
+    paths:
+      - .github/workflows/windows-wallet-storage.yml
+      - CMakeLists.txt
+      - contrib/build-openssl.sh
+      - contrib/source-sbom.py
+      - docs/source-sbom.cdx.json
+      - include/**
+      - src/**
+      - tests/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wallet:
+    name: Wallet storage on Windows x64
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify and extract the pinned OpenSSL archive
+        shell: pwsh
+        run: |
+          python contrib/source-sbom.py --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $inventory = Get-Content docs/source-sbom.cdx.json -Raw | ConvertFrom-Json
+          $openssl = $inventory.components | Where-Object { $_.'bom-ref' -eq 'openssl' }
+          $archive = Join-Path $env:RUNNER_TEMP "openssl-$($openssl.version).tar.gz"
+          Invoke-WebRequest $openssl.externalReferences[0].url -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $openssl.hashes[0].content) {
+            throw 'OpenSSL archive SHA-256 mismatch'
+          }
+          $source = Join-Path $env:RUNNER_TEMP 'cupidcoin-openssl-source'
+          $install = Join-Path $env:RUNNER_TEMP 'cupidcoin-openssl'
+          New-Item -ItemType Directory -Path $source | Out-Null
+          tar.exe -xzf $archive --strip-components=1 -C $source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -version '[17.0,18.0)' -property installationPath
+          if ($LASTEXITCODE -ne 0 -or !$vs) { throw 'Visual Studio 2022 is required' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          @("CUPID_OPENSSL_SOURCE=$source", "CUPID_OPENSSL_ROOT=$install", "CUPID_VCVARS=$vcvars") |
+            Add-Content $env:GITHUB_ENV
+      - name: Build native OpenSSL
+        shell: cmd
+        run: |
+          call "%CUPID_VCVARS%"
+          if errorlevel 1 exit /b 1
+          cd /d "%CUPID_OPENSSL_SOURCE%"
+          perl Configure VC-WIN64A no-shared no-tests no-asm no-makedepend --prefix="%CUPID_OPENSSL_ROOT%" --libdir=lib
+          if errorlevel 1 exit /b 1
+          nmake /nologo
+          if errorlevel 1 exit /b 1
+          nmake /nologo install_sw
+          if errorlevel 1 exit /b 1
+          "%CUPID_OPENSSL_ROOT%\bin\openssl.exe" version
+      - name: Build the offline wallet tests
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G 'Visual Studio 17 2022' -A x64 -DCUPID_WALLET_STORAGE_TESTS_ONLY=ON `
+            "-DOPENSSL_ROOT_DIR=$env:CUPID_OPENSSL_ROOT" -DOPENSSL_USE_STATIC_LIBS=ON `
+            -DOPENSSL_MSVC_STATIC_RT=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build --config Release --parallel 3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check wallet publication and recovery on NTFS
+        shell: pwsh
+        run: ctest --test-dir build -C Release --parallel 2 --output-on-failure -V

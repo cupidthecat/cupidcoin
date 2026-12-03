@@ -23,10 +23,8 @@ public:
     template <typename T> void integer(T value) {
         static_assert(std::is_unsigned_v<T>);
         room(sizeof(T));
-        for (std::size_t i = 0; i < sizeof(T); ++i) {
-            data_.push_back(static_cast<Byte>(value & 0xffU));
-            value = static_cast<T>(value >> 8U);
-        }
+        for (std::size_t i = 0; i < sizeof(T); ++i)
+            data_.push_back(static_cast<Byte>(value >> (8U * i)));
     }
 
     void bytes(std::span<const Byte> value) {

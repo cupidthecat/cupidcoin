@@ -1,13 +1,16 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/hd_wallet.hpp"
+#ifndef CUPID_OFFLINE_WALLET
 #include "cupid/node.hpp"
 #include "cupid/wallet_history_index.hpp"
+#endif
 #include "hd_wallet_envelope.hpp"
 #include "wallet_file.hpp"
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
 #include <algorithm>
 #include <limits>
+#include <set>
 #include <utility>
 
 namespace cupid {
@@ -80,12 +83,16 @@ std::size_t offset_for(WalletPurpose purpose) {
 }
 
 std::filesystem::path directory(const std::filesystem::path& file) {
-#if !defined(__linux__) && !defined(__APPLE__)
+#if !defined(__linux__) && !defined(__APPLE__) && !defined(_WIN32)
     throw Error("Deterministic wallet operations require platform-specific private publication");
 #endif
-    const auto name = file.filename().string();
-    if (name.empty() || name == "." || name == ".." ||
-        name == ".wallet.lock" || name.starts_with(".cupid-wallet-"))
+    auto name = file.filename().u8string();
+#ifdef _WIN32
+    for (auto& c : name)
+        if (c >= u8'A' && c <= u8'Z') c = static_cast<char8_t>(c - u8'A' + u8'a');
+#endif
+    if (name.empty() || name == u8"." || name == u8".." ||
+        name == u8".wallet.lock" || name.starts_with(u8".cupid-wallet-"))
         throw Error("Invalid deterministic wallet filename");
     return file.parent_path().empty() ? std::filesystem::path(".") : file.parent_path();
 }
@@ -172,12 +179,14 @@ private:
     std::uint32_t offset_ = 0;
 };
 
+#ifndef CUPID_OFFLINE_WALLET
 WatchOwners watch_owners(std::span<const HdWalletAddress> addresses) {
     std::vector<Hash> commitments;
     commitments.reserve(addresses.size());
     for (const auto& address : addresses) commitments.push_back(address.owner);
     return WatchOwners(commitments);
 }
+#endif
 
 std::set<Hash> selected_owners(const PaymentInspection& checked) {
     std::set<Hash> result;
@@ -329,6 +338,7 @@ HdWalletSpendSession TestHdWallet::resume_spend(const std::filesystem::path& fil
     return derive_spend_session(payload, state_of(payload), change_index);
 }
 
+#ifndef CUPID_OFFLINE_WALLET
 HdWalletPreparedPayment TestHdWallet::prepare_payment(const std::filesystem::path& file,
     std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount, Amount fee,
     std::uint32_t network) {
@@ -357,6 +367,7 @@ HdWalletPreparedPayment TestHdWallet::prepare_payment(const std::filesystem::pat
     auto locators = locate_owners(root, state, selected_owners(inspect_payment_request(request, network)));
     return {std::move(request), change, std::move(locators)};
 }
+#endif
 
 Transaction TestHdWallet::sign_payment(const std::filesystem::path& file,
     std::span<const Byte> passphrase, const PaymentRequest& request, std::uint32_t change_index,
@@ -444,6 +455,7 @@ std::vector<HdWalletAddress> TestHdWallet::recovery_owners(const std::filesystem
     return owners(file, passphrase, purpose, start, count, true, network);
 }
 
+#ifndef CUPID_OFFLINE_WALLET
 namespace {
 HdRecoveryScan scan_recovery_impl(const std::filesystem::path& file,
     std::span<const Byte> passphrase, const Node& node, HdWalletState bounds,
@@ -536,6 +548,7 @@ HdRecoveryScan TestHdWallet::scan_recovery_indexed(const std::filesystem::path& 
     std::uint32_t network) {
     return scan_recovery_impl(file, passphrase, history.node(), bounds, visit, expected_tip, network, &history);
 }
+#endif
 
 void TestHdWallet::advance_recovery(const std::filesystem::path& file,
                                    std::span<const Byte> passphrase, HdWalletState state,
