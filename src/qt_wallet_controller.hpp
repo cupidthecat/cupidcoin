@@ -21,11 +21,13 @@ struct PaymentReview {
 
 enum class SubmissionStatus { unknown, pending, confirmed };
 
-/** Regtest controller with explicit direct or same-UID RPC access.
+/** Test-network controller with explicit direct or same-UID RPC access.
  * Private keys and passphrases remain local and scoped to wallet operations.
  * The RPC mode never constructs or locks a Node. */
 class Controller {
 public:
+    explicit Controller(ConsensusParams params = {});
+    std::uint32_t network() const noexcept { return params_.network; }
     void attach_node(const std::filesystem::path& directory);
     void attach_rpc(const std::filesystem::path& directory);
     void detach_node();
@@ -69,7 +71,7 @@ public:
     }
     bool has_issued_page() const noexcept { return view_page_.has_value(); }
     bool can_prepare() const noexcept {
-        return has_vault() && has_node() && !has_review() && owner_count() != 0 &&
+        return has_vault() && has_node() && !has_review() && !state_.issuance_suspended && owner_count() != 0 &&
             state_.change_count < MAX_HD_WALLET_COUNT &&
             (!uses_rpc() || owner_count() < MAX_LOCAL_RPC_PAYMENT_OWNERS);
     }
@@ -84,6 +86,8 @@ public:
     /** Caller establishes conservative issuance counts independently.
      * A zero balance cannot establish an unused index. */
     void advance_recovery(HdWalletState counts, std::span<const Byte> passphrase);
+    /** Caller confirms independent issuance bounds and retirement of other issuing copies. */
+    void resume_issuance(HdWalletState counts, std::span<const Byte> passphrase);
 
     WatchBalance balance() const;
     HistoryPage history(std::uint64_t first, std::uint64_t count,
@@ -128,9 +132,11 @@ private:
     void verify_vault(std::span<const Byte> passphrase) const;
     void refresh_vault(HdWalletState expected, std::span<const Byte> passphrase);
     void require_resolved() const;
+    void persist_recovery(HdWalletState counts, std::span<const Byte> passphrase, bool resume);
     HdWalletAddress issue(WalletPurpose purpose, std::span<const Byte> passphrase);
     WatchOwners watch_owners() const;
     const Draft& checked_draft(const Hash& expected_txid) const;
+    const ConsensusParams params_;
     std::unique_ptr<Node> node_;
     std::unique_ptr<LocalRpcClient> rpc_;
     std::filesystem::path node_directory_;

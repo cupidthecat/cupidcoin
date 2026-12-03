@@ -5,6 +5,7 @@
 #include "qt_wallet_window.hpp"
 #include <QApplication>
 #include <QDialog>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -584,6 +585,118 @@ void check_rpc_widgets(const std::filesystem::path& root) {
     server.stop();
 }
 
+void check_testnet_wallet(const std::filesystem::path& root) {
+    const auto profile = testnet_v1_params();
+    const auto vault = root / "testnet.hd";
+    const auto backup = root / "testnet-backup.hd";
+    const auto restored = root / "testnet-restored.hd";
+    const auto directory = root / "testnet-node";
+    Controller controller(profile);
+    controller.create_vault(vault, bytes(pass));
+    const auto funding = controller.receive(bytes(pass));
+    controller.backup(backup, bytes(pass), bytes(replacement));
+    const auto unfunded = controller.receive(bytes(pass));
+    Controller wrong_profile(private_test_params());
+    rejects("private-test wallet rejects testnet-v1 vault", [&] { wrong_profile.open_vault(vault, bytes(pass)); });
+    {
+        Node node(directory, profile);
+        for (std::uint64_t i = 0; i <= profile.coinbase_maturity; ++i) node.mine(funding.owner);
+    }
+    require(::chmod(directory.c_str(), 0700) == 0, "private testnet wallet directory");
+    {
+        Service server(directory, profile);
+        rejects("private-test wallet rejects testnet-v1 RPC", [&] { wrong_profile.attach_rpc(directory); });
+        require(!wrong_profile.has_node(), "profile rejection leaves wallet detached");
+        controller.attach_rpc(directory);
+        require(controller.info().tip_height == profile.coinbase_maturity + 1 &&
+                controller.balance().mature_next_block >= COIN, "testnet wallet watches the selected funded tip");
+        const auto recipient = KeyPair::generate().owner();
+        const auto payment = controller.prepare(recipient, COIN, 100'000, bytes(pass));
+        require(controller.submit(payment.txid) == payment.txid &&
+                controller.pending().entries.size() == 1, "testnet RPC wallet signs and submits");
+        controller.detach_node();
+        const auto change = controller.reserve_change(bytes(pass));
+        const LocalRpcClient rpc(directory, profile);
+        const auto request = rpc.prepare_payment(WatchOwners(std::array{funding.owner, unfunded.owner, change.owner}),
+            change.owner, recipient, 2 * COIN, 100'000);
+        const auto id = transaction_id(request.transaction);
+        const auto review = controller.prepare_offline(request, id, change.index, recipient,
+                                                       2 * COIN, 100'000, bytes(pass));
+        const auto signed_file = root / "testnet-signed.tx";
+        controller.export_payment(review.txid, signed_file);
+        const auto signed_tx = decode_transaction(read_file(signed_file, MAX_TX_BYTES));
+        require(review.offline && signed_tx.network == profile.network &&
+                rpc.submit(signed_tx, id) == id, "offline testnet signature exports for independent submission");
+        controller.close_vault();
+        server.stop();
+    }
+    controller.restore(backup, bytes(replacement), restored, bytes(pass));
+    require(controller.state() == HdWalletState{1, 0, true}, "restored testnet wallet suspends issuance");
+    rejects("restored testnet wallet cannot issue", [&] { controller.receive(bytes(pass)); }, "Resume issuance");
+    controller.attach_node(directory);
+    const auto recovery = controller.scan_recovery({2, 2}, bytes(pass));
+    require(recovery.issued_at_start.issuance_suspended && !controller.can_prepare(),
+            "testnet wallet can scan while signing remains suspended");
+    controller.advance_recovery({2, 2}, bytes(pass));
+    require(controller.state() == HdWalletState{2, 2, true} && controller.owners()[1] == unfunded,
+            "counter advance preserves suspension and includes unfunded issued indices");
+    rejects("resumption rejects lower counters", [&] { controller.resume_issuance({1, 2}, bytes(pass)); });
+    controller.detach_node();
+    controller.close_vault();
+
+    Service server(directory, profile);
+    WalletWindow window(profile);
+    window.show();
+    QApplication::processEvents();
+    require(window.windowTitle().contains(QStringLiteral("testnet-v1")), "testnet profile visible in wallet title");
+    widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString(restored.string()));
+    password_click(window, widget<QPushButton>(window, "vaultOpen"));
+    widget<QLineEdit>(window, "nodePath").setText(QString::fromStdString(directory.string()));
+    widget<QPushButton>(window, "rpcConnect").click();
+    auto& receive = widget<QPushButton>(window, "receiveNew");
+    auto& resume = widget<QPushButton>(window, "resumeIssuance");
+    auto& prepare = widget<QPushButton>(window, "paymentPrepare");
+    require(resume.isVisible() && resume.isEnabled() && !receive.isEnabled() && !prepare.isEnabled() &&
+            widget<QPushButton>(window, "nodeDisconnect").isEnabled(),
+            "suspended wallet watches a running testnet node with signing and issuance disabled");
+    int dialogs = 0;
+    bool default_no = false;
+    QTimer answer;
+    QObject::connect(&answer, &QTimer::timeout, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        if (dialogs < 2 && qobject_cast<QInputDialog*>(dialog)) {
+            ++dialogs;
+            dialog->accept();
+            return;
+        }
+        if (auto* prompt = qobject_cast<QMessageBox*>(dialog); dialogs == 2 && prompt) {
+            ++dialogs;
+            default_no = prompt->defaultButton() == prompt->button(QMessageBox::No);
+            prompt->done(QMessageBox::Yes);
+            return;
+        }
+        if (auto* input = dialog->findChild<QLineEdit*>(QStringLiteral("passphrase")); dialogs == 3 && input) {
+            ++dialogs;
+            input->setText(QString::fromLatin1(pass.data(), static_cast<qsizetype>(pass.size())));
+            dialog->accept();
+            return;
+        }
+        dialog->reject();
+    });
+    answer.start(10);
+    resume.click();
+    answer.stop();
+    require(dialogs == 4 && default_no && receive.isEnabled() && prepare.isEnabled() && !resume.isVisible(),
+            "confirmed resumption enables issuance and signing without dropping the RPC connection");
+    password_click(window, receive);
+    const auto address_text = widget<QLineEdit>(window, "receiveAddress").text().toStdString();
+    require(!is_zero(parse_address(address_text, profile.network)) &&
+            TestHdWallet::load(restored, bytes(pass), profile.network) == HdWalletState{3, 2, false},
+            "testnet widget issues the next index and displays a matching network address");
+    server.stop();
+}
+
 void check_large_widgets(const std::filesystem::path& root) {
     WalletWindow window;
     window.show();
@@ -614,6 +727,7 @@ int main(int argc, char** argv) {
         check_widgets(temporary.path);
         check_rpc_controller(temporary.path);
         check_rpc_widgets(temporary.path);
+        check_testnet_wallet(temporary.path);
         check_offline_controller(temporary.path);
         check_large_controller(temporary.path);
         check_large_widgets(temporary.path);

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "qt_wallet_controller.hpp"
 #include <algorithm>
+#include <utility>
 
 namespace cupid::qt_wallet {
 namespace {
@@ -16,12 +17,13 @@ struct PublicVault {
     std::vector<HdWalletAddress> owners;
 };
 
-Hash vault_anchor(const std::filesystem::path& file, std::span<const Byte> passphrase) {
-    return RegtestHdWallet::recovery_owners(file, passphrase, WalletPurpose::receive, 0, 1).front().owner;
+Hash vault_anchor(const std::filesystem::path& file, std::span<const Byte> passphrase, std::uint32_t network) {
+    return TestHdWallet::recovery_owners(file, passphrase, WalletPurpose::receive, 0, 1, network).front().owner;
 }
 
-PublicVault read_public_vault(const std::filesystem::path& file, std::span<const Byte> passphrase) {
-    PublicVault result{RegtestHdWallet::load(file, passphrase), vault_anchor(file, passphrase), {}};
+PublicVault read_public_vault(const std::filesystem::path& file, std::span<const Byte> passphrase,
+                             std::uint32_t network) {
+    PublicVault result{TestHdWallet::load(file, passphrase, network), vault_anchor(file, passphrase, network), {}};
     const auto count = result.state.receive_count + result.state.change_count;
     // Never materialize the entire owner set of a large vault. The user can
     // unlock a finite issued page for public inspection when needed.
@@ -30,7 +32,7 @@ PublicVault read_public_vault(const std::filesystem::path& file, std::span<const
         const auto append = [&](WalletPurpose purpose, std::uint32_t limit) {
             for (std::uint32_t start = 0; start < limit;) {
                 const auto size = std::min(MAX_HD_EXPORT_PAGE, limit - start);
-                auto page = RegtestHdWallet::export_owners(file, passphrase, purpose, start, size);
+                auto page = TestHdWallet::export_owners(file, passphrase, purpose, start, size, network);
                 result.owners.insert(result.owners.end(), page.begin(), page.end());
                 start += size;
             }
@@ -38,8 +40,8 @@ PublicVault read_public_vault(const std::filesystem::path& file, std::span<const
         append(WalletPurpose::receive, result.state.receive_count);
         append(WalletPurpose::change, result.state.change_count);
     }
-    if (RegtestHdWallet::load(file, passphrase) != result.state ||
-        vault_anchor(file, passphrase) != result.anchor)
+    if (TestHdWallet::load(file, passphrase, network) != result.state ||
+        vault_anchor(file, passphrase, network) != result.anchor)
         throw Error("Vault changed while opening; close other wallet tools and try again");
     if (!result.owners.empty()) {
         std::vector<Hash> hashes;
@@ -50,13 +52,17 @@ PublicVault read_public_vault(const std::filesystem::path& file, std::span<const
 }
 } // namespace
 
+Controller::Controller(ConsensusParams params) : params_(std::move(params)) {
+    if (!supported_test_network(network())) throw Error("Choose a supported test network");
+}
+
 void Controller::attach_node(const std::filesystem::path& directory) {
     if (has_node()) throw Error("Disconnect the current local node first");
     if (has_review()) throw Error("Finish or discard the current payment review first");
     if (directory.empty() || !std::filesystem::is_directory(directory))
-        throw Error("Choose an existing local regtest data directory");
+        throw Error("Choose an existing data directory for the selected network");
     auto path = std::filesystem::absolute(directory).lexically_normal();
-    auto node = std::make_unique<Node>(path);
+    auto node = std::make_unique<Node>(path, params_);
     node_directory_ = std::move(path);
     node_ = std::move(node);
 }
@@ -65,9 +71,9 @@ void Controller::attach_rpc(const std::filesystem::path& directory) {
     if (has_node()) throw Error("Disconnect the current local node first");
     if (has_review()) throw Error("Finish or discard the current payment review first");
     if (directory.empty() || !std::filesystem::is_directory(directory))
-        throw Error("Choose an existing local regtest data directory");
+        throw Error("Choose an existing data directory for the selected network");
     auto path = std::filesystem::absolute(directory).lexically_normal();
-    auto client = std::make_unique<LocalRpcClient>(path);
+    auto client = std::make_unique<LocalRpcClient>(path, params_);
     (void)client->info();
     node_directory_ = std::move(path);
     rpc_ = std::move(client);
@@ -87,12 +93,12 @@ void Controller::detach_node() {
 }
 
 const Node& Controller::node() const {
-    if (!node_) throw Error("Connect to the local regtest data directory first");
+    if (!node_) throw Error("Connect to the local data directory first");
     return *node_;
 }
 
 const std::filesystem::path& Controller::node_directory() const {
-    if (!has_node()) throw Error("Connect to the local regtest node first");
+    if (!has_node()) throw Error("Connect to the local node first");
     return node_directory_;
 }
 
@@ -118,13 +124,13 @@ void Controller::require_public_view() const {
 
 void Controller::verify_vault(std::span<const Byte> passphrase) const {
     require_vault();
-    if (RegtestHdWallet::load(vault_, passphrase) != state_ ||
-        vault_anchor(vault_, passphrase) != vault_anchor_)
+    if (TestHdWallet::load(vault_, passphrase, network()) != state_ ||
+        vault_anchor(vault_, passphrase, network()) != vault_anchor_)
         throw Error("Vault changed; close and reopen it");
 }
 
 void Controller::refresh_vault(HdWalletState expected, std::span<const Byte> passphrase) {
-    auto snapshot = read_public_vault(vault_, passphrase);
+    auto snapshot = read_public_vault(vault_, passphrase, network());
     if (snapshot.state != expected || snapshot.anchor != vault_anchor_)
         throw Error("Vault changed during operation; preserve it and reopen");
     if (!snapshot.owners.empty()) {
@@ -143,14 +149,14 @@ void Controller::refresh_vault(HdWalletState expected, std::span<const Byte> pas
 void Controller::create_vault(const std::filesystem::path& file, std::span<const Byte> passphrase) {
     if (has_subject()) throw Error("Close the current vault or watch-only set first");
     const auto path = explicit_file(file);
-    RegtestHdWallet::create(path, passphrase);
+    TestHdWallet::create(path, passphrase, network());
     open_vault(path, passphrase);
 }
 
 void Controller::open_vault(const std::filesystem::path& file, std::span<const Byte> passphrase) {
     if (has_subject()) throw Error("Close the current vault or watch-only set first");
     const auto path = explicit_file(file);
-    auto snapshot = read_public_vault(path, passphrase);
+    auto snapshot = read_public_vault(path, passphrase, network());
     vault_ = path;
     state_ = snapshot.state;
     vault_anchor_ = snapshot.anchor;
@@ -177,6 +183,7 @@ HdWalletAddress Controller::reserve_change(std::span<const Byte> passphrase) {
 
 HdWalletAddress Controller::issue(WalletPurpose purpose, std::span<const Byte> passphrase) {
     require_vault();
+    if (state_.issuance_suspended) throw Error("Resume issuance before creating addresses");
     if (has_review()) throw Error("Finish or discard the current payment review first");
     verify_vault(passphrase);
     auto expected_state = state_;
@@ -186,10 +193,10 @@ HdWalletAddress Controller::issue(WalletPurpose purpose, std::span<const Byte> p
     // Preserve the previous public snapshot if authentication fails. Once
     // issuance is attempted, any failure requires a fresh vault open.
     try {
-        const auto entry = RegtestHdWallet::issue(vault_, passphrase, purpose);
+        const auto entry = TestHdWallet::issue(vault_, passphrase, purpose, network());
         refresh_vault(expected_state, passphrase);
         if (entry.purpose != purpose || entry.index != issued ||
-            RegtestHdWallet::export_owners(vault_, passphrase, purpose, issued, 1).front() != entry)
+            TestHdWallet::export_owners(vault_, passphrase, purpose, issued, 1, network()).front() != entry)
             throw Error("Vault changed during address issuance; preserve the vault and reopen it");
         verify_vault(passphrase);
         return entry;
@@ -202,7 +209,7 @@ HdWalletAddress Controller::issue(WalletPurpose purpose, std::span<const Byte> p
 void Controller::backup(const std::filesystem::path& destination, std::span<const Byte> passphrase,
                         std::span<const Byte> destination_passphrase) const {
     require_vault();
-    RegtestHdWallet::backup(vault_, passphrase, explicit_file(destination), destination_passphrase);
+    TestHdWallet::backup(vault_, passphrase, explicit_file(destination), destination_passphrase, network());
 }
 
 void Controller::restore(const std::filesystem::path& source, std::span<const Byte> passphrase,
@@ -210,7 +217,7 @@ void Controller::restore(const std::filesystem::path& source, std::span<const By
                          std::span<const Byte> destination_passphrase) {
     if (has_subject()) throw Error("Close the current vault or watch-only set before restoring a backup");
     const auto path = explicit_file(destination);
-    RegtestHdWallet::restore(explicit_file(source), passphrase, path, destination_passphrase);
+    TestHdWallet::restore(explicit_file(source), passphrase, path, destination_passphrase, network());
     open_vault(path, destination_passphrase);
 }
 
@@ -231,7 +238,7 @@ void Controller::select_issued_page(WalletPurpose purpose, std::uint32_t start, 
     const auto limit = purpose == WalletPurpose::receive ? state_.receive_count : state_.change_count;
     if (count == 0 || count > MAX_HD_EXPORT_PAGE || start >= limit || count > limit - start)
         throw Error("Invalid issued owner page range");
-    const auto page = RegtestHdWallet::export_owners(vault_, passphrase, purpose, start, count);
+    const auto page = TestHdWallet::export_owners(vault_, passphrase, purpose, start, count, network());
     std::vector<Hash> hashes;
     hashes.reserve(page.size());
     for (const auto& entry : page) hashes.push_back(entry.owner);
@@ -251,7 +258,7 @@ std::vector<HdWalletAddress> Controller::recovery_owners(WalletPurpose purpose, 
         count > MAX_HD_WALLET_COUNT - start)
         throw Error("Invalid recovery preview range");
     verify_vault(passphrase);
-    auto result = RegtestHdWallet::recovery_owners(vault_, passphrase, purpose, start, count);
+    auto result = TestHdWallet::recovery_owners(vault_, passphrase, purpose, start, count, network());
     verify_vault(passphrase);
     return result;
 }
@@ -261,22 +268,33 @@ HdRecoveryScan Controller::scan_recovery(HdWalletState bounds, std::span<const B
     verify_vault(passphrase);
     if (has_review()) throw Error("Finish or discard the current payment review first");
     if (!node_) throw Error("Full confirmed recovery scan requires direct node access");
-    const auto result = RegtestHdWallet::scan_recovery(vault_, passphrase, node(), bounds, visit, info().tip);
+    const auto result = TestHdWallet::scan_recovery(vault_, passphrase, node(), bounds, visit, info().tip, network());
     verify_vault(passphrase);
     if (result.issued_at_start != state_) throw Error("Vault changed during recovery scan");
     return result;
 }
 
 void Controller::advance_recovery(HdWalletState counts, std::span<const Byte> passphrase) {
+    persist_recovery(counts, passphrase, false);
+}
+
+void Controller::resume_issuance(HdWalletState counts, std::span<const Byte> passphrase) {
+    persist_recovery(counts, passphrase, true);
+}
+
+void Controller::persist_recovery(HdWalletState counts, std::span<const Byte> passphrase, bool resume) {
     require_vault();
     if (has_review()) throw Error("Finish or discard the current payment review first");
+    if (resume && !state_.issuance_suspended) throw Error("Vault issuance is already active");
     if (counts.receive_count < state_.receive_count || counts.change_count < state_.change_count ||
         counts.receive_count > MAX_HD_WALLET_COUNT ||
         counts.change_count > MAX_HD_WALLET_COUNT)
         throw Error("Recovery counts must not decrease or exceed the per-purpose vault limit");
     verify_vault(passphrase);
     try {
-        RegtestHdWallet::advance_recovery(vault_, passphrase, counts);
+        counts.issuance_suspended = state_.issuance_suspended && !resume;
+        if (resume) TestHdWallet::resume_issuance(vault_, passphrase, counts, network());
+        else TestHdWallet::advance_recovery(vault_, passphrase, counts, network());
         refresh_vault(counts, passphrase);
     } catch (...) {
         close_vault();
@@ -343,18 +361,19 @@ PaymentReview Controller::prepare_offline(const PaymentRequest& request, const H
         std::uint32_t change_index, const Hash& recipient, Amount amount, Amount fee,
         std::span<const Byte> passphrase) {
     require_vault();
+    if (state_.issuance_suspended) throw Error("Resume issuance before signing payments");
     if (has_node()) throw Error("Disconnect the node before offline signing");
     if (has_review()) throw Error("Finish or discard the current payment review first");
     if (change_index >= state_.change_count) throw Error("Change index was not issued by this vault");
-    const auto checked = inspect_payment_request(request);
+    const auto checked = inspect_payment_request(request, network());
     if (request.mode != PaymentRequestMode::multi_owner || checked.txid != expected_txid ||
         checked.intent.recipient != recipient || checked.intent.amount != amount || checked.intent.fee != fee)
         throw Error("Offline request does not match the independently reviewed payment intent");
     verify_vault(passphrase);
-    const auto change = RegtestHdWallet::export_owners(vault_, passphrase,
-        WalletPurpose::change, change_index, 1).front();
-    auto tx = RegtestHdWallet::sign_payment(vault_, passphrase, request, change_index,
-        expected_txid, recipient, amount, fee);
+    const auto change = TestHdWallet::export_owners(vault_, passphrase,
+        WalletPurpose::change, change_index, 1, network()).front();
+    auto tx = TestHdWallet::sign_payment(vault_, passphrase, request, change_index,
+        expected_txid, recipient, amount, fee, {}, network());
     verify_vault(passphrase);
     if (tx.outputs.size() == 2 && tx.outputs[1].owner != change.owner)
         throw Error("Signed change differs from the reviewed vault address");
@@ -367,6 +386,7 @@ PaymentReview Controller::prepare_offline(const PaymentRequest& request, const H
 PaymentReview Controller::prepare(const Hash& recipient, Amount amount, Amount fee,
                                   std::span<const Byte> passphrase) {
     require_vault();
+    if (state_.issuance_suspended) throw Error("Resume issuance before signing payments");
     const auto selected = info();
     if (has_review()) throw Error("Finish or discard the current payment review first");
     if (amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient))
@@ -389,14 +409,15 @@ PaymentReview Controller::prepare(const Hash& recipient, Amount amount, Amount f
                 prepared.request = rpc_->prepare_payment(watch_owners(), prepared.change.owner, recipient, amount, fee);
             } else {
                 static_assert(MAX_LOCAL_RPC_PAYMENT_OWNERS <= MAX_HD_MANIFEST_OWNERS);
-                const auto manifest = RegtestHdWallet::export_issued_manifest(vault_, passphrase, expected, vault_anchor_);
+                const auto manifest = TestHdWallet::export_issued_manifest(vault_, passphrase,
+                    expected, vault_anchor_, network());
                 std::vector<Hash> commitments;
                 commitments.reserve(manifest.size());
                 for (const auto& entry : manifest) commitments.push_back(entry.owner);
                 prepared.request = rpc_->prepare_payment_batches(commitments, selected.tip,
                     prepared.change.owner, recipient, amount, fee);
                 // Retain only the locators needed by the independently checked signer.
-                const auto inspected = inspect_payment_request(prepared.request);
+                const auto inspected = inspect_payment_request(prepared.request, network());
                 for (const auto& entry : manifest) {
                     if (std::any_of(inspected.prevouts.begin(), inspected.prevouts.end(),
                             [&](const TxOutput& output) { return output.owner == entry.owner; }))
@@ -404,20 +425,20 @@ PaymentReview Controller::prepare(const Hash& recipient, Amount amount, Amount f
                 }
             }
         } else {
-            prepared = RegtestHdWallet::prepare_payment(vault_, passphrase, node(), recipient, amount, fee);
+            prepared = TestHdWallet::prepare_payment(vault_, passphrase, node(), recipient, amount, fee, network());
             refresh_vault(expected, passphrase);
         }
         if (prepared.change.purpose != WalletPurpose::change || prepared.change.index != prior.change_count ||
             state_ != expected ||
-            RegtestHdWallet::export_owners(vault_, passphrase, WalletPurpose::change,
-                prior.change_count, 1).front() != prepared.change)
+            TestHdWallet::export_owners(vault_, passphrase, WalletPurpose::change,
+                prior.change_count, 1, network()).front() != prepared.change)
             throw Error("Vault changed during preparation; reopen it");
         verify_vault(passphrase);
-        const auto checked = inspect_payment_request(prepared.request);
+        const auto checked = inspect_payment_request(prepared.request, network());
         if (info().tip != selected.tip)
             throw Error("Selected tip changed during preparation; prepare again");
-        auto tx = RegtestHdWallet::sign_payment(vault_, passphrase, prepared.request,
-            prepared.change.index, checked.txid, recipient, amount, fee, prepared.input_owners);
+        auto tx = TestHdWallet::sign_payment(vault_, passphrase, prepared.request,
+            prepared.change.index, checked.txid, recipient, amount, fee, prepared.input_owners, network());
         verify_vault(passphrase);
         if (tx.outputs.size() == 2 && tx.outputs[1].owner != prepared.change.owner)
             throw Error("Signed change differs from the reviewed vault address");
@@ -432,7 +453,7 @@ PaymentReview Controller::prepare(const Hash& recipient, Amount amount, Amount f
         // If the current vault cannot be verified, force a fresh open.
         if (has_vault()) {
             try {
-                const auto current = RegtestHdWallet::load(vault_, passphrase);
+                const auto current = TestHdWallet::load(vault_, passphrase, network());
                 if (current != prior && current != expected)
                     throw Error("Unexpected issuance counters");
                 refresh_vault(current, passphrase);

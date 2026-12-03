@@ -30,7 +30,7 @@ The builders verify the published archive digests and compile fresh extractions.
 
 For WSL, run these commands from your checkout. Keep runtime wallets on a Linux filesystem, such as `$HOME/.local/share/cupidcoin`, so POSIX file permissions can be enforced. The default data directory is `$XDG_DATA_HOME/cupidcoin/regtest`, falling back to `$HOME/.local/share/cupidcoin/regtest`.
 
-The optional native Qt 6 Widgets regtest wallet is enabled with `-DCUPID_QT_WALLET=ON` and built as `cupidcoin-qt`. See [the Qt wallet guide](qt-wallet.md) for build, local node access, payment review and backup instructions. Qt is not required for the default build.
+The optional Qt 6 Widgets wallet is enabled with `-DCUPID_QT_WALLET=ON` and built as `cupidcoin-qt`. The `--network` option selects regtest, private-test or testnet-v1. [Qt wallet guide](qt-wallet.md)
 
 ## Private integration network
 
