@@ -1,0 +1,177 @@
+{
+  "endpoint": "45.56.117.237:39454",
+  "passes": [
+    {
+      "new_blocks": 4,
+      "height": 4,
+      "stop": "block_limit",
+      "charged_bytes": 3561,
+      "verified_tip": "0003b73e717b339e21e05d836ff1938217736f3f854a1e049fcad18f2fb4bf2a2ceb2610f594ac40207c420bfa83afc4"
+    },
+    {
+      "new_blocks": 4,
+      "height": 8,
+      "stop": "block_limit",
+      "charged_bytes": 3225,
+      "verified_tip": "000144eddd6a718303c0501cd4c6a0980b782cfb4e2686fb2a6c80cc29ccc6d794b215173a54e72e08ef51114a4c3ce4"
+    },
+    {
+      "new_blocks": 4,
+      "height": 12,
+      "stop": "block_limit",
+      "charged_bytes": 2889,
+      "verified_tip": "00061602ee9e8a2f6a2433ccb33182a7ed809225bb2f8503457de81db4f5a4586fe34320995d24f0b4238680e77b10c6"
+    },
+    {
+      "new_blocks": 2,
+      "height": 14,
+      "stop": "complete",
+      "charged_bytes": 7330,
+      "verified_tip": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e"
+    }
+  ],
+  "headers": [
+    {
+      "height": 1,
+      "version": 1,
+      "timestamp": 1796301524,
+      "elapsed_seconds": 9524,
+      "bits": "0x2f010000",
+      "nonce": 4727,
+      "tx_count": 1,
+      "id": "000021521e2f47056219bd78e13efbb6b08072c52e94e3663d90a09b700ba458269f98759b522828b84ee5d1c51bc155"
+    },
+    {
+      "height": 2,
+      "version": 1,
+      "timestamp": 1796301584,
+      "elapsed_seconds": 60,
+      "bits": "0x2f062f70",
+      "nonce": 2337,
+      "tx_count": 1,
+      "id": "0005cd7161285679fa310b4ad7f1f961ca0fe907bad38ee7a2109488c86f79a2747e39b50c686efbb2451ff8d7f646cf"
+    },
+    {
+      "height": 3,
+      "version": 1,
+      "timestamp": 1796301644,
+      "elapsed_seconds": 60,
+      "bits": "0x2f062f70",
+      "nonce": 6988,
+      "tx_count": 1,
+      "id": "0001f31277eb9972f252a95c5d60d562a9ad04fddb62325dc50ed52e3f9c84ac56df168c534cd0ec130c87051ba64c2a"
+    },
+    {
+      "height": 4,
+      "version": 1,
+      "timestamp": 1796301705,
+      "elapsed_seconds": 61,
+      "bits": "0x2f062f70",
+      "nonce": 4119,
+      "tx_count": 1,
+      "id": "0003b73e717b339e21e05d836ff1938217736f3f854a1e049fcad18f2fb4bf2a2ceb2610f594ac40207c420bfa83afc4"
+    },
+    {
+      "height": 5,
+      "version": 1,
+      "timestamp": 1796301765,
+      "elapsed_seconds": 60,
+      "bits": "0x2f062fc4",
+      "nonce": 7644,
+      "tx_count": 1,
+      "id": "0005f65b847c25501bd62da928034e742f3da724a8f8d379a2aa198b2580ad568237348a3453e5dbaccea43c7cd15743"
+    },
+    {
+      "height": 6,
+      "version": 1,
+      "timestamp": 1796301825,
+      "elapsed_seconds": 60,
+      "bits": "0x2f062fc4",
+      "nonce": 10702,
+      "tx_count": 1,
+      "id": "00035fedcaa2db85bb83f96c55f534f45275ee78c3bbd6e4d7a5e21c14dc72b829b0ca7bebbdc83656af708b3cdce48a"
+    },
+    {
+      "height": 7,
+      "version": 1,
+      "timestamp": 1796301886,
+      "elapsed_seconds": 61,
+      "bits": "0x2f062fc4",
+      "nonce": 4531,
+      "tx_count": 1,
+      "id": "00055c1d75357fa62c4a00d8b212d77a19a4c00a8685f8f8ad4e9957bd588639e5c6341f910a0285e0b61b1e36449201"
+    },
+    {
+      "height": 8,
+      "version": 1,
+      "timestamp": 1796301946,
+      "elapsed_seconds": 60,
+      "bits": "0x2f063010",
+      "nonce": 1921,
+      "tx_count": 1,
+      "id": "000144eddd6a718303c0501cd4c6a0980b782cfb4e2686fb2a6c80cc29ccc6d794b215173a54e72e08ef51114a4c3ce4"
+    },
+    {
+      "height": 9,
+      "version": 1,
+      "timestamp": 1796302006,
+      "elapsed_seconds": 60,
+      "bits": "0x2f063010",
+      "nonce": 302,
+      "tx_count": 1,
+      "id": "0003c5ef2bb1372ec992651baa5a800a196e9b215bfe2566999a603b8e340f4cba7239abdf89c2d5775c2f7d8eae6e0d"
+    },
+    {
+      "height": 10,
+      "version": 1,
+      "timestamp": 1796302066,
+      "elapsed_seconds": 60,
+      "bits": "0x2f063010",
+      "nonce": 9403,
+      "tx_count": 1,
+      "id": "00008990a295f3fc75c272e7862d392cbea4dd31b5fc0463b9672672a3ab31ab4de0d9b772949d6d11d3e88e7b1856a9"
+    },
+    {
+      "height": 11,
+      "version": 1,
+      "timestamp": 1796302127,
+      "elapsed_seconds": 61,
+      "bits": "0x2f063010",
+      "nonce": 3843,
+      "tx_count": 1,
+      "id": "00003f066b8f1d28494c23b4cd54b7c41be1c85014d6e634e8326eec325cf06fb62283acd2436d7229da4d0713d86db6"
+    },
+    {
+      "height": 12,
+      "version": 1,
+      "timestamp": 1796302187,
+      "elapsed_seconds": 60,
+      "bits": "0x2f06305c",
+      "nonce": 838,
+      "tx_count": 1,
+      "id": "00061602ee9e8a2f6a2433ccb33182a7ed809225bb2f8503457de81db4f5a4586fe34320995d24f0b4238680e77b10c6"
+    },
+    {
+      "height": 13,
+      "version": 1,
+      "timestamp": 1796302247,
+      "elapsed_seconds": 60,
+      "bits": "0x2f06305c",
+      "nonce": 22729,
+      "tx_count": 1,
+      "id": "00039d68718792ae988b3324e4fe0a35824961e6de49b1d7575c56d6192d20d25adc522497dc715731a366e9253a26c1"
+    },
+    {
+      "height": 14,
+      "version": 1,
+      "timestamp": 1796302308,
+      "elapsed_seconds": 61,
+      "bits": "0x2f06305c",
+      "nonce": 20469,
+      "tx_count": 2,
+      "id": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e"
+    }
+  ],
+  "sample_seconds": 784,
+  "reviewed_txid": "b7666d5a8bea057881e19db04caf7bd2be415946696608f93f5731a6ee026735c9cdd54cc2d9bcdcbf12681797f1f44b"
+}
