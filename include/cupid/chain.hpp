@@ -4,6 +4,15 @@
 #include <functional>
 
 namespace cupid {
+namespace detail { class BranchState; }
+
+/** Optional staged-import resource bounds. They are not consensus limits:
+ * callers use ordinary single-block acceptance when a batch is ineligible.
+ */
+inline constexpr std::size_t MAX_STAGED_FORK_BLOCKS = 16;
+inline constexpr std::size_t MAX_STAGED_FORK_BYTES = 2 * MAX_BLOCK_BYTES;
+inline constexpr std::size_t MAX_STAGED_FORK_ITEMS = 16'384;
+
 struct ChainEntry {
     BlockHeader header;
     Hash body_hash{};
@@ -96,11 +105,22 @@ private:
     ChainChange add_impl(const Block& block, std::uint64_t now,
                          const std::function<void(const ChainUpdate&)>& persist,
                          const CoinView* selected_base);
+    struct StagedForkBody {
+        Hash id;
+        Bytes body;
+    };
+    using StagedForkEntries = std::map<Hash, ChainEntry>;
+    std::size_t add_losing_batch_from_selected(std::span<const Block> blocks, std::uint64_t now,
+        const Hash& expected_tip, const CoinView& selected,
+        const std::function<void(const StagedForkEntries&, std::span<const StagedForkBody>,
+                                 const detail::BranchState&)>& persist);
+    void reserve_arrivals(std::size_t count);
     struct BranchPaths {
         std::vector<Hash> disconnect; // tip to common ancestor (exclusive)
         std::vector<Hash> connect; // common ancestor (exclusive) to new parent
     };
-    BranchPaths branch_paths(const Hash& from, const Hash& to) const;
+    std::optional<BranchPaths> branch_paths(const Hash& from, const Hash& to,
+                                           std::size_t& remaining) const;
     ConsensusParams params_;
     std::map<Hash, ChainEntry> entries_;
     std::vector<Hash> arrival_order_;

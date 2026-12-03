@@ -246,6 +246,10 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
         info = data(online, "rpc-info")
         check(info["tip"] == funded["tip"] and info["tip_height"] == funded["height"],
               "scoped wallet query reported the wrong selected chain")
+        initial_estimate = data(online, "rpc-fee-estimate", 1, info["tip"])
+        check(initial_estimate["status"] == "insufficient_samples" and
+              initial_estimate["observations"] == 0 and initial_estimate["rate_per_kb"] is None,
+              "testnet estimator invented evidence from reward-only blocks")
         check(request(online, 1, scope, version=2).startswith(b"\x00" + scope),
               "testnet reply did not echo its scope")
         check(request(online, 1, scope[:-1] + bytes((scope[-1] ^ 1,)), version=2) == b"\x01",
@@ -265,6 +269,13 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
         check(compact_txid == txid and compact_request.read_bytes() == payment_request.read_bytes() and
               review["txid"] == txid and review["request_version"] == 3 and review["network"] == "testnet-v1",
               "offline review identified a different payment")
+        rate_request = root / "scoped-rate.pay"
+        rate_review = data(online, "rpc-hd-prepare-batches-rate", info["tip"], change, recipient,
+                           "1.25", 1000, rate_request, owner, change)
+        check(rate_review == data(offline, "inspect-payment", rate_request, 1000) and
+              rate_review["network"] == "testnet-v1" and rate_review["fee"] == "0.00005486" and
+              data(online, "rpc-info")["pending_count"] == 0,
+              "Scoped rate preparation disagreed with independent offline review")
         run(offline, "hd-sign-payment", wallet, 0, payment_request, txid, recipient, "1.25", "0.001",
             signed, password_input=password)
         check(not offline.exists(), "offline signer created chainstate")
@@ -277,6 +288,10 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
               "payment admission did not replace the cached mining template")
         confirmed = data(online, "mine-worker", 1)
         fees = data(online, "rpc-fee-observe", 1)
+        estimate = data(online, "rpc-fee-estimate", 1)
+        check(estimate["observations"] == 1 and estimate["successes"] == 1 and
+              estimate["status"] == "insufficient_samples" and estimate["rate_per_kb"] is None,
+              "scoped estimator did not observe the actual admitted and confirmed payment")
         watch = data(online, "rpc-watch-balance", recipient)
         check(confirmed["height"] == 14 and data(online, "rpc-info")["pending_count"] == 0 and
               fees["transactions"] == 1 and fees["total_fee_units"] == 100000 and
@@ -284,6 +299,8 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
               "new template did not confirm the accepted payment and fee")
     check(data(online, "watch-balance", recipient) == watch and
           data(online, "verify")["tip"] == confirmed["block"], "reopening lost the confirmed payment")
+    check(data(online, "fee-estimate", 1) == estimate,
+          "named testnet estimator evidence was lost on reopening")
 
     private = root / "private"
     private.mkdir(mode=0o700)
@@ -292,6 +309,9 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
     with service(private, "--local-rpc", "--listen", private_endpoint, profile="private-test"):
         check(data(private, "rpc-info", profile="private-test")["tip"] == private_genesis,
               "private-test RPC reported the wrong genesis")
+        check(data(private, "rpc-fee-estimate", 1, private_genesis, profile="private-test")["rate_per_kb"] is None,
+              "empty private-test estimator supplied a rate")
+        run(private, "rpc-fee-estimate", 1, profile="testnet-v1", success=False)
         run(private, "rpc-info", success=False)
 
 print(f"{checks} mining worker, peer and wallet RPC checks passed")

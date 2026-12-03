@@ -76,9 +76,17 @@ public:
      * membership and exact intent. No inputs are reserved. */
     PaymentRequest prepare_payment_batches(std::span<const Hash> owners, const Hash& expected_tip,
         const Hash& change_owner, const Hash& recipient, Amount amount, Amount fee) const;
+    /** Same bounded manifest and tip checks as explicit-fee preparation.
+     * Independently verify that the authenticated fee exactly equals the
+     * rounded quote at the requested atomic-unit rate per framed kB. */
+    PaymentRequest prepare_payment_batches_at_rate(std::span<const Hash> owners, const Hash& expected_tip,
+        const Hash& change_owner, const Hash& recipient, Amount amount, Amount rate_per_kb) const;
     /** Historical fee observation at the selected tip, not a confirmation forecast. */
     FeeObservation fee_observe(std::uint64_t blocks = MAX_FEE_OBSERVATION_BLOCKS,
                                std::optional<Hash> expected_tip = std::nullopt) const;
+    /** Query the local admission-to-confirmation estimator at the exact target. */
+    ConfirmationFeeEstimate fee_estimate(std::uint64_t target,
+                                         std::optional<Hash> expected_tip = std::nullopt) const;
     /** Expected base transaction ID is mandatory and checked again by the server.
      * Node independently validates the supplied complete signed transaction.
      */
@@ -89,6 +97,9 @@ public:
     BlockHeader mining_header(std::uint32_t network, const Hash& genesis) const;
     std::optional<Hash> submit_mining_proof(const BlockHeader& solved, const Hash& genesis) const;
 private:
+    PaymentRequest prepare_manifest(std::span<const Hash> owners, const Hash& expected_tip,
+        const Hash& change_owner, const Hash& recipient, Amount amount, Amount fee_or_rate,
+        bool rate_based) const;
     Bytes exchange(Byte operation, std::span<const Byte> body) const;
     std::filesystem::path directory_;
     std::chrono::milliseconds timeout_;

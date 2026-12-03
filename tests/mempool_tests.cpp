@@ -93,11 +93,16 @@ void operator delete[](void* memory, const std::nothrow_t&) noexcept { allocatio
 namespace directory_fault {
 bool enabled = false;
 bool fired = false;
+unsigned skip = 0;
 }
 extern "C" int __real_fsync(int);
 extern "C" int __wrap_fsync(int descriptor) {
     struct stat info{};
     if (directory_fault::enabled && ::fstat(descriptor, &info) == 0 && S_ISDIR(info.st_mode)) {
+        if (directory_fault::skip != 0) {
+            --directory_fault::skip;
+            return __real_fsync(descriptor);
+        }
         directory_fault::fired = true;
         errno = EIO;
         return -1;
@@ -603,6 +608,9 @@ void mempool_file_errors(const std::filesystem::path& base, const KeyPair& alice
             const auto block = candidate(node.chain(), node.chain().tip(), bob.owner(), 2, {conflict}, 3000);
             directory_fault::fired = false;
             directory_fault::enabled = after_rename;
+            // The age file is synchronized first. Exercise the original pool
+            // publication boundary here; expiry tests cover the first sync.
+            directory_fault::skip = after_rename ? 1 : 0;
             struct Disable { ~Disable() { directory_fault::enabled = false; } } disable;
             rejects("mempool file failure reports the already saved block", [&] {
                 node.accept_block(block, now);
@@ -635,6 +643,256 @@ void mempool_file_errors(const std::filesystem::path& base, const KeyPair& alice
         reopened.verify();
     }
 }
+
+void expiry_lifecycle(const std::filesystem::path& path, const KeyPair& alice, const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto block_time = params.genesis_timestamp + 100'000;
+    const MempoolLimits limits{2, MAX_MEMPOOL_BYTES, 10};
+    std::uint64_t wall = 1000;
+    const auto clock = [&] { return wall; };
+    Transaction p, q, replacement;
+    Hash first{}, second{}, third{};
+    {
+        Node node(path, params, ChainstateMode::normal, limits, clock);
+        const auto a = node.mine(alice.owner(), block_time);
+        const auto b = node.mine(alice.owner(), block_time + 1);
+        p = payment(a, alice, bob.owner(), 2000);
+        q = payment(b, alice, bob.owner(), 1000);
+        replacement = payment(a, alice, alice.owner(), 100);
+        first = node.submit(p);
+        wall = 1005;
+        second = node.submit(q);
+        require(node.pending_admitted_at(0) == 1000 && node.pending_admitted_at(1) == 1005,
+                "admission time comes from the local clock independently of block timestamps");
+        const auto age_file = read_file(path / "mempool.age", 8192);
+        const auto pool_file = read_file(path / "mempool.dat", MAX_MEMPOOL_BYTES);
+        wall = 1009;
+        require(node.submit(p) == first && read_file(path / "mempool.age", 8192) == age_file &&
+                read_file(path / "mempool.dat", MAX_MEMPOOL_BYTES) == pool_file,
+                "a duplicate does not refresh admission age");
+        require(node.expire_pending() == 0, "payment survives until the exact age boundary");
+    }
+    {
+        Node node(path, params, ChainstateMode::normal, limits, clock);
+        require_pending(node.pending(), {first, second}, "restart preserves original admission ages");
+        require(node.pending_admitted_at(0) == 1000 && node.pending_admitted_at(1) == 1005,
+                "recovered age records follow their original transaction order");
+        wall = 1010;
+        const auto mining = node.mining_template(alice.owner(), block_time + 10);
+        require(!includes(mining, first) && includes(mining, second),
+                "mining omits expired payments before an explicit sweep");
+        require(node.expire_pending() == 1 && !node.pending_transaction(first) &&
+                node.transaction_status(first).status == TransactionStatus::unknown,
+                "expiry publishes removal and releases exact pending status");
+        third = node.submit(replacement);
+        require_pending(node.pending(), {second, third},
+                        "expiry releases conflicting inputs and capacity regardless of fee rate");
+    }
+    wall = 1015;
+    {
+        Node node(path, params, ChainstateMode::normal, limits, clock);
+        require_pending(node.pending(), {third}, "restart expires only the older surviving record");
+        wall = 1020;
+        require(node.expire_pending() == 1 && node.pending().empty(), "replacement has its own admission age");
+        require(node.submit(p) == first, "expired transaction may be admitted afresh");
+        wall = 1030;
+        require(node.submit(p) == first && node.pending().size() == 1,
+                "valid submission after expiry may start a new admission even with identical bytes");
+    }
+    wall = 1039;
+    {
+        Node node(path, params, ChainstateMode::normal, limits, clock);
+        require_pending(node.pending(), {first}, "same-file fresh admission is durable");
+        wall = 1040;
+        // Local expiry cannot change validity of a received block.
+        const auto block = candidate(node.chain(), node.chain().tip(), alice.owner(), 0, {p}, 2000);
+        require(node.accept_block(block, block_time + 100).tip_changed && node.pending().empty() &&
+                node.transaction_status(first).status == TransactionStatus::confirmed,
+                "a locally expired transaction may still confirm in a valid block");
+    }
+}
+
+void expiry_legacy_and_clock(const std::filesystem::path& path, const KeyPair& alice, const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto block_time = params.genesis_timestamp + 100'000;
+    const MempoolLimits limits{2, MAX_MEMPOOL_BYTES, 10};
+    std::uint64_t wall = 2000;
+    const auto clock = [&] { return wall; };
+    Hash id{};
+    Bytes legacy;
+    {
+        Node node(path, params, ChainstateMode::normal, limits, clock);
+        const auto tx = payment(node.mine(alice.owner(), block_time), alice, bob.owner(), 1000);
+        id = node.submit(tx);
+        const auto encoded = encode_transaction(tx);
+        legacy = {1, 0, 0, 0};
+        for (unsigned i = 0; i < 4; ++i)
+            legacy.push_back(static_cast<Byte>(encoded.size() >> (8 * i)));
+        legacy.insert(legacy.end(), encoded.begin(), encoded.end());
+        require(read_file(path / "mempool.dat", MAX_MEMPOOL_BYTES) == legacy,
+                "timestamp metadata preserves the exact legacy pool bytes");
+    }
+    const auto age_file = path / "mempool.age";
+    std::filesystem::remove(age_file);
+    wall = 3000;
+    {
+        Node node(path, params, ChainstateMode::normal, limits, clock);
+        require_pending(node.pending(), {id}, "legacy payments start aging when first observed");
+        require(read_file(path / "mempool.dat", MAX_MEMPOOL_BYTES) == legacy &&
+                std::filesystem::exists(age_file), "legacy migration publishes ages without changing the pool format");
+    }
+    const auto valid_age = read_file(age_file, 8192);
+    auto damaged = valid_age;
+    damaged.back() ^= 1;
+    write_file_atomic(age_file, damaged);
+    rejects("corrupt age file", [&] { Node node(path, params, ChainstateMode::normal, limits, clock); },
+            "mempool age checksum mismatch");
+    require(read_file(age_file, 8192) == damaged &&
+            read_file(path / "mempool.dat", MAX_MEMPOOL_BYTES) == legacy,
+            "corrupt age metadata cannot silently rewrite pending payments");
+    for (const auto offset : {8U, 12U}) {
+        damaged = valid_age;
+        damaged[offset] ^= 1;
+        const auto checksum = tagged_hash("CupidCoin/mempool-age/v1",
+            std::span<const Byte>(damaged).first(damaged.size() - Hash{}.size()));
+        std::copy(checksum.begin(), checksum.end(), damaged.end() - static_cast<std::ptrdiff_t>(checksum.size()));
+        write_file_atomic(age_file, damaged);
+        rejects("foreign age metadata", [&] { Node node(path, params, ChainstateMode::normal, limits, clock); },
+                "another network or genesis");
+        require(read_file(path / "mempool.dat", MAX_MEMPOOL_BYTES) == legacy,
+                "foreign metadata cannot change the original pool");
+    }
+    write_file_atomic(age_file, valid_age);
+    wall = 3009;
+    {
+        Node node(path, params, ChainstateMode::normal, limits, clock);
+        require_pending(node.pending(), {id}, "legacy first-observation age survives restart");
+        wall = 100;
+        require(node.expire_pending() == 0, "a backward clock correction never underflows age");
+        require(read_file(age_file, 8192) != valid_age &&
+                read_file(path / "mempool.dat", MAX_MEMPOOL_BYTES) == legacy,
+                "a future admission time is clamped durably without changing the pool");
+    }
+    wall = 110;
+    Node reopened(path, params, ChainstateMode::normal, limits, clock);
+    require(reopened.pending().empty(), "clamped admission expires at the new clock's age boundary");
+}
+
+void expiry_reorganization(const std::filesystem::path& path, const KeyPair& alice, const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto block_time = params.genesis_timestamp + 100'000;
+    const MempoolLimits limits{2, MAX_MEMPOOL_BYTES, 10};
+    std::uint64_t wall = 4000;
+    const auto clock = [&] { return wall; };
+    Hash retained{}, disconnected{};
+    {
+        Node node(path, params, ChainstateMode::normal, limits, clock);
+        const auto first = node.mine(alice.owner(), block_time);
+        const auto second = node.mine(alice.owner(), block_time + 1);
+        const auto p = payment(first, alice, bob.owner(), 1000);
+        const auto q = payment(second, alice, bob.owner(), 2000);
+        retained = node.submit(p);
+        disconnected = node.submit(q);
+        const auto fork = node.chain().tip();
+        const auto confirmed = candidate(node.chain(), fork, alice.owner(), 0, {q}, 2000);
+        node.accept_block(confirmed, block_time + 100);
+        wall = 4007;
+        const auto age_before = read_file(path / "mempool.age", 8192);
+        const auto alternate = candidate(node.chain(), fork, bob.owner(), 1);
+        require(!node.accept_block(alternate, block_time + 100).tip_changed &&
+                read_file(path / "mempool.age", 8192) == age_before,
+                "losing side branch does not change admission ages");
+        const auto winner = candidate(node.chain(), block_id(alternate.header), bob.owner(), 0);
+        require(node.accept_block(winner, block_time + 100).tip_changed, "winning fork disconnects a payment");
+        require_pending(node.pending(), {retained, disconnected}, "existing admission precedes disconnected payment");
+        require(node.pending_admitted_at(0) == 4000 && node.pending_admitted_at(1) == 4007,
+                "a winning reorganization preserves the retained age and timestamps new admissions");
+        wall = 4010;
+        require(node.expire_pending() == 1, "winning reorganization preserves existing pending age");
+        require_pending(node.pending(), {disconnected}, "disconnected payment starts a fresh admission");
+    }
+    wall = 4017;
+    Node reopened(path, params, ChainstateMode::normal, limits, clock);
+    require(reopened.pending().empty(), "new admission of disconnected payment expires across restart");
+}
+
+void expiry_publication_boundaries(const std::filesystem::path& base, const KeyPair& alice, const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto block_time = params.genesis_timestamp + 100'000;
+    const MempoolLimits limits{2, MAX_MEMPOOL_BYTES, 10};
+    for (unsigned scenario : {0U, 1U, 2U}) {
+        const auto skipped_syncs = std::min(scenario, 1U);
+        const auto path = base / std::to_string(scenario);
+        std::uint64_t wall = 5000;
+        const auto clock = [&] { return wall; };
+        Hash first{}, second{};
+        Bytes before;
+        {
+            Node node(path, params, ChainstateMode::normal, limits, clock);
+            const auto a = node.mine(alice.owner(), block_time);
+            const auto b = node.mine(alice.owner(), block_time + 1);
+            first = node.submit(payment(a, alice, bob.owner(), 1000));
+            wall = 5005;
+            second = node.submit(payment(b, alice, bob.owner(), 2000));
+            before = read_file(path / "mempool.dat", MAX_MEMPOOL_BYTES);
+            wall = 5010;
+            {
+                allocation_fault::Scope fault(0);
+                bool failed = false;
+                try { (void)node.expire_pending(); }
+                catch (const std::bad_alloc&) { failed = true; }
+                if (!failed) std::abort();
+            }
+            require_pending(node.pending(), {first, second}, "allocation failure leaves live pending state intact");
+            require(read_file(path / "mempool.dat", MAX_MEMPOOL_BYTES) == before,
+                    "allocation failure leaves published pending bytes intact");
+            directory_fault::skip = skipped_syncs;
+            directory_fault::enabled = true;
+            directory_fault::fired = false;
+            struct Disable { ~Disable() { directory_fault::enabled = false; } } disable;
+            rejects("expiry directory synchronization failure", [&] { (void)node.expire_pending(); });
+            directory_fault::enabled = false;
+            require(directory_fault::fired, "expiry publication reaches injected boundary");
+            require_pending(node.pending(), {first, second}, "failed expiry does not publish live removal");
+            const auto after = read_file(path / "mempool.dat", MAX_MEMPOOL_BYTES);
+            require((after == before) == (skipped_syncs == 0),
+                    "first sync failure preserves prior pool, second follows complete replacement");
+            if (scenario == 2) {
+                const auto ages = read_file(path / "mempool.age", 8192);
+                directory_fault::enabled = true;
+                directory_fault::skip = 0;
+                directory_fault::fired = false;
+                rejects("retry must stabilize the prior directory", [&] { (void)node.expire_pending(); },
+                        "sync pending directory");
+                directory_fault::enabled = false;
+                require(directory_fault::fired && read_file(path / "mempool.age", 8192) == ages,
+                        "failed stabilization cannot replace the prior age snapshots");
+                require_pending(node.pending(), {first, second}, "uncertain publication does not alter live membership");
+                require(node.expire_pending() == 1, "successful retry stabilizes the same already renamed pool");
+                require_pending(node.pending(), {second}, "successful retry releases the expired reservation");
+            }
+        }
+        // At the first boundary the old file still needs its old ages. At the
+        // second, the new file needs the unchanged age of the surviving payment.
+        wall = skipped_syncs == 0 ? 5009 : 5010;
+        {
+            Node node(path, params, ChainstateMode::normal, limits, clock);
+            if (skipped_syncs == 0) {
+                require_pending(node.pending(), {first, second}, "interrupted sidecar publication recovers old pool");
+                wall = 5010;
+                require(node.expire_pending() == 1, "old-file snapshot retains the first admission age");
+            }
+            require_pending(node.pending(), {second}, "surviving payment recovers with original age");
+        }
+        wall = 5015;
+        Node reopened(path, params, ChainstateMode::normal, limits, clock);
+        require(reopened.pending().empty(), "surviving age remains correct after either publication boundary");
+    }
+}
 }
 
 int main() {
@@ -652,6 +910,10 @@ int main() {
         mempool_file_errors(temporary.path / "file-errors", alice, bob);
         disconnected_witness_residency(temporary.path / "witness-residency", alice, bob);
         restart_witness_residency(temporary.path / "restart-witnesses", alice, bob);
+        expiry_lifecycle(temporary.path / "expiry-lifecycle", alice, bob);
+        expiry_legacy_and_clock(temporary.path / "expiry-legacy", alice, bob);
+        expiry_reorganization(temporary.path / "expiry-reorg", alice, bob);
+        expiry_publication_boundaries(temporary.path / "expiry-publication", alice, bob);
         std::cout << "mempool: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

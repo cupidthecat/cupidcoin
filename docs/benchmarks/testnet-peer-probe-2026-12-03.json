@@ -1,0 +1,51 @@
+{
+  "network": "testnet-v1",
+  "status": "single_peer",
+  "distinct_verified_tips": 1,
+  "limits": {
+    "max_passes": 16,
+    "max_blocks": 4,
+    "max_bytes": 16777216,
+    "max_time_ms": 10000
+  },
+  "peers": [
+    {
+      "endpoint": "45.56.117.237:39454",
+      "status": "complete",
+      "passes": [
+        {
+          "new_blocks": 4,
+          "height": 4,
+          "stop": "block_limit",
+          "charged_bytes": 3561
+        },
+        {
+          "new_blocks": 4,
+          "height": 8,
+          "stop": "block_limit",
+          "charged_bytes": 3225
+        },
+        {
+          "new_blocks": 4,
+          "height": 12,
+          "stop": "block_limit",
+          "charged_bytes": 2889
+        },
+        {
+          "new_blocks": 2,
+          "height": 14,
+          "stop": "complete",
+          "charged_bytes": 7330
+        }
+      ],
+      "verified": {
+        "height": 14,
+        "tip": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+        "chainwork": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000329dd"
+      },
+      "started_at": "2026-12-03T18:46:05+00:00",
+      "elapsed_seconds": 3.438,
+      "finished_at": "2026-12-03T18:46:08+00:00"
+    }
+  ]
+}

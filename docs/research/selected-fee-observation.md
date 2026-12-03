@@ -12,4 +12,25 @@ The observed rate is the aggregate fee divided by aggregate framed bytes, scaled
 
 The fee quote takes an explicit input count, output count and integer rate in the same units. Version-one regular transactions with ML-DSA-65 inputs have a fixed 41-byte transaction base, 5,325 bytes per signed input and 58 bytes per output. The four-byte transaction length prefix is included. Input and output counts must satisfy the protocol limits, and the serialized transaction must fit its size limit. The quote rounds the product of framed bytes and rate divided by 1,000 upward, using checked quotient/remainder arithmetic. It rejects fees greater than the maximum monetary amount. This calculation does not select coins, predict change, guarantee relay admission or assert that the fee is affordable. A caller changing its input or output count must recalculate the quote before signing.
 
-Confirmation targets, mempool-based demand and delay measurements, persisted estimator history, public-network policy and automatic rate selection require separate work. No launch parameters or consensus rules are changed here.
+## Preparing a payment at an explicit rate
+
+Rate preparation accepts the payment amount in coins and an integer rate in atomic units per 1,000 framed bytes. It uses mature, unreserved outputs from the selected chain, just as explicit-fee preparation does. For each input count it considers two shapes: a one-output payment whose input sum exactly equals the amount plus its quoted fee, or a two-output payment with strictly positive change after the two-output fee. An input sum above the first target and at or below the second cannot fund either shape at the quoted fee. The selector does not add the difference to the fee or create a zero-valued change output.
+
+An exact single coin wins; otherwise the smallest coin that covers the payment with change wins. When neither exists, the selector retains up to the 128 largest eligible coins and tries successive prefixes, recalculating the fee for each input count. Outpoints break equal-value ties. A larger prefix covers at least as much value as any other subset of the same size, but an exact no-change subset can exist below a prefix that falls between the two fee targets. The bounded search may miss such a subset. It reports failure rather than changing the requested rate. This is not exhaustive subset selection, a dust policy or a prediction of the cost of spending change later.
+
+At a rate of 1,000 atomic units per framed kB, a two-input, two-output payment has 10,811 framed bytes and costs 0.00010811 coins. The quote comes from the final shape, including the full ML-DSA signatures, rather than the smaller unsigned request. The caller must review the resulting absolute fee before signing.
+
+Use any of the following on the selected test network:
+
+```text
+hd-prepare-payment-rate CHANGE RECIPIENT AMOUNT RATE REQUEST --owners-file FILE
+rpc-hd-prepare-batches-rate TIP CHANGE RECIPIENT AMOUNT RATE REQUEST --owners-file FILE
+hd-prepare-vault-rate VAULT RECIPIENT AMOUNT RATE REQUEST
+inspect-payment REQUEST RATE
+```
+
+The first command uses an existing public owner stream and a previously issued change address; the second uses the authenticated local RPC service and its bounded owner manifest at the supplied selected tip. Both accept positional owners as well. The vault command unlocks a local encrypted HD vault, durably reserves a new change index and prepares across all issued owners without signing. The returned review includes that index. Keep it independently for offline signing. Selection or publication failure after reservation consumes the index.
+
+Each rate preparation writes an ordinary version-three unsigned payment request and prints its independently calculated transaction ID, absolute fee, framed bytes, rate, recipient, change and authenticated inputs. The requested rate is not stored in the request. Supply it independently to `inspect-payment REQUEST RATE` to verify the fee against the quote without a node or vault. The transaction shape and absolute fee are bound by the existing transaction and signing checks. Use the existing `hd-sign-payment` command with the independently reviewed ID, recipient, amount, exact fee in decimal coins and reserved change index. Parent hashes authenticate the input values; the file does not prove that the inputs remain spendable. Neither preparation nor inspection signs, reserves UTXOs or submits a transaction. An offline signer still checks the exact fee and designated change.
+
+The separate [confirmation-target estimator](confirmation-fee-estimator.md) uses persisted local admission and confirmation delays, refuses sparse or unknown evidence and returns only an explicit candidate rate. The historical observation is still available and is never used as an automatic fallback. Automatic rate selection and calibrated public-network policy remain separate work. No launch parameters or consensus rules are changed here.

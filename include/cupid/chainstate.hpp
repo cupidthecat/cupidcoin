@@ -49,6 +49,18 @@ public:
      */
     ChainChange accept_block(Chain& chain, const Block& block, std::uint64_t now,
                             const std::function<void(const ChainUpdate&)>& prepare_policy = {});
+    /** Attempt one atomic batch of adjacent, new losing or tied blocks. Each is
+     * fully validated against a branch derived from the same pinned selected
+     * state. Reread the selected-base keys before committing. The selected tip
+     * and pending policy do not change.
+     *
+     * Return blocks.size() on success, or zero if the batch is ineligible
+     * (including resource bounds, a known block or a would-be winner). Zero
+     * does not validate or accept any block; use ordinary acceptance instead.
+     * A validation or storage failure throws without publishing a prefix.
+     * Ambiguous commit acknowledgement requires reopening as for accept_block.
+     */
+    std::size_t accept_losing_batch(Chain& chain, std::span<const Block> blocks, std::uint64_t now);
     /** Read one snapshot whose persisted tip must equal expected_tip. The callback
      * runs synchronously and must not retain the view, destroy the store, mutate
      * it, or perform blocking work. Owned Coin results may outlive the callback.
