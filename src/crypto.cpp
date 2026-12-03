@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/crypto.hpp"
+#include "hd_wallet_envelope.hpp"
 
 #include <openssl/bio.h>
 #include <openssl/core_names.h>
@@ -38,6 +39,7 @@ constexpr char KEY_NAME[] = "ML-DSA-65";
 // ciphertext (PKCS8 PEM), GCM tag (16). All 40 header bytes are authenticated.
 // Fixed Argon2id parameters prevent untrusted headers from choosing resource costs.
 constexpr std::array<Byte, 8> WALLET_MAGIC{'C','U','P','W','L','T',1,0};
+constexpr std::array<Byte, 8> HD_WALLET_MAGIC{'C','U','P','H','D','W',1,0};
 constexpr std::size_t WALLET_SALT = 8;
 constexpr std::size_t WALLET_NONCE = 24;
 constexpr std::size_t WALLET_LENGTH = 36;
@@ -205,18 +207,32 @@ void derive_wallet_key(std::span<const Byte> passphrase, std::span<const Byte> s
         crypto_error("Cannot derive Argon2id wallet encryption key");
 }
 
-Bytes encrypt_wallet(std::span<const Byte> plaintext, std::span<const Byte> passphrase) {
+void derive_envelope_key(std::span<const Byte> passphrase, std::span<const Byte> salt,
+                         const std::array<Byte, 8>& magic, WalletKey& key) {
+    if (magic == WALLET_MAGIC) {
+        derive_wallet_key(passphrase, salt, key);
+        return;
+    }
+    // Preserve CPW v1 exactly; include the distinct vault format in the HD KDF salt.
+    std::array<Byte, 24> domain_salt{};
+    std::copy(magic.begin(), magic.end(), domain_salt.begin());
+    std::copy(salt.begin(), salt.end(), domain_salt.begin() + 8);
+    derive_wallet_key(passphrase, domain_salt, key);
+}
+
+Bytes encrypt_wallet(std::span<const Byte> plaintext, std::span<const Byte> passphrase,
+                     const std::array<Byte, 8>& magic = WALLET_MAGIC) {
     if (plaintext.empty() || plaintext.size() > MAX_PRIVATE_PEM_BYTES - WALLET_HEADER - WALLET_TAG)
         throw Error("Invalid encrypted wallet payload size");
     Bytes output(WALLET_HEADER + plaintext.size() + WALLET_TAG);
-    std::copy(WALLET_MAGIC.begin(), WALLET_MAGIC.end(), output.begin());
+    std::copy(magic.begin(), magic.end(), output.begin());
     if (RAND_bytes(output.data() + WALLET_SALT, 16) != 1 ||
         RAND_bytes(output.data() + WALLET_NONCE, 12) != 1)
         crypto_error("Cannot generate wallet salt and nonce");
     for (unsigned int i = 0; i < 4; ++i)
         output[WALLET_LENGTH + i] = static_cast<Byte>(plaintext.size() >> (8 * i));
     WalletKey key;
-    derive_wallet_key(passphrase, std::span<const Byte>(output).subspan(WALLET_SALT, 16), key);
+    derive_envelope_key(passphrase, std::span<const Byte>(output).subspan(WALLET_SALT, 16), magic, key);
     Cipher cipher(EVP_CIPHER_fetch(nullptr, "AES-256-GCM", nullptr), EVP_CIPHER_free);
     CipherContext context(EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free);
     int aad_size = 0, written = 0, final = 0;
@@ -235,30 +251,31 @@ Bytes encrypt_wallet(std::span<const Byte> plaintext, std::span<const Byte> pass
 }
 
 std::size_t decrypt_wallet(std::span<const Byte> input, std::span<const Byte> passphrase,
-                           PrivateBytes& plaintext) {
+                           std::span<Byte> plaintext,
+                           const std::array<Byte, 8>& magic = WALLET_MAGIC) {
     if (input.size() <= WALLET_HEADER + WALLET_TAG ||
         input.size() > MAX_PRIVATE_PEM_BYTES ||
-        !std::equal(WALLET_MAGIC.begin(), WALLET_MAGIC.end(), input.begin()))
+        !std::equal(magic.begin(), magic.end(), input.begin()))
         throw Error("Invalid or unsupported encrypted wallet format");
     std::uint32_t size = 0;
     for (unsigned int i = 0; i < 4; ++i)
         size |= static_cast<std::uint32_t>(input[WALLET_LENGTH + i]) << (8 * i);
-    if (size != input.size() - WALLET_HEADER - WALLET_TAG)
+    if (size != input.size() - WALLET_HEADER - WALLET_TAG || plaintext.size() <= size)
         throw Error("Invalid encrypted wallet payload length");
     WalletKey key;
-    derive_wallet_key(passphrase, input.subspan(WALLET_SALT, 16), key);
+    derive_envelope_key(passphrase, input.subspan(WALLET_SALT, 16), magic, key);
     Cipher cipher(EVP_CIPHER_fetch(nullptr, "AES-256-GCM", nullptr), EVP_CIPHER_free);
     CipherContext context(EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free);
     int aad_size = 0, written = 0, final = 0;
     if (!cipher || !context ||
         EVP_DecryptInit_ex2(context.get(), cipher.get(), key.bytes.data(), input.data() + WALLET_NONCE, nullptr) != 1 ||
         EVP_DecryptUpdate(context.get(), nullptr, &aad_size, input.data(), WALLET_HEADER) != 1 ||
-        EVP_DecryptUpdate(context.get(), plaintext.data.data(), &written,
+        EVP_DecryptUpdate(context.get(), plaintext.data(), &written,
                           input.data() + WALLET_HEADER, static_cast<int>(size)) != 1 ||
         written != static_cast<int>(size) ||
         EVP_CIPHER_CTX_ctrl(context.get(), EVP_CTRL_AEAD_SET_TAG, WALLET_TAG,
                             const_cast<Byte*>(input.data() + WALLET_HEADER + size)) != 1 ||
-        EVP_DecryptFinal_ex(context.get(), plaintext.data.data() + size, &final) != 1 ||
+        EVP_DecryptFinal_ex(context.get(), plaintext.data() + size, &final) != 1 ||
         final != 0)
         crypto_error("Wallet authentication failed (wrong passphrase or damaged wallet)");
     return size;
@@ -388,6 +405,20 @@ void write_private_file(const std::filesystem::path& path, std::span<const Byte>
 #endif
 } // namespace
 
+Bytes hd_wallet_envelope::seal(std::span<const Byte, payload_bytes> payload,
+                              std::span<const Byte> passphrase) {
+    if (passphrase.size() < MIN_NEW_WALLET_PASSPHRASE_BYTES)
+        throw Error("New wallet passphrase must contain at least 12 bytes");
+    return encrypt_wallet(payload, passphrase, HD_WALLET_MAGIC);
+}
+
+void hd_wallet_envelope::open(std::span<const Byte> ciphertext, std::span<const Byte> passphrase,
+                              std::span<Byte, payload_bytes + 1> plaintext) {
+    if (ciphertext.size() != file_bytes ||
+        decrypt_wallet(ciphertext, passphrase, plaintext, HD_WALLET_MAGIC) != payload_bytes)
+        throw Error("Invalid deterministic wallet payload size");
+}
+
 void require_crypto() {
     if (OpenSSL_version_num() < 0x30500000L) {
         throw Error("CupidCoin requires OpenSSL 3.5 or newer with native ML-DSA-65 support");
@@ -492,7 +523,7 @@ KeyPair KeyPair::generate() {
     return KeyPair(std::shared_ptr<void>(key.release(), [](void* value) { EVP_PKEY_free(static_cast<EVP_PKEY*>(value)); }));
 }
 
-KeyPair KeyPair::from_seed(const MldsaSeed& seed, const Hash& expected_owner) {
+KeyPair KeyPair::derive_from_seed(const MldsaSeed& seed) {
     // The owning type checks length before any provider call and rejects a
     // moved-from source. Supplying no seed must never select random keygen.
     const auto bytes = seed.bytes();
@@ -510,9 +541,14 @@ KeyPair KeyPair::from_seed(const MldsaSeed& seed, const Hash& expected_owner) {
     Pkey key(raw, EVP_PKEY_free);
     if (result != 1 || !key) crypto_error("Cannot restore ML-DSA-65 key from seed");
     validate_private(key.get());
-    if (key_commitment(export_public(key.get())) != expected_owner)
-        throw Error("ML-DSA seed does not recover the expected owner");
     return KeyPair(std::shared_ptr<void>(key.release(), [](void* value) { EVP_PKEY_free(static_cast<EVP_PKEY*>(value)); }));
+}
+
+KeyPair KeyPair::from_seed(const MldsaSeed& seed, const Hash& expected_owner) {
+    auto key = derive_from_seed(seed);
+    if (key.owner() != expected_owner)
+        throw Error("ML-DSA seed does not recover the expected owner");
+    return key;
 }
 
 std::optional<MldsaSeed> KeyPair::recovery_seed() const {
@@ -559,7 +595,7 @@ KeyPair KeyPair::load_encrypted(const std::filesystem::path& file, std::span<con
     require_crypto();
     PrivateBytes input, plaintext;
     const auto size = read_private_file(file, input);
-    const auto length = decrypt_wallet(std::span<const Byte>(input.data).first(size), passphrase, plaintext);
+    const auto length = decrypt_wallet(std::span<const Byte>(input.data).first(size), passphrase, plaintext.data);
     auto key = decode_private(std::span<const Byte>(plaintext.data).first(length));
     return KeyPair(std::shared_ptr<void>(key.release(), [](void* value) { EVP_PKEY_free(static_cast<EVP_PKEY*>(value)); }));
 }
@@ -590,14 +626,14 @@ Hash KeyPair::rotate_encrypted(const std::filesystem::path& file,
     PrivateBytes input, plaintext, verification;
     const auto size = read_private_file(file, input);
     const auto original = std::span<const Byte>(input.data).first(size);
-    const auto length = decrypt_wallet(original, old_passphrase, plaintext);
+    const auto length = decrypt_wallet(original, old_passphrase, plaintext.data);
     const auto payload = std::span<const Byte>(plaintext.data).first(length);
     const auto key = decode_private(payload);
     const auto owner = key_commitment(export_public(key.get()));
     // Preserve the original PKCS8 bytes, including any retained seed, without
     // converting the provider's private-key representation.
     const auto replacement = encrypt_wallet(payload, new_passphrase);
-    const auto verified_size = decrypt_wallet(replacement, new_passphrase, verification);
+    const auto verified_size = decrypt_wallet(replacement, new_passphrase, verification.data);
     if (verified_size != length || CRYPTO_memcmp(payload.data(), verification.data.data(), length) != 0)
         throw Error("Replacement wallet did not reproduce the original private key");
     wallet_file::replace_private(file, original, replacement);
