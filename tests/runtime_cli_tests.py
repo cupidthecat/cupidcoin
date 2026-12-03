@@ -170,6 +170,10 @@ def invalid_arguments(root):
     base = ["--listen", "127.0.0.1:29001"]
     cases = [[], ["--listen"], ["--connect"], ["--unknown", "1"],
              [*base, "--remember-peers", "--remember-peers"],
+             [*base, "--discover-port", "443"], [*base, "--discover-port", "65536"],
+             [*base, "--discover-port", "29001", "--discover-port", "29001"],
+             [*base, "--advertise", "11.0.17.2:29001"],
+             [*base, "--discover-port", "29001", "--advertise", "11.0.17.2:29001"],
              ["--listen", "localhost:29001"], ["--connect", "0.0.0.0:29001"],
              ["--listen", "127.0.0.1:29001", "--listen", "127.0.0.2:29002"],
              ["--listen", "[::1]:29001", "--listen", "[::]:29002"],
@@ -179,7 +183,8 @@ def invalid_arguments(root):
              [*base, "--retry-initial-ms", "61", "--retry-max-ms", "60"],
              [*base, "--connect", "127.0.0.1:29002", "--max-buffer-bytes", "58"]]
     singleton = ["--max-outbound", "--max-peers", "--max-buffer-bytes", "--max-blocks", "--max-bytes",
-                 "--max-time-ms", "--refresh-ms", "--limit-interval-ms", "--retry-initial-ms", "--retry-max-ms"]
+                 "--max-time-ms", "--refresh-ms", "--limit-interval-ms", "--retry-initial-ms", "--retry-max-ms",
+                 "--discover-port"]
     for flag in singleton:
         cases += [[*base, flag], [*base, flag, "0"], [*base, flag, "-1"],
                   [*base, flag, "1", flag, "2"], [*base, flag, "18446744073709551616"]]

@@ -52,6 +52,10 @@ bool valid_message_size(Byte type, std::size_t size) {
     case ACK: return size == HASH_BYTES;
     case BLOCK: return size >= BLOCK_HEADER_BYTES + 4 && size <= MAX_BLOCK_BYTES;
     case TX: return size >= 41 && size <= MAX_TX_BYTES;
+    case PEERS:
+        return size >= 1 && size <= 1 + MAX_PEER_RECORDS * PEER_RECORD_BYTES &&
+               (size - 1) % PEER_RECORD_BYTES == 0;
+    case GETPEERS:
     case DONE:
     case FAILURE: return size == 0;
     default: return false;

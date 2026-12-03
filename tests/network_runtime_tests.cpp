@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "network_runtime_io.hpp"
 #include "network_runtime_storage.hpp"
+#include "../src/peer_discovery.hpp"
 #include <cstdio>
 
 // Only explicitly armed owner-thread scopes fail ordinary C++ allocations.
@@ -75,6 +76,14 @@ void option_boundaries(const std::filesystem::path& directory) {
     add([](auto& value) { value.connect = {endpoint("0.0.0.0", 29003)}; });
     add([](auto& value) { value.max_outbound = 0; });
     add([](auto& value) { value.max_outbound = 65; });
+    add([](auto& value) { value.discovery_port = 443; });
+    add([](auto& value) { value.advertise = {endpoint("11.0.17.2", 29003)}; });
+    add([](auto& value) { value.discovery_port = 29003; value.advertise = {endpoint("11.0.17.2", 29003)}; });
+    add([](auto& value) {
+        value.discovery_port = 29003;
+        value.connect = {endpoint("127.0.0.1", 29003)};
+        value.service.max_buffer_bytes = SLOT_BYTES + 58;
+    });
     add([](auto& value) { value.sync.max_blocks = 0; });
     add([](auto& value) { value.sync.max_bytes = 0; });
     add([](auto& value) { value.sync.max_duration = 0ms; });
@@ -397,6 +406,197 @@ void inbound_source_limits(const std::filesystem::path& directory, std::string_v
     });
     drive(node, configuration, control, {[&] { operational.set(); }, {}}, threads, probe);
     require(probe.accepted == 11, "accepted socket count includes limit rejections");
+}
+
+void discovery_encoding() {
+    using namespace cupid::transport;
+    const auto v4 = endpoint("11.0.17.2", 29003);
+    const auto v6 = endpoint("2600:1234:5678::2", 29003);
+    const std::array records{v4, v6};
+    const auto payload = encode_peers(records);
+    require(payload.size() == 39 && payload[0] == 2 && payload[1] == 4 &&
+            payload[2] == 11 && payload[4] == 17 && payload[5] == 2 &&
+            payload[18] == (29003 & 255) && payload[19] == (29003 >> 8) && payload[20] == 6,
+            "address exchange has independent family, padding, and port bytes");
+    require(decode_peers(payload, 29003) == std::vector{v4, v6} && decode_peers(payload, 29004).empty(),
+            "address records decode only for the operator's selected port");
+    require(address_group(v4) == address_group(endpoint("11.0.17.3", 29004)) &&
+            address_group(v6) == address_group(endpoint("2600:1234:5678:ffff::3", 29003)) &&
+            address_group(v4) != address_group(v6), "prefix grouping ignores the ephemeral port");
+    for (const auto host : {"0.0.0.0", "0.1.2.3", "10.0.0.1", "100.64.0.1", "127.1.0.1",
+                            "169.254.169.254", "172.31.0.1", "192.0.0.9", "192.0.2.2", "192.168.0.1",
+                            "198.18.0.1", "198.51.100.1", "203.0.113.1", "240.2.3.4", "::", "::1",
+                            "::ffff:10.0.0.1", "64:ff9b::a00:1", "2001::1", "2001:db8::1", "2002::1",
+                            "2620:4f:8000::1", "3fff::1", "fc00::1"}) {
+        const auto denied = endpoint(host, 29003);
+        const std::array mixed{denied, v4, v4};
+        require(decode_peers(encode_peers(mixed), 29003) == std::vector{v4},
+                "automatic admission filters special and duplicate endpoints without dropping valid entries");
+    }
+    const auto malformed = [&](auto change) {
+        auto bytes = payload;
+        change(bytes);
+        rejects([&] { (void)decode_peers(bytes, 29003); });
+    };
+    malformed([](auto& bytes) { bytes[0] = 3; });
+    malformed([](auto& bytes) { bytes[20] = 19; });
+    malformed([](auto& bytes) { bytes[8] = 1; });
+    malformed([](auto& bytes) { bytes[37] = bytes[38] = 0; });
+    malformed([](auto& bytes) { bytes.pop_back(); });
+    malformed([](auto& bytes) {
+        std::fill(bytes.begin() + 21, bytes.begin() + 31, 0);
+        bytes[31] = bytes[32] = 0xff;
+    });
+    rejects([&] { (void)encode_peers(std::vector(9, v4)); });
+}
+
+void discover_then_synchronize(const std::filesystem::path& directory, const KeyPair& key,
+                               const ConsensusParams& profile) {
+    Node joining(directory / "joining", profile);
+    Node bootstrap(directory / "bootstrap", profile);
+    Node first(directory / "ipv4", profile);
+    Node second(directory / "ipv6", profile);
+    const auto v4 = free_endpoint("11.0.17.2");
+    const auto v6 = endpoint("2600:1234:5678::2", v4.port());
+    const auto seed = free_endpoint("127.0.0.1");
+    const auto next = block(genesis_block(profile).header, key.owner(), profile, 99);
+    auto seed_options = options();
+    seed_options.listen = {seed};
+    seed_options.connect = {v4, v6};
+    seed_options.discovery_port = v4.port();
+    auto join_options = options();
+    join_options.connect = {seed};
+    join_options.discovery_port = v4.port();
+    join_options.refresh_interval = 100ms;
+    RunControl end4, end6, end_seed, end_join, end_restarted;
+    Event ready4, ready6, seed_routes_known, seed_closed, learned_block;
+    Threads threads([&] {
+        end4.request_stop(); end6.request_stop(); end_seed.request_stop();
+        end_join.request_stop(); end_restarted.request_stop();
+    });
+    threads.add([&] {
+        auto listener = options(); listener.listen = {v4};
+        run_peers(first, listener, end4, {[&] { ready4.set(); }, {}});
+        require(seed_closed.wait(), "bootstrap has stopped before another peer extends the chain");
+        first.accept_block(next);
+        run_peers(first, listener, end_restarted);
+    });
+    threads.add([&] {
+        auto listener = options(); listener.listen = {v6};
+        listener.discovery_port = v6.port();
+        listener.advertise = {v6};
+        run_peers(second, listener, end6, {[&] { ready6.set(); }, {}});
+    });
+    threads.add([&] {
+        require(ready4.wait() && ready6.wait(), "both discovered listeners are ready");
+        bool checked4 = false, checked6 = false;
+        run_peers(bootstrap, seed_options, end_seed, {{}, [&](PeerSyncOutcome outcome) {
+            if (const auto* result = std::get_if<SyncResult>(&outcome.outcome);
+                result && result->stop == SyncStop::complete) {
+                require(!outcome.learned, "bootstrap endpoints are locally configured");
+                checked4 |= outcome.endpoint == v4;
+                checked6 |= outcome.endpoint == v6;
+                if (checked4 && checked6) seed_routes_known.set();
+            }
+        }});
+        seed_closed.set();
+    });
+    threads.add([&] {
+        require(learned_block.wait(Clock::now() + 12s), "joining node obtains a block through its learned route");
+    });
+    try {
+        require(seed_routes_known.wait(), "seed validates both peers before their addresses are offered");
+        constexpr Byte get_peers = 9, peers = 10;
+        if (profile.network == REGTEST_NETWORK) {
+            auto client = connect(seed);
+            send_all(client.get(), frame(get_peers, {}));
+            require(expect(client.get(), FAILURE).empty(), "address requests require the network greeting");
+            client = connect(seed);
+            auto wrong = hello(profile);
+            wrong.back() ^= 1;
+            send_all(client.get(), frame(HELLO, wrong));
+            require(expect(client.get(), FAILURE).empty(), "discovery rejects a different genesis");
+            client = connect(v4);
+            client_hello(client.get(), profile);
+            send_all(client.get(), frame(get_peers, {}));
+            require(expect(client.get(), FAILURE).empty(), "a legacy peer refuses the optional discovery request");
+            client = connect(v6);
+            client_hello(client.get(), profile);
+            send_all(client.get(), frame(get_peers, {}));
+            require(cupid::transport::decode_peers(expect(client.get(), peers), v6.port()) == std::vector{v6},
+                    "a listener can explicitly advertise its own IPv6 endpoint without outbound peers");
+        }
+        bool discovered4 = false, discovered6 = false;
+        run_peers(joining, join_options, end_join, {{}, [&](PeerSyncOutcome outcome) {
+            if (const auto* result = std::get_if<SyncResult>(&outcome.outcome);
+                result && result->stop == SyncStop::complete) {
+                require(outcome.learned == (outcome.endpoint != seed), "discovery preserves endpoint provenance");
+                discovered4 |= outcome.endpoint == v4;
+                discovered6 |= outcome.endpoint == v6;
+                if (discovered4 && discovered6) {
+                    end_seed.request_stop();
+                    end4.request_stop();
+                }
+                if (result->new_blocks != 0) {
+                    require(outcome.endpoint == v4 && outcome.learned && result->new_blocks == 1,
+                            "only the learned route supplies the new validated block");
+                    learned_block.set();
+                    end_join.request_stop();
+                }
+            }
+        }});
+    } catch (...) { threads.cancel(); throw; }
+    threads.cancel();
+    threads.finish();
+    Ledger expected;
+    expected_apply(expected, next);
+    verify(joining, expected, id(next));
+}
+
+void bound_discovered_candidates(const std::filesystem::path& directory) {
+    Node node(directory, params);
+    Listener reporter("127.0.0.1");
+    const auto port = reporter.port();
+    const std::array expected{endpoint("11.0.17.2", port), endpoint("2600:1234:5678::2", port),
+                              endpoint("11.0.19.2", port), endpoint("11.0.20.2", port)};
+    const std::array offered{endpoint("127.0.0.2", port), expected[0], endpoint("11.0.17.3", port),
+                             endpoint("11.0.18.2", static_cast<std::uint16_t>(port - 1)), expected[1],
+                             expected[2], expected[3], endpoint("11.0.21.2", port)};
+    auto configuration = options();
+    configuration.listen = {free_endpoint("127.0.0.1")};
+    configuration.connect = {reporter.named()};
+    configuration.discovery_port = port;
+    configuration.retry_initial = configuration.retry_max = 10s;
+    RunControl control;
+    Event attempted;
+    Threads threads([&] { control.request_stop(); });
+    threads.add([&] {
+        auto sync = reporter.accept();
+        require(serve_chain_page(sync.get(), params, {}).done, "the reporter completes an ordinary pass");
+        sync.reset();
+        auto request = reporter.accept();
+        server_hello(request.get(), params);
+        require(expect(request.get(), 9).empty(), "the address exchange solicits one bounded reply");
+        send_all(request.get(), frame(10, cupid::transport::encode_peers(offered)));
+    });
+    threads.add([&] {
+        require(attempted.wait(), "all eligible learned addresses get one attempt");
+        // Require another owner turn once the four expected outcomes are in.
+        auto peer = connect(configuration.listen.front());
+        client_hello(peer.get(), params);
+        control.request_stop();
+    });
+    std::vector<PeerEndpoint> observed;
+    Probe probe;
+    drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+        if (!outcome.learned) return;
+        require(std::ranges::find(expected, outcome.endpoint) != expected.end(),
+                "no automatic dial to an excluded address, port, prefix or excess candidate");
+        observed.push_back(outcome.endpoint);
+        if (observed.size() == expected.size()) attempted.set();
+    }}, threads, probe);
+    require(std::ranges::is_permutation(observed, expected) && probe.connect_calls == 6,
+            "one reporter contributes at most four distinct prefix candidates");
 }
 
 void outstanding_identity(const std::filesystem::path& directory, const KeyPair& key, bool altered) {
@@ -1281,7 +1481,17 @@ int main(int argc, char** argv) {
                     {"2001:db8:1:1::2", "2001:db8:1:2::3", "2001:db8:1:3::4",
                      "2001:db8:1:4::5", "2001:db8:2::2"});
             });
+            run_case("discover-then-synchronize", [&] {
+                discover_then_synchronize(temporary.path / "discover", alice, ConsensusParams{});
+            });
+            run_case("private-test-discover-then-synchronize", [&] {
+                discover_then_synchronize(temporary.path / "private-discover", alice, private_test_params());
+            });
+            run_case("discovery-candidate-bounds", [&] {
+                bound_discovered_candidates(temporary.path / "discovery-bounds");
+            });
         } else {
+            run_case("discovery-encoding", discovery_encoding);
             run_case("options", [&] { option_boundaries(temporary.path / "options"); });
             run_case("binding", [&] { coordinated_binding(temporary.path / "binding"); });
             run_case("listeners", [&] { two_listeners(temporary.path / "listeners", alice); });

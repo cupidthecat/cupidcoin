@@ -3,11 +3,14 @@
 #include "network_io.hpp"
 
 namespace cupid::transport {
+using AdvertisePeers = std::function<Bytes()>;
+
 /** Shared responder for both finite serve calls and the continuous runtime. */
 class InboundSession {
 public:
     InboundSession(Node& node, Socket socket, PeerEndpoint endpoint, BufferBudget& budget,
-                   ServeLimits limits, StopSignal* stop = nullptr);
+                   ServeLimits limits, StopSignal* stop = nullptr,
+                   const AdvertisePeers* advertise = nullptr);
     int fd() const noexcept { return io_.fd(); }
     const PeerEndpoint& remote() const noexcept { return io_.endpoint(); }
     short events() const noexcept;
@@ -26,6 +29,7 @@ private:
     Node& node_;
     ServeLimits limits_;
     StopSignal* stop_;
+    const AdvertisePeers* advertise_;
     std::uint32_t network_;
     Hash genesis_;
     FrameIO io_;

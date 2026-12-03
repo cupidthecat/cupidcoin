@@ -25,7 +25,8 @@ add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp src/amount.cpp
     src/chain.cpp src/branch_state.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
     src/node.cpp src/wallet_history.cpp src/wallet_history_index.cpp src/watch_cli.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
-    src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/network_relay.cpp src/peer_cache.cpp
+    src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp
+    src/network_exchange.cpp src/peer_discovery.cpp src/peer_cache.cpp
     src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/fee_estimate.cpp
     src/local_rpc.cpp)
 target_include_directories(cupid_core PUBLIC include)

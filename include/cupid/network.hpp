@@ -6,6 +6,7 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <variant>
 #include <vector>
 
@@ -100,7 +101,7 @@ Hash relay_transaction(const Transaction& tx, const PeerEndpoint& endpoint,
 /** Legacy port-only calls connect to 127.0.0.1; port zero remains invalid. */
 Hash relay_transaction(const Transaction& tx, std::uint16_t port);
 
-/** Owned configuration for the single-owner, manual-peer test runtime. */
+/** Owned configuration for the single-owner test runtime. */
 struct RunOptions {
     std::vector<PeerEndpoint> listen;
     std::vector<PeerEndpoint> connect;
@@ -118,6 +119,10 @@ struct RunOptions {
     std::chrono::milliseconds retry_max{60'000};
     /** Opt-in authenticated local Unix RPC on the same Node owner. */
     bool local_rpc = false;
+    /** Opt into solicited discovery. Only this unprivileged port can be learned. */
+    std::optional<std::uint16_t> discovery_port;
+    /** Explicit public locators for our listeners, at most one per family. */
+    std::vector<PeerEndpoint> advertise;
 };
 
 /** Validate without opening Node or sockets. There may be at most one listener
@@ -137,6 +142,8 @@ void validate_run_options(const RunOptions& options, bool allow_empty = false);
 struct PeerSyncOutcome {
     PeerEndpoint endpoint;
     std::variant<SyncResult, std::exception_ptr> outcome;
+    /** Learned peers do not become configured peers when a pass completes. */
+    bool learned = false;
 };
 
 /** Both callbacks run on the owner without a live SQL scope. They must return
@@ -190,8 +197,8 @@ private:
  * without retries; partial passes never fabricate success. A stop wakes idle
  * polling, finishes an executing Node unit,
  * closes peers, and returns. A previously requested stop performs no socket work.
- * Durability and one-shot sync budget semantics are unchanged. This API provides
- * manual connectivity, not address discovery or independent-peer guarantees.
+ * Durability and one-shot sync budget semantics are unchanged. Optional
+ * solicited discovery shares outbound slots and preserves manual bootstrap peers.
  * Opt-in local RPC has its own one-connection transport bound and shares the
  * sole synchronous Node owner, without blocking socket waits.
  * Pending transactions are offered to configured outbound peers using the
