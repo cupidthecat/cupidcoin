@@ -21,15 +21,7 @@
 #include <string>
 #include <utility>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#include <aclapi.h>
-#else
 #include "wallet_file.hpp"
-#endif
 
 namespace cupid {
 namespace {
@@ -292,120 +284,6 @@ std::size_t decrypt_wallet(std::span<const Byte> input, std::span<const Byte> pa
     return size;
 }
 
-#ifdef _WIN32
-class Handle {
-public:
-    explicit Handle(HANDLE value = INVALID_HANDLE_VALUE) : value_(value) {}
-    ~Handle() { if (value_ != INVALID_HANDLE_VALUE && value_ != nullptr) CloseHandle(value_); }
-    Handle(const Handle&) = delete;
-    Handle& operator=(const Handle&) = delete;
-    HANDLE get() const { return value_; }
-    bool valid() const { return value_ != INVALID_HANDLE_VALUE && value_ != nullptr; }
-private:
-    HANDLE value_;
-};
-
-struct LocalDeleter {
-    void operator()(void* pointer) const noexcept { if (pointer) LocalFree(pointer); }
-};
-
-Bytes process_user() {
-    HANDLE raw_token = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw_token)) {
-        throw Error("Cannot determine the wallet file owner");
-    }
-    Handle token(raw_token);
-    DWORD size = 0;
-    (void)GetTokenInformation(token.get(), TokenUser, nullptr, 0, &size);
-    if (size == 0) throw Error("Cannot determine the wallet file owner");
-    Bytes data(size);
-    if (!GetTokenInformation(token.get(), TokenUser, data.data(), size, &size)) {
-        throw Error("Cannot determine the wallet file owner");
-    }
-    return data;
-}
-
-void check_private_file(HANDLE file, PSID user) {
-    BY_HANDLE_FILE_INFORMATION info{};
-    if (!GetFileInformationByHandle(file, &info) ||
-        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0) {
-        throw Error("Wallet must be a regular file");
-    }
-    PSECURITY_DESCRIPTOR raw_descriptor = nullptr;
-    PACL acl = nullptr;
-    PSID owner = nullptr;
-    const auto status = GetSecurityInfo(file, SE_FILE_OBJECT,
-        OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-        &owner, nullptr, &acl, nullptr, &raw_descriptor);
-    std::unique_ptr<void, LocalDeleter> descriptor(raw_descriptor);
-    if (status != ERROR_SUCCESS || !owner || !EqualSid(owner, user) || !acl || acl->AceCount != 1) {
-        throw Error("Wallet permissions must allow only the current user");
-    }
-    void* raw_ace = nullptr;
-    if (!GetAce(acl, 0, &raw_ace)) throw Error("Cannot inspect wallet permissions");
-    const auto* ace = static_cast<const ACCESS_ALLOWED_ACE*>(raw_ace);
-    if (ace->Header.AceType != ACCESS_ALLOWED_ACE_TYPE ||
-        (ace->Header.AceFlags & INHERIT_ONLY_ACE) != 0 ||
-        !EqualSid(const_cast<DWORD*>(&ace->SidStart), user)) {
-        throw Error("Wallet permissions must allow only the current user");
-    }
-    SECURITY_DESCRIPTOR_CONTROL control{};
-    DWORD revision = 0;
-    if (!GetSecurityDescriptorControl(descriptor.get(), &control, &revision) ||
-        (control & SE_DACL_PROTECTED) == 0) {
-        throw Error("Wallet permissions must block inherited access");
-    }
-}
-
-std::size_t read_private_file(const std::filesystem::path& path, PrivateBytes& bytes) {
-    auto user_data = process_user();
-    const auto user = reinterpret_cast<TOKEN_USER*>(user_data.data())->User.Sid;
-    Handle file(CreateFileW(path.c_str(), GENERIC_READ | READ_CONTROL, FILE_SHARE_READ,
-                           nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
-    if (!file.valid()) throw Error("Cannot open wallet file");
-    check_private_file(file.get(), user);
-    DWORD count = 0;
-    if (!ReadFile(file.get(), bytes.data.data(), static_cast<DWORD>(bytes.data.size()), &count, nullptr)) {
-        throw Error("Cannot read wallet file");
-    }
-    if (count == 0 || count > MAX_PRIVATE_PEM_BYTES) throw Error("Invalid wallet file size");
-    return count;
-}
-
-void write_private_file(const std::filesystem::path& path, std::span<const Byte> bytes) {
-    auto user_data = process_user();
-    const auto user = reinterpret_cast<TOKEN_USER*>(user_data.data())->User.Sid;
-    EXPLICIT_ACCESSW access{};
-    access.grfAccessPermissions = FILE_ALL_ACCESS;
-    access.grfAccessMode = SET_ACCESS;
-    access.grfInheritance = NO_INHERITANCE;
-    access.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-    access.Trustee.TrusteeType = TRUSTEE_IS_USER;
-    access.Trustee.ptstrName = static_cast<LPWSTR>(user);
-    PACL raw_acl = nullptr;
-    if (SetEntriesInAclW(1, &access, nullptr, &raw_acl) != ERROR_SUCCESS) {
-        throw Error("Cannot create owner-only wallet permissions");
-    }
-    std::unique_ptr<void, LocalDeleter> acl(raw_acl);
-    SECURITY_DESCRIPTOR descriptor{};
-    if (!InitializeSecurityDescriptor(&descriptor, SECURITY_DESCRIPTOR_REVISION) ||
-        !SetSecurityDescriptorOwner(&descriptor, user, FALSE) ||
-        !SetSecurityDescriptorDacl(&descriptor, TRUE, raw_acl, FALSE) ||
-        !SetSecurityDescriptorControl(&descriptor, SE_DACL_PROTECTED, SE_DACL_PROTECTED)) {
-        throw Error("Cannot create owner-only wallet permissions");
-    }
-    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), &descriptor, FALSE};
-    Handle file(CreateFileW(path.c_str(), GENERIC_WRITE | READ_CONTROL, 0, &attributes,
-                           CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (!file.valid()) throw Error("Cannot create wallet file; existing files are never overwritten");
-    check_private_file(file.get(), user);
-    DWORD count = 0;
-    if (!WriteFile(file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &count, nullptr) ||
-        count != bytes.size() || !FlushFileBuffers(file.get())) {
-        throw Error("Cannot finish writing wallet file; inspect the incomplete file before retrying");
-    }
-}
-#else
 std::size_t read_private_file(const std::filesystem::path& path, PrivateBytes& bytes) {
     return wallet_file::read_private(path, bytes.data, MAX_PRIVATE_PEM_BYTES);
 }
@@ -413,7 +291,6 @@ std::size_t read_private_file(const std::filesystem::path& path, PrivateBytes& b
 void write_private_file(const std::filesystem::path& path, std::span<const Byte> bytes) {
     wallet_file::write_private(path, bytes);
 }
-#endif
 } // namespace
 
 Bytes hd_wallet_envelope::seal(std::span<const Byte> payload,
@@ -632,7 +509,7 @@ void KeyPair::save_encrypted(const std::filesystem::path& file, std::span<const 
 Hash KeyPair::rotate_encrypted(const std::filesystem::path& file,
                               std::span<const Byte> old_passphrase,
                               std::span<const Byte> new_passphrase) {
-#if defined(__linux__) || defined(__APPLE__)
+#if defined(__linux__) || defined(__APPLE__) || defined(_WIN32)
     require_crypto();
     if (new_passphrase.size() < MIN_NEW_WALLET_PASSPHRASE_BYTES)
         throw Error("New wallet passphrase must contain at least 12 bytes");

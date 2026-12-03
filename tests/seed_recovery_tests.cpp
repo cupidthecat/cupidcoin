@@ -1,5 +1,9 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "mldsa_vectors.hpp"
+#include "../src/wallet_file.hpp"
+#ifdef _WIN32
+#include "windows_wallet_fixture.hpp"
+#endif
 #include <openssl/asn1.h>
 #include <openssl/bio.h>
 #include <openssl/core_names.h>
@@ -12,7 +16,6 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <optional>
 #include <type_traits>
@@ -93,9 +96,13 @@ struct TemporaryDirectory {
         std::array<Byte, 16> nonce{};
         check(RAND_bytes(nonce.data(), static_cast<int>(nonce.size())) == 1, "test entropy");
         path = std::filesystem::temp_directory_path() / ("cupid-seed-recovery-" + hex(nonce));
+#ifdef _WIN32
+        cupid::test_data::create_windows_wallet_fixture_directory(path);
+#else
         check(std::filesystem::create_directory(path), "fresh seed test directory");
         std::filesystem::permissions(path, std::filesystem::perms::owner_all,
                                      std::filesystem::perm_options::replace);
+#endif
     }
     ~TemporaryDirectory() {
         std::error_code error;
@@ -150,13 +157,7 @@ void write_public_fixture(EVP_PKEY* key, const std::filesystem::path& path) {
     char* data = nullptr;
     const auto length = BIO_get_mem_data(output.get(), &data);
     check(length > 0, "nonempty disposable key fixture");
-    std::ofstream file;
-    file.exceptions(std::ios::badbit | std::ios::failbit);
-    file.open(path, std::ios::binary | std::ios::out);
-    file.write(data, static_cast<std::streamsize>(length));
-    file.close();
-    std::filesystem::permissions(path, std::filesystem::perms::owner_read |
-        std::filesystem::perms::owner_write, std::filesystem::perm_options::replace);
+    wallet_file::write_private(path, {reinterpret_cast<const Byte*>(data), static_cast<std::size_t>(length)});
 }
 
 Pkey import_components(std::span<const Byte> seed, std::span<const Byte> public_key,

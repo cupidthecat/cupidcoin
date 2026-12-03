@@ -8,9 +8,14 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#ifdef _WIN32
+#include "windows_wallet_fixture.hpp"
+#include <openssl/rand.h>
+#else
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 namespace {
 using namespace cupid;
@@ -39,9 +44,16 @@ template<class Action> void rejects(Action action, const char* message) {
 struct TemporaryDirectory {
     std::filesystem::path path;
     TemporaryDirectory() {
+#ifdef _WIN32
+        std::array<Byte, 16> random{};
+        check(RAND_bytes(random.data(), static_cast<int>(random.size())) == 1, "Cannot name test directory");
+        path = std::filesystem::temp_directory_path() / ("cupid-hd-vault-" + hex(random));
+        test_data::create_windows_wallet_fixture_directory(path);
+#else
         auto pattern = (std::filesystem::temp_directory_path() / "cupid-hd-vault-XXXXXX").string();
         check(::mkdtemp(pattern.data()) != nullptr, "Cannot create test directory");
         path = pattern;
+#endif
     }
     ~TemporaryDirectory() {
         std::error_code error;
@@ -66,10 +78,24 @@ struct ActiveHooks {
 
 Event crash_at = Event::file_synced;
 void crash_on_event(Event event) {
-    if (event == crash_at) ::_exit(88);
+    if (event != crash_at) return;
+#ifdef _WIN32
+    ExitProcess(88);
+#else
+    ::_exit(88);
+#endif
 }
 
+#ifdef _WIN32
+std::filesystem::path test_executable;
+#endif
+
 void crash_issue(const std::filesystem::path& file, Event event) {
+#ifdef _WIN32
+    const auto command = std::to_wstring(static_cast<int>(event)) + L" \"" + file.native() + L"\"";
+    check(test_data::run_windows_wallet_fixture_child(test_executable, command) == 88,
+          "Wallet test did not reach crash boundary");
+#else
     const auto child = ::fork();
     check(child >= 0, "Cannot fork wallet test");
     if (child == 0) {
@@ -83,6 +109,7 @@ void crash_issue(const std::filesystem::path& file, Event event) {
     int status = 0;
     check(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 88,
           "Wallet test did not reach crash boundary");
+#endif
 }
 
 void test_recovery(const std::filesystem::path& directory) {
@@ -97,9 +124,16 @@ void test_recovery(const std::filesystem::path& directory) {
     const auto initial = read_file(file);
     check(initial.size() == hd_wallet_envelope::file_bytes, "Unexpected CHD file length");
     check(std::equal(initial.begin(), initial.begin() + 8, "CUPHDW\1\0"), "Unexpected CHD format identifier");
+#ifdef _WIN32
+    Bytes private_file(initial.size() + 1);
+    check(wallet_file::read_private(file, private_file, initial.size()) == initial.size(),
+          "Vault file is not private");
+    rejects([&] { Wallet::create(directory / ".WALLET.LOCK", pass); }, "Accepted a lock filename alias");
+#else
     struct stat info{};
     check(::stat(file.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600,
           "Vault file is not private");
+#endif
     rejects([&] { Wallet::create(file, pass); }, "Overwrote existing wallet");
     rejects([&] { (void)Wallet::load(file, new_pass); }, "Accepted wrong password");
     rejects([&] { (void)Wallet::key(file, pass, receive, 0); }, "Returned unissued key");
@@ -418,7 +452,24 @@ void test_private_profile(const std::filesystem::path& directory) {
 }
 } // namespace
 
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) {
+    try {
+        if (argc == 3) {
+            crash_at = static_cast<Event>(std::stoi(argv[1]));
+            const Hooks hooks{.event = crash_on_event};
+            const ActiveHooks active(hooks);
+            (void)Wallet::issue(argv[2], bytes(password), receive);
+            return 90;
+        }
+        test_executable = std::filesystem::absolute(argv[0]);
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+#else
 int main() {
+#endif
     try {
         TemporaryDirectory temp;
         test_recovery(temp.path);

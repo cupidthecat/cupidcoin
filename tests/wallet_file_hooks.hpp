@@ -4,7 +4,9 @@
 #error "Wallet file hooks may only be compiled into the dedicated test target"
 #endif
 #include <cstddef>
+#ifndef _WIN32
 #include <sys/types.h>
+#endif
 
 namespace cupid::wallet_file::testing {
 enum class Event {
@@ -15,11 +17,16 @@ enum class Event {
  * target compiles this interface or exposes an activation mechanism.
  */
 struct Hooks {
+#ifdef _WIN32
+    std::size_t write_limit = 0;
+    bool (*fail_sync)(bool directory) = nullptr;
+#else
     ssize_t (*write)(int, const void*, std::size_t) = nullptr;
     ssize_t (*read)(int, void*, std::size_t) = nullptr;
     bool (*fail_sync)(bool directory) = nullptr;
     int (*close)(int) = nullptr;
     int (*publish)(int, const char*, const char*) = nullptr;
+#endif
     void (*event)(Event) = nullptr;
 };
 void set_hooks(const Hooks* hooks) noexcept;

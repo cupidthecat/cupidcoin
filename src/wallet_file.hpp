@@ -14,7 +14,11 @@ public:
     Lock(const Lock&) = delete;
     Lock& operator=(const Lock&) = delete;
 private:
+#ifdef _WIN32
+    void* handle_ = nullptr;
+#else
     int descriptor_ = -1;
+#endif
 };
 
 /** Read an owner-only regular file. Buffer must include a byte beyond limit
