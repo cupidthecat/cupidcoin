@@ -93,6 +93,9 @@ Ledger validate_block(const Block& block, const std::vector<BlockHeader>& ancest
                       const Ledger& parent, const ConsensusParams& params,
                       std::uint64_t now);
 Block genesis_block(const ConsensusParams& params);
+/** Search at most max_attempts from header.nonce. On exhaustion, retain the
+ * next nonce so the caller can continue the same work in a later batch. */
+bool search_header(BlockHeader& header, const ConsensusParams& params, std::uint64_t max_attempts);
 void mine_header(BlockHeader& header, const ConsensusParams& params,
                  std::uint64_t max_attempts = 10'000'000);
 } // namespace cupid

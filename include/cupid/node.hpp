@@ -59,6 +59,9 @@ public:
     void verify() const;
     ChainChange accept_block(const Block& block, std::uint64_t now = unix_time());
     Hash submit(const Transaction& tx);
+    /** Assemble an owned candidate from the selected tip and pending pool.
+     * Releases its read snapshot before returning. Caller serializes access. */
+    Block mining_template(const Hash& reward_owner, std::uint64_t now = unix_time()) const;
     Block mine(const Hash& reward_owner, std::uint64_t now = unix_time());
     Transaction payment(const KeyPair& wallet, const Hash& recipient,
                         Amount amount, Amount fee) const;

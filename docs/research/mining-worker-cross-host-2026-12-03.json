@@ -1,0 +1,18 @@
+{
+  "profile": "testnet-v1",
+  "binary_sha256": "21606c9af6a46d5bd5cbbce1662594a45b9b9cbdb6b1f59196586a519c1a9272",
+  "transport": "IPv4 loopback SSH forward",
+  "remote_uid": 65534,
+  "partial_height": 2,
+  "funded_height": 13,
+  "payment_height": 14,
+  "verified_height": 15,
+  "verified_tip": "000115adcc877f7fa7022a98b528133e444864a74213538fa1d21f7ddf6cf79e49a6492dadde34fb736baffa297442c5",
+  "recipient_balance": "1.00000000",
+  "remote_temporary_directory_removed": true,
+  "elapsed_seconds": 7.104,
+  "source_trees": {
+    "include": "c9da67f9e41fa949bc422bedbcf04a5fd454c611",
+    "src": "397f2f6ef5a5c85abe19040d5ddfc2710b6261ea"
+  }
+}

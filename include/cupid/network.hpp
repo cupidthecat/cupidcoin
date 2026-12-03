@@ -119,6 +119,8 @@ struct RunOptions {
     std::chrono::milliseconds retry_max{60'000};
     /** Opt-in authenticated local Unix RPC on the same Node owner. */
     bool local_rpc = false;
+    /** Opt-in mining-only Unix RPC with a single operator-selected reward owner. */
+    std::optional<Hash> mining_owner;
     /** Opt into solicited discovery. Only this unprivileged port can be learned. */
     std::optional<std::uint16_t> discovery_port;
     /** Explicit public locators for our listeners, at most one per family. */
@@ -128,7 +130,7 @@ struct RunOptions {
 };
 
 /** Validate without opening Node or sockets. There may be at most one listener
- * per family and 64 distinct unicast destinations, with at least one endpoint.
+ * per family and 64 distinct unicast destinations, with an endpoint or local mining.
  * Outbound slots must be 1..64. Repeated sync allowances and all intervals are
  * positive; retry_initial must not exceed retry_max. Credit and deadline
  * arithmetic must be representable. Invalid options throw Error. allow_empty
@@ -174,6 +176,8 @@ public:
     RunControl& operator=(const RunControl&) = delete;
     /** Safe from another thread while this object remains alive. */
     void request_stop() const noexcept;
+    /** Observe and latch stop on the single run owner. */
+    bool stop_requested() noexcept;
     /** Borrowed descriptor for a POSIX signal handler's wake write only.
      * Block the relevant signals while installing/removing the handler and
      * publishing/clearing its descriptor. Restore handlers before destruction.

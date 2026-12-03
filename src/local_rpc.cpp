@@ -22,9 +22,12 @@ using Milliseconds = std::chrono::milliseconds;
 constexpr Byte version = 1;
 enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history = 5,
                         submit = 6, prepare = 7, prepare_multi = 8, observe_fee = 9,
-                        prepare_batches = 10 };
+                        prepare_batches = 10, mining_header = 11, mining_proof = 12 };
 constexpr Byte ok = 0, rejected = 1;
 constexpr auto max_history_entries = MAX_HISTORY_BLOCKS * (MAX_BLOCK_SIGNATURES + 1);
+constexpr auto max_mining_request = 2 + sizeof(std::uint32_t) + 2 * Hash{}.size() + sizeof(std::uint64_t);
+constexpr auto max_mining_reply = 3 + BLOCK_HEADER_BYTES;
+constexpr auto mining_refresh = std::chrono::seconds(30);
 
 void check_timeout(Milliseconds timeout) {
     if (timeout.count() <= 0 || timeout > Milliseconds{30000})
@@ -591,14 +594,65 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         throw Error("Unknown local RPC operation");
     }
 }
-Bytes dispatch_request(Node& node, std::span<const Byte> request) {
+class MiningJob {
+public:
+    explicit MiningJob(const Hash& reward_owner) : reward_owner_(reward_owner) {}
+
+    void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
+        if (operation != Operation::mining_header && operation != Operation::mining_proof)
+            throw Error("Mining socket accepts only mining requests");
+        const auto network = reader.integer<std::uint32_t>();
+        const auto genesis = reader.hash();
+        if (network != node.chain().params().network || genesis != node.chain().genesis_id())
+            throw Error("Mining worker network or genesis differs from node");
+        if (operation == Operation::mining_header) {
+            reader.finish();
+            if (!current_ || current_->header.previous != node.chain().tip() || Clock::now() >= refresh_at_) {
+                auto replacement = node.mining_template(reward_owner_);
+                const auto id = block_id(replacement.header);
+                current_ = std::move(replacement);
+                id_ = id;
+                refresh_at_ = Clock::now() + mining_refresh;
+            }
+            reply.append(encode_header(current_->header));
+            return;
+        }
+
+        const auto job = reader.hash();
+        const auto nonce = reader.integer<std::uint64_t>();
+        reader.finish();
+        if (!current_ || job != id_ || current_->header.previous != node.chain().tip()) {
+            reply.flag(false);
+            return;
+        }
+        auto solved = current_->header;
+        solved.nonce = nonce;
+        if (!valid_proof(solved, node.chain().params())) throw Error("Invalid mining proof");
+        const auto identifier = block_id(solved);
+        Block block{solved, current_->transactions};
+        reply.data.reserve(4 + identifier.size());
+        const auto accepted = node.accept_block(block);
+        if (!accepted.added || !accepted.tip_changed) throw Error("Mined block did not advance the tip");
+        current_.reset();
+        reply.flag(true);
+        reply.hash(identifier);
+    }
+private:
+    Hash reward_owner_;
+    std::optional<Block> current_;
+    Hash id_{};
+    Deadline refresh_at_{};
+};
+
+Bytes dispatch_request(Node& node, std::span<const Byte> request, MiningJob* mining = nullptr) {
     Reader reader(request);
     if (reader.integer<Byte>() != version) throw Error("Unsupported local RPC version");
     const auto operation = reader.integer<Byte>();
     Writer reply;
     reply.data = {version, operation, ok};
     try {
-        dispatch(node, operation, reader, reply);
+        if (mining) mining->dispatch(node, operation, reader, reply);
+        else dispatch(node, operation, reader, reply);
     } catch (const Error&) {
         reply.data = {version, operation, rejected};
     }
@@ -637,8 +691,10 @@ std::filesystem::path prepare_local_rpc_directory(const std::filesystem::path& p
 }
 
 struct LocalRpcRuntime::Impl {
-    explicit Impl(const std::filesystem::path& path)
-        : directory(path, false), listener(directory) {}
+    explicit Impl(const std::filesystem::path& path, std::optional<Hash> mining_owner)
+        : directory(path, false), listener(directory) {
+        if (mining_owner) mining.emplace(*mining_owner);
+    }
 
     struct Peer {
         explicit Peer(Fd socket) : fd(std::move(socket)), expires(Clock::now() + LOCAL_RPC_TIMEOUT) {}
@@ -653,6 +709,7 @@ struct LocalRpcRuntime::Impl {
     Directory directory;
     Listener listener;
     std::optional<Peer> peer;
+    std::optional<MiningJob> mining;
 
     void accept_one() {
         listener.check();
@@ -690,8 +747,8 @@ struct LocalRpcRuntime::Impl {
                 listener.check();
                 // The complete frame and EOF have been verified before any
                 // state change. The caller is the sole Node owner.
-                auto reply = dispatch_request(node, p.body);
-                if (reply.empty() || reply.size() > MAX_LOCAL_RPC_REPLY)
+                auto reply = dispatch_request(node, p.body, mining ? &*mining : nullptr);
+                if (reply.empty() || reply.size() > (mining ? max_mining_reply : MAX_LOCAL_RPC_REPLY))
                     throw Error("Local RPC reply exceeds limit");
                 Writer length;
                 length.integer(static_cast<std::uint32_t>(reply.size()));
@@ -720,7 +777,10 @@ struct LocalRpcRuntime::Impl {
             if (p.phase == Peer::Phase::prefix) {
                 Reader prefix(p.prefix);
                 const auto length = prefix.integer<std::uint32_t>();
-                if (length == 0 || length > MAX_LOCAL_RPC_REQUEST) { peer.reset(); return; }
+                if (length == 0 || length > (mining ? max_mining_request : MAX_LOCAL_RPC_REQUEST)) {
+                    peer.reset();
+                    return;
+                }
                 p.body.resize(length);
                 p.offset = 0;
                 p.phase = Peer::Phase::body;
@@ -731,8 +791,9 @@ struct LocalRpcRuntime::Impl {
     }
 };
 
-LocalRpcRuntime::LocalRpcRuntime(const std::filesystem::path& directory)
-    : impl_(std::make_unique<Impl>(directory)) {}
+LocalRpcRuntime::LocalRpcRuntime(const std::filesystem::path& directory,
+                                 std::optional<Hash> mining_owner)
+    : impl_(std::make_unique<Impl>(directory, mining_owner)) {}
 LocalRpcRuntime::~LocalRpcRuntime() = default;
 int LocalRpcRuntime::fd() const {
     return impl_->peer ? impl_->peer->fd.get() : impl_->listener.fd();
@@ -822,6 +883,32 @@ LocalRpcInfo LocalRpcClient::info() const {
     reader.finish();
     if (result.pending_count > MAX_MEMPOOL_TXS) throw Error("Invalid local RPC pending count");
     return result;
+}
+
+BlockHeader LocalRpcClient::mining_header(std::uint32_t network, const Hash& genesis) const {
+    Writer request;
+    request.integer(network);
+    request.hash(genesis);
+    const auto header = decode_header(exchange(Operation::mining_header, request.data));
+    if (header.network != network || header.nonce != 0 || header.height == 0 || is_zero(header.previous))
+        throw Error("Invalid local RPC mining header");
+    return header;
+}
+
+std::optional<Hash> LocalRpcClient::submit_mining_proof(const BlockHeader& solved, const Hash& genesis) const {
+    auto template_header = solved;
+    template_header.nonce = 0;
+    Writer request;
+    request.integer(solved.network);
+    request.hash(genesis);
+    request.hash(block_id(template_header));
+    request.integer(solved.nonce);
+    const auto response = exchange(Operation::mining_proof, request.data);
+    Reader reader(response);
+    const auto id = reader.flag() ? std::optional<Hash>(reader.hash()) : std::nullopt;
+    reader.finish();
+    if (id && *id != block_id(solved)) throw Error("Local RPC mining acknowledgment differs from the solved header");
+    return id;
 }
 
 WatchBalance LocalRpcClient::watch_balance(const WatchOwners& owners) const {

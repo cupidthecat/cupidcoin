@@ -49,6 +49,7 @@ struct RunControl::Impl final : transport::StopSignal {
 RunControl::RunControl() : impl_(std::make_unique<Impl>()) {}
 RunControl::~RunControl() = default;
 int RunControl::signal_write_fd() const noexcept { return impl_->writer.get(); }
+bool RunControl::stop_requested() noexcept { return impl_->requested(); }
 void RunControl::request_stop() const noexcept {
     const int saved = errno;
     const Byte byte = 1;
@@ -62,7 +63,10 @@ void validate_run_options(const RunOptions& options, bool allow_empty) {
     validate_service_limits(options.service);
     if (options.remember_discovered && !options.discovery_port)
         throw Error("learned peer persistence requires a discovery port");
-    if (!allow_empty && !options.remember_discovered && options.listen.empty() && options.connect.empty())
+    if (options.mining_owner && (is_zero(*options.mining_owner) || options.local_rpc))
+        throw Error("mining requires a nonzero reward owner and its own local RPC mode");
+    if (!allow_empty && !options.remember_discovered && !options.mining_owner &&
+        options.listen.empty() && options.connect.empty())
         throw Error("run needs a listener or peer");
     if (options.listen.size() > 2) throw Error("run allows one listener per address family");
     if (options.listen.size() == 2 && options.listen[0].family() == options.listen[1].family())
@@ -108,6 +112,8 @@ void run_peers(Node& node, RunOptions options, RunControl& control, RunCallbacks
     validate_run_options(options);
     if (options.local_rpc && node.chain().params().network != REGTEST_NETWORK)
         throw Error("local RPC is regtest only");
+    if (options.mining_owner && !supported_test_network(node.chain().params().network))
+        throw Error("local mining requires a supported test network");
     if (control.impl_->requested()) return;
     transport::run_runtime(node, std::move(options), control.impl_.get(), std::move(callbacks));
 }
@@ -198,13 +204,15 @@ private:
         if (stopping()) return;
         restore_learned();
         if (stopping()) return;
-        if (peers_.empty() && options_.listen.empty()) throw Error("run needs a listener or eligible peer");
+        if (peers_.empty() && options_.listen.empty() && !options_.mining_owner)
+            throw Error("run needs a listener or eligible peer");
         for (const auto& endpoint : options_.listen) {
             if (stopping()) return;
             listeners_.push_back({endpoint, listen_socket(endpoint)});
         }
         if (stopping()) return;
-        if (options_.local_rpc) local_rpc_.emplace(node_.directory());
+        if (options_.local_rpc || options_.mining_owner)
+            local_rpc_.emplace(node_.directory(), options_.mining_owner);
         if (stopping()) return;
         if (callbacks_.ready) callbacks_.ready();
         for (;;) {

@@ -167,6 +167,7 @@ void usage() {
         "fee-observe [BLOCKS] [TIP]        Observe fees in up to 16 selected blocks\n"
         "fee-quote INPUTS OUTPUTS RATE     Quote fee at RATE atomic units per 1000 bytes\n"
         "mine COUNT [ADDRESS]              Mine local blocks (1..10000)\n"
+        "mine-worker COUNT                 Mine on a running node (0 until stopped)\n"
         "send ADDRESS AMOUNT FEE           Sign and queue a payment; decimal coin units\n"
         "create-payment ADDRESS AMOUNT FEE FILE  Sign a transaction into a new file\n"
         "prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare an unsigned payment without a wallet\n"
@@ -202,6 +203,7 @@ void usage() {
         "  --discover-port PORT [--advertise ENDPOINT]... (solicited public-address exchange)\n"
         "  --remember-discovered-peers (keep verified learned routes across restarts)\n"
         "  --local-rpc (serve same-UID Unix RPC alongside peers)\n"
+        "  --mine-to ADDRESS (serve mining-only Unix RPC alongside peers)\n"
         "  --max-outbound N --max-peers N --max-buffer-bytes N\n"
         "  --max-blocks N --max-bytes N --max-time-ms N (per synchronization pass)\n"
         "  --refresh-ms N --limit-interval-ms N --retry-initial-ms N --retry-max-ms N\n"
@@ -258,7 +260,7 @@ SyncLimits sync_limits(int argc, char** argv, int index) {
     return limits;
 }
 
-RunOptions run_options(int argc, char** argv, int index, bool& remember_peers) {
+RunOptions run_options(int argc, char** argv, int index, bool& remember_peers, std::uint32_t network) {
     RunOptions options;
     unsigned seen = 0;
     const auto count_value = [](std::uint64_t value) {
@@ -275,6 +277,11 @@ RunOptions run_options(int argc, char** argv, int index, bool& remember_peers) {
         if (option == "--local-rpc") {
             if (options.local_rpc) throw Error("--local-rpc cannot repeat");
             options.local_rpc = true;
+            continue;
+        }
+        if (option == "--mine-to") {
+            if (options.mining_owner || index == argc) throw Error("--mine-to needs one reward address");
+            options.mining_owner = parse_address(argv[index++], network);
             continue;
         }
         if (option == "--remember-peers") {
@@ -423,6 +430,40 @@ private:
     struct sigaction previous_pipe_{};
     bool active_ = false;
 };
+
+void run_mining_worker(const std::filesystem::path& directory, const ConsensusParams& params,
+                       std::uint64_t count) {
+    const auto genesis = block_id(genesis_block(params).header);
+    const LocalRpcClient connection(directory);
+    RunControl control;
+    const RunSignals signals(control);
+    constexpr std::uint64_t batch_limit = 65'536;
+    const bool continuous = count == 0;
+    std::optional<Hash> current_job;
+    BlockHeader candidate;
+    std::uint64_t batches = 0;
+    while ((continuous || count != 0) && !control.stop_requested()) {
+        const auto fresh = connection.mining_header(params.network, genesis);
+        const auto job_id = block_id(fresh);
+        if (current_job != job_id) {
+            current_job = job_id;
+            candidate = fresh;
+            batches = 0;
+        }
+        if (control.stop_requested()) return;
+        ++batches;
+        if (!search_header(candidate, params, batch_limit) || control.stop_requested()) continue;
+        const auto accepted = connection.submit_mining_proof(candidate, genesis);
+        if (!accepted) {
+            current_job.reset();
+            continue;
+        }
+        std::cout << "{\"height\":" << candidate.height << ",\"block\":\"" << hex(*accepted)
+                  << "\",\"nonce\":" << candidate.nonce << ",\"batches\":" << batches << "}" << std::endl;
+        if (!std::cout) throw Error("cannot write mining worker result");
+        if (!continuous) --count;
+    }
+}
 
 /** Reporting must not keep the owner waiting on pipes, sockets or devpts slaves. One
  * unfinished record is retained per stream; later records can be omitted.
@@ -863,7 +904,7 @@ int main(int argc, char** argv) {
                 (void)parse_address(argv[index], params.network);
             } else if (command != "owner-address" && command != "info" &&
                        command != "verify" && command != "reindex" &&
-                       command != "run" && command != "serve" && command != "sync" &&
+                       command != "run" && command != "serve" && command != "sync" && command != "mine-worker" &&
                        command != "relay" && command != "submit" &&
                        command != "export-block" && command != "import-block" &&
                        command != "history" && command != "history-indexed" && command != "pending-history" &&
@@ -971,9 +1012,16 @@ int main(int argc, char** argv) {
             std::cout << hex(relay_transaction(tx, endpoint, params)) << '\n';
             return 0;
         }
+        if (command == "mine-worker") {
+            need(1,1);
+            if (plaintext || passphrase_fd >= 0) throw Error("Mining worker does not accept wallet secrets");
+            if (directory.empty()) directory = default_directory(params.network);
+            run_mining_worker(directory, params, integer(argv[index]));
+            return 0;
+        }
         if (command == "run") {
             bool remember_peers = false;
-            auto options = run_options(argc, argv, index, remember_peers);
+            auto options = run_options(argc, argv, index, remember_peers, params.network);
             if (options.local_rpc && params.network != REGTEST_NETWORK)
                 throw Error("local RPC is regtest only");
             if (directory.empty()) directory = default_directory(params.network);
@@ -986,7 +1034,7 @@ int main(int argc, char** argv) {
             // Node is destroyed before signal restoration, and the wake pipe
             // outlives both. A stop during startup stays pending for run_peers.
             try {
-                if (options.local_rpc) directory = prepare_local_rpc_directory(directory);
+                if (options.local_rpc || options.mining_owner) directory = prepare_local_rpc_directory(directory);
                 Node node(directory, params);
                 std::optional<PeerCache> cache;
                 if (remember_peers) {

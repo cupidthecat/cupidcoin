@@ -859,14 +859,21 @@ headers, transaction identifiers, the active ledger, and reversible changes
 in memory. Ordinary
 active-tip block acceptance and side-branch reconstruction use sparse changes;
 the compatibility API returning a complete ledger still makes a separate copy.
-Mining assembly reads persistent coins without making that copy.
-Startup still reads retained body records and keeps one complete selected
+Mining assembly reads persistent coins without making that copy. Startup
+still reads retained body records and keeps one complete selected
 ledger. Its SQLite integrity check also scans
 database rows~\cite{sqlitepragma}.
 Bounded application caches, pruning, snapshot bootstrap, large-history
 benchmarks and database-engine comparisons remain unfinished. The choice of
 SQLite establishes a concrete atomic update boundary; it does not establish
 a performance advantage over alternatives such as LevelDB.
+
+The owner can serve a nonce-zero header over a same-user Unix socket while
+continuing to synchronize peers. The worker searches in batches of at most
+65,536 nonces and refreshes its job between batches. The node retains the
+template, checks the network, genesis and current parent, and accepts solved
+work through ordinary block validation. The payout stays in the retained
+template. See \path{docs/research/mining-worker.md}.
 
 \section{Wallet and key-management boundaries}
 
@@ -1114,7 +1121,7 @@ chainstate ownership. Synchronous validation and storage operations
 are not preemptible. Payment preparation and fee responses are checked
 by the client; private keys and passphrases do not cross the interface.
 A lost submission acknowledgement is inconclusive, and an accepted
-transaction is queued locally. This interface remains regtest-only
+transaction is queued locally. Wallet RPC remains regtest-only
 pending separate network and genesis binding of RPC clients and services. See
 \path{docs/research/local-rpc.md}.
 

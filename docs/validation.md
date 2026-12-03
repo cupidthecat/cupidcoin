@@ -719,3 +719,26 @@ the 33-page paper with SHA-256
 `f5b21d527a5f4d2748109b435a74d4814dd912f23f630327a9dbd3e36a099ded`.
 Poppler rendered every page. The changed pages were inspected against the
 ASERT paper, then pages 7, 15 and 17 were checked after the final corrections.
+
+## Mining worker, December 3, 2026
+
+GCC 13.3 Release and Clang 18.1.3 with ASan, UBSan and leak detection each
+passed 53 CTest suites and both required network namespace suites. The
+89-check testnet-v1 fixture also passed in both builds after adding the final
+continuous-worker shutdown checks. It verified payment relay and
+confirmation, stale and invalid proof rejection, reorganization, and
+worker and node restart.
+
+The long-search fixture found nonce 45,364,299 across 693 batches in 46.545
+seconds. A separate process completed 132 TCP synchronization and full
+verification calls during the search. The two processes verified the
+height-2 tip afterward. A separate, two-host testnet-v1 run confirmed a
+payment on the remote server, restarted the node, and verified the same
+height-15 tip and confirmed balance from both hosts. The [mining record](research/mining-worker.md)
+contains both scopes, digests and the long-search reproduction command.
+
+The 33-page whitepaper reproduced in two cached Tectonic 0.17.0 builds with
+`SOURCE_DATE_EPOCH=1796169600` and SHA-256
+`ae9825a02dad92b7aae0fd545968c82cd4871172f5da9e6727ca702e3fa5e178`.
+Poppler renders of pages 1–13 matched the previous paper. Changed pages
+14–33 were visually checked for text flow, equations, tables and references.
