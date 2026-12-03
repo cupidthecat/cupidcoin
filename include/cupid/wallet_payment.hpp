@@ -11,7 +11,7 @@ inline constexpr std::size_t MAX_PAYMENT_REQUEST_BYTES = 2'097'152;
  * several owners, with change authorized separately by the signing wallet. */
 enum class PaymentRequestMode : std::uint32_t { single_owner = 2, multi_owner = 3 };
 
-/** A regtest-only unsigned payment and its distinct parent transactions.
+/** A test-network unsigned payment and its distinct parent transactions.
  * Parents have empty witness fields and follow first input-use order. Their base
  * hashes authenticate referenced output contents, but do not prove chain membership.
  */
@@ -37,12 +37,15 @@ struct PaymentInspection {
 };
 
 /** Authenticate each referenced output by parent transaction ID and output index,
- * check the restricted payment shape and calculate the exact fee. */
-PaymentInspection inspect_payment_request(const PaymentRequest& request);
+ * check the restricted payment shape and calculate the exact fee. Require the
+ * independently selected network; single-owner requests remain regtest-only.
+ */
+PaymentInspection inspect_payment_request(const PaymentRequest& request,
+                                         std::uint32_t network = REGTEST_NETWORK);
 
 /** Canonical bounded offline encoding, separate from network transactions. */
-Bytes encode_payment_request(const PaymentRequest& request);
-PaymentRequest decode_payment_request(std::span<const Byte> bytes);
+Bytes encode_payment_request(const PaymentRequest& request, std::uint32_t network = REGTEST_NETWORK);
+PaymentRequest decode_payment_request(std::span<const Byte> bytes, std::uint32_t network = REGTEST_NETWORK);
 
 /** Sign only after matching the wallet owner, reviewed transaction ID and payment intent.
  * Every signature commits to every authenticated previous output. An online node must
@@ -57,7 +60,8 @@ Transaction sign_payment_request(const PaymentRequest& request, const KeyPair& w
  * selected inputs happen to cover the amount plus fee exactly. */
 Transaction sign_payment_request(const PaymentRequest& request, std::span<const KeyPair> wallets,
                                  const Hash& change_owner, const Hash& expected_txid,
-                                 const Hash& recipient, Amount amount, Amount fee);
+                                 const Hash& recipient, Amount amount, Amount fee,
+                                 std::uint32_t network = REGTEST_NETWORK);
 
 /** Shared signing operation for an unsigned single-owner transaction with prevouts
  * already authenticated by the caller through the ledger or parent transaction IDs. */

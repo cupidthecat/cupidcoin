@@ -337,6 +337,93 @@ void test_spend_publication(const std::filesystem::path& directory) {
     check(next.keys.size() == 2 && next.change.index == 1 && next.keys.front().address.index == 0,
           "Spend session retried an uncertain change reservation");
 }
+
+void test_private_profile(const std::filesystem::path& directory) {
+    constexpr auto network = PRIVATE_TEST_NETWORK;
+    const auto primary = directory / "private.chdi";
+    const auto imported = directory / "private-import.chdi";
+    const auto backup = directory / "private-backup.chdi";
+    const auto restored = directory / "private-restored.chdi";
+    const auto pass = bytes(password);
+    const auto alternate = bytes(new_password);
+    std::array<Byte, REGTEST_WALLET_ROOT_BYTES> fixture{};
+    for (std::size_t i = 0; i < fixture.size(); ++i) fixture[i] = static_cast<Byte>(i);
+
+    TestHdWallet::create(primary, pass, network);
+    const auto initial = read_file(primary);
+    check(initial.size() == 113 && std::equal(initial.begin(), initial.begin() + 8, "CUPHDI\1\0"),
+          "Private-test envelope did not use its distinct authenticated format");
+    check(TestHdWallet::load(primary, pass, network) == HdWalletState{}, "New private wallet was suspended");
+    rejects([&] { (void)Wallet::load(primary, pass); }, "Regtest loader accepted private-test vault");
+    rejects([&] { (void)TestHdWallet::load(primary, alternate, network); }, "Accepted wrong private passphrase");
+    rejects([&] { (void)TestHdWallet::load(primary, pass, 0); }, "Accepted unassigned wallet profile");
+    check(read_file(primary) == initial, "Rejected profile or passphrase changed wallet");
+
+    TestHdWallet::recover(imported, pass, fixture, {1, 1}, network);
+    check(TestHdWallet::load(imported, pass, network) == HdWalletState{1, 1, true},
+          "Private root import did not suspend issuance");
+    const TestWalletRoot regtest_root(fixture);
+    const TestWalletRoot private_root(fixture, network);
+    const auto expected = KeyPair::derive_from_seed(private_root.derive(0, receive, 0));
+    const auto regtest_key = KeyPair::derive_from_seed(regtest_root.derive(0, receive, 0));
+    check(expected.owner() != regtest_key.owner() &&
+          TestHdWallet::key(imported, pass, receive, 0, network).owner() == expected.owner(),
+          "Private-test derivation not separated from regtest");
+    rejects([&] { (void)TestHdWallet::issue(imported, pass, receive, network); }, "Issued from suspended root import");
+    TestHdWallet::advance_recovery(imported, pass, {2, 1}, network);
+    check(TestHdWallet::load(imported, pass, network) == HdWalletState{2, 1, true},
+          "Counter advance inadvertently resumed issuance");
+    rejects([&] { TestHdWallet::resume_issuance(imported, pass, {1, 1}, network); },
+            "Resumption allowed decreasing bounds");
+    const auto suspended = read_file(imported);
+    {
+        const Hooks hooks{.sync = fail_file_sync};
+        ActiveHooks active(hooks);
+        rejects([&] { TestHdWallet::resume_issuance(imported, pass, {2, 1}, network); },
+                "Reported resumption before file sync");
+    }
+    check(read_file(imported) == suspended && TestHdWallet::load(imported, pass, network).issuance_suspended,
+          "Failed resumption changed authenticated suspension");
+    {
+        const Hooks hooks{.sync = fail_directory_sync};
+        ActiveHooks active(hooks);
+        rejects([&] { TestHdWallet::resume_issuance(imported, pass, {2, 1}, network); },
+                "Reported resumption after uncertain directory sync");
+    }
+    check(TestHdWallet::load(imported, pass, network) == HdWalletState{2, 1, false},
+          "Uncertain resumption did not preserve published state");
+    check(TestHdWallet::issue(imported, pass, receive, network).index == 2,
+          "Resumed issuance used an earlier index");
+
+    const auto first = TestHdWallet::issue(primary, pass, receive, network);
+    const auto original = read_file(primary);
+    TestHdWallet::backup(primary, pass, backup, alternate, network);
+    check(read_file(primary) == original &&
+          TestHdWallet::load(primary, pass, network) == HdWalletState{1, 0, false} &&
+          TestHdWallet::load(backup, alternate, network) == HdWalletState{1, 0, true},
+          "Private-test backup changed source or failed to suspend destination");
+    rejects([&] { (void)TestHdWallet::begin_spend(backup, alternate, network); },
+            "Backup reserved a new change owner");
+    TestHdWallet::restore(backup, alternate, restored, pass, network);
+    check(TestHdWallet::export_owners(restored, pass, receive, 0, 1, network).front() == first,
+          "Restored private vault lost original owner");
+    check(TestHdWallet::load(restored, pass, network).issuance_suspended,
+          "Restore cleared issuance suspension");
+    rejects([&] { TestHdWallet::restore(backup, alternate, primary, pass, network); },
+            "Private restore replaced existing vault");
+    auto damaged = read_file(restored);
+    damaged.back() ^= 1;
+    const auto corrupt = directory / "private-corrupt.chdi";
+    wallet_file::write_private(corrupt, damaged);
+    rejects([&] { TestHdWallet::resume_issuance(corrupt, pass, {1, 0}, network); },
+            "Resumption accepted corrupted vault");
+    std::array<Byte, hd_wallet_envelope::private_payload_bytes> malformed{};
+    malformed.back() = 2;
+    const auto invalid = directory / "private-invalid-flag.chdi";
+    wallet_file::write_private(invalid, hd_wallet_envelope::seal(malformed, pass, network));
+    rejects([&] { (void)TestHdWallet::load(invalid, pass, network); },
+            "Accepted noncanonical authenticated suspension flag");
+}
 } // namespace
 
 int main() {
@@ -348,6 +435,7 @@ int main() {
         test_spend_session(temp.path);
         test_spend_bounds(temp.path);
         test_spend_publication(temp.path);
+        test_private_profile(temp.path);
         std::cout << "Deterministic wallet recovery and publication checks passed\n";
         return 0;
     } catch (const std::exception& error) {

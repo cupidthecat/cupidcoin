@@ -251,8 +251,8 @@ Transaction decode_transaction(std::span<const Byte> bytes) {
     return tx;
 }
 
-Bytes encode_payment_request(const PaymentRequest& request) {
-    (void)inspect_payment_request(request);
+Bytes encode_payment_request(const PaymentRequest& request, std::uint32_t network) {
+    (void)inspect_payment_request(request, network);
     Writer writer(MAX_PAYMENT_REQUEST_BYTES);
     writer.text("CPRQ");
     writer.integer(static_cast<std::uint32_t>(request.mode));
@@ -263,7 +263,7 @@ Bytes encode_payment_request(const PaymentRequest& request) {
     return writer.finish();
 }
 
-PaymentRequest decode_payment_request(std::span<const Byte> bytes) {
+PaymentRequest decode_payment_request(std::span<const Byte> bytes, std::uint32_t network) {
     if (bytes.size() > MAX_PAYMENT_REQUEST_BYTES) throw Error("payment request exceeds size limit");
     Reader reader(bytes);
     constexpr std::array<Byte, 4> magic{'C', 'P', 'R', 'Q'};
@@ -284,7 +284,7 @@ PaymentRequest decode_payment_request(std::span<const Byte> bytes) {
         request.parents.push_back(decode_transaction(reader.take(length)));
     }
     reader.finish();
-    (void)inspect_payment_request(request);
+    (void)inspect_payment_request(request, network);
     return request;
 }
 

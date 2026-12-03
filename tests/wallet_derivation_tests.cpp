@@ -101,6 +101,18 @@ int main() {
         bytes.fill(0);
         const RegtestWalletRoot zero(bytes);
         emit_vectors(zero);
+        rejects([&] { const TestWalletRoot unknown(bytes, 0); }, "accepted unassigned wallet network");
+        // Independently checked private-test paths must differ from the
+        // original regtest vectors even when the supplied root is the same.
+        for (std::size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<Byte>(i);
+        const TestWalletRoot private_first(bytes, PRIVATE_TEST_NETWORK);
+        emit_vectors(private_first);
+        for (std::size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<Byte>(255 - i);
+        const TestWalletRoot private_second(bytes, PRIVATE_TEST_NETWORK);
+        emit_vectors(private_second);
+        bytes.fill(0);
+        const TestWalletRoot private_zero(bytes, PRIVATE_TEST_NETWORK);
+        emit_vectors(private_zero);
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

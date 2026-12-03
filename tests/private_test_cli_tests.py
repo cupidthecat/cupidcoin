@@ -111,7 +111,8 @@ with tempfile.TemporaryDirectory(prefix="cupid-private-test-") as temporary:
           (root / "xdg/cupidcoin/private-test/chainstate.sqlite").is_file(),
           "default profile directories are distinct")
     rejected = root / "rejected"
-    for args in [("init",), ("hd-init", root / "vault"), ("balance",), ("mine", 1),
+    for args in [("init",), ("hd-migrate-payment", root / "legacy", root / "vault", 1, 0, root / "tx"),
+                 ("balance",), ("mine", 1),
                  ("--plaintext-regtest", "info"), ("--passphrase-fd", 0, "info"),
                  ("--network", "regtest", "info"), ("rpc-info",), ("rpc-serve",),
                  ("run", "--listen", "127.0.0.1:18451", "--local-rpc")]:

@@ -36,8 +36,9 @@ The implementation includes regtest and a distinct, disposable private
 integration profile. Both support transactional indexed chainstate, fork
 validation, reorganization, a bounded mempool, and coordinated listeners
 with paged synchronization over manually selected numeric IPv4 and IPv6 TCP
-endpoints. Encrypted single-key and deterministic multi-address wallets
-remain regtest-only.
+endpoints. Both profiles support encrypted deterministic multi-address
+wallets and multi-owner offline payment requests. Legacy single-key
+wallets and local RPC remain regtest-only.
 Mainnet is disabled. Public
 monetary parameters in this paper are proposals awaiting project approval.
 The implementation provides a concrete basis for compatibility tests, resource
@@ -904,23 +905,24 @@ and for authenticating the expected owner.
 
 The command-line recovery workflow uses an intact encrypted backup and
 its passphrase. It provides no seed import or export commands. The original
-single-key format has no network field. The private-test CLI therefore
-rejects wallet and offline-request operations. Its mining and balance
-commands require explicit network-specific addresses. Signed test
-transactions can be generated using ephemeral keys in integration
-fixtures; no private-test recovery format is assigned.
+single-key format has no network field and is restricted to regtest.
+Private-test mining and balance commands require explicit network-specific
+addresses. The separate deterministic vault described below supports both
+test profiles; neither profile is a production recovery standard.
 Linux and WSL are the initial targets. Native publication tests, hardware
 signers and independent review remain open.
 
-The separate deterministic regtest wallet generates a uniformly random
+The separate deterministic test wallet generates a uniformly random
 48-byte root $R$. With HKDF-SHA384~\cite{rfc5869}, it extracts
 $P=\operatorname{HMAC}_{\mathrm{SHA384}}(s,R)$, where $s$ is the ASCII string
-\path{CupidCoin/regtest-wallet-root/v1} without a terminating NUL. The
+\path{CupidCoin/regtest-wallet-root/v1} on regtest and
+\path{CupidCoin/private-test-wallet-root/v1} on private-test, without a
+terminating NUL. The
 child seed is the first 32 bytes of
 \[
  \operatorname{HMAC}_{\mathrm{SHA384}}(P,\mathrm{info}\concat\mathtt{01}).
 \]
-The 15-byte information field contains the regtest network identifier
+The 15-byte information field contains the selected test network identifier
 (32-bit little endian), ML-DSA-65 scheme identifier (16-bit little endian),
 account (32-bit little endian, zero in the vault), purpose (one byte, zero
 for receiving and one for change), and index (32-bit little endian).
@@ -929,7 +931,7 @@ The root grants signing authority for all its descendants. This construction
 does not provide public child derivation and has not received independent
 cryptographic review.
 
-The 112-byte CHD version-one file is distinct from the single-key CPW format.
+The 112-byte regtest CHD version-one file is distinct from the single-key CPW format.
 It has an eight-byte identifier (ASCII \texttt{CUPHDW}, version byte one,
 reserved byte zero), a 16-byte random salt, a 12-byte nonce and a
 four-byte little-endian ciphertext length of 56. The complete 40-byte
@@ -942,6 +944,16 @@ returning the address. Each purpose supports at most one million issued
 indices. Backups re-encrypt a snapshot under a destination passphrase and
 refuse to overwrite an existing file.
 
+Private-test uses a separate 113-byte CHDI version-one envelope with
+\texttt{CUPHDI} in place of \texttt{CUPHDW}. Its ciphertext contains the
+same root and counters followed by a canonical suspension byte (zero
+or one); the ciphertext length is 57. The caller selects the expected
+profile before authenticating the envelope. Backup, restore and root
+import destinations in this profile suspend ordinary issuance and payment
+signing. The source of a backup is unchanged. Monotone counter advancement
+does not clear suspension. Resumption requires a separate explicit
+operation supplying independently established nondecreasing bounds.
+
 An old valid backup cannot reveal a counter rollback. Recovery previews
 derive bounded address ranges (at most 128 per page) without advancing
 counters. The operator can scan selected history for those owners and
@@ -951,7 +963,9 @@ and independent issuance records. The CLI selects separate wallets by their
 file paths. Migration from an encrypted single-key wallet is an explicit
 signed transfer to a newly issued owner; it preserves the old key and does
 not submit the transaction or claim to recover its independent key from the
-root. No mnemonic or public-network recovery profile is assigned.
+root. The suspension flag cannot detect rollback of an earlier active
+copy, certify retirement of another issuer or restrict a holder of the root.
+No mnemonic or public-network recovery profile is assigned.
 
 For payments with an explicit fee, the wallet scans the owner's indexed
 unspent outputs and excludes immature and reserved coins. Let $T$ be the
@@ -964,15 +978,17 @@ eligible coin worth exactly $T$ wins both the amount and outpoint comparison,
 so the wallet can close the cursor there. Otherwise it searches the whole
 owner range. It retains at most 128 candidates, signs after the snapshot
 closes and checks the signed payment against a fresh snapshot.
-The deterministic online wallet uses the same selector over its finite
-owner set and reserves a new change key before returning any spend keys.
-It compares exact-match candidates across owner ranges, signs each input
-with its matching key, and checks the finished transaction through the
-same consensus validator. Its current limit is 256 owners, including the
-fresh change address; larger spend sets fail without truncation. A reserved
-change index remains consumed even if construction, submission or the
-operator's later decision prevents spending. This leaves scalable wallet
-indexing, multi-input change minimization and privacy grouping open.
+The deterministic online wallet reserves a fresh change index and streams
+issued public owners in bounded pages to the same selector. It compares
+exact-match candidates across owner ranges and retains selected input
+locators rather than every private key. Signing authenticates the request
+and derives only matching input keys and the designated change key.
+The finished transaction passes through the same consensus validator.
+The legacy key-session interface retains its 256-owner bound; paginated
+direct preparation and signing support the full issued ranges. A reserved
+change index remains consumed even if preparation, signing or submission
+fails. Indexed historical recovery, multi-input change minimization and
+privacy grouping remain separate work.
 
 For fee observation, the node checks up to 16 recent selected non-genesis
 blocks. It replays their consensus validation from the retained external
@@ -1008,14 +1024,18 @@ selected chain, maturity or current unspent status. The receiving node
 validates the transaction independently. Preparation does not reserve inputs.
 
 Version three retains the same encoding and parent authentication but
-permits inputs from several owners. The offline deterministic wallet derives
-its issued keys from an authenticated local vault snapshot and requires
-each input to belong to that snapshot. A change output must match the
+permits inputs from several owners on either test profile. The unsigned
+transaction and each parent must match the independently selected network.
+The offline deterministic wallet locates matching issued owners in an
+authenticated local vault snapshot and derives their signing keys.
+A change output must match the
 locally designated issued change index. The operator reserves this index
 before requesting a payment and retains it separately. The signer rejects
 requests using the other format version or different payment details.
 Signing cannot establish whether the designated index is unused or detect
-a restored older vault. The finite 256-owner signing limit still applies.
+rollback to an older active vault. The signer can scan all issued owners
+in bounded pages without retaining a wallet-sized private key collection.
+The legacy single-owner version-two format remains regtest-only.
 
 In a regtest wallet holding 254 one-unit coins and two 600-unit coins, a
 99-unit payment with a one-unit fee previously used 100 inputs and occupied
