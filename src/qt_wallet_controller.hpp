@@ -19,7 +19,7 @@ struct PaymentReview {
     bool offline = false;
 };
 
-enum class SubmissionStatus { unknown, pending, confirmed };
+using SubmissionStatus = TransactionStatus;
 
 /** Test-network controller with explicit direct or same-UID RPC access.
  * Private keys and passphrases remain local and scoped to wallet operations.
@@ -106,12 +106,13 @@ public:
         std::uint32_t change_index, const Hash& recipient, Amount amount, Amount fee,
         std::span<const Byte> passphrase);
     bool has_review() const noexcept { return draft_.has_value(); }
-    bool submission_uncertain() const noexcept { return draft_ && draft_->uncertain; }
+    const PaymentReview* review() const noexcept { return draft_ ? &draft_->review : nullptr; }
+    bool submission_uncertain() const noexcept { return draft_ && !draft_->record.empty(); }
     void discard();
     /** Explicitly abandon an unresolved submission; no cancellation occurs. */
     void forget_uncertain();
-    /** Look for the exact ID in pending and bounded recent confirmed history.
-     * Absence is not proof of rejection. Never retries submission. */
+    /** Look for the exact ID in the local pool and the full selected chain.
+     * An unknown result leaves the persisted record available. */
     SubmissionStatus check_submission(const Hash& expected_txid);
     /** Export exact signed bytes; retain unresolved submission state if any.
      * An export is not evidence that the inputs remain unspent. */
@@ -123,7 +124,7 @@ private:
     struct Draft {
         PaymentReview review;
         Transaction transaction;
-        bool uncertain = false;
+        Bytes record{};
     };
     const Node& node() const;
     void require_vault() const;
@@ -136,6 +137,10 @@ private:
     HdWalletAddress issue(WalletPurpose purpose, std::span<const Byte> passphrase);
     WatchOwners watch_owners() const;
     const Draft& checked_draft(const Hash& expected_txid) const;
+    std::optional<Draft> read_submission(const std::filesystem::path& vault, const Hash& anchor,
+                                        std::span<const Byte> passphrase) const;
+    void persist_submission(Draft& draft);
+    void clear_submission();
     const ConsensusParams params_;
     std::unique_ptr<Node> node_;
     std::unique_ptr<LocalRpcClient> rpc_;

@@ -498,6 +498,29 @@ void lock_tests(const std::filesystem::path& base) {
         check(read_bytes(target) == Bytes({1,2,3}), "Rejected lock changed existing data");
     }
 }
+void private_record_removal(const std::filesystem::path& directory) {
+    const wallet_file::Lock lock(directory);
+    const auto path = directory / "pending-record";
+    const Bytes original{1, 2, 3};
+    const Bytes replacement{4, 5, 6};
+    std::array<Byte, 4> bytes{};
+    check(!wallet_file::read_private_if_exists(path, bytes, 3), "optional read reports absent record");
+    wallet_file::write_private(path, original);
+    check(wallet_file::read_private_if_exists(path, bytes, 3) == original.size() &&
+          std::equal(original.begin(), original.end(), bytes.begin()), "optional read returns expected record");
+    {
+        ActiveHooks hooks(Fault::directory_sync);
+        rejects([&] { wallet_file::remove_private(path, original); });
+        check(injection.reached && !std::filesystem::exists(path),
+              "record removal reports a directory flush failure after unlink");
+    }
+    wallet_file::write_private(path, replacement);
+    rejects([&] { wallet_file::remove_private(path, original); });
+    check(read_bytes(path) == replacement, "retry preserves a newer record at the same path");
+    wallet_file::remove_private(path, replacement);
+    wallet_file::remove_private(path, replacement);
+    check(!std::filesystem::exists(path), "expected record removal is safe to retry");
+}
 } // namespace
 
 int main() {
@@ -510,6 +533,7 @@ int main() {
         process_interruption(directory.path, encoded, password, public_key);
         restored_publication(directory.path / "seed-recovery", encoded, password, public_key);
         rotation_tests(directory.path, encoded, password, public_key);
+        private_record_removal(directory.path / "submission-cleanup");
         lock_tests(directory.path);
         std::cout << "wallet_file: " << checks
                   << " checks passed; raw, seed-restored and rotation interruption boundaries\n";

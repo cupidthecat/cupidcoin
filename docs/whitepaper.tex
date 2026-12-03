@@ -1108,25 +1108,22 @@ activity still require independent issuance records. The index stores no
 wallet root and remains outside consensus and the running RPC interface.
 See \path{docs/research/persistent-wallet-history.md}.
 
-An authenticated local Unix-domain stream interface lets a
-separate wallet process query the running node, prepare public payment
-requests and submit already signed transactions. The server and client
-require private filesystem paths and matching Linux effective user
-credentials. The interface does not protect one same-user process from
-another. Each connection carries one versioned, length-bounded request
-and one response; the peer runtime services at most 64 KiB and 16 socket
-I/O attempts per local round, under an absolute five-second I/O deadline.
-The sole node owner dispatches requests, so no second node acquires
-chainstate ownership. Synchronous validation and storage operations
-are not preemptible. Payment preparation and fee responses are checked
-by the client; private keys and passphrases do not cross the interface.
-A lost submission acknowledgement is inconclusive, and an accepted
-transaction is queued locally. On private-test and testnet-v1, the
-service checks the network ID and genesis hash on every wallet request.
-The client checks the same fields on successful replies. Regtest keeps
-its original framing. A node that explicitly enables wallet and mining
-operations rebuilds its mining template after accepting a wallet RPC
-submission. See \path{docs/research/local-rpc.md}.
+An authenticated Unix-domain stream lets a separate wallet process query
+the running node, prepare payment requests and submit signed transactions.
+Both ends check private paths and the Linux effective UID. Processes under
+the same UID share the trust boundary. Each connection carries one versioned,
+bounded request and response. The peer runtime allows 64 KiB and 16 socket
+I/O attempts per local round within a five-second deadline. The node owner
+dispatches requests synchronously. An I/O deadline cannot interrupt validation
+or storage. Private keys and passphrases stay in the wallet, and the client
+checks payment preparation and fee responses. Before submitting, the Qt wallet
+saves the exact signed transaction in an owner-only record bound to the vault
+and genesis. After restart it can look up the ID in the local pool and
+selected chain. Unknown outcomes keep the record. Wallet requests and
+successful replies bind the network and genesis on private-test and testnet-v1.
+Regtest keeps its original framing. A node with both wallet and mining
+operations rebuilds its template after accepting a wallet submission.
+See \path{docs/research/local-rpc.md}.
 
 The bounded payment preparation operation accepts a sorted, distinct public
 manifest of up to 1024 owners, including fresh change, and an expected selected

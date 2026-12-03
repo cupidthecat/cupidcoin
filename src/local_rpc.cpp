@@ -22,7 +22,7 @@ using Milliseconds = std::chrono::milliseconds;
 constexpr Byte legacy_version = 1, scoped_version = 2;
 enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history = 5,
                         submit = 6, prepare = 7, prepare_multi = 8, observe_fee = 9,
-                        prepare_batches = 10, mining_header = 11, mining_proof = 12 };
+                        prepare_batches = 10, mining_header = 11, mining_proof = 12, transaction_status = 13 };
 constexpr Byte ok = 0, rejected = 1;
 constexpr auto max_history_entries = MAX_HISTORY_BLOCKS * (MAX_BLOCK_SIGNATURES + 1);
 constexpr auto max_mining_request = 2 + sizeof(std::uint32_t) + 2 * Hash{}.size() + sizeof(std::uint64_t);
@@ -456,6 +456,15 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         tip_write(reply, node.chain().tip(), node.chain().tip_header().height);
         reply.integer(static_cast<std::uint64_t>(node.pending().size()));
         return;
+    case Operation::transaction_status: {
+        const auto id = reader.hash();
+        reader.finish();
+        const auto result = node.transaction_status(id);
+        reply.hash(id);
+        tip_write(reply, result.tip, result.tip_height);
+        reply.integer(static_cast<Byte>(result.status));
+        return;
+    }
     case Operation::balance: {
         const auto owners = owners_read(reader);
         reader.finish();
@@ -936,6 +945,20 @@ LocalRpcInfo LocalRpcClient::info() const {
     LocalRpcInfo result{reader.hash(), reader.integer<std::uint64_t>(), reader.integer<std::uint64_t>()};
     reader.finish();
     if (result.pending_count > MAX_MEMPOOL_TXS) throw Error("Invalid local RPC pending count");
+    return result;
+}
+
+TransactionObservation LocalRpcClient::transaction_status(const Hash& id) const {
+    if (is_zero(id)) throw Error("Transaction status requires a nonzero transaction ID");
+    const auto response = exchange(Operation::transaction_status, id);
+    Reader reader(response);
+    if (reader.hash() != id) throw Error("Local RPC transaction status ID mismatch");
+    TransactionObservation result{reader.hash(), reader.integer<std::uint64_t>(),
+                                  static_cast<TransactionStatus>(reader.integer<Byte>())};
+    reader.finish();
+    if (is_zero(result.tip) || result.status > TransactionStatus::confirmed ||
+        (result.status == TransactionStatus::confirmed && result.tip_height == 0))
+        throw Error("Invalid local RPC transaction status");
     return result;
 }
 

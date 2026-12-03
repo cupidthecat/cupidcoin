@@ -3,7 +3,6 @@
 #include "cupid/amount.hpp"
 #include <openssl/crypto.h>
 #include <QApplication>
-#include <QCloseEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
@@ -379,7 +378,9 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
         if (passphrase(this, QStringLiteral("Open vault"), false, [&](auto secret) {
             controller_.open_vault(path, secret);
         })) {
-            status(QStringLiteral("Vault opened; private keys are not retained."));
+            status(controller_.submission_uncertain() ?
+                QStringLiteral("Saved submission loaded. Connect to a node and check its status in Pay.") :
+                QStringLiteral("Vault opened."));
             refresh_views();
         }
     }); });
@@ -472,8 +473,8 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
     connect(discard_, &QPushButton::clicked, this, [this] { action([&] {
         if (controller_.submission_uncertain()) {
             if (!confirm(this, QStringLiteral("Abandon unresolved payment review"),
-                QStringLiteral("The transaction may already have been accepted. Abandoning this review does not "
-                    "cancel it. Save its exact ID and signed file first. Abandon tracking anyway?"))) return;
+                QStringLiteral("The transaction may already be in the pool or on chain. Export its signed bytes "
+                    "and record its ID if you need to track it later. Remove the saved record?"))) return;
             controller_.forget_uncertain();
             status(QStringLiteral("Tracking abandoned; payment outcome remains unknown."));
         } else {
@@ -482,13 +483,15 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
         }
     }); });
     connect(check_submission_, &QPushButton::clicked, this, [this] { action([&] {
-        if (!review_) throw Error("No unresolved review");
-        const auto result = controller_.check_submission(review_->txid);
+        const auto* review = controller_.review();
+        if (!review) throw Error("No unresolved review");
+        const auto id = review->txid;
+        const auto result = controller_.check_submission(id);
         if (result == SubmissionStatus::unknown) {
-            status(QStringLiteral("Exact ID not found in local pending or last 16 blocks. Outcome remains unknown."));
+            status(QStringLiteral("This node reports an unknown outcome. The signed transaction remains saved."));
         } else {
             status(QStringLiteral("Exact transaction %1 observed: %2").arg(
-                digest(review_->txid), result == SubmissionStatus::confirmed ?
+                digest(id), result == SubmissionStatus::confirmed ?
                 QStringLiteral("confirmed") : QStringLiteral("pending")));
             refresh_views();
         }
@@ -529,21 +532,22 @@ void WalletWindow::clear_views() {
 void WalletWindow::update_controls() {
     const bool node = controller_.has_node(), vault = controller_.has_vault();
     const bool watch = controller_.has_watch_only(), subject = controller_.has_subject();
-    const bool ready = node && controller_.has_public_view(), review = controller_.has_review();
+    const auto* payment = controller_.review();
+    const bool ready = node && controller_.has_public_view(), review = payment != nullptr;
     const bool uncertain = controller_.submission_uncertain();
     const bool suspended = vault && controller_.state().issuance_suspended;
     node_path_->setReadOnly(node);
     node_browse_->setEnabled(!node);
-    node_open_->setEnabled(!node && !review);
-    rpc_open_->setEnabled(!node && !review);
-    node_close_->setEnabled(node && !uncertain);
+    node_open_->setEnabled(!node && (!review || uncertain));
+    rpc_open_->setEnabled(!node && (!review || uncertain));
+    node_close_->setEnabled(node);
     node_state_->setText(node ? (controller_.uses_rpc() ?
         QStringLiteral("Connected through authenticated local RPC; no directory lock held by the wallet.") :
         QStringLiteral("Connected exclusively to the local node directory."))
                               : QStringLiteral("Local node disconnected."));
     vault_path_->setReadOnly(subject);
     for (auto* item : {vault_browse_, vault_open_, vault_create_, restore_, watch_open_}) item->setEnabled(!subject);
-    vault_close_->setEnabled(vault && !uncertain);
+    vault_close_->setEnabled(vault);
     watch_close_->setEnabled(watch);
     recovery_preview_->setEnabled(vault && !review);
     recovery_advance_->setEnabled(vault && !review);
@@ -577,17 +581,14 @@ void WalletWindow::update_controls() {
                                 controller_.state().change_count < MAX_HD_WALLET_COUNT);
     offline_sign_->setEnabled(!node && vault && !suspended && !review && controller_.state().change_count != 0);
     export_->setEnabled(review);
-    submit_->setEnabled(review && node && !uncertain && review_ && !review_->offline);
+    submit_->setEnabled(review && node && !uncertain && !payment->offline);
     discard_->setEnabled(review);
-    check_submission_->setEnabled(uncertain);
+    check_submission_->setEnabled(node && uncertain);
     discard_->setText(uncertain ? QStringLiteral("Abandon tracking…") : QStringLiteral("Discard review"));
-    if (uncertain && review_)
-        review_text_->setPlainText(review_description(*review_, controller_.network()) +
-            QStringLiteral("\n\nSUBMISSION OUTCOME UNKNOWN. Check the exact ID; do not create a replacement payment."));
-    if (!review) {
-        review_.reset();
-        review_text_->clear();
-    }
+    auto description = payment ? review_description(*payment, controller_.network()) : QString{};
+    if (uncertain)
+        description += QStringLiteral("\n\nThe signed transaction is saved. Check its status before paying again.");
+    if (description != review_text_->toPlainText()) review_text_->setPlainText(description);
 }
 
 void WalletWindow::refresh_views() {
@@ -654,8 +655,7 @@ void WalletWindow::prepare_payment() {
                        "Reserve a new change address and sign for review? Nothing will be queued or exported yet.")
             .arg(owner_address(recipient), money(amount), money(fee)))) return;
     if (passphrase(this, QStringLiteral("Sign payment for review"), false, [&](auto secret) {
-        review_ = controller_.prepare(recipient, amount, fee, secret);
-        review_text_->setPlainText(review_description(*review_, controller_.network()));
+        controller_.prepare(recipient, amount, fee, secret);
     })) {
         status(QStringLiteral("Signed review ready. Nothing has been queued or exported."));
         refresh_views();
@@ -663,7 +663,9 @@ void WalletWindow::prepare_payment() {
 }
 
 void WalletWindow::finish_payment(bool export_file) {
-    if (!review_) throw Error("No signed payment review");
+    const auto* current = controller_.review();
+    if (!current) throw Error("No signed payment review");
+    const auto review = *current;
     QString destination;
     if (export_file) {
         destination = QFileDialog::getSaveFileName(this, QStringLiteral("Export signed transaction to a new file"));
@@ -671,11 +673,11 @@ void WalletWindow::finish_payment(bool export_file) {
     }
     const bool uncertain = controller_.submission_uncertain();
     if (!confirm(this, export_file ? QStringLiteral("Confirm signed file export") : QStringLiteral("Confirm node submission"),
-        review_description(*review_, controller_.network()) + (export_file
+        review_description(review, controller_.network()) + (export_file
             ? (uncertain ? QStringLiteral("\n\nSave these exact signed bytes for reconciliation? This does not establish whether the node accepted them.")
                          : QStringLiteral("\n\nExport this exact transaction? Inputs will not be reserved."))
             : QStringLiteral("\n\nSubmit this exact transaction to the connected node?")))) return;
-    const auto id = review_->txid;
+    const auto id = review.txid;
     if (export_file) {
         controller_.export_payment(id, native_path(destination));
         status((uncertain ? QStringLiteral("Unresolved transaction copied: %1. Outcome remains unknown.")
@@ -715,20 +717,9 @@ void WalletWindow::prepare_offline() {
                        "The parent contents authenticate amounts, but do not establish unspent status. Sign only this intent with the reserved change index?")
             .arg(owner_address(recipient), money(amount), money(fee), money(checked.change), digest(expected)))) return;
     if (passphrase(this, QStringLiteral("Sign offline request"), false, [&](auto secret) {
-        review_ = controller_.prepare_offline(request, expected, static_cast<std::uint32_t>(index),
-                                              recipient, amount, fee, secret);
-        review_text_->setPlainText(review_description(*review_, controller_.network()));
+        controller_.prepare_offline(request, expected, static_cast<std::uint32_t>(index),
+                                    recipient, amount, fee, secret);
     })) status(QStringLiteral("Offline signed review ready. Export the exact transaction for independent node validation."));
-}
-
-void WalletWindow::closeEvent(QCloseEvent* event) {
-    if (controller_.submission_uncertain() && !confirm(this, QStringLiteral("Unresolved submission"),
-        QStringLiteral("The exact signed transaction may already have been accepted. Closing loses the in-memory review. "
-            "Save a signed copy and record its transaction ID before closing. Exit anyway?"))) {
-        event->ignore();
-        return;
-    }
-    QMainWindow::closeEvent(event);
 }
 
 void WalletWindow::open_watch_only() {

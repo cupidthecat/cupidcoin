@@ -119,8 +119,7 @@ void publish(int directory, const char* temporary, const char* name, bool replac
 #endif
 }
 
-// The bytes here are authenticated ciphertext. Read through the same directory
-// descriptor used for publication, with a fixed-size comparison buffer.
+// Compare through the owning directory descriptor with a fixed-size buffer.
 void check_contents(int directory, const char* name, std::span<const Byte> expected,
                     const char* error) {
     FileDescriptor file(::openat(directory, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
@@ -175,9 +174,19 @@ Lock::~Lock() { if (descriptor_ >= 0) ::close(descriptor_); }
 
 std::size_t read_private(const std::filesystem::path& path, std::span<Byte> bytes,
                          std::size_t limit) {
+    const auto size = read_private_if_exists(path, bytes, limit);
+    if (!size) throw Error("Cannot open wallet file");
+    return *size;
+}
+
+std::optional<std::size_t> read_private_if_exists(const std::filesystem::path& path, std::span<Byte> bytes,
+                                                 std::size_t limit) {
     if (bytes.size() <= limit) throw Error("Wallet read buffer is too small");
     FileDescriptor file(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
-    if (file.get() < 0) throw Error("Cannot open wallet file");
+    if (file.get() < 0) {
+        if (errno == ENOENT) return std::nullopt;
+        throw Error("Cannot open wallet file");
+    }
     check_private_file(file.get());
     std::size_t size = 0;
     while (size <= limit) {
@@ -251,6 +260,24 @@ void replace_private(const std::filesystem::path& path, std::span<const Byte> ex
                      std::span<const Byte> bytes) {
     if (expected.empty() || bytes.empty()) throw Error("Cannot replace an empty wallet file");
     write_private_impl(path, bytes, expected);
+}
+
+void remove_private(const std::filesystem::path& path, std::span<const Byte> expected) {
+    if (expected.empty()) throw Error("Cannot remove an empty wallet record");
+    const auto parent = path.parent_path().empty() ? std::filesystem::path(".") : path.parent_path();
+    const auto name = path.filename().native();
+    if (name.empty() || name == "." || name == "..") throw Error("Invalid wallet filename");
+    FileDescriptor directory(::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
+    if (directory.get() < 0) throw Error("Cannot open wallet directory");
+    check_directory(directory.get());
+    struct stat status{};
+    if (::fstatat(directory.get(), name.c_str(), &status, AT_SYMLINK_NOFOLLOW) == 0) {
+        check_contents(directory.get(), name.c_str(), expected, "Wallet record changed before removal");
+        if (::unlinkat(directory.get(), name.c_str(), 0) != 0) throw Error("Cannot remove wallet record");
+    } else if (errno != ENOENT) {
+        throw Error("Cannot inspect wallet record");
+    }
+    if (sync_file(directory.get(), true) != 0) throw Error("Cannot flush wallet record removal");
 }
 #undef WALLET_EVENT
 } // namespace cupid::wallet_file
