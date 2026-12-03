@@ -56,6 +56,7 @@ public:
     LocalRpcClient(std::filesystem::path directory, const ConsensusParams& params,
                    std::chrono::milliseconds timeout = LOCAL_RPC_TIMEOUT);
     LocalRpcInfo info() const;
+    TransactionObservation transaction_status(const Hash& id) const;
     WatchBalance watch_balance(const WatchOwners& owners) const;
     PendingHistory watch_pending(const WatchOwners& owners) const;
     WatchUtxoPage watch_utxos(const WatchOwners& owners, std::uint64_t count,

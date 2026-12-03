@@ -10,7 +10,6 @@ class QPushButton;
 class QPlainTextEdit;
 class QTableWidget;
 class QWidget;
-class QCloseEvent;
 
 namespace cupid::qt_wallet {
 /** Native Widgets front end for the local controller. No secrets are retained
@@ -19,7 +18,6 @@ class WalletWindow final : public QMainWindow {
 public:
     explicit WalletWindow(ConsensusParams params = {}, QWidget* parent = nullptr);
 private:
-    void closeEvent(QCloseEvent* event) override;
     void action(const std::function<void()>& perform);
     void update_controls();
     void clear_views();
@@ -41,7 +39,6 @@ private:
     QString owner_address(const Hash& owner) const;
 
     Controller controller_;
-    std::optional<PaymentReview> review_;
     std::optional<WatchUtxoCursor> utxo_cursor_;
     std::uint64_t history_first_ = 1;
     std::optional<Hash> history_tip_;

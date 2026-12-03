@@ -9,11 +9,14 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QProcess>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTimer>
 #include <atomic>
 #include <cerrno>
+#include <csignal>
 #include <future>
 #include <iostream>
 #include <thread>
@@ -22,6 +25,7 @@
 
 namespace {
 std::atomic<bool> drop_submit_ack{false};
+std::atomic<pid_t> interrupt_submitter{0};
 thread_local bool server_thread = false;
 }
 
@@ -31,9 +35,17 @@ extern "C" ssize_t __wrap_send(int fd, const void* data, size_t size, int flags)
     // The real service has already dispatched the submit before writing the
     // success payload. Drop just that payload, leaving its frame prefix intact.
     if (server_thread && size == 3 + cupid::Hash{}.size() &&
-        bytes[0] == 1 && bytes[1] == 6 && bytes[2] == 0 && drop_submit_ack.exchange(false)) {
-        errno = EPIPE;
-        return -1;
+        bytes[0] == 1 && bytes[1] == 6 && bytes[2] == 0) {
+        const auto submitter = interrupt_submitter.exchange(0);
+        if (submitter > 0) {
+            if (::kill(submitter, SIGKILL) != 0) interrupt_submitter = -1;
+            errno = EPIPE;
+            return -1;
+        }
+        if (drop_submit_ack.exchange(false)) {
+            errno = EPIPE;
+            return -1;
+        }
     }
     return __real_send(fd, data, size, flags);
 }
@@ -233,19 +245,36 @@ void check_rpc_controller(const std::filesystem::path& root) {
         accepted = review.txid;
         require(review.change_amount == 40 * COIN - 1000 && review.input_count == 2 &&
                 controller.pending().entries.empty(), "RPC unsigned request authenticated and signed locally");
+        const auto anchor = RegtestHdWallet::recovery_owners(vault, bytes(pass),
+            WalletPurpose::receive, 0, 1).front().owner;
+        const auto record = root / (".cupid-submission-" + hex(anchor));
+        const Bytes occupied{1, 2, 3};
+        write_file_new(record, occupied);
+        rejects("occupied submission file prevents submission", [&] { controller.submit(accepted); },
+                "before sending the payment");
+        require(read_file(record, occupied.size()) == occupied && controller.pending().entries.empty() &&
+                !controller.submission_uncertain(), "failed publication preserves files and leaves node unchanged");
+        std::filesystem::remove(record);
         drop_submit_ack = true;
-        rejects("lost real submit acknowledgement", [&] { controller.submit(accepted); }, "not acknowledged");
+        rejects("lost real submit acknowledgement", [&] { controller.submit(accepted); }, "unresolved");
         require(!drop_submit_ack && controller.has_review() && controller.submission_uncertain(),
                 "successful server dispatch without reply retains exact uncertain draft");
         rejects("no automatic resubmission", [&] { controller.submit(accepted); }, "unresolved");
         rejects("no replacement preparation", [&] { controller.prepare(recipient, COIN, 1000, bytes(pass)); });
-        rejects("cannot silently detach unresolved review", [&] { controller.detach_node(); }, "unresolved");
+        controller.detach_node();
+        controller.close_vault();
+        require(std::filesystem::exists(record) && !controller.has_review(), "closing vault leaves disk record");
+        controller.open_vault(vault, bytes(pass));
+        require(controller.review() && controller.review()->txid == accepted && controller.submission_uncertain(),
+                "reopening vault restores review while offline");
+        controller.attach_rpc(directory);
         controller.export_payment(accepted, root / "unresolved.tx");
         copy = decode_transaction(read_file(root / "unresolved.tx", MAX_TX_BYTES));
         require(transaction_id(copy) == accepted && copy.outputs[1].owner == review.change.owner &&
                 controller.submission_uncertain(), "exact signed copy preserves tracking");
         require(controller.check_submission(accepted) == SubmissionStatus::pending &&
-                !controller.has_review(), "exact pending ID reconciles lost acknowledgement");
+                !controller.has_review() && !std::filesystem::exists(record),
+                "exact pending ID reconciles and clears the saved submission");
 
         const auto second = controller.prepare(recipient, 10 * COIN, 3000, bytes(pass));
         require(controller.submit(second.txid) == second.txid && !controller.has_review(),
@@ -585,6 +614,103 @@ void check_rpc_widgets(const std::filesystem::path& root) {
     server.stop();
 }
 
+void submission_child(const std::filesystem::path& root) {
+    require(std::cin.get() == 'g', "parent starts the disposable payment");
+    Controller wallet;
+    wallet.open_vault(root / "crash.hd", bytes(pass));
+    wallet.attach_rpc(root / "crash-node");
+    const auto review = wallet.prepare(Hash{0xa5}, COIN, 1000, bytes(pass));
+    wallet.submit(review.txid);
+    throw Error("submitter survived the test interruption");
+}
+
+void check_killed_submitter(const std::filesystem::path& root) {
+    const auto vault = root / "crash.hd";
+    const auto directory = root / "crash-node";
+    {
+        Controller wallet;
+        wallet.create_vault(vault, bytes(pass));
+        const auto address = wallet.receive(bytes(pass));
+        Node node(directory, params);
+        node.mine(address.owner, now);
+    }
+    require(::chmod(directory.c_str(), 0700) == 0, "private crash fixture directory");
+    {
+        Service server(directory);
+        QProcess child;
+        child.start(QApplication::applicationFilePath(),
+                    {QStringLiteral("--submission-child"), QString::fromStdString(root.string())});
+        require(child.waitForStarted(5000) && child.processId() > 0, "started a separate wallet process");
+        interrupt_submitter = static_cast<pid_t>(child.processId());
+        require(child.write("g", 1) == 1, "child submission released after installing the interruption");
+        child.closeWriteChannel();
+        const auto stopped = child.waitForFinished(20000);
+        const auto interrupted = interrupt_submitter.exchange(0);
+        require(stopped && interrupted == 0 && child.exitStatus() == QProcess::CrashExit,
+                "wallet process killed after node admission and before acknowledgement");
+        server.stop();
+    }
+
+    const auto anchor = RegtestHdWallet::recovery_owners(vault, bytes(pass),
+        WalletPurpose::receive, 0, 1).front().owner;
+    const auto record_path = root / (".cupid-submission-" + hex(anchor));
+    const auto record = read_file(record_path, MAX_TX_BYTES + 1024);
+    auto damaged = record;
+    damaged.back() ^= 1;
+    write_file_atomic(record_path, damaged);
+    Controller recovered;
+    rejects("corrupt submission record is rejected", [&] { recovered.open_vault(vault, bytes(pass)); },
+            "checksum mismatch");
+    require(!recovered.has_vault() && read_file(record_path, damaged.size()) == damaged,
+            "failed recovery preserves the record bytes");
+    write_file_atomic(record_path, record);
+    recovered.open_vault(vault, bytes(pass));
+    require(recovered.submission_uncertain() && !recovered.has_node() && recovered.review()->amount == COIN,
+            "a new offline wallet recovers the saved payment after process loss");
+    const auto id = recovered.review()->txid;
+    const auto saved = root / "crash-copy.tx";
+    recovered.export_payment(id, saved);
+    const auto empty_node = root / "empty-crash-observer";
+    std::filesystem::create_directory(empty_node);
+    recovered.attach_node(empty_node);
+    require(recovered.check_submission(id) == TransactionStatus::unknown && recovered.submission_uncertain() &&
+            read_file(record_path, record.size()) == record, "unknown outcome preserves the exact recovery record");
+    recovered.detach_node();
+    recovered.close_vault();
+    {
+        Node node(directory, params);
+        require(node.pending().size() == 1 &&
+                read_file(saved, MAX_TX_BYTES) == encode_transaction(node.pending().front()),
+                "recovered signed bytes exactly match the durable node submission");
+        node.mine(Hash{0xa6}, now + 1);
+        for (std::uint64_t i = 0; i < MAX_HISTORY_BLOCKS; ++i) node.mine(Hash{0xa6}, now + 2 + i);
+        require(node.transaction_status(id).status == TransactionStatus::confirmed &&
+                node.chain().tip_header().height > MAX_HISTORY_BLOCKS + 1,
+                "direct status sees the exact payment beyond the recent history window");
+    }
+    {
+        Service server(directory);
+        WalletWindow window;
+        window.show();
+        QApplication::processEvents();
+        widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString(vault.string()));
+        password_click(window, widget<QPushButton>(window, "vaultOpen"));
+        auto& check = widget<QPushButton>(window, "paymentCheck");
+        require(!check.isEnabled() && widget<QPlainTextEdit>(window, "paymentReview").toPlainText()
+                    .contains(QString::fromStdString(hex(id))), "reopened Qt vault shows the exact saved payment");
+        widget<QLineEdit>(window, "nodePath").setText(QString::fromStdString(directory.string()));
+        widget<QPushButton>(window, "rpcConnect").click();
+        require(check.isEnabled() && !widget<QPushButton>(window, "paymentSubmit").isEnabled(),
+                "reconnected Qt wallet can query the saved payment without resubmitting it");
+        check.click();
+        require(!check.isEnabled() && widget<QLabel>(window, "walletStatus").text()
+                    .contains(QStringLiteral("confirmed")), "Qt resolves the older confirmation");
+        server.stop();
+    }
+    recovered.open_vault(vault, bytes(pass));
+    require(!recovered.has_review(), "confirmed reconciliation survives another vault open");
+}
+
 void check_testnet_wallet(const std::filesystem::path& root) {
     const auto profile = testnet_v1_params();
     const auto vault = root / "testnet.hd";
@@ -721,12 +847,14 @@ void check_large_widgets(const std::filesystem::path& root) {
 int main(int argc, char** argv) {
     QApplication application(argc, argv);
     try {
+        if (argc == 3 && std::string_view(argv[1]) == "--submission-child") submission_child(argv[2]);
         TemporaryDirectory temporary;
         check_amounts();
         check_controller(temporary.path);
         check_widgets(temporary.path);
         check_rpc_controller(temporary.path);
         check_rpc_widgets(temporary.path);
+        check_killed_submitter(temporary.path);
         check_testnet_wallet(temporary.path);
         check_offline_controller(temporary.path);
         check_large_controller(temporary.path);

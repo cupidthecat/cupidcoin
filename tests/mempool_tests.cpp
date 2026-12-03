@@ -442,6 +442,8 @@ void reorg_allocation_boundary(const std::filesystem::path& directory,
         const auto q = payment(second, alice, bob.owner(), 2000);
         surviving_id = transaction_id(q);
         node.accept_block(candidate(node.chain(), fork, alice.owner(), 2, {recovered_payment}, 1000), now);
+        require(node.transaction_status(recovered_id).status == TransactionStatus::confirmed,
+                "exact status sees the payment on the original selected chain");
         node.submit(q);
         const auto old_tip = node.chain().tip();
         const auto previous_file = read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES);
@@ -469,6 +471,8 @@ void reorg_allocation_boundary(const std::filesystem::path& directory,
                         "committed reorganization publishes pending priority and recovered payments before allocation");
         require(!selected.ledger().transaction_ids.contains(recovered_id),
                 "prospective selected history permits the disconnected payment again");
+        require(node.transaction_status(recovered_id).status == TransactionStatus::pending,
+                "exact status follows the selected chain and pending pool after a reorganization");
         require(read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES) == previous_file,
                 "failed reorg mempool serialization leaves the earlier file intact");
         require(!node.accept_block(winner, now).added, "reorganization retry recognizes its committed block");

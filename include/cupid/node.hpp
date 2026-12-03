@@ -22,6 +22,14 @@ struct WalletBalance {
     Amount mature_next_block{};
 };
 
+enum class TransactionStatus : Byte { unknown = 0, pending = 1, confirmed = 2 };
+
+struct TransactionObservation {
+    Hash tip;
+    std::uint64_t tip_height;
+    TransactionStatus status;
+};
+
 /** Synchronous stream of bounded public owner sets. Return nullopt at the end.
  * The producer must not mutate or reenter the Node. */
 using PaymentOwnerPages = std::function<std::optional<WatchOwners>()>;
@@ -49,6 +57,8 @@ public:
     }
     /** Borrow a validated pending transaction until the next Node mutation. */
     const Transaction* pending_transaction(const Hash& id) const;
+    /** Query the selected chain and local pending pool by exact base transaction ID. */
+    TransactionObservation transaction_status(const Hash& id) const;
     const std::filesystem::path& directory() const { return directory_; }
     bool recovered_tail() const { return log_.recovered_tail(); }
     bool loaded_chainstate() const { return chainstate_.loaded_cache(); }

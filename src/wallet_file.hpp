@@ -22,6 +22,8 @@ private:
  */
 std::size_t read_private(const std::filesystem::path& path, std::span<Byte> buffer,
                          std::size_t limit);
+std::optional<std::size_t> read_private_if_exists(const std::filesystem::path& path, std::span<Byte> buffer,
+                                                 std::size_t limit);
 
 /** Publish complete private bytes without replacing any occupied destination.
  * A failure after publication preserves the final file and reports uncertainty.
@@ -33,4 +35,8 @@ void write_private(const std::filesystem::path& path, std::span<const Byte> byte
  * expected; verify staged bytes before the atomic rename. */
 void replace_private(const std::filesystem::path& path, std::span<const Byte> expected,
                      std::span<const Byte> bytes);
+
+/** Remove the expected record and flush its directory. An absent record is
+ * safe to retry. The caller holds the wallet directory lock. */
+void remove_private(const std::filesystem::path& path, std::span<const Byte> expected);
 } // namespace cupid::wallet_file

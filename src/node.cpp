@@ -219,6 +219,15 @@ const Transaction* Node::pending_transaction(const Hash& id) const {
     return nullptr;
 }
 
+TransactionObservation Node::transaction_status(const Hash& id) const {
+    chainstate_.require_usable();
+    if (is_zero(id)) throw Error("Transaction status requires a nonzero transaction ID");
+    auto status = TransactionStatus::unknown;
+    if (chain_.ledger().transaction_ids.contains(id)) status = TransactionStatus::confirmed;
+    else if (pending_transaction(id)) status = TransactionStatus::pending;
+    return {chain_.tip(), chain_.tip_header().height, status};
+}
+
 Hash Node::submit(const Transaction& tx) {
     chainstate_.require_usable();
     const auto id = transaction_id(tx);

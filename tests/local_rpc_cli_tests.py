@@ -64,14 +64,14 @@ def frame(payload):
     return struct.pack("<I", len(payload)) + payload
 
 
-def malformed_reply(directory, wire):
+def malformed_reply(directory, wire, args=("rpc-info",), payload=b"\x01\x01"):
     path = directory / "local-rpc.sock"
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
         listener.bind(str(path))
         path.chmod(0o600)
         listener.listen(1)
         listener.settimeout(5)
-        process = subprocess.Popen(command(directory, "rpc-info"), stdout=subprocess.PIPE,
+        process = subprocess.Popen(command(directory, *args), stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True)
         try:
             with listener.accept()[0] as peer:
@@ -79,7 +79,7 @@ def malformed_reply(directory, wire):
                 request = bytearray()
                 while part := peer.recv(4096):
                     request += part
-                check(request == frame(b"\x01\x01"), "client did not send exactly one info frame")
+                check(request == frame(payload), "client did not send exactly the expected query")
                 peer.sendall(wire)
             output, _ = process.communicate(timeout=7)
             check(process.returncode != 0 and not output, "client accepted malformed reply")
@@ -111,6 +111,9 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-cli-") as temporary:
         check(stat.S_ISSOCK(path.stat().st_mode) and stat.S_IMODE(path.stat().st_mode) == 0o600,
               "CLI socket permissions")
         check(json.loads(run(directory, "rpc-info"))["tip_height"] == 101, "RPC CLI info")
+        missing = json.loads(run(directory, "rpc-transaction-status", txid))
+        check(missing["txid"] == txid and missing["status"] == "unknown" and
+              missing["tip_height"] == 101, "RPC reports exact ID absent before admission")
         check(json.loads(run(directory, "rpc-watch-balance", alice, bob)) == balance,
               "RPC CLI watch balance differs from direct query")
         check(json.loads(run(directory, "rpc-watch-history", 1, 1, alice, bob)) == history,
@@ -125,11 +128,21 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-cli-") as temporary:
         run(directory, "rpc-submit", payment, success=False)
         run(directory, "rpc-submit", payment, "00" * 48, success=False)
         check(run(directory, "rpc-submit", payment, txid) == txid, "RPC CLI submit acknowledgement")
+        check(json.loads(run(directory, "rpc-transaction-status", txid))["status"] == "pending",
+              "RPC reports exact transaction pending")
         check(len(json.loads(run(directory, "rpc-watch-pending", alice, bob))["entries"]) == 1,
               "RPC CLI pending query after submit")
     with service(directory):
         check(json.loads(run(directory, "rpc-info"))["pending_count"] == 1,
               "RPC CLI restart did not recover pending state")
+
+    run(directory, "mine", 18, alice)
+    confirmed = json.loads(run(directory, "transaction-status", txid))
+    check(confirmed["tip_height"] == 119 and confirmed["status"] == "confirmed",
+          "exact status finds a confirmation older than the bounded history window")
+    with service(directory):
+        check(json.loads(run(directory, "rpc-transaction-status", txid)) == confirmed,
+              "local and RPC transaction observations agree")
 
     for network, other in (("private-test", "testnet-v1"), ("testnet-v1", "private-test")):
         scoped = root / network
@@ -137,6 +150,9 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-cli-") as temporary:
             selected = json.loads(run(scoped, "rpc-info", network=network))
             check(selected["tip_height"] == 0 and selected["pending_count"] == 0,
                   "standalone RPC opened a new profile")
+            observation = json.loads(run(scoped, "rpc-transaction-status", txid, network=network))
+            check(observation["tip"] == selected["tip"] and observation["status"] == "unknown",
+                  "transaction lookup uses the selected profile")
             run(scoped, "rpc-info", network=other, success=False)
         verified = json.loads(run(scoped, "verify", network=network))
         check(verified["network"] == network and verified["tip"] == selected["tip"],
@@ -158,5 +174,13 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-cli-") as temporary:
         struct.pack("<I", len(valid)) + valid[:-1],
     ):
         malformed_reply(fake, wire)
+
+    status_request = bytes((1, 13)) + bytes.fromhex(txid)
+    status_header = bytes((1, 13, 0)) + bytes.fromhex(txid) + b"\x11" * 48
+    for payload in (status_header[:3] + b"\x22" * 48 + status_header[51:] + struct.pack("<QB", 1, 1),
+                    status_header + struct.pack("<QB", 1, 3),
+                    status_header + struct.pack("<QB", 0, 2),
+                    status_header + struct.pack("<QB", 1, 1) + b"\x00"):
+        malformed_reply(fake, frame(payload), ("rpc-transaction-status", txid), status_request)
 
 print(f"{checks} local RPC CLI checks passed")

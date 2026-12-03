@@ -150,6 +150,7 @@ void usage() {
         "history ADDRESS FIRST COUNT [TIP] Scan up to 16 selected blocks for address activity\n"
         "history-indexed ADDRESS FIRST COUNT [TIP]  Use verified persistent confirmed history\n"
         "pending-history ADDRESS           Show current local pending address activity\n"
+        "transaction-status TXID           Check the selected chain and local pool for an exact ID\n"
         "watch-balance ADDRESS...          Aggregate confirmed funds for 1..256 owners\n"
         "watch-history FIRST COUNT ADDRESS...  Scan confirmed history for those owners\n"
         "watch-history --cursor TOKEN COUNT ADDRESS...  Continue at the same selected tip\n"
@@ -177,6 +178,7 @@ void usage() {
         "relay ENDPOINT FILE [TXID]        Send a transaction to a numeric peer\n"
         "rpc-serve                         Own the local node and serve same-UID Unix RPC until SIGINT/SIGTERM\n"
         "rpc-info                          Query the running local node\n"
+        "rpc-transaction-status TXID       Check an exact ID on the running node\n"
         "rpc-watch-balance|rpc-watch-history|rpc-watch-pending|rpc-watch-utxos\n"
         "                                  Same arguments and output as corresponding watch commands\n"
         "rpc-prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare a single-owner request on regtest\n"
@@ -654,6 +656,13 @@ void print_pending_history(const PendingHistory& history) {
     }
     std::cout << "]}\n";
 }
+void print_transaction_status(const Hash& id, const TransactionObservation& observation) {
+    constexpr std::array names{"unknown", "pending", "confirmed"};
+    std::cout << "{\"txid\":\"" << hex(id) << "\",\"tip\":\"" << hex(observation.tip)
+              << "\",\"tip_height\":" << observation.tip_height
+              << ",\"status\":\"" << names.at(static_cast<std::size_t>(observation.status)) << "\"}\n";
+}
+
 void print_payment(const PaymentRequest& request, std::uint32_t network) {
     const auto checked = inspect_payment_request(request, network);
     const auto& intent = checked.intent;
@@ -905,6 +914,7 @@ int main(int argc, char** argv) {
                        command != "relay" && command != "submit" &&
                        command != "export-block" && command != "import-block" &&
                        command != "history" && command != "history-indexed" && command != "pending-history" &&
+                       command != "transaction-status" &&
                        command != "fee-observe" && command != "fee-quote" &&
                        command != "hd-prepare-payment" && command != "inspect-payment" &&
                        !deterministic_wallet && !is_watch_command(command) && !command.starts_with("rpc-")) {
@@ -928,6 +938,10 @@ int main(int argc, char** argv) {
                 const auto info = client.info();
                 std::cout << "{\"tip\":\"" << hex(info.tip) << "\",\"tip_height\":" << info.tip_height
                           << ",\"pending_count\":" << info.pending_count << "}\n";
+            } else if (command == "rpc-transaction-status") {
+                need(1,1);
+                const auto id = hash_from_hex(argv[index]);
+                print_transaction_status(id, client.transaction_status(id));
             } else if (command == "rpc-submit") {
                 need(2,2);
                 const auto expected = hash_from_hex(argv[index+1]);
@@ -1132,6 +1146,14 @@ int main(int argc, char** argv) {
             if (directory.empty()) directory = default_directory(params.network);
             const Node node(directory, params);
             print_pending_history(node.pending_history(owner));
+            return 0;
+        }
+        if (command == "transaction-status") {
+            need(1,1);
+            const auto id = hash_from_hex(argv[index]);
+            if (directory.empty()) directory = default_directory(params.network);
+            const Node node(directory, params);
+            print_transaction_status(id, node.transaction_status(id));
             return 0;
         }
         if (command == "prepare-payment") {

@@ -58,7 +58,8 @@ Controller::Controller(ConsensusParams params) : params_(std::move(params)) {
 
 void Controller::attach_node(const std::filesystem::path& directory) {
     if (has_node()) throw Error("Disconnect the current local node first");
-    if (has_review()) throw Error("Finish or discard the current payment review first");
+    if (has_review() && !submission_uncertain())
+        throw Error("Finish or discard the current payment review first");
     if (directory.empty() || !std::filesystem::is_directory(directory))
         throw Error("Choose an existing data directory for the selected network");
     auto path = std::filesystem::absolute(directory).lexically_normal();
@@ -69,7 +70,8 @@ void Controller::attach_node(const std::filesystem::path& directory) {
 
 void Controller::attach_rpc(const std::filesystem::path& directory) {
     if (has_node()) throw Error("Disconnect the current local node first");
-    if (has_review()) throw Error("Finish or discard the current payment review first");
+    if (has_review() && !submission_uncertain())
+        throw Error("Finish or discard the current payment review first");
     if (directory.empty() || !std::filesystem::is_directory(directory))
         throw Error("Choose an existing data directory for the selected network");
     auto path = std::filesystem::absolute(directory).lexically_normal();
@@ -85,8 +87,7 @@ void Controller::require_resolved() const {
 }
 
 void Controller::detach_node() {
-    require_resolved();
-    discard();
+    if (!submission_uncertain()) discard();
     node_.reset();
     rpc_.reset();
     node_directory_.clear();
@@ -157,15 +158,16 @@ void Controller::open_vault(const std::filesystem::path& file, std::span<const B
     if (has_subject()) throw Error("Close the current vault or watch-only set first");
     const auto path = explicit_file(file);
     auto snapshot = read_public_vault(path, passphrase, network());
+    auto submission = read_submission(path, snapshot.anchor, passphrase);
     vault_ = path;
     state_ = snapshot.state;
     vault_anchor_ = snapshot.anchor;
     owners_ = std::move(snapshot.owners);
+    draft_ = std::move(submission);
 }
 
 void Controller::close_vault() {
-    require_resolved();
-    discard();
+    draft_.reset();
     vault_.clear();
     state_ = {};
     vault_anchor_ = {};
@@ -476,13 +478,13 @@ void Controller::discard() {
 
 void Controller::forget_uncertain() {
     if (!submission_uncertain()) throw Error("No unresolved submission");
-    draft_.reset();
+    clear_submission();
 }
 
 void Controller::export_payment(const Hash& expected_txid, const std::filesystem::path& destination) {
     const auto& draft = checked_draft(expected_txid);
     write_file_new(explicit_file(destination), encode_transaction(draft.transaction));
-    if (!draft.uncertain) discard();
+    if (!submission_uncertain()) discard();
 }
 
 Hash Controller::submit(const Hash& expected_txid) {
@@ -490,61 +492,32 @@ Hash Controller::submit(const Hash& expected_txid) {
     const auto& draft = checked_draft(expected_txid);
     if (draft.review.offline) throw Error("Offline review can only be exported");
     if (info().tip != draft.review.tip) throw Error("Selected tip changed; discard and prepare again");
-    // A failed exchange can happen after durable admission. Keep exact bytes,
-    // block new payments, and never retry automatically.
-    draft_->uncertain = true;
     try {
-        const auto id = rpc_ ? rpc_->submit(draft.transaction, expected_txid) : node_->submit(draft.transaction);
-        if (id != expected_txid) throw Error("Submission returned an unexpected transaction ID");
-        draft_.reset();
-        return id;
-    } catch (const std::exception& error) {
-        throw Error(std::string("Submission not acknowledged; check the exact transaction ID before another payment: ") +
-                    error.what());
+        persist_submission(*draft_);
+    } catch (const Error& error) {
+        throw Error(std::string("Submission stopped before sending the payment. ") + error.what());
     }
+    Hash id{};
+    try {
+        id = rpc_ ? rpc_->submit(draft.transaction, expected_txid) : node_->submit(draft.transaction);
+        if (id != expected_txid) throw Error("Submission returned an unexpected transaction ID");
+    } catch (const std::exception& error) {
+        throw Error(std::string("Submission outcome is unresolved. Check the saved transaction before another payment. ") +
+                     error.what());
+    }
+    try {
+        clear_submission();
+    } catch (const std::exception& error) {
+        throw Error("The node accepted " + hex(id) + ". Could not clear the saved record. " + error.what());
+    }
+    return id;
 }
 
 SubmissionStatus Controller::check_submission(const Hash& expected_txid) {
     (void)checked_draft(expected_txid);
     if (!submission_uncertain()) throw Error("No unresolved submission");
-    if (node_) {
-        const auto& local = node();
-        for (const auto& tx : local.pending()) {
-            if (transaction_id(tx) == expected_txid) {
-                draft_.reset();
-                return SubmissionStatus::pending;
-            }
-        }
-        const auto& chain = local.chain();
-        auto height = chain.tip_header().height;
-        for (std::uint64_t scanned = 0; height != 0 && scanned < MAX_HISTORY_BLOCKS; --height, ++scanned) {
-            for (const auto& tx : local.block(chain.active_id(height)).transactions) {
-                if (transaction_id(tx) == expected_txid) {
-                    draft_.reset();
-                    return SubmissionStatus::confirmed;
-                }
-            }
-        }
-        return SubmissionStatus::unknown;
-    }
-    const auto activity = pending();
-    if (std::any_of(activity.entries.begin(), activity.entries.end(), [&](const auto& entry) {
-            return entry.txid == expected_txid;
-        })) {
-        draft_.reset();
-        return SubmissionStatus::pending;
-    }
-    if (activity.tip_height != 0) {
-        const auto first = activity.tip_height > MAX_HISTORY_BLOCKS ?
-            activity.tip_height - MAX_HISTORY_BLOCKS + 1 : 1;
-        const auto confirmed = history(first, MAX_HISTORY_BLOCKS, activity.tip);
-        if (std::any_of(confirmed.entries.begin(), confirmed.entries.end(), [&](const auto& entry) {
-                return entry.txid == expected_txid;
-            })) {
-            draft_.reset();
-            return SubmissionStatus::confirmed;
-        }
-    }
-    return SubmissionStatus::unknown;
+    const auto observation = rpc_ ? rpc_->transaction_status(expected_txid) : node().transaction_status(expected_txid);
+    if (observation.status != SubmissionStatus::unknown) clear_submission();
+    return observation.status;
 }
 } // namespace cupid::qt_wallet
