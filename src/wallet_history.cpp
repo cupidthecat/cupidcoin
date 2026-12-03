@@ -4,6 +4,26 @@
 #include <algorithm>
 
 namespace cupid {
+
+WatchOwners::WatchOwners(std::span<const Hash> owners) {
+    if (owners.empty() || owners.size() > MAX_WATCH_OWNERS)
+        throw Error("watch owner count must be in 1..256");
+    owners_.assign(owners.begin(), owners.end());
+    std::sort(owners_.begin(), owners_.end());
+    if (is_zero(owners_.front())) throw Error("history owner must be nonzero");
+    if (std::adjacent_find(owners_.begin(), owners_.end()) != owners_.end())
+        throw Error("duplicate watch owner");
+}
+
+bool WatchOwners::contains(const Hash& owner) const {
+    return std::binary_search(owners_.begin(), owners_.end(), owner);
+}
+
+std::optional<WatchHistoryCursor> WatchHistoryPage::continuation() const {
+    if (!history.next_height) return std::nullopt;
+    return WatchHistoryCursor{owners, history.tip, *history.next_height};
+}
+
 namespace {
 void accumulate(Amount& sum, Amount amount) {
     if (amount > MAX_MONEY || sum > MAX_MONEY - amount)
@@ -11,7 +31,7 @@ void accumulate(Amount& sum, Amount amount) {
     sum += amount;
 }
 
-void scan_block(const Block& block, const LedgerDelta& delta, const Hash& owner,
+void scan_block(const Block& block, const LedgerDelta& delta, const WatchOwners& owners,
                 const Hash& block_hash, std::uint64_t confirmations,
                 std::vector<HistoryEntry>& entries) {
     // Undo contains only outputs that existed before this block. Earlier regular
@@ -22,7 +42,7 @@ void scan_block(const Block& block, const LedgerDelta& delta, const Hash& owner,
         Amount received = 0;
         Amount spent = 0;
         for (const auto& output : tx.outputs)
-            if (output.owner == owner) accumulate(received, output.amount);
+            if (owners.contains(output.owner)) accumulate(received, output.amount);
         for (const auto& input : tx.inputs) {
             const auto old = delta.spent.find(input.previous);
             const TxOutput* output = nullptr;
@@ -34,7 +54,7 @@ void scan_block(const Block& block, const LedgerDelta& delta, const Hash& owner,
                     throw Error("history input missing from block and undo data");
                 output = &prior->second->outputs[input.previous.index];
             }
-            if (output->owner == owner) accumulate(spent, output->amount);
+            if (owners.contains(output->owner)) accumulate(spent, output->amount);
         }
         if (received != 0 || spent != 0)
             entries.push_back({txid, block_hash, block.header.height, confirmations,
@@ -43,12 +63,9 @@ void scan_block(const Block& block, const LedgerDelta& delta, const Hash& owner,
             throw Error("duplicate transaction in history block");
     }
 }
-} // namespace
-
-HistoryPage confirmed_history(const Node& node, const Hash& owner,
-                              std::uint64_t first_height, std::uint64_t count,
-                              std::optional<Hash> expected_tip) {
-    if (is_zero(owner)) throw Error("history owner must be nonzero");
+HistoryPage scan_history(const Node& node, const WatchOwners& owners,
+                         std::uint64_t first_height, std::uint64_t count,
+                         std::optional<Hash> expected_tip) {
     if (first_height == 0 || count == 0 || count > MAX_HISTORY_BLOCKS)
         throw Error("history requires a positive first height and a count in 1..16");
     const auto& chain = node.chain();
@@ -65,15 +82,60 @@ HistoryPage confirmed_history(const Node& node, const Hash& owner,
         const auto height = first_height + offset;
         const auto block_hash = chain.active_id(height);
         const auto body = node.block(block_hash);
-        scan_block(body, chain.entry(block_hash).delta, owner, block_hash,
+        scan_block(body, chain.entry(block_hash).delta, owners, block_hash,
                    page.tip_height - height + 1, page.entries);
     }
     if (scanned < remaining) page.next_height = first_height + scanned;
     return page;
 }
+} // namespace
+
+HistoryPage confirmed_history(const Node& node, const Hash& owner,
+                              std::uint64_t first_height, std::uint64_t count,
+                              std::optional<Hash> expected_tip) {
+    return scan_history(node, WatchOwners(std::span(&owner, 1)), first_height, count, expected_tip);
+}
+
+WatchHistoryPage watch_history(const Node& node, const WatchOwners& owners,
+                               std::uint64_t first_height, std::uint64_t count) {
+    return {owners, scan_history(node, owners, first_height, count, std::nullopt)};
+}
+
+WatchHistoryPage watch_history(const Node& node, const WatchHistoryCursor& cursor,
+                               std::uint64_t count) {
+    return {cursor.owners, scan_history(node, cursor.owners, cursor.next_height, count, cursor.tip)};
+}
+
+WatchBalance Node::watch_balance(const WatchOwners& owners) const {
+    const auto& selected = chain();
+    WatchBalance result{selected.tip(), selected.tip_header().height};
+    for (const auto& owner : owners.values()) {
+        const auto funds = balances(owner);
+        accumulate(result.confirmed, funds.confirmed);
+        accumulate(result.mature_next_block, funds.mature_next_block);
+    }
+    // Indexed reads check returned rows against the selected ledger but cannot
+    // by themselves detect omitted rows. Check completeness with one pass.
+    Amount expected = 0;
+    for (const auto& [point, coin] : selected.ledger().coins)
+        if (owners.contains(coin.output.owner)) accumulate(expected, coin.output.amount);
+    if (expected != result.confirmed) {
+        // Resolve the matching resident rows through the mirrored point view
+        // to identify a missing coin and invalidate an inconsistent store.
+        chainstate_.with_coin_view(selected, [&](const CoinView& view) {
+            for (const auto& [point, coin] : selected.ledger().coins)
+                if (owners.contains(coin.output.owner)) (void)view.coin(point);
+        });
+        throw CoinViewError("watch balance disagrees with selected ledger");
+    }
+    return result;
+}
 
 PendingHistory Node::pending_history(const Hash& owner) const {
-    if (is_zero(owner)) throw Error("history owner must be nonzero");
+    return pending_history(WatchOwners(std::span(&owner, 1)));
+}
+
+PendingHistory Node::pending_history(const WatchOwners& owners) const {
     chainstate_.require_usable();
     PendingHistory result{chain_.tip(), chain_.tip_header().height, {}};
     chainstate_.with_coin_view(chain_, [&](const CoinView& view) {
@@ -81,13 +143,13 @@ PendingHistory Node::pending_history(const Hash& owner) const {
             Amount received = 0;
             Amount spent = 0;
             for (const auto& output : tx.outputs)
-                if (output.owner == owner) accumulate(received, output.amount);
+                if (owners.contains(output.owner)) accumulate(received, output.amount);
             // Current mempool policy admits only confirmed inputs. A missing
             // prevout therefore indicates inconsistent state, not zero activity.
             for (const auto& input : tx.inputs) {
                 const auto previous = view.coin(input.previous);
                 if (!previous) throw CoinViewError("pending history input missing from selected state");
-                if (previous->output.owner == owner)
+                if (owners.contains(previous->output.owner))
                     accumulate(spent, previous->output.amount);
             }
             if (received != 0 || spent != 0)

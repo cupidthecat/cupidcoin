@@ -49,10 +49,17 @@ public:
      * Both include confirmed inputs reserved by a pending payment.
      */
     WalletBalance balances(const Hash& owner) const;
+    /** Selected-tip aggregate balance for a bounded set of public owners.
+     * Includes reserved confirmed outputs and checks indexed results against
+     * the resident ledger. Caller serializes Node access. */
+    WatchBalance watch_balance(const WatchOwners& owners) const;
     /** Report current pending activity for an owner, without unlocking a wallet.
      * Resolve inputs in one checked selected-tip snapshot. Caller serializes Node
      * access. Missing or unreadable inputs abort the entire query. */
     PendingHistory pending_history(const Hash& owner) const;
+    /** Each matching mempool transaction occurs once, with gross amounts
+     * summed across the owners. Resolve every input in one checked snapshot. */
+    PendingHistory pending_history(const WatchOwners& owners) const;
 private:
     struct PendingScore {
         Hash id;

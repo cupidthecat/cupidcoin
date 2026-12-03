@@ -6,6 +6,22 @@
 namespace cupid {
 class Node;
 inline constexpr std::uint64_t MAX_HISTORY_BLOCKS = 16;
+inline constexpr std::size_t MAX_WATCH_OWNERS = 256;
+
+/** A nonempty set of distinct public owner commitments in lexicographic order.
+ * Construction rejects zero owners, duplicates and sets exceeding the limit.
+ * No private key material is needed. */
+class WatchOwners {
+public:
+    explicit WatchOwners(std::span<const Hash> owners);
+    WatchOwners(const WatchOwners&) = default;
+    WatchOwners& operator=(const WatchOwners&) = default;
+    std::span<const Hash> values() const { return owners_; }
+    bool contains(const Hash& owner) const;
+    bool operator==(const WatchOwners&) const = default;
+private:
+    std::vector<Hash> owners_;
+};
 
 struct HistoryEntry {
     Hash txid;
@@ -23,6 +39,30 @@ struct HistoryPage {
     std::uint64_t first_height;
     std::optional<std::uint64_t> next_height;
     std::vector<HistoryEntry> entries;
+};
+
+/** The next height is valid only for these owners and the selected tip. */
+struct WatchHistoryCursor {
+    WatchOwners owners;
+    Hash tip;
+    std::uint64_t next_height;
+};
+
+/** Each matching transaction occurs once, with gross receipts and spends
+ * summed across the entire owner set (including internal transfers). */
+struct WatchHistoryPage {
+    WatchOwners owners;
+    HistoryPage history;
+    std::optional<WatchHistoryCursor> continuation() const;
+};
+
+/** Aggregate selected unspent balances, including confirmed outputs reserved
+ * by pending payments. Pending receipts are excluded. */
+struct WatchBalance {
+    Hash tip;
+    std::uint64_t tip_height;
+    Amount confirmed{};
+    Amount mature_next_block{};
 };
 
 struct PendingHistoryEntry {
@@ -49,4 +89,13 @@ struct PendingHistory {
 HistoryPage confirmed_history(const Node& node, const Hash& owner,
                               std::uint64_t first_height, std::uint64_t count,
                               std::optional<Hash> expected_tip = std::nullopt);
+
+/** Scan a bounded selected-block page once for all owners. The result uses
+ * the same block/transaction ordering and gross amounts as confirmed_history.
+ * Caller serializes Node access. */
+WatchHistoryPage watch_history(const Node& node, const WatchOwners& owners,
+                               std::uint64_t first_height, std::uint64_t count);
+/** Continue the exact owner set at its original tip; reject a changed tip. */
+WatchHistoryPage watch_history(const Node& node, const WatchHistoryCursor& cursor,
+                               std::uint64_t count);
 } // namespace cupid
