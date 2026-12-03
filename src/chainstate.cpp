@@ -1725,6 +1725,117 @@ void Chainstate::verify_branch_state(const Chain& verified) const {
             throw CoinViewError("authenticated branch roots differ from independent replay");
     });
 }
+BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
+    auto& state = *impl_;
+    require_usable();
+    if (state.operation_active || chain.undo_source_.lock() != state.undo_source)
+        throw CoinViewError("branch collection requires the idle owning chainstate");
+    if (!state.persistent) throw Error("branch collection requires schema v3; enable branch state first");
+    // The mark and independently derived root sets scale with retained history.
+    // Force file-backed TEMP storage before beginning the write transaction.
+    // SQLITE_TEMP_STORE=3 overrides the pragma, so reject that build.
+    if (sqlite3_compileoption_used("TEMP_STORE=3"))
+        throw Error("branch collection requires file-backed SQLite temporary storage");
+    if (sqlite3_get_autocommit(state.database) == 0 ||
+        sqlite3_txn_state(state.database, nullptr) != SQLITE_TXN_NONE) {
+        state.failed = true;
+        throw CoinViewError("branch collection requires an idle SQLite connection");
+    }
+    execute(state.database, "PRAGMA temp_store=FILE; PRAGMA temp.cache_size=-8192");
+    if (scalar(state.database, "PRAGMA temp_store") != 1 ||
+        scalar(state.database, "PRAGMA temp.cache_size") != -8192)
+        throw Error("cannot configure file-backed branch collection workspace");
+
+    WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
+    BranchGcReport report;
+    try {
+        state.require_tip(chain.tip());
+        state.check_branch_tables();
+        state.check_integrity();
+        state.check_ledger(chain.ledger());
+        execute(state.database,
+            "CREATE TEMP TABLE gc_marks(hash BLOB PRIMARY KEY NOT NULL) WITHOUT ROWID;"
+            "CREATE TEMP TABLE gc_roots(block_id BLOB PRIMARY KEY NOT NULL,root BLOB NOT NULL) WITHOUT ROWID");
+        {
+            const WriteViewScope scope(transaction, WritePhase::parent);
+            SqliteBranchNodes nodes(state.database, false, &scope);
+            Statement parent(state.database, "SELECT root FROM temp.gc_roots WHERE block_id=?1");
+            Statement root(state.database, "INSERT INTO temp.gc_roots VALUES(?1,?2)");
+            Statement mark(state.database, "INSERT INTO temp.gc_marks VALUES(?1) ON CONFLICT(hash) DO NOTHING");
+            const auto visit = [&](const Hash& id) {
+                mark.bytes(1, id);
+                mark.done();
+                const auto changed = sqlite3_changes64(state.database);
+                mark.reset();
+                if (changed != 0 && changed != 1) throw Error("unexpected branch mark count");
+                return changed == 1;
+            };
+            std::size_t seen = 0;
+            state.entries(true, [&](CachedBlock record) {
+                const auto id = block_id(record.block.header);
+                if (seen >= chain.arrival_order().size() || chain.arrival_order()[seen++] != id)
+                    throw CoinViewError("branch collection history differs from loaded arrival order");
+                const auto& entry = chain.entry(id);
+                if (block_body_checksum(encode_block(record.block)) != entry.body_hash ||
+                    record.work != entry.work || !entry.undo_hash() || record.state_hash != *entry.undo_hash())
+                    throw CoinViewError("branch collection history differs from loaded index");
+                const auto& previous = record.block.header.previous;
+                Hash parent_root{};
+                if (previous != state.genesis) {
+                    parent.bytes(1, previous);
+                    if (!parent.row()) throw CoinViewError("branch collection parent was not independently validated");
+                    parent_root = fixed<48>(parent.bytes(0, 48));
+                    if (parent.row()) throw CoinViewError("duplicate branch collection parent");
+                    parent.reset();
+                }
+                const auto headers = chain.validation_ancestry(previous);
+                const auto delta = validate_block_delta(record.block, headers,
+                    detail::PersistentBranchView(nodes, parent_root), state.params,
+                    std::max(unix_time(), record.block.header.timestamp));
+                if (delta != record.delta || record.work != add_work(chain.entry(previous).work,
+                                                                    block_work(record.block.header.bits)))
+                    throw CoinViewError("branch collection replay disagrees with stored history");
+                const auto derived = detail::apply_branch_delta(nodes, parent_root, delta);
+                if (state.stored_root(id) != derived)
+                    throw CoinViewError("branch collection root differs from independent replay");
+                detail::mark_branch_tree(nodes, derived, visit);
+                root.bytes(1, id);
+                root.bytes(2, derived);
+                root.done();
+                root.reset();
+            });
+            if (seen != chain.arrival_order().size() ||
+                scalar(state.database, "SELECT count(*) FROM branch_roots") != static_cast<sqlite3_int64>(seen))
+                throw CoinViewError("branch collection root set differs from accepted history");
+            report.roots_verified = seen;
+        }
+        const auto retained = scalar(state.database, "SELECT count(*) FROM temp.gc_marks");
+        const auto total = scalar(state.database, "SELECT count(*) FROM branch_nodes");
+        if (retained < 0 || total < retained) throw CoinViewError("branch collection mark count is inconsistent");
+        const auto removed = total - retained;
+        const auto before = sqlite3_total_changes64(state.database);
+        transaction.begin_apply();
+        execute(state.database, "DELETE FROM branch_nodes WHERE NOT EXISTS "
+            "(SELECT 1 FROM temp.gc_marks WHERE gc_marks.hash=branch_nodes.hash)");
+        if (sqlite3_changes64(state.database) != removed ||
+            sqlite3_total_changes64(state.database) - before != removed ||
+            scalar(state.database, "SELECT count(*) FROM branch_nodes") != retained ||
+            scalar(state.database, "SELECT count(*) FROM temp.gc_marks WHERE NOT EXISTS "
+                "(SELECT 1 FROM branch_nodes WHERE branch_nodes.hash=gc_marks.hash)") != 0)
+            throw CoinViewError("branch collection sweep differs from authenticated marks");
+        state.require_tip(chain.tip());
+        state.check_integrity();
+        execute(state.database, "DROP TABLE temp.gc_roots; DROP TABLE temp.gc_marks");
+        report.nodes_retained = static_cast<std::uint64_t>(retained);
+        report.nodes_removed = static_cast<std::uint64_t>(removed);
+        transaction.begin_selected();
+        transaction.commit();
+        return report;
+    } catch (...) {
+        transaction.close();
+        throw;
+    }
+}
 std::optional<StartupStorageReport> Chainstate::startup_storage_report() const {
     require_usable();
     return impl_->startup_report;

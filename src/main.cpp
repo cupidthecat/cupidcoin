@@ -225,6 +225,7 @@ void usage() {
         "reindex                           Rebuild chainstate by validating stored blocks\n"
         "enable-branch-state               Validate history and enable persistent branch roots\n"
         "restart-anchor                    Print a local validated-prefix commitment\n"
+        "collect-branch-garbage            Verify all branch roots and remove unreachable nodes\n"
         "--version                         Print the core and dependency versions\n\n"
         "Retain restart anchors independently from your own validated local history.\n"
         "Never use an anchor from a peer or untrusted database. An older anchor cannot\n"
@@ -1042,7 +1043,7 @@ int main(int argc, char** argv) {
             } else if (command != "owner-address" && command != "info" &&
                        command != "chain-anchors" &&
                        command != "verify" && command != "reindex" && command != "enable-branch-state" &&
-                       command != "restart-anchor" &&
+                       command != "restart-anchor" && command != "collect-branch-garbage" &&
                        command != "run" && command != "serve" && command != "sync" && command != "mine-worker" &&
                        command != "relay" && command != "submit" &&
                        command != "export-block" && command != "import-block" &&
@@ -1634,10 +1635,13 @@ int main(int argc, char** argv) {
             } else throw Error("unknown deterministic wallet command; use --help");
             return 0;
         }
-        if (command == "reindex" || command == "enable-branch-state" || command == "restart-anchor") need(0,0);
+        if (command == "reindex" || command == "enable-branch-state" || command == "restart-anchor" ||
+            command == "collect-branch-garbage") need(0,0);
         if (directory.empty()) directory = default_directory(params.network);
         if (command == "restart-anchor" && !std::filesystem::is_regular_file(directory / "chainstate.required"))
             throw Error("local restart anchors require an existing activated branch state");
+        if (command == "collect-branch-garbage" && !std::filesystem::exists(directory / "chainstate.required"))
+            throw Error("branch collection requires an existing chainstate directory");
         const auto legacy_path = directory / "wallet.pem";
         const auto wallet_path = directory / "wallet.cpw";
         // Call only while the wallet lock is held, including from node commands.
@@ -1779,6 +1783,11 @@ int main(int argc, char** argv) {
             need(0,0);
             if (command == "verify") node.verify();
             print_info(node);
+        } else if (command == "collect-branch-garbage") {
+            const auto report = node.collect_branch_garbage();
+            std::cout << "{\"roots_verified\":" << report.roots_verified
+                      << ",\"nodes_retained\":" << report.nodes_retained
+                      << ",\"nodes_removed\":" << report.nodes_removed << "}\n";
         } else if (command == "balance") {
             need(0,1);
             const auto owner = index == argc ? load_wallet().owner() : parse_address(argv[index], node.chain().params().network);

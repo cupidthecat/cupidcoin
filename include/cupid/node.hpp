@@ -88,6 +88,7 @@ public:
     Block block(const Hash& id) const;
     /** Fully revalidate all stored branches and compare every cached ledger delta. */
     void verify() const;
+    BranchGcReport collect_branch_garbage() { return chainstate_.collect_branch_garbage(chain_); }
     ChainChange accept_block(const Block& block, std::uint64_t now = unix_time());
     /** Try an atomic losing/tied fork batch. Zero means the caller must use
      * ordinary per-block acceptance (ineligible batch or a consensus rejection

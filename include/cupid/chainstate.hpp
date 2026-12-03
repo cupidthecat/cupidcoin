@@ -20,6 +20,12 @@ struct RestartAnchor {
     bool operator==(const RestartAnchor&) const = default;
 };
 
+struct BranchGcReport {
+    std::uint64_t roots_verified = 0;
+    std::uint64_t nodes_retained = 0;
+    std::uint64_t nodes_removed = 0;
+};
+
 /** Logical volume of the first cached startup scan, excluding genesis.
  * Counts include inactive branches. Byte totals cover canonical body and undo
  * BLOB payloads only; they are not disk I/O or allocated memory measurements.
@@ -126,6 +132,10 @@ public:
     /** Compare the persistent roots and reachable nodes with independently
      * replayed canonical history. No writes or repair are performed. */
     void verify_branch_state(const Chain& verified) const;
+    /** Offline maintenance for schema v3. Revalidate all accepted histories,
+     * authenticate every reachable node, then atomically remove unreachable
+     * nodes. No accepted root or block is removed. */
+    BranchGcReport collect_branch_garbage(const Chain& chain);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

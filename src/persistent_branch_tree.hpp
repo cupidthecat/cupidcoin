@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #pragma once
 #include "cupid/consensus.hpp"
+#include <functional>
 
 namespace cupid::detail {
 
@@ -49,5 +50,14 @@ Hash apply_branch_delta(BranchNodeStore& store, const Hash& parent, const Ledger
  * hashes and prefix constraints. Only the resulting selected ledger and the
  * bounded recursion path are retained. */
 Ledger read_branch_ledger(const BranchNodeStore& store, const Hash& root);
+
+/** Authenticate every reachable node and edge. mark returns true only on the
+ * first visit to an ID in this traversal's immutable store. A repeated node
+ * still has its incoming prefix checked before its children are skipped.
+ * The caller owns the mark set; traversal uses at most BRANCH_KEY_BITS + 1
+ * stack frames and retains no node cache.
+ */
+void mark_branch_tree(const BranchNodeStore& store, const Hash& root,
+                      const std::function<bool(const Hash&)>& mark);
 
 } // namespace cupid::detail
