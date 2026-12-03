@@ -64,11 +64,17 @@ std::string format_amount(Amount amount) {
     return out.str();
 }
 
-std::filesystem::path default_directory() {
+std::string_view network_name(std::uint32_t network) {
+    if (network == REGTEST_NETWORK) return "regtest";
+    if (network == PRIVATE_TEST_NETWORK) return "private-test";
+    throw Error("unsupported test network");
+}
+
+std::filesystem::path default_directory(std::uint32_t network = REGTEST_NETWORK) {
     if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg)
-        return std::filesystem::path(xdg) / "cupidcoin" / "regtest";
+        return std::filesystem::path(xdg) / "cupidcoin" / network_name(network);
     if (const char* home = std::getenv("HOME"); home && *home)
-        return std::filesystem::path(home) / ".local" / "share" / "cupidcoin" / "regtest";
+        return std::filesystem::path(home) / ".local" / "share" / "cupidcoin" / network_name(network);
     throw Error("set --datadir when HOME and XDG_DATA_HOME are unavailable");
 }
 
@@ -136,8 +142,9 @@ bool wallet_exists(const std::filesystem::path& file) {
 
 void usage() {
     std::cout <<
-        "CupidCoin Core 0.1.0 (experimental regtest)\n"
-        "Usage: cupidcoin [--datadir DIRECTORY] [--passphrase-fd FD | --plaintext-regtest] COMMAND [ARGS]\n\n"
+        "CupidCoin Core 0.1.0 (experimental test networks)\n"
+        "Usage: cupidcoin [--network regtest|private-test] [--datadir DIRECTORY]\n"
+        "                 [--passphrase-fd FD | --plaintext-regtest] COMMAND [ARGS]\n\n"
         "init                              Create or unlock an encrypted single-key wallet\n"
         "wallet-migrate                    Encrypt an existing wallet.pem without deleting it\n"
         "wallet-backup FILE                Write a new encrypted backup with the same passphrase\n"
@@ -157,6 +164,7 @@ void usage() {
         "hd-sign-payment FILE CHANGE_INDEX REQUEST TXID RECIPIENT AMOUNT FEE TXFILE  Sign offline\n"
         "hd-migrate-payment CPW HD AMOUNT FEE TXFILE   Sign a transfer to a new HD receiving address\n"
         "address [legacy|bech32m]           Print this wallet's regtest address (default: legacy)\n"
+        "owner-address HASH                Encode a public commitment for the selected test network\n"
         "info                              Show the persisted accepted chain state\n"
         "balance [ADDRESS]                 Show confirmed and next-block mature funds\n"
         "history ADDRESS FIRST COUNT [TIP] Scan up to 16 selected blocks for address activity\n"
@@ -198,7 +206,10 @@ void usage() {
         "Run status reporting is bounded: slow output can omit records, and shutdown\n"
         "does not wait for output pipes to drain.\n"
         "One coin = 100000000 units. Regtest rewards mature after 100 blocks.\n"
-        "Only regtest is implemented. Use a Linux filesystem for wallet permissions.\n"
+        "Regtest is the default. private-test is an isolated, disposable integration profile.\n"
+        "Private-test requires explicit addresses for mining and balances; wallet and offline\n"
+        "request commands remain regtest-only. Neither test network has monetary value.\n"
+        "Use a Linux filesystem for wallet permissions.\n"
         "Wallet passphrases are read without terminal echo. --passphrase-fd reads a private\n"
         "non-terminal descriptor: one newline-terminated passphrase, twice for new wallets.\n"
         "--plaintext-regtest permits insecure legacy wallet fixtures only.\n";
@@ -542,7 +553,8 @@ const char* sync_stop_name(SyncStop stop) {
 }
 
 void print_info(const Node& node, std::ostream& output = std::cout) {
-    output << "{\"network\":\"regtest\",\"height\":" << node.chain().tip_header().height
+    output << "{\"network\":\"" << network_name(node.chain().params().network)
+              << "\",\"height\":" << node.chain().tip_header().height
               << ",\"tip\":\"" << hex(node.chain().tip())
               << "\",\"chainwork\":\"" << hex(node.chain().work())
               << "\",\"utxos\":" << node.chain().ledger().coins.size()
@@ -652,11 +664,19 @@ int main(int argc, char** argv) {
         using namespace cupid;
         int index = 1;
         std::filesystem::path directory;
+        ConsensusParams params;
+        bool selected_network = false;
         bool plaintext = false;
         int passphrase_fd = -1;
         while (index < argc) {
             const std::string_view option = argv[index];
-            if (option == "--datadir") {
+            if (option == "--network") {
+                if (selected_network || ++index >= argc) throw Error("--network needs one test profile");
+                selected_network = true;
+                const std::string_view profile = argv[index++];
+                if (profile == "private-test") params = private_test_params();
+                else if (profile != "regtest") throw Error("unsupported network; choose regtest or private-test");
+            } else if (option == "--datadir") {
                 if (!directory.empty() || ++index >= argc) throw Error("--datadir needs one directory");
                 directory = argv[index++];
                 if (directory.empty()) throw Error("--datadir cannot be empty");
@@ -686,19 +706,45 @@ int main(int argc, char** argv) {
             if (argc-index < minimum || argc-index > maximum)
                 throw Error("wrong argument count; use --help");
         };
+        // The encrypted wallet and payment-request formats are regtest-bound.
+        // Keep the private node usable without allowing either kind of wallet
+        // to be opened under a different interpretation of its network.
+        if (params.network == PRIVATE_TEST_NETWORK) {
+            if (plaintext || passphrase_fd >= 0) throw Error("private-test wallet options are unsupported");
+            if (command == "mine") {
+                need(2,2);
+                (void)parse_address(argv[index+1], params.network);
+            } else if (command == "balance") {
+                need(1,1);
+                (void)parse_address(argv[index], params.network);
+            } else if (command != "owner-address" && command != "info" &&
+                       command != "verify" && command != "reindex" &&
+                       command != "run" && command != "serve" && command != "sync" &&
+                       command != "relay" && command != "submit" &&
+                       command != "export-block" && command != "import-block" &&
+                       command != "history" && command != "pending-history" &&
+                       command != "fee-observe" && command != "fee-quote") {
+                throw Error("command is not supported on private-test; wallet operations are regtest only");
+            }
+        }
+        if (command == "owner-address") {
+            need(1,1);
+            std::cout << address(hash_from_hex(argv[index]), params.network, AddressFormat::bech32m) << '\n';
+            return 0;
+        }
         if (command == "relay") {
             need(2,3);
             const auto endpoint = endpoint_argument(argv[index]);
             endpoint.require_peer();
             const auto expected = argc-index == 3 ? std::optional<Hash>(hash_from_hex(argv[index+2])) : std::nullopt;
             const auto tx = read_reviewed_transaction(argv[index+1], expected);
-            std::cout << hex(relay_transaction(tx, endpoint)) << '\n';
+            std::cout << hex(relay_transaction(tx, endpoint, params)) << '\n';
             return 0;
         }
         if (command == "run") {
             bool remember_peers = false;
             auto options = run_options(argc, argv, index, remember_peers);
-            if (directory.empty()) directory = default_directory();
+            if (directory.empty()) directory = default_directory(params.network);
             // Inspect reporting descriptors before the wake pipe can reuse an
             // already-closed stdout/stderr number.
             RunOutput output(STDOUT_FILENO);
@@ -708,7 +754,7 @@ int main(int argc, char** argv) {
             // Node is destroyed before signal restoration, and the wake pipe
             // outlives both. A stop during startup stays pending for run_peers.
             try {
-                Node node(directory);
+                Node node(directory, params);
                 std::optional<PeerCache> cache;
                 if (remember_peers) {
                     cache.emplace(node.directory() / "peers.dat", node.chain().params().network,
@@ -720,7 +766,7 @@ int main(int argc, char** argv) {
                 callbacks.ready = [&, listeners = options.listen.size(), peers = options.connect.size()] {
                     std::ostringstream record;
                     record.exceptions(std::ios::badbit | std::ios::failbit);
-                    record << "Running regtest peer service with " << listeners
+                    record << "Running " << network_name(params.network) << " peer service with " << listeners
                            << " listener(s) and " << peers << " configured peer(s)\n";
                     output.emit(record.str());
                 };
@@ -746,7 +792,7 @@ int main(int argc, char** argv) {
                 run_peers(node, std::move(options), control, std::move(callbacks));
                 std::ostringstream record;
                 record.exceptions(std::ios::badbit | std::ios::failbit);
-                record << "Stopped regtest peer service\n";
+                record << "Stopped " << network_name(params.network) << " peer service\n";
                 print_info(node, record);
                 output.emit(record.str());
                 return 0;
@@ -766,37 +812,38 @@ int main(int argc, char** argv) {
                 validate_sync_limits(limits);
             }
             // Validate all network arguments before Node can create or recover files.
-            if (directory.empty()) directory = default_directory();
-            Node node(directory);
+            if (directory.empty()) directory = default_directory(params.network);
+            Node node(directory, params);
             if (syncing) {
                 const auto result = sync_peer(node, endpoint, limits);
                 std::cout << "{\"new_blocks\":" << result.new_blocks << ",\"height\":"
                           << node.chain().tip_header().height << ",\"stop\":\"" << sync_stop_name(result.stop)
                           << "\",\"charged_bytes\":" << result.charged_bytes << "}\n";
             } else {
-                std::cout << "Starting regtest peer listener at " << endpoint.to_string() << std::endl;
+                std::cout << "Starting " << network_name(params.network) << " peer listener at "
+                          << endpoint.to_string() << std::endl;
                 serve(node, endpoint);
             }
             return 0;
         }
         if (command == "history") {
             need(3,4);
-            const auto owner = parse_address(argv[index], REGTEST_NETWORK);
+            const auto owner = parse_address(argv[index], params.network);
             const auto first = integer(argv[index+1]);
             const auto count = integer(argv[index+2]);
             if (first == 0 || count == 0 || count > MAX_HISTORY_BLOCKS)
                 throw Error("history requires a positive first height and a count in 1..16");
             const auto tip = argc-index == 4 ? std::optional<Hash>(hash_from_hex(argv[index+3])) : std::nullopt;
-            if (directory.empty()) directory = default_directory();
-            const Node node(directory);
+            if (directory.empty()) directory = default_directory(params.network);
+            const Node node(directory, params);
             print_history(confirmed_history(node, owner, first, count, tip));
             return 0;
         }
         if (command == "pending-history") {
             need(1,1);
-            const auto owner = parse_address(argv[index], REGTEST_NETWORK);
-            if (directory.empty()) directory = default_directory();
-            const Node node(directory);
+            const auto owner = parse_address(argv[index], params.network);
+            if (directory.empty()) directory = default_directory(params.network);
+            const Node node(directory, params);
             print_pending_history(node.pending_history(owner));
             return 0;
         }
@@ -842,8 +889,9 @@ int main(int argc, char** argv) {
             need(1,2);
             const auto expected = argc-index == 2 ? std::optional<Hash>(hash_from_hex(argv[index+1])) : std::nullopt;
             const auto tx = read_reviewed_transaction(argv[index], expected);
-            if (directory.empty()) directory = default_directory();
-            Node node(directory);
+            if (tx.network != params.network) throw Error("transaction belongs to another network");
+            if (directory.empty()) directory = default_directory(params.network);
+            Node node(directory, params);
             std::cout << hex(node.submit(tx)) << '\n';
             return 0;
         }
@@ -862,8 +910,8 @@ int main(int argc, char** argv) {
             const auto count = argc-index >= 1 ? integer(argv[index]) : MAX_FEE_OBSERVATION_BLOCKS;
             if (count == 0 || count > MAX_FEE_OBSERVATION_BLOCKS) throw Error("Fee observation requires 1..16 blocks");
             const auto tip = argc-index == 2 ? std::optional<Hash>(hash_from_hex(argv[index+1])) : std::nullopt;
-            if (directory.empty()) directory = default_directory();
-            const Node node(directory);
+            if (directory.empty()) directory = default_directory(params.network);
+            const Node node(directory, params);
             const auto sample = observe_fee_rate(node, count, tip);
             const auto status = sample.status == FeeObservationStatus::no_data ? "no_data" :
                 sample.status == FeeObservationStatus::low_sample ? "low_sample" : "observed";
@@ -1019,7 +1067,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (command == "reindex") need(0,0);
-        if (directory.empty()) directory = default_directory();
+        if (directory.empty()) directory = default_directory(params.network);
         const auto legacy_path = directory / "wallet.pem";
         const auto wallet_path = directory / "wallet.cpw";
         // Call only while the wallet lock is held, including from node commands.
@@ -1120,7 +1168,7 @@ int main(int argc, char** argv) {
             }
             return 0;
         }
-        Node node(directory, {}, command == "reindex" ? ChainstateMode::reindex : ChainstateMode::normal);
+        Node node(directory, params, command == "reindex" ? ChainstateMode::reindex : ChainstateMode::normal);
         const auto load_wallet = [&]() {
             const wallet_file::Lock lock(directory);
             return read_wallet();

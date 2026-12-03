@@ -1,0 +1,67 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#include "cupid/node.hpp"
+#include "cupid/crypto.hpp"
+
+#include <iostream>
+
+using namespace cupid;
+
+namespace {
+void require(bool ok, const char* message) {
+    if (!ok) throw Error(message);
+}
+
+template<class Action> void rejects(Action action) {
+    try { action(); } catch (const Error&) { return; }
+    throw Error("accepted an incompatible network object");
+}
+
+/** Generate disposable signing keys in memory, never in a wallet file.
+ * Exercise the shared payment validator without assigning a private-test wallet format.
+ */
+void prepare(const std::filesystem::path& root, const ConsensusParams& params,
+             std::string_view name) {
+    const auto payer = KeyPair::generate();
+    const auto recipient = KeyPair::generate();
+    Node node(root / name, params);
+    require(node.chain().tip_header().height == 0, "fixture must begin at genesis");
+    for (std::uint64_t i = 0; i < params.coinbase_maturity; ++i) node.mine(payer.owner());
+    const auto tx = node.payment(payer, recipient.owner(), COIN, 1000);
+    require(tx.network == params.network, "payment was not bound to the selected network");
+    require(tx.inputs.size() == 1, "fixture requires a single mature input");
+    const auto& input = tx.inputs.front();
+    const auto coin = node.chain().ledger().coins.at(input.previous);
+    const std::vector<TxOutput> prevouts{coin.output};
+    require(verify_signature(payer.public_key(), input.signature, signing_message(tx, 0, prevouts)),
+            "fixture signature failed on its own network");
+    auto rebound = tx;
+    rebound.network = params.network == REGTEST_NETWORK ? PRIVATE_TEST_NETWORK : REGTEST_NETWORK;
+    require(!verify_signature(payer.public_key(), input.signature, signing_message(rebound, 0, prevouts)),
+            "changing only the network preserved signature validity");
+    rejects([&] { node.submit(rebound); });
+    write_file_new(root / (std::string(name) + ".tx"), encode_transaction(tx));
+    write_file_new(root / (std::string(name) + ".block"),
+                   encode_block(node.block(node.chain().active_id(1))));
+    std::cout << address(payer.owner(), params.network, AddressFormat::bech32m) << ' '
+              << address(recipient.owner(), params.network, AddressFormat::bech32m) << ' '
+              << hex(transaction_id(tx)) << '\n';
+}
+}
+
+int main(int argc, char** argv) {
+    try {
+        require(argc == 2, "usage: private_test_fixture DIRECTORY");
+        require_crypto();
+        const auto root = std::filesystem::path(argv[1]);
+        const auto params = private_test_params();
+        require(params.network != REGTEST_NETWORK, "test network identifiers collide");
+        require(block_id(genesis_block(params).header) != block_id(genesis_block({}).header),
+                "test genesis identifiers collide");
+        prepare(root, params, "private");
+        prepare(root, {}, "regtest");
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}
