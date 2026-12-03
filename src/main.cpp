@@ -2,6 +2,7 @@
 #include "cupid/network.hpp"
 #include "peer_cache.hpp"
 #include "wallet_file.hpp"
+#include "cupid/wallet_history.hpp"
 #include <openssl/crypto.h>
 #include <openssl/ui.h>
 #include <sqlite3.h>
@@ -141,6 +142,7 @@ void usage() {
         "address [legacy|bech32m]           Print this wallet's regtest address (default: legacy)\n"
         "info                              Show the persisted accepted chain state\n"
         "balance [ADDRESS]                 Show confirmed and next-block mature funds\n"
+        "history ADDRESS FIRST COUNT [TIP] Scan up to 16 selected blocks for address activity\n"
         "mine COUNT [ADDRESS]              Mine local blocks (1..10000)\n"
         "send ADDRESS AMOUNT FEE           Sign and queue a payment; decimal coin units\n"
         "create-payment ADDRESS AMOUNT FEE FILE  Sign a transaction into a new file\n"
@@ -519,6 +521,24 @@ void print_info(const Node& node, std::ostream& output = std::cout) {
               << ",\"mempool\":" << node.pending().size()
               << ",\"recovered_tail\":" << (node.recovered_tail() ? "true" : "false") << "}\n";
 }
+void print_history(const HistoryPage& page) {
+    std::cout << "{\"tip\":\"" << hex(page.tip) << "\",\"tip_height\":" << page.tip_height
+              << ",\"first_height\":" << page.first_height << ",\"next_height\":";
+    if (page.next_height) std::cout << *page.next_height;
+    else std::cout << "null";
+    std::cout << ",\"entries\":[";
+    bool first = true;
+    for (const auto& entry : page.entries) {
+        if (!first) std::cout << ',';
+        first = false;
+        std::cout << "{\"txid\":\"" << hex(entry.txid) << "\",\"block\":\"" << hex(entry.block)
+                  << "\",\"height\":" << entry.height << ",\"confirmations\":" << entry.confirmations
+                  << ",\"coinbase\":" << (entry.coinbase ? "true" : "false")
+                  << ",\"received\":\"" << format_amount(entry.received)
+                  << "\",\"spent\":\"" << format_amount(entry.spent) << "\"}";
+    }
+    std::cout << "]}\n";
+}
 }
 
 int main(int argc, char** argv) {
@@ -650,6 +670,19 @@ int main(int argc, char** argv) {
                 std::cout << "Starting regtest peer listener at " << endpoint.to_string() << std::endl;
                 serve(node, endpoint);
             }
+            return 0;
+        }
+        if (command == "history") {
+            need(3,4);
+            const auto owner = parse_address(argv[index], REGTEST_NETWORK);
+            const auto first = integer(argv[index+1]);
+            const auto count = integer(argv[index+2]);
+            if (first == 0 || count == 0 || count > MAX_HISTORY_BLOCKS)
+                throw Error("history requires a positive first height and a count in 1..16");
+            const auto tip = argc-index == 4 ? std::optional<Hash>(hash_from_hex(argv[index+3])) : std::nullopt;
+            if (directory.empty()) directory = default_directory();
+            const Node node(directory);
+            print_history(confirmed_history(node, owner, first, count, tip));
             return 0;
         }
         if (command == "reindex") need(0,0);
