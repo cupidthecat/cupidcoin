@@ -45,10 +45,10 @@ void RunControl::request_stop() const noexcept {
     errno = saved;
 }
 
-void validate_run_options(const RunOptions& options) {
+void validate_run_options(const RunOptions& options, bool allow_empty) {
     using namespace transport;
     validate_service_limits(options.service);
-    if (options.listen.empty() && options.connect.empty()) throw Error("run needs a listener or peer");
+    if (!allow_empty && options.listen.empty() && options.connect.empty()) throw Error("run needs a listener or peer");
     if (options.listen.size() > 2) throw Error("run allows one listener per address family");
     if (options.listen.size() == 2 && options.listen[0].family() == options.listen[1].family())
         throw Error("run allows one listener per address family");

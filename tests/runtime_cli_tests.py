@@ -169,6 +169,7 @@ def invalid_arguments(root):
     before = tree(existing)
     base = ["--listen", "127.0.0.1:29001"]
     cases = [[], ["--listen"], ["--connect"], ["--unknown", "1"],
+             [*base, "--remember-peers", "--remember-peers"],
              ["--listen", "localhost:29001"], ["--connect", "0.0.0.0:29001"],
              ["--listen", "127.0.0.1:29001", "--listen", "127.0.0.2:29002"],
              ["--listen", "[::1]:29001", "--listen", "[::]:29002"],
@@ -244,6 +245,65 @@ def bind_rollback(root):
     run(root / "failed-bind", "info")
 
 
+def remember_peers(root):
+    source, target = root / "remember-source", root / "remember-target"
+    remote = free_endpoint(True)
+    run(source, "init")
+    run(source, "mine", 2)
+    cache = target / "peers.dat"
+    with service(source, ["--listen", remote], 1, 0):
+        partial = root / "remember-partial"
+        with service(partial, ["--connect", remote, "--remember-peers", "--max-blocks", "1",
+                               "--limit-interval-ms", "60000"], 0, 1) as active:
+            result = active.result(remote, "block_limit")
+            check(result["new_blocks"] == 1 and not (partial / "peers.dat").exists(),
+                  "partial synchronization is durable but does not admit the endpoint")
+        with service(partial, ["--connect", remote, "--remember-peers"], 0, 1) as active:
+            result = active.result(remote, "complete")
+            check(result["new_blocks"] == 1 and (partial / "peers.dat").exists(),
+                  "restart completes synchronization before persisting the endpoint")
+        with service(target, ["--connect", remote], 0, 1) as active:
+            active.result(remote, "complete")
+            check(not cache.exists(), "peer persistence is opt-in")
+        with service(target, ["--connect", remote, "--remember-peers"], 0, 1) as active:
+            active.result(remote, "complete")
+            check(cache.is_file(), "completed synchronization persists the selected endpoint")
+        initial = cache.read_bytes()
+        with service(target, ["--remember-peers"], 0, 1) as active:
+            result = active.result(remote, "complete")
+            check(result["new_blocks"] == 0, "restart reconnects using only the persisted endpoint")
+            check(cache.read_bytes() == initial, "repeat completion leaves the cache unchanged")
+            invoke(target, "run", "--remember-peers", success=False)
+            check(cache.read_bytes() == initial, "a competing node cannot alter the locked cache")
+        with service(target, ["--connect", remote, "--remember-peers"], 0, 1) as active:
+            active.result(remote, "complete")
+        cache.write_bytes(initial[:-1])
+        failed = invoke(target, "run", "--remember-peers", success=False)
+        check("peer cache" in failed.stderr and cache.read_bytes() == initial[:-1],
+              "corruption prevents connection and preserves the file")
+        cache.write_bytes(initial)
+        failed = invoke(target, "run", "--remember-peers", "--max-buffer-bytes", "58", success=False)
+        check("buffer allowance" in failed.stderr and "Running regtest" not in failed.stdout,
+              "cached destinations are subject to outbound frame-credit validation")
+        with service(target, ["--listen", free_endpoint()], 1, 0):
+            check(cache.read_bytes() == initial, "without opt-in the existing cache is ignored")
+    inbound_only = root / "remember-inbound"
+    listener = free_endpoint()
+    with service(inbound_only, ["--listen", listener, "--remember-peers"], 1, 0):
+        check(json.loads(run(root / "inbound-client", "sync", listener))["stop"] == "complete",
+              "inbound synchronization completes")
+        check(not (inbound_only / "peers.dat").exists(), "inbound addresses never enter the cache")
+    rejected = root / "remember-failure"
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as occupied:
+        occupied.bind(("127.0.0.1", 0))
+        refused = f"127.0.0.1:{occupied.getsockname()[1]}"
+        with service(rejected, ["--connect", refused, "--remember-peers",
+                                "--retry-initial-ms", "60000"], 0, 1) as active:
+            readable, _, _ = select.select([active.process.stderr], [], [], 10)
+            check(bool(readable) and b"peer " in active.process.stderr.readline(), "outbound failure is reported")
+            check(not (rejected / "peers.dat").exists(), "failed outbound pass never admits the endpoint")
+
+
 with tempfile.TemporaryDirectory(prefix="cupid-runtime-cli-") as directory:
     root = Path(directory)
     capability(root)
@@ -251,5 +311,6 @@ with tempfile.TemporaryDirectory(prefix="cupid-runtime-cli-") as directory:
         invalid_arguments(root)
         catchup(root)
         bind_rollback(root)
+        remember_peers(root)
         reporting_checks(binary, root, run, check)
     print(f"runtime_cli: {checks} checks passed")

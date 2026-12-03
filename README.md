@@ -120,6 +120,8 @@ Block acceptance prepares the replacement pending set before committing the sele
 
 Explicit host addresses and the family-specific wildcard listeners above work with `run` too. At most one listener per family and 64 distinct numeric destinations are accepted. Listener-only and outbound-only operation are supported. All listeners bind before the readiness record or any peer dial; a partial bind failure closes the earlier listeners. Accepted blocks persist in the same indexed chainstate used by the one-shot commands.
 
+Add `--remember-peers` to save endpoints that finish a synchronization pass. For example, start with `run --connect 127.0.0.1:39444 --remember-peers`, then restart with `run --remember-peers` to reconnect without typing the endpoint again. Explicit destinations take precedence over saved ones; both count toward the 64-peer limit. The local `peers.dat` file is bound to the network and genesis and checksummed. A corrupt or incompatible file causes startup to fail before any socket is opened. To stop using saved peers, omit the flag. To forget them, stop the node and remove `peers.dat`. Only explicitly configured or previously saved destinations can enter this cache. It neither discovers peers nor authenticates them. [Peer cache design](docs/research/peer-cache.md).
+
 The three synchronization options above apply to each pass and must be positive for `run`. Additional options are:
 
 | Option | Default | Effect |

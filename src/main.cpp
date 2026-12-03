@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/network.hpp"
+#include "peer_cache.hpp"
 #include "wallet_file.hpp"
 #include <openssl/crypto.h>
 #include <openssl/ui.h>
@@ -147,7 +148,7 @@ void usage() {
         "export-block HASH FILE            Export an accepted block to a new file\n"
         "import-block FILE                 Validate and store a block\n"
         "serve ENDPOINT                    Serve blocks and transactions at a numeric address\n"
-        "run [--listen ENDPOINT]... [--connect ENDPOINT]...\n"
+        "run [--listen ENDPOINT]... [--connect ENDPOINT]... [--remember-peers]\n"
         "                                  Serve and repeatedly sync until SIGINT or SIGTERM\n"
         "sync ENDPOINT [--max-blocks N] [--max-bytes N] [--max-time-ms N]\n"
         "                                  Fetch a bounded batch from a peer; repeat to resume\n"
@@ -159,6 +160,7 @@ void usage() {
         "IPv6 listeners accept IPv6 only. Wildcard addresses are for listening only.\n"
         "Hostnames and scoped/link-local IPv6 addresses are unsupported.\n"
         "Run accepts one listener per family and up to 64 distinct peers. Its options are:\n"
+        "  --remember-peers (restore previously completed peers from the data directory)\n"
         "  --max-outbound N --max-peers N --max-buffer-bytes N\n"
         "  --max-blocks N --max-bytes N --max-time-ms N (per synchronization pass)\n"
         "  --refresh-ms N --limit-interval-ms N --retry-initial-ms N --retry-max-ms N\n"
@@ -209,7 +211,7 @@ SyncLimits sync_limits(int argc, char** argv, int index) {
     return limits;
 }
 
-RunOptions run_options(int argc, char** argv, int index) {
+RunOptions run_options(int argc, char** argv, int index, bool& remember_peers) {
     RunOptions options;
     unsigned seen = 0;
     const auto count_value = [](std::uint64_t value) {
@@ -223,6 +225,11 @@ RunOptions run_options(int argc, char** argv, int index) {
     };
     while (index < argc) {
         const std::string_view option(argv[index++]);
+        if (option == "--remember-peers") {
+            if (remember_peers) throw Error("--remember-peers cannot repeat");
+            remember_peers = true;
+            continue;
+        }
         if (option == "--listen" || option == "--connect") {
             if (index == argc) throw Error("run endpoint option needs one value");
             auto& endpoints = option == "--listen" ? options.listen : options.connect;
@@ -261,7 +268,7 @@ RunOptions run_options(int argc, char** argv, int index) {
         default: throw Error("unknown run option state");
         }
     }
-    validate_run_options(options);
+    validate_run_options(options, remember_peers);
     return options;
 }
 
@@ -562,7 +569,8 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (command == "run") {
-            auto options = run_options(argc, argv, index);
+            bool remember_peers = false;
+            auto options = run_options(argc, argv, index, remember_peers);
             if (directory.empty()) directory = default_directory();
             // Inspect reporting descriptors before the wake pipe can reuse an
             // already-closed stdout/stderr number.
@@ -574,6 +582,13 @@ int main(int argc, char** argv) {
             // outlives both. A stop during startup stays pending for run_peers.
             try {
                 Node node(directory);
+                std::optional<PeerCache> cache;
+                if (remember_peers) {
+                    cache.emplace(node.directory() / "peers.dat", node.chain().params().network,
+                                  node.chain().genesis_id());
+                    cache->append_to(options.connect);
+                    validate_run_options(options);
+                }
                 RunCallbacks callbacks;
                 callbacks.ready = [&, listeners = options.listen.size(), peers = options.connect.size()] {
                     std::ostringstream record;
@@ -585,6 +600,7 @@ int main(int argc, char** argv) {
                 callbacks.sync_finished = [&](PeerSyncOutcome outcome) {
                     const auto endpoint = outcome.endpoint.to_string();
                     if (const auto* result = std::get_if<SyncResult>(&outcome.outcome)) {
+                        if (cache && result->stop == SyncStop::complete) cache->remember(outcome.endpoint);
                         std::ostringstream record;
                         record.exceptions(std::ios::badbit | std::ios::failbit);
                         record << "{\"peer\":\"" << endpoint << "\",\"new_blocks\":" << result->new_blocks
