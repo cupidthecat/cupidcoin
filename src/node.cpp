@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/node.hpp"
 #include "cupid/fee_estimate.hpp"
+#include "wallet_selection.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
@@ -788,6 +789,60 @@ PaymentRequest Node::prepare_payment_batches_at_rate(const PaymentOwnerPages& ne
                                         request.transaction.outputs.size(), rate_per_kb).fee)
         throw Error("prepared payment fee differs from rate quote");
     check_preparation_deadline(budget);
+    return request;
+}
+
+PaymentRequest Node::prepare_payment_batches_economical(const PaymentOwnerPages& next, const Hash& change_owner,
+        const Hash& recipient, Amount amount, const EconomicalPaymentPolicy& policy,
+        const PaymentPreparationLimits& budget) const {
+    const auto& selected = chain();
+    if (!supported_test_network(selected.params().network) || is_zero(recipient) || is_zero(change_owner) || !next)
+        throw Error("invalid economical payment recipient, change, stream or network");
+    const auto tip = selected.tip();
+    const auto height = next_height(selected);
+    EconomicalCoinSelector selector(amount, policy, budget.parent_blocks);
+    std::size_t owner_count = 0, visited = 0;
+    bool found_change = false;
+    const auto deadline = [&] { check_preparation_deadline(budget); };
+    deadline();
+    while (const auto page = next()) {
+        if (chain().tip() != tip) throw Error("payment selection tip changed");
+        if (page->values().size() > MAX_PAYMENT_OWNER_STREAM - owner_count)
+            throw Error("payment owner stream exceeds supported limit");
+        owner_count += page->values().size();
+        found_change = found_change || page->contains(change_owner);
+        for (const auto& owner : page->values()) {
+            deadline();
+            chainstate_.visit_owner_coins_while(selected, owner, [&](const OutPoint& point, const Coin& coin) {
+                deadline();
+                if (visited == budget.coin_rows) throw Error("payment preparation coin-row budget exceeded");
+                ++visited;
+                if (coin.height >= height) throw CoinViewError("owner coin height exceeds selected tip");
+                if (!pending_.reserved.contains(point) &&
+                    (!coin.coinbase || height - coin.height >= selected.params().coinbase_maturity))
+                    selector.add(point, coin);
+                return true;
+            });
+        }
+    }
+    deadline();
+    if (chain().tip() != tip) throw Error("payment selection tip changed");
+    if (!found_change) throw Error("payment change owner is absent from owner stream");
+    const auto chosen = selector.finish(deadline);
+    PaymentSelection selection;
+    selection.transaction.network = selected.params().network;
+    for (const auto& coin : chosen.coins) {
+        selection.transaction.inputs.push_back({coin.point, 0xffffffffU, {}, {}});
+        selection.coins.push_back(coin.coin);
+    }
+    selection.transaction.outputs.push_back({amount, ML_DSA_65, recipient});
+    if (chosen.terms.change != 0)
+        selection.transaction.outputs.push_back({chosen.terms.change, ML_DSA_65, change_owner});
+    auto request = prepare_selected_payment(std::move(selection), PaymentRequestMode::multi_owner, budget);
+    const auto reviewed = inspect_economical_payment(request, policy, selected.params().network);
+    if (reviewed.terms.fee != chosen.terms.fee || reviewed.terms.change != chosen.terms.change)
+        throw Error("prepared payment differs from selected economical terms");
+    deadline();
     return request;
 }
 

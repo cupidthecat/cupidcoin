@@ -142,6 +142,20 @@ with tempfile.TemporaryDirectory(prefix="cupid-scalable-cli-") as temporary:
               rate_review["fee"], rate_signed, secret=password) == rate_review["txid"] and
           len(rate_signed.read_bytes()) + 4 == rate_review["framed_bytes"],
           "Offline signature did not match the reviewed rate quote")
+    policy = (1000, 2000, "0.001", "0", 2, "spend")
+    economic_request = root / "economic.cprq"
+    economic = data(node, "hd-prepare-payment-policy", change_owner, recipient, "60", *policy,
+                    economic_request, "--owners-file", manifest)
+    check(economic == data(offline, "inspect-payment-policy", economic_request, *policy) and
+          economic["fee"] == "0.00010811" and economic["quoted_fee"] == economic["fee"] and
+          economic["excess_fee"] == "0.00000000" and economic["dust_threshold"] == "0.00010766" and
+          len(economic["inputs"]) == 2, "Large-wallet policy review has exact fee and dust bounds")
+    economic_signed = root / "economic.bin"
+    check(run(offline, "hd-sign-payment", wallet, 0, economic_request, economic["txid"], recipient, "60",
+              economic["fee"], economic_signed, secret=password) == economic["txid"] and
+          len(economic_signed.read_bytes()) + 4 == economic["framed_bytes"],
+          "Policy request remains compatible with independent offline signer")
+    run(offline, "inspect-payment-policy", economic_request, *policy[:4], 1, "spend", success=False)
     invalid_manifest = root / "invalid.txt"
     invalid_request = root / "invalid.cprq"
     invalid_manifest.write_bytes(manifest.read_bytes() + b"\n" + b"x" * 200)
@@ -259,6 +273,14 @@ with tempfile.TemporaryDirectory(prefix="cupid-scalable-cli-") as temporary:
     check(not failed_vault_request.exists() and
           data(offline, "hd-state", wallet, secret=password)["change_count"] == 5,
           "Failed selection reused a durably reserved change index")
+    economic_vault_request = root / "vault-economical.cprq"
+    economic_vault = data(node, "hd-prepare-vault-policy", wallet, recipient, 1,
+                          1000, 2000, "0.001", "0", 2, "consolidate", economic_vault_request, secret=password)
+    economic_index = economic_vault.pop("change_index")
+    check(economic_index == 5 and economic_vault == data(offline, "inspect-payment-policy",
+          economic_vault_request, 1000, 2000, "0.001", "0", 2, "consolidate") and
+          data(offline, "hd-state", wallet, secret=password)["change_count"] == 6 and
+          not data(node, "info")["mempool"], "Direct economical vault reserves fresh change without signing")
     run(node, "verify")
     check(not offline.exists(), "Offline operations opened node storage")
 

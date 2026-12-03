@@ -250,6 +250,13 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
                   rate_review["rate_per_kb"] == 1000 and rate_review["chain_status"] == "unverified",
                   "rate quote did not survive independent offline inspection")
             run(offline, "inspect-payment", rate_request, 1001, success=False)
+            economical_request = root / "economical.cprq"
+            economical_policy = (1000, 2000, "0.001", "0", 2, "spend")
+            economical = data(target, "rpc-hd-prepare-batches-policy", rate_tip, change, foreign,
+                              "60", *economical_policy, economical_request, "--owners-file", manifest)
+            check(economical == data(offline, "inspect-payment-policy", economical_request, *economical_policy) and
+                  economical["fee"] == "0.00010811" and economical["excess_fee"] == "0.00000000",
+                  "authenticated economical request matches independent review")
             run(target, "rpc-hd-prepare-batches", "01" * 48, change, foreign, "60", "0.001",
                 rejected, "--owners-file", manifest, success=False)
             check(not rejected.exists(), "stale-tip request published a payment file")
@@ -286,12 +293,18 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
     check(estimate["observations"] == 2 and estimate["successes"] == 2 and
           estimate["status"] == "insufficient_samples" and estimate["rate_per_kb"] is None,
           "confirmed local admissions survived restart but sparse evidence must not quote a rate")
+    assessed = data(target, "watch-utxos-economical", 1000, 2000, 128, *owners, change)
+    check(assessed["dust_threshold"] == "0.00010766" and
+          all("eligible_now" in coin and "effective_value" in coin for coin in assessed["entries"]),
+          "economical UTXO assessment has policy fields")
     run(target, "fee-estimate", 0, success=False)
     run(target, "fee-estimate", 1, "01" * 48, success=False)
     with runtime(target, "--listen", target_endpoint, "--local-rpc"):
         check(data(target, "rpc-fee-observe", 1) == direct, "RPC fee observation differs from direct query")
         check(data(target, "rpc-fee-estimate", 1, direct["tip"]) == estimate,
               "RPC confirmation estimator differs from direct query")
+        check(data(target, "rpc-watch-utxos-economical", 1000, 2000, 128, *owners, change) == assessed,
+              "RPC UTXO classification differs from direct query")
         run(target, "rpc-fee-estimate", 1, "01" * 48, success=False)
 
     fake = root / "fake"
@@ -366,5 +379,33 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-runtime-") as temporary:
     ):
         fake_reply(fake, rate_args, malicious, 14)
         check(not rejected.exists(), "invalid rate reply published an unsigned payment")
+    policy_args = ("rpc-hd-prepare-batches-policy", rate_tip, change, foreign, "60",
+                   *economical_policy, rejected, "--owners-file", manifest)
+    policy_payment = economical_request.read_bytes()
+    foreign_policy_change = bytearray(policy_payment)
+    policy_unsigned_length = struct.unpack_from("<I", policy_payment, 8)[0]
+    change_owner_end = 12 + policy_unsigned_length
+    foreign_policy_change[change_owner_end - 48:change_owner_end] = b"\x77" * 48
+    for malicious in (
+        lambda wire: batch_reply(wire, payment),
+        lambda wire: batch_reply(wire, policy_payment, wrong_tip=True),
+        lambda wire: batch_reply(wire, policy_payment, wrong_manifest=True),
+        lambda wire: batch_reply(wire, foreign_policy_change),
+        lambda wire: batch_reply(wire, altered),
+    ):
+        fake_reply(fake, policy_args, malicious, 17)
+        check(not rejected.exists(), "invalid economical reply published an unsigned payment")
+    # Independently tightened policy must reject even a structurally valid,
+    # correctly tip-bound reply that was produced under looser limits.
+    for tighter in (
+        (1000, 2000, "0.00005428", "0", 2, "spend"),
+        (1000, 2000, "0.001", "0", 1, "spend"),
+        (1000, 1000000000, "0.001", "0", 2, "spend"),
+    ):
+        args = (*policy_args[:5], *tighter, *policy_args[11:])
+        fake_reply(fake, args, lambda wire: batch_reply(wire, policy_payment), 17)
+        check(not rejected.exists(), "client accepted unaffordable fee, excessive inputs or dust change")
+    fake_reply(fake, (*policy_args[:-1], missing), lambda wire: batch_reply(wire, policy_payment), 17)
+    check(not rejected.exists(), "policy client accepted an unrequested input owner")
 
 print(f"{checks} concurrent local RPC runtime checks passed")

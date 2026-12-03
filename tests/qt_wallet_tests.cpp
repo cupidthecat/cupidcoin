@@ -187,6 +187,27 @@ void check_controller(const std::filesystem::path& root) {
             approved->bytes == preview->bytes && approved->change == preview->change && controller.has_review(),
             "local signature matches the exact approved rate quote");
     controller.discard();
+    const EconomicalPaymentPolicy policy{1000, 2000, 100000, 0, 2, false};
+    const auto before_policy = controller.state().change_count;
+    rejects("economical preparation requires approval", [&] {
+        controller.prepare_economical(outsider, COIN, policy, bytes(pass), {});
+    });
+    require(controller.state().change_count == before_policy, "missing policy approval reserves no change");
+    const auto policy_declined = controller.prepare_economical(outsider, COIN, policy, bytes(pass),
+        [&](const PaymentReview& value) {
+            require(value.policy == policy && value.fee == quote.fee && value.excess_fee == 0 &&
+                    value.change_amount >= wallet_fee_costs(policy).minimum_change &&
+                    value.change.index == before_policy, "economical approval exposes exact policy fee and change");
+            return false;
+        });
+    require(!policy_declined && !controller.has_review() &&
+            controller.state().change_count == before_policy + 1, "declined policy only consumes its change index");
+    const auto policy_signed = controller.prepare_economical(outsider, COIN, policy, bytes(pass),
+        [&](const PaymentReview& value) { preview = value; return true; });
+    require(policy_signed && preview && policy_signed->txid == preview->txid &&
+            policy_signed->fee == preview->fee && policy_signed->policy == policy,
+            "signed economical review matches explicit approval");
+    controller.discard();
     controller.backup(backup, bytes(pass), bytes(replacement));
     const auto saved_state = controller.state();
     const std::vector<HdWalletAddress> saved_owners(controller.owners().begin(), controller.owners().end());
@@ -533,9 +554,11 @@ void check_large_controller(const std::filesystem::path& root) {
         controller.select_issued_page(WalletPurpose::receive, 0, 1, bytes(pass));
         require(controller.balance().confirmed == 0, "displayed page has no available coins");
         const auto selected_tip = controller.info().tip;
-        const auto online = controller.prepare_at_rate(recipient, COIN, 1000, bytes(pass), [&](const PaymentReview& preview) {
+        const EconomicalPaymentPolicy policy{1000, 2000, 100000, 0, 2, false};
+        const auto online = controller.prepare_economical(recipient, COIN, policy, bytes(pass), [&](const PaymentReview& preview) {
             require(preview.fee == quote_fee(1, 2, 1000).fee && preview.rate_per_kb == 1000 &&
-                    preview.tip == selected_tip, "large RPC returns a tip-bound exact quote");
+                    preview.tip == selected_tip && preview.policy == policy && preview.excess_fee == 0,
+                    "large RPC returns a tip-bound economical quote");
             return true;
         });
         require(online && online->change.index == 6 && online->input_count == 1 &&
@@ -699,6 +722,64 @@ void check_rpc_widgets(const std::filesystem::path& root) {
     require(rate_dialogs == 3 && exact_declined && !widget<QPushButton>(window, "paymentSubmit").isEnabled() &&
             RegtestHdWallet::load(root / "rpc.hd", bytes(pass)).change_count == prior_rate.change_count + 1,
             "Qt asks for exact fee and ID approval before signing a rate quote; rejection consumes only change");
+    auto& assess = widget<QPushButton>(window, "utxoAssess");
+    require(assess.isEnabled(), "connected public UTXO view supports fee classification");
+    int assessments = 0;
+    QTimer assess_answer;
+    QObject::connect(&assess_answer, &QTimer::timeout, &window, [&] {
+        if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+            dialog->setTextValue(assessments++ == 0 ? QStringLiteral("1000") : QStringLiteral("2000"));
+            dialog->accept();
+        }
+    });
+    assess_answer.start(10);
+    assess.click();
+    assess_answer.stop();
+    require(assessments == 2 && widget<QLabel>(window, "utxoFeeState").text().contains(QStringLiteral("0.00010766")) &&
+            widget<QTableWidget>(window, "utxoTable").columnCount() == 11,
+            "Qt UTXO assessment shows explicit ML-DSA economic thresholds");
+    const auto prior_policy = RegtestHdWallet::load(root / "rpc.hd", bytes(pass));
+    auto& economical = widget<QPushButton>(window, "paymentPrepareEconomical");
+    require(economical.isEnabled(), "connected funded RPC wallet exposes economical preparation");
+    int policy_dialogs = 0;
+    bool policy_declined = false;
+    QTimer policy_answer;
+    QObject::connect(&policy_answer, &QTimer::timeout, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        if (auto* future = dialog->findChild<QLineEdit*>(QStringLiteral("policyFutureRate"))) {
+            if (policy_dialogs != 0) { dialog->reject(); return; }
+            ++policy_dialogs;
+            future->setText(QStringLiteral("2000"));
+            dialog->findChild<QLineEdit*>(QStringLiteral("policyMaxFee"))->setText(QStringLiteral("0.001"));
+            dialog->accept();
+            return;
+        }
+        if (auto* input = dialog->findChild<QLineEdit*>(QStringLiteral("passphrase"))) {
+            if (policy_dialogs != 1) { dialog->reject(); return; }
+            ++policy_dialogs;
+            input->setText(QString::fromLatin1(pass.data(), static_cast<qsizetype>(pass.size())));
+            dialog->accept();
+            return;
+        }
+        if (auto* message = qobject_cast<QMessageBox*>(dialog)) {
+            ++policy_dialogs;
+            policy_declined = message->defaultButton() == message->button(QMessageBox::No) &&
+                message->text().contains(QStringLiteral("Extra no-change fee:")) &&
+                message->text().contains(QStringLiteral("Fee cap:")) &&
+                message->text().contains(QStringLiteral("Transaction ID:")) &&
+                !message->detailedText().isEmpty();
+            message->done(QMessageBox::No);
+            return;
+        }
+        dialog->reject();
+    });
+    policy_answer.start(10);
+    economical.click();
+    policy_answer.stop();
+    require(policy_dialogs == 3 && policy_declined && !widget<QPushButton>(window, "paymentSubmit").isEnabled() &&
+            RegtestHdWallet::load(root / "rpc.hd", bytes(pass)).change_count == prior_policy.change_count + 1,
+            "Qt policy review exposes exact fee, excess, limits and inputs before signing; decline only reserves change");
     widget<QPushButton>(window, "nodeDisconnect").click();
     require(!widget<QPushButton>(window, "paymentPrepare").isEnabled() && !estimate_button.isEnabled(),
             "RPC disconnect disables payment and confirmation evidence queries");

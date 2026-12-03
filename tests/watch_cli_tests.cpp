@@ -60,6 +60,8 @@ void check_invalid(const std::filesystem::path& directory, const std::string& al
     reject_before_open(directory, "watch-utxos", {"129", alice});
     reject_before_open(directory, "watch-utxos", {"--cursor", "u1:invalid", "1", alice}, "cursor");
     reject_before_open(directory, "watch-utxos", {"1", alice, alias}, "duplicate");
+    reject_before_open(directory, "watch-utxos-economical", {"-1", "1000", "1", alice});
+    reject_before_open(directory, "watch-utxos-economical", {"1000", "18446744073709551615", "1", alice});
     std::vector<std::string_view> oversized(MAX_WATCH_OWNERS + 1, alice);
     std::ostringstream output;
     rejects("oversized watch set", [&] {
@@ -147,6 +149,16 @@ void check_commands(const std::filesystem::path& directory, const std::filesyste
             common + ",\"cursor\":null,\"entries\":[" + (alice_first ? alice_coin : bob_coin) +
             ',' + (alice_first ? bob_coin : alice_coin) + "]}\n",
             "UTXO full page includes both selected coins without duplicates or pending receipts");
+    const auto assessed = run(directory, "watch-utxos-economical", {"1000", "2000", "128", alice_address, bob_address});
+    require(assessed.find("\"input_cost\":\"0.00005325\"") != std::string::npos &&
+            assessed.find("\"dust_threshold\":\"0.00010766\"") != std::string::npos &&
+            assessed.find("\"effective_value\":\"49.99994675\"") != std::string::npos &&
+            assessed.find("\"dust_at_future_rate\":false,\"economical_now\":true,\"eligible_now\":false") != std::string::npos &&
+            assessed.find("\"eligible_now\":true") == std::string::npos,
+            "assessment distinguishes economic value from maturity and reservations");
+    require(run(directory, "watch-utxos-economical", {"0", "0", "--cursor", utxo_cursor, "1", bob_address, alice_alias})
+                .find("\"effective_value\":\"50.00000000\"") != std::string::npos,
+            "zero-rate assessment continues the same public page without changing cursor identity");
     reject_before_open(invalid_directory, "watch-utxos", {"--cursor", utxo_cursor, "1", alice_address}, "owner set");
     reject_before_open(invalid_directory, "watch-utxos",
                        {"--cursor", utxo_prefix + "128", "1", alice_address, bob_address}, "anchor");
