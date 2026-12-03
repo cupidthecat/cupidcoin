@@ -15,6 +15,11 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <membership.h>
+#include <sys/acl.h>
+#include <sys/mount.h>
+#endif
 
 namespace {
 using namespace cupid;
@@ -106,12 +111,11 @@ ssize_t test_read(int fd, void* data, std::size_t size) {
     return ::read(fd, data, size);
 }
 
-int test_sync(int fd, bool directory) {
-    if ((!directory && injection.fault == Fault::file_sync) ||
-        (directory && injection.fault == Fault::directory_sync)) {
-        injection.reached = true; errno = EIO; return -1;
-    }
-    return ::fsync(fd);
+bool fail_sync(bool directory) {
+    const auto fault = directory ? Fault::directory_sync : Fault::file_sync;
+    if (injection.fault != fault) return false;
+    injection.reached = true;
+    return true;
 }
 
 int test_close(int fd) {
@@ -138,7 +142,7 @@ void test_event(Event event) {
 }
 
 struct ActiveHooks {
-    Hooks hooks{test_write, test_read, test_sync, test_close, nullptr, test_event};
+    Hooks hooks{test_write, test_read, fail_sync, test_close, nullptr, test_event};
     explicit ActiveHooks(Fault fault) {
         injection = {};
         injection.fault = fault;
@@ -521,11 +525,67 @@ void private_record_removal(const std::filesystem::path& directory) {
     wallet_file::remove_private(path, replacement);
     check(!std::filesystem::exists(path), "expected record removal is safe to retry");
 }
+
+#ifdef __APPLE__
+void add_access_grant(const std::filesystem::path& file, acl_perm_t permission) {
+    auto list = ::acl_init(1);
+    check(list != nullptr, "Cannot allocate test ACL");
+    acl_entry_t entry;
+    const auto added = ::acl_create_entry(&list, &entry);
+    struct Cleanup {
+        acl_t list;
+        ~Cleanup() { ::acl_free(list); }
+    } cleanup{list};
+    check(added == 0, "Cannot create test ACL entry");
+    uuid_t group;
+    acl_permset_t permissions;
+    check(::mbr_gid_to_uuid(::getegid(), group) == 0 &&
+          ::acl_set_tag_type(entry, ACL_EXTENDED_ALLOW) == 0 &&
+          ::acl_set_qualifier(entry, group) == 0 &&
+          ::acl_get_permset(entry, &permissions) == 0 &&
+          ::acl_add_perm(permissions, permission) == 0 &&
+          ::acl_set_permset(entry, permissions) == 0 &&
+          ::acl_set_file(file.c_str(), ACL_TYPE_EXTENDED, list) == 0,
+          "Cannot install test ACL grant");
+}
+
+void acl_tests(const std::filesystem::path& directory) {
+    const Bytes record{1, 2, 3};
+    const auto file = directory / "with-acl";
+    wallet_file::write_private(file, record);
+    add_access_grant(file, ACL_READ_DATA);
+    struct stat info{};
+    check(::stat(file.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600,
+          "ACL fixture must retain a private BSD mode");
+    std::array<Byte, 4> bytes{};
+    check(rejects([&] { wallet_file::read_private(file, bytes, 3); }).find("access control") != std::string::npos,
+          "Wallet read did not reject a file ACL grant");
+    check(rejects([&] { wallet_file::replace_private(file, record, Bytes{4, 5, 6}); }).find("access control") !=
+              std::string::npos && read_bytes(file) == record,
+          "Wallet replacement did not preserve the file with an ACL grant");
+    const auto shared = directory / "with-directory-acl";
+    create_directories_durable(shared);
+    add_access_grant(shared, ACL_ADD_FILE);
+    check(::stat(shared.c_str(), &info) == 0 && (info.st_mode & 0777) == 0700,
+          "ACL directory fixture must retain a private BSD mode");
+    const auto destination = shared / "wallet";
+    check(rejects([&] { wallet_file::write_private(destination, record); }).find("access control") != std::string::npos,
+          "Publication accepted a wallet directory ACL grant");
+    rejects([&] { const wallet_file::Lock lock(shared); });
+    check(std::filesystem::is_empty(shared), "Rejection left wallet files in a directory with an ACL grant");
+}
+#endif
 } // namespace
 
 int main() {
     try {
         TemporaryDirectory directory;
+#ifdef __APPLE__
+        struct statfs filesystem{};
+        check(::statfs(directory.path.c_str(), &filesystem) == 0, "Cannot identify wallet test filesystem");
+        std::cout << "wallet_file: filesystem " << filesystem.f_fstypename << '\n';
+        acl_tests(directory.path);
+#endif
         const auto encoded = unhex(std::string(test_data::WALLET_V1_FILE_HEX));
         const auto public_key = unhex(std::string(test_data::WALLET_V1_PUBLIC_KEY_HEX));
         const Bytes password(test_data::WALLET_V1_PASSPHRASE.begin(), test_data::WALLET_V1_PASSPHRASE.end());

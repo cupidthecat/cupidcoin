@@ -30,11 +30,15 @@ Before publication, a failed operation may remove only the temporary file it cre
 
 This work preserves the version-one wallet encoding, Argon2id parameters, AES-GCM authentication and ML-DSA key/signature semantics. It changes recovery control flow and filesystem handling.
 
-## Portability findings remain separate
+## macOS wallet storage
 
-The non-Linux POSIX fallback uses `linkat` followed by `unlinkat`; the extraction moves it from `crypto.cpp` into `wallet_file.cpp`. An interruption between those calls can leave two names for the same file, while the loader rejects multiple hard links. The code acknowledges the extra-link window but has no automatic recovery path. The Windows writer remains in `crypto.cpp` and creates the final name before writing, so interruption can leave an incomplete occupied destination. CMake currently rejects Windows node builds. Neither observation is evidence of an incident in a supported release.
+The original POSIX fallback used `linkat` followed by `unlinkat`. An interruption between operations could leave the final wallet with an extra hard link, which the loader rejects. macOS now publishes a new file with `renameatx_np(RENAME_EXCL)` against the open parent directory. The filesystem must support exclusive rename. The existing-file, owner, mode and single-link checks still apply. Extended ACL grants can override a private BSD mode on Darwin, so the storage path also checks for those grants on wallet files, the lock and the destination directory. Deny-only ACL entries are allowed. [Apple rename documentation](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/rename.2) · [Apple ACL implementation](https://github.com/apple-oss-distributions/Libc/blob/main/posix1e/acl_file.c)
 
-Additional platforms need their own exclusive-publication operation, permission checks, durability contract and interruption tests. Relaxing private-file checks would not establish those guarantees. Linux/WSL results cannot stand in for native Windows, macOS or other filesystem evidence.
+The macOS path requests `F_FULLFSYNC` on the temporary file, checks close, publishes, and then checks `fsync` on the directory. A failure after publication leaves the result in place and returns an error. The file flush requests a storage-device barrier. Directory synchronization and process-exit tests do not demonstrate crash recovery after a physical power cut. [Apple fsync documentation](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html)
+
+The `CUPID_WALLET_STORAGE_TESTS_ONLY` CMake option builds the storage and deterministic wallet recovery suites without the transport or GUI. The native macOS workflow runs both suites on APFS with the pinned dependencies. It exercises the existing encrypted format fixture, source preservation, wrong passphrases, collision handling, passphrase rotation, process exits on both sides of publication, and ACL grants on paths with private BSD modes. [macOS wallet storage workflow](https://github.com/cupidthecat/cupidcoin/actions/workflows/macos-wallet-storage.yml)
+
+The macOS evidence covers the storage component. The full node and Qt client still need native macOS porting and tests. The dormant Windows writer still creates the final name before writing, so an interruption can leave an incomplete destination. Windows publication and native validation remain part of [issue #26](https://github.com/cupidthecat/cupidcoin/issues/26).
 
 ## Validation requirements and limits
 

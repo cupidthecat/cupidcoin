@@ -6,14 +6,19 @@
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
+#include <memory>
 #include <string>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <type_traits>
 #include <unistd.h>
 #include <utility>
 #ifdef __linux__
 #include <linux/fs.h>
 #include <sys/syscall.h>
+#endif
+#ifdef __APPLE__
+#include <sys/acl.h>
 #endif
 #ifdef CUPID_WALLET_FILE_TESTING
 #include "wallet_file_hooks.hpp"
@@ -45,13 +50,24 @@ ssize_t read_bytes(int fd, void* data, std::size_t size) {
     return ::read(fd, data, size);
 }
 
-int sync_file(int fd, bool directory) {
-#ifdef CUPID_WALLET_FILE_TESTING
-    if (hooks && hooks->sync) return hooks->sync(fd, directory);
+int flush_file(int fd, bool directory) {
+#ifdef __APPLE__
+    // Request a device flush for the ciphertext before publishing its name.
+    if (!directory) return ::fcntl(fd, F_FULLFSYNC, 0);
 #else
     (void)directory;
 #endif
     return ::fsync(fd);
+}
+
+int sync_file(int fd, bool directory) {
+#ifdef CUPID_WALLET_FILE_TESTING
+    if (hooks && hooks->fail_sync && hooks->fail_sync(directory)) {
+        errno = EIO;
+        return -1;
+    }
+#endif
+    return flush_file(fd, directory);
 }
 
 int close_file(int fd) {
@@ -70,8 +86,7 @@ public:
     int get() const { return value_; }
     int release() { return std::exchange(value_, -1); }
     void close_checked() {
-        // Linux releases a descriptor even when close reports an I/O error.
-        // Remove ownership first; neither this path nor the destructor retries it.
+        // Never retry an uncertain close. The descriptor may already be reused.
         const auto fd = release();
         if (close_file(fd) != 0) throw Error("Cannot close temporary wallet file");
     }
@@ -79,11 +94,35 @@ private:
     int value_;
 };
 
+#ifdef __APPLE__
+void check_acl(int fd) {
+    // Darwin ACL grants can extend access even when the BSD mode is private.
+    std::unique_ptr<std::remove_pointer_t<acl_t>, decltype(&::acl_free)> acl(::acl_get_fd(fd), ::acl_free);
+    if (!acl) {
+        if (errno == ENOENT) return;
+        throw Error("Cannot check wallet access control list");
+    }
+    acl_entry_t entry;
+    for (int index = ACL_FIRST_ENTRY; ; index = ACL_NEXT_ENTRY) {
+        if (::acl_get_entry(acl.get(), index, &entry) != 0) {
+            if (errno == EINVAL) return; // All entries were checked.
+            throw Error("Cannot check wallet access control list");
+        }
+        acl_tag_t tag;
+        if (::acl_get_tag_type(entry, &tag) != 0 || tag != ACL_EXTENDED_DENY)
+            throw Error("Wallet path must not have access control grants");
+    }
+}
+#endif
+
 void check_directory(int fd) {
     struct stat status{};
     if (::fstat(fd, &status) != 0 || !S_ISDIR(status.st_mode) ||
         status.st_uid != ::geteuid() || (status.st_mode & 0022) != 0)
         throw Error("Wallet directory must be owned by the current user and not writable by others");
+#ifdef __APPLE__
+    check_acl(fd);
+#endif
 }
 
 void check_private_file(int fd) {
@@ -91,6 +130,9 @@ void check_private_file(int fd) {
     if (::fstat(fd, &status) != 0 || !S_ISREG(status.st_mode) ||
         status.st_uid != ::geteuid() || (status.st_mode & 0077) != 0 || status.st_nlink != 1)
         throw Error("Wallet must be an owner-only regular file; use a filesystem with private permissions");
+#ifdef __APPLE__
+    check_acl(fd);
+#endif
 }
 
 void publish(int directory, const char* temporary, const char* name, bool replacing) {
@@ -109,13 +151,11 @@ void publish(int directory, const char* temporary, const char* name, bool replac
 #if defined(__linux__) && defined(SYS_renameat2)
     if (::syscall(SYS_renameat2, directory, temporary, directory, name, RENAME_NOREPLACE) != 0)
         throw Error("Cannot publish wallet file; existing files are never overwritten");
+#elif defined(__APPLE__)
+    if (::renameatx_np(directory, temporary, directory, name, RENAME_EXCL) != 0)
+        throw Error("Cannot publish wallet file with exclusive rename");
 #else
-    // This existing fallback still needs platform-native interruption testing.
-    // A crash between these calls may leave an extra hard link.
-    if (::linkat(directory, temporary, directory, name, 0) != 0)
-        throw Error("Cannot publish wallet file; existing files are never overwritten");
-    if (::unlinkat(directory, temporary, 0) != 0)
-        throw Error("Wallet was published but temporary link cleanup failed");
+    throw Error("Wallet publication requires a filesystem with exclusive rename");
 #endif
 }
 
@@ -165,7 +205,7 @@ Lock::Lock(const std::filesystem::path& path) {
     check_private_file(file.get());
     if (::flock(file.get(), LOCK_EX | LOCK_NB) != 0)
         throw Error("Wallet directory is already open by another wallet operation");
-    if (created && (::fsync(file.get()) != 0 || ::fsync(directory.get()) != 0))
+    if (created && (flush_file(file.get(), false) != 0 || flush_file(directory.get(), true) != 0))
         throw Error("Cannot persist wallet lock");
     descriptor_ = file.release();
 }

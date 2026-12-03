@@ -17,7 +17,7 @@ enum class Event {
 struct Hooks {
     ssize_t (*write)(int, const void*, std::size_t) = nullptr;
     ssize_t (*read)(int, void*, std::size_t) = nullptr;
-    int (*sync)(int, bool) = nullptr;
+    bool (*fail_sync)(bool directory) = nullptr;
     int (*close)(int) = nullptr;
     int (*publish)(int, const char*, const char*) = nullptr;
     void (*event)(Event) = nullptr;
