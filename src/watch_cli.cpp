@@ -2,6 +2,7 @@
 #include "watch_cli.hpp"
 #include "cupid/node.hpp"
 #include "cupid/amount.hpp"
+#include "cupid/local_rpc.hpp"
 #include <charconv>
 #include <iomanip>
 #include <locale>
@@ -180,7 +181,7 @@ bool is_watch_command(std::string_view command) noexcept {
 }
 
 void run_watch_command(const std::filesystem::path& directory, std::string_view command,
-                       std::span<const std::string_view> args, std::ostream& output) {
+                       std::span<const std::string_view> args, std::ostream& output, bool rpc) {
     if (!is_watch_command(command)) throw Error("unknown watch command");
     std::optional<Cursor> cursor;
     std::optional<WatchUtxoCursor> utxo_cursor;
@@ -221,20 +222,34 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
     if (utxo_cursor && !owners.contains(utxo_cursor->after.owner))
         throw Error("invalid watch UTXO cursor anchor");
 
-    const Node node(directory);
     std::ostringstream record;
     record.imbue(std::locale::classic());
-    if (command == "watch-balance") {
-        print_balance(record, owner_set, node.watch_balance(owners));
-    } else if (command == "watch-pending") {
-        print_pending(record, owner_set, node.pending_history(owners));
-    } else if (command == "watch-utxos") {
-        print_utxos(record, node.watch_utxos(owners, count, utxo_cursor));
+    if (rpc) {
+        const LocalRpcClient client(directory);
+        if (command == "watch-balance") {
+            print_balance(record, owner_set, client.watch_balance(owners));
+        } else if (command == "watch-pending") {
+            print_pending(record, owner_set, client.watch_pending(owners));
+        } else if (command == "watch-utxos") {
+            print_utxos(record, client.watch_utxos(owners, count, utxo_cursor));
+        } else {
+            const auto tip = cursor ? std::optional<Hash>(cursor->tip) : std::nullopt;
+            print_history(record, owner_set, client.watch_history(owners, first_height, count, tip).history);
+        }
     } else {
-        const auto page = cursor
-            ? watch_history(node, WatchHistoryCursor{owners, cursor->tip, first_height}, count)
-            : watch_history(node, owners, first_height, count);
-        print_history(record, owner_set, page.history);
+        const Node node(directory);
+        if (command == "watch-balance") {
+            print_balance(record, owner_set, node.watch_balance(owners));
+        } else if (command == "watch-pending") {
+            print_pending(record, owner_set, node.pending_history(owners));
+        } else if (command == "watch-utxos") {
+            print_utxos(record, node.watch_utxos(owners, count, utxo_cursor));
+        } else {
+            const auto page = cursor
+                ? watch_history(node, WatchHistoryCursor{owners, cursor->tip, first_height}, count)
+                : watch_history(node, owners, first_height, count);
+            print_history(record, owner_set, page.history);
+        }
     }
     const auto text = record.str();
     output.write(text.data(), static_cast<std::streamsize>(text.size()));

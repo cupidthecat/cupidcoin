@@ -1,0 +1,67 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#pragma once
+#include "cupid/node.hpp"
+#include <chrono>
+#include <memory>
+
+namespace cupid {
+inline constexpr char LOCAL_RPC_SOCKET[] = "local-rpc.sock";
+inline constexpr std::chrono::milliseconds LOCAL_RPC_TIMEOUT{5000};
+inline constexpr std::size_t MAX_LOCAL_RPC_REQUEST = MAX_TX_BYTES + 2 + Hash{}.size();
+inline constexpr std::size_t MAX_LOCAL_RPC_REPLY = MAX_PAYMENT_REQUEST_BYTES + 3;
+
+struct LocalRpcInfo {
+    Hash tip;
+    std::uint64_t tip_height;
+    std::uint64_t pending_count;
+};
+
+/** Standalone same-UID Linux RPC service owning one Node and its directory lock.
+ * Construct, service and destroy on the same thread. No TCP or wallet secrets.
+ * Existing socket names are never removed on startup, including stale sockets.
+ */
+class LocalRpcServer {
+public:
+    explicit LocalRpcServer(const std::filesystem::path& directory, ConsensusParams params = {},
+                            std::chrono::milliseconds timeout = LOCAL_RPC_TIMEOUT);
+    ~LocalRpcServer();
+    LocalRpcServer(const LocalRpcServer&) = delete;
+    LocalRpcServer& operator=(const LocalRpcServer&) = delete;
+    /** Accept and handle at most one connection serially. Return false on idle
+     * timeout; malformed or unauthenticated peers are disconnected. Stop by
+     * ceasing calls and destroying the server. Node work is synchronous and
+     * cannot be preempted by an I/O timeout.
+     */
+    bool serve_one(std::chrono::milliseconds wait = std::chrono::milliseconds{100});
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+/** Same-UID Linux client. Each request opens one authenticated connection;
+ * the deadline spans connection, request and reply. No automatic retry of a
+ * submission: a transport error may mean its acceptance was not acknowledged.
+ */
+class LocalRpcClient {
+public:
+    explicit LocalRpcClient(std::filesystem::path directory,
+                            std::chrono::milliseconds timeout = LOCAL_RPC_TIMEOUT);
+    LocalRpcInfo info() const;
+    WatchBalance watch_balance(const WatchOwners& owners) const;
+    PendingHistory watch_pending(const WatchOwners& owners) const;
+    WatchUtxoPage watch_utxos(const WatchOwners& owners, std::uint64_t count,
+                             std::optional<WatchUtxoCursor> cursor = std::nullopt) const;
+    WatchHistoryPage watch_history(const WatchOwners& owners, std::uint64_t first, std::uint64_t count,
+                                  std::optional<Hash> expected_tip = std::nullopt) const;
+    PaymentRequest prepare_payment(const Hash& owner, const Hash& recipient,
+                                   Amount amount, Amount fee) const;
+    /** Expected base transaction ID is mandatory and checked again by the server.
+     * Node independently validates the supplied complete signed transaction.
+     */
+    Hash submit(const Transaction& tx, const Hash& expected_txid) const;
+private:
+    Bytes exchange(Byte operation, std::span<const Byte> body) const;
+    std::filesystem::path directory_;
+    std::chrono::milliseconds timeout_;
+};
+} // namespace cupid
