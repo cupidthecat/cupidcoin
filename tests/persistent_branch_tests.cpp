@@ -117,6 +117,21 @@ void tree_oracle(const Hash& owner) {
     };
     for (const auto& [version, ledger] : versions) { (void)ledger; walk(walk, version); }
     require(visited.size() == store.nodes.size(), "bulk update retains no unreachable intermediate versions");
+    std::set<Hash> marked;
+    const auto mark = [&](const Hash& id) { return marked.insert(id).second; };
+    for (const auto& [version, ledger] : versions) {
+        (void)ledger;
+        mark_branch_tree(store, version, mark);
+    }
+    require(marked == visited, "authenticated marking agrees with independent reachability walk");
+    auto swapped = store.nodes.at(root);
+    require(swapped.front() == 1, "fixture root has two children");
+    std::swap_ranges(swapped.end() - 96, swapped.end() - 48, swapped.end() - 48);
+    const auto wrong_prefix = tagged_hash("CupidCoin/branch-node/v1", swapped);
+    store.put(wrong_prefix, swapped);
+    operational_rejection("already marked children still require correct incoming prefixes", [&] {
+        mark_branch_tree(store, wrong_prefix, mark);
+    });
 
     LedgerDelta missing;
     OutPoint absent{};
@@ -894,6 +909,117 @@ void acknowledgement(const std::filesystem::path& base, const Forks& fixture) {
     require(store.add(fixture.b5).tip_changed, "published root is available for subsequent winning import");
     store.storage.verify_branch_state(store.chain);
 }
+std::map<Hash, Bytes> gc_rows(Database& db, const char* sql) {
+    std::map<Hash, Bytes> result;
+    Query query(db.handle, sql);
+    while (query.row()) {
+        const auto encoded = query.bytes(0);
+        Hash key{};
+        require(encoded.size() == key.size(), "fixed-width collection snapshot key");
+        std::copy(encoded.begin(), encoded.end(), key.begin());
+        require(result.emplace(key, query.bytes(1)).second, "unique collection snapshot key");
+    }
+    return result;
+}
+
+void branch_garbage_collection(const std::filesystem::path& base, const Forks& fixture) {
+    const auto nodes = "SELECT hash,node FROM branch_nodes";
+    const auto roots = "SELECT block_id,root FROM branch_roots";
+    MemoryNodes orphan;
+    LedgerDelta unaccepted;
+    Hash fake{};
+    fake.fill(0xa1);
+    unaccepted.transaction_ids.insert(fake);
+    fake.back() = 0xa2;
+    unaccepted.transaction_ids.insert(fake);
+    (void)apply_branch_delta(orphan, {}, unaccepted);
+    const auto insert_orphans = [&](Database& db) {
+        for (const auto& [hash, bytes] : orphan.nodes)
+            db.execute("INSERT INTO branch_nodes VALUES(" + blob(hash) + "," + blob(bytes) + ")");
+    };
+    {
+        Store legacy(base / "legacy", ChainstateMode::normal);
+        rejects("collection refuses schema v2", [&] { legacy.storage.collect_branch_garbage(legacy.chain); }, "schema v3");
+    }
+    {
+        Store empty(base / "empty");
+        Database db(base / "empty");
+        insert_orphans(db);
+        const auto report = empty.storage.collect_branch_garbage(empty.chain);
+        require(report.roots_verified == 0 && report.nodes_retained == 0 && report.nodes_removed == orphan.nodes.size() &&
+                db.scalar("SELECT count(*) FROM branch_nodes") == 0, "empty genesis retains no unreachable nodes");
+    }
+    const auto path = base / "forks";
+    {
+        ConnectionCapture capture;
+        Node node(path, params, ChainstateMode::persistent_branches);
+        selected(node, fixture);
+        for (const auto* block : {&fixture.b2, &fixture.b3, &fixture.b4}) node.accept_block(*block, now);
+        const Snapshot before(node);
+        Database db(path);
+        const auto expected_nodes = gc_rows(db, nodes);
+        const auto expected_roots = gc_rows(db, roots);
+        insert_orphans(db);
+        const auto with_orphans = gc_rows(db, nodes);
+        const auto unchanged = [&] {
+            require_closed(capture.get());
+            require(gc_rows(db, nodes) == with_orphans && gc_rows(db, roots) == expected_roots,
+                    "failed collection retains exact nodes and roots, including orphans");
+            before.unchanged(node.chain(), node.pending(), path, id(fixture.b5));
+        };
+        const auto side = id(fixture.b4);
+        const auto actual_root = root_of(db, side);
+        const auto other_root = root_of(db, id(fixture.a4));
+        db.execute("UPDATE branch_roots SET root=" + blob(other_root) + " WHERE block_id=" + blob(side));
+        rejects("valid sibling root substitution prevents collection", [&] { node.collect_branch_garbage(); }, "independent replay");
+        db.execute("UPDATE branch_roots SET root=" + blob(actual_root) + " WHERE block_id=" + blob(side));
+        unchanged();
+        const auto actual_node = db.bytes("SELECT node FROM branch_nodes WHERE hash=" + blob(actual_root));
+        db.execute("DELETE FROM branch_nodes WHERE hash=" + blob(actual_root));
+        operational_rejection("missing reachable node prevents sweep", [&] { node.collect_branch_garbage(); });
+        db.execute("INSERT INTO branch_nodes VALUES(" + blob(actual_root) + "," + blob(actual_node) + ")");
+        unchanged();
+        db.execute("UPDATE branch_nodes SET node=zeroblob(length(node)) WHERE hash=" + blob(actual_root));
+        operational_rejection("corrupt reachable node prevents sweep", [&] { node.collect_branch_garbage(); });
+        db.execute("UPDATE branch_nodes SET node=" + blob(actual_node) + " WHERE hash=" + blob(actual_root));
+        unchanged();
+        db.execute("CREATE TRIGGER fail_gc AFTER DELETE ON branch_nodes WHEN OLD.hash=" + blob(orphan.nodes.rbegin()->first) +
+                   " BEGIN SELECT RAISE(ABORT,'injected sweep failure'); END");
+        rejects("sweep failure rolls back all deletions", [&] { node.collect_branch_garbage(); }, "injected sweep failure");
+        db.execute("DROP TRIGGER fail_gc");
+        unchanged();
+        db.execute("CREATE TRIGGER damage_gc AFTER DELETE ON branch_nodes WHEN OLD.hash=" + blob(orphan.nodes.begin()->first) +
+                   " BEGIN UPDATE branch_nodes SET node=zeroblob(length(node)) WHERE hash=" + blob(actual_root) + "; END");
+        operational_rejection("unexpected reachable mutation rolls back sweep", [&] { node.collect_branch_garbage(); });
+        db.execute("DROP TRIGGER damage_gc");
+        unchanged();
+        const auto report = node.collect_branch_garbage();
+        require(report.roots_verified == expected_roots.size() && report.nodes_retained == expected_nodes.size() &&
+                report.nodes_removed == orphan.nodes.size(), "collection reports exact verified roots and unreachable nodes");
+        require(gc_rows(db, nodes) == expected_nodes && gc_rows(db, roots) == expected_roots,
+                "successful sweep preserves every originally accepted node and root byte-for-byte");
+        before.unchanged(node.chain(), node.pending(), path, id(fixture.b5));
+        require(node.collect_branch_garbage().nodes_removed == 0, "collection is idempotent");
+        require_closed(capture.get());
+        db.checkpoint();
+        node.verify();
+        insert_orphans(db);
+        CommitHook veto(capture.get(), true);
+        rejects("commit veto rolls back collection", [&] { node.collect_branch_garbage(); });
+        veto.stop();
+        require(veto.calls == 1 && gc_rows(db, nodes) == with_orphans && gc_rows(db, roots) == expected_roots,
+                "commit rejection leaves all original rows intact");
+        require_closed(capture.get());
+        rejects("ambiguous collection acknowledgement requires reopen", [&] { (void)node.chain(); }, "reopen");
+    }
+    {
+        Node reopened(path, params);
+        require(reopened.collect_branch_garbage().nodes_removed == orphan.nodes.size(), "restart can retry collection");
+        require(reopened.accept_block(fixture.b5, now).tip_changed, "retained losing root can win after collection and restart");
+        require(reopened.chain().ledger() == fixture.states.at(id(fixture.b5)), "post-collection reorganization retains exact state");
+        reopened.verify();
+    }
+}
 } // namespace
 
 int main() {
@@ -919,6 +1045,7 @@ int main() {
         allocation_rollback(temp.path / "allocation-rollback", fixture);
         migration_write_failure(temp.path / "migration-write", fixture);
         acknowledgement(temp.path / "ack", fixture);
+        branch_garbage_collection(temp.path / "gc", fixture);
         std::cout << "persistent branch: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {
