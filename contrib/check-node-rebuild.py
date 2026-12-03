@@ -1,4 +1,4 @@
-"""Compare Linux node executables built from one Git revision at two paths."""
+"""Compare Linux testnet builds from one Git revision at two paths."""
 import argparse
 import hashlib
 import os
@@ -25,14 +25,18 @@ def main():
     parser.add_argument("--sqlite-prefix", type=Path)
     parser.add_argument("--rebuild-dependencies", action="store_true",
                         help="compile the pinned OpenSSL and SQLite archives at both paths")
-    parser.add_argument("--package-dir", type=Path,
-                        help="write a matched testnet-v1 package here after both builds agree")
+    packages = parser.add_mutually_exclusive_group()
+    packages.add_argument("--package-dir", type=Path,
+                          help="write a matched testnet-v1 node archive")
+    packages.add_argument("--wallet-package-dir", type=Path,
+                          help="write a matched Ubuntu Qt wallet and node package")
     parser.add_argument("--jobs", type=int, help="parallel build jobs for the node and both dependencies")
     args = parser.parse_args()
     if args.rebuild_dependencies and (args.openssl_prefix or args.sqlite_prefix):
         parser.error("prebuilt library prefixes cannot be used with --rebuild-dependencies")
-    if args.package_dir and not args.rebuild_dependencies:
-        parser.error("--package-dir requires --rebuild-dependencies")
+    package_dir = args.package_dir or args.wallet_package_dir
+    if package_dir and not args.rebuild_dependencies:
+        parser.error("packaging requires --rebuild-dependencies")
     if args.jobs is not None and args.jobs < 1:
         parser.error("--jobs must be positive")
     openssl = (args.openssl_prefix or repo / ".deps/openssl").resolve()
@@ -41,6 +45,10 @@ def main():
     revision = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
     epoch = subprocess.check_output([*git, "show", "-s", "--format=%ct", revision], text=True).strip()
     env = dict(os.environ, SOURCE_DATE_EPOCH=epoch, LC_ALL="C", TZ="UTC")
+    package_builder = make_package
+    if args.wallet_package_dir:
+        from wallet_package import make_wallet_package
+        package_builder = make_wallet_package
     if args.jobs is not None:
         env["CUPID_BUILD_JOBS"] = str(args.jobs)
     print(f"Revision {revision}, SOURCE_DATE_EPOCH={epoch}", flush=True)
@@ -75,27 +83,32 @@ def main():
                 for path in (crypto_lib, sqlite_lib):
                     print(f"{digest(path)}  {path.name}", flush=True)
             build = tree / "build"
+            wallet_options = ["-DCUPID_QT_WALLET=ON"] if args.wallet_package_dir else []
             subprocess.run([
                 "cmake", "-S", tree, "-B", build, "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=OFF",
+                *wallet_options,
                 "-DOPENSSL_USE_STATIC_LIBS=TRUE", f"-DOPENSSL_ROOT_DIR={openssl}",
                 f"-DOPENSSL_INCLUDE_DIR={openssl / 'include'}", f"-DOPENSSL_CRYPTO_LIBRARY={crypto_lib}",
                 f"-DSQLite3_INCLUDE_DIR={sqlite / 'include'}", f"-DSQLite3_LIBRARY={sqlite_lib}",
             ], env=env, check=True)
-            subprocess.run(["cmake", "--build", build, "--target", "cupidcoin", "--parallel", str(args.jobs or 4)],
+            targets = ["cupidcoin", "cupidcoin-qt"] if args.wallet_package_dir else ["cupidcoin"]
+            subprocess.run(["cmake", "--build", build, "--target", *targets, "--parallel", str(args.jobs or 4)],
                            env=env, check=True)
             node = build / "cupidcoin"
             outputs = (crypto_lib, sqlite_lib, node) if args.rebuild_dependencies else (node,)
-            if args.package_dir:
+            if package_dir:
                 pins = {item.name: digest(item) for item in (crypto_lib, sqlite_lib)}
-                outputs += (make_package(tree, build, revision, int(epoch), pins, env),)
+                if args.wallet_package_dir:
+                    outputs += (build / "cupidcoin-qt",)
+                outputs += (package_builder(tree, build, revision, int(epoch), pins, env),)
             for path in outputs:
                 print(f"{digest(path)}  {name}/{path.name}", flush=True)
             artifacts.append(outputs)
         for first, second in zip(*artifacts):
             subprocess.run(["cmp", first, second], check=True)
             print(f"Both Linux builds produced byte-identical {first.name}.")
-        if args.package_dir:
-            path = publish_package(artifacts[0][-1], args.package_dir)
+        if package_dir:
+            path = publish_package(artifacts[0][-1], package_dir)
             print(f"{digest(path)}  {path}")
 
 

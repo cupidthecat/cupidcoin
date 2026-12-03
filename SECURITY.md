@@ -1,6 +1,6 @@
 # Security policy
 
-CupidCoin is under development. The current executable supports a local regression-test network only. Do not use it to hold or transfer anything of economic value. No release has completed an independent cryptographic or consensus security review.
+CupidCoin distributes previews for regtest, private-test and the public testnet-v1. Use these builds with valueless test funds and test keys. No release has completed an independent cryptographic or consensus security review.
 
 ## Reporting a vulnerability
 
