@@ -268,6 +268,7 @@ void SyncSession::next_body() {
         phase_ = Phase::send_request;
         return;
     }
+    if (!page_.more) peer_tip_ = page_.headers.empty() ? page_.anchor : *cursor_;
     io_->queue(DONE, {});
     phase_ = Phase::send_done;
 }

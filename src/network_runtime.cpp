@@ -145,6 +145,10 @@ struct PeerState {
     std::size_t next_transaction = 0;
     bool relay_ready = false;
     bool prefer_relay = false;
+    std::optional<Hash> block_reported_tip;
+    std::optional<Hash> block_acknowledged;
+    Clock::time_point block_offer_due{};
+    Clock::duration block_offer_retry{};
     std::optional<AddressGroup> reported_by;
     Clock::time_point expires = Clock::time_point::max();
     Clock::time_point discover_due = Clock::time_point::max();
@@ -166,6 +170,7 @@ struct ReadyPeer {
 };
 constexpr auto RELAY_INTERVAL = std::chrono::milliseconds(250);
 constexpr auto RELAY_REANNOUNCE = std::chrono::minutes(5);
+constexpr auto BLOCK_OFFER_INTERVAL = std::chrono::milliseconds(500);
 constexpr auto DISCOVERY_INTERVAL = std::chrono::seconds(5);
 constexpr auto DISCOVERY_REFRESH = std::chrono::minutes(5);
 constexpr auto ADDRESS_LIFETIME = std::chrono::minutes(30);
@@ -313,7 +318,9 @@ private:
         refresh_relay();
         for (auto& exchange : exchanges_) {
             const auto& id = exchange.session->id();
-            if (id && !node_.pending_transaction(*id)) exchange.session->cancel();
+            const auto& block = exchange.session->offered_block();
+            if ((id && !node_.pending_transaction(*id)) || (block && !node_.chain().is_active(*block)))
+                exchange.session->cancel();
             else exchange.session->maintain();
         }
     }
@@ -371,12 +378,49 @@ private:
         peer.relay_check = nearest;
         return std::nullopt;
     }
+    std::optional<Hash> block_offer_candidate(const PeerState& peer) const {
+        if (!options_.announce_blocks || !peer.relay_ready || !peer.block_reported_tip) return std::nullopt;
+        const auto& chain = node_.chain();
+        std::optional<std::uint64_t> after;
+        if (peer.block_acknowledged && chain.is_active(*peer.block_acknowledged))
+            after = chain.header(*peer.block_acknowledged).height;
+        auto anchor = *peer.block_reported_tip;
+        // Walk only a short competing fork from the peer's validated tip.
+        // Recovery from longer forks depends on ordinary pull sync.
+        for (std::size_t skipped = 0; skipped < wire::PAGE_HEADERS; ++skipped) {
+            if (chain.is_active(anchor)) {
+                after = std::max(after.value_or(0), chain.header(anchor).height);
+                break;
+            }
+            anchor = chain.header(anchor).previous;
+        }
+        if (!after || *after == chain.tip_header().height) return std::nullopt;
+        return chain.active_id(*after + 1);
+    }
     void finish_exchange(Exchange& slot, bool reschedule) {
         auto& peer = peers_[slot.peer];
         peer.active = false;
         const auto& id = slot.session->id();
-        if (!id) discovery_active_ = false;
+        const auto& block = slot.session->offered_block();
+        if (!id && !block) discovery_active_ = false;
         if (!reschedule || slot.session->cancelled()) return;
+        if (block) {
+            const auto now = Clock::now();
+            if (slot.session->acknowledged()) {
+                // A peer can store this branch before it has enough work to
+                // select it. A later sync still reports the peer's chosen tip.
+                peer.block_acknowledged = block;
+                peer.block_offer_retry = retry_initial_;
+            } else {
+                // The remote may have lost the previously stored branch.
+                peer.block_acknowledged.reset();
+                const auto retry = std::max(peer.block_offer_retry, retry_initial_);
+                peer.block_offer_due = deadline_after(now,
+                    std::max(retry, Clock::duration(BLOCK_OFFER_INTERVAL)), "block offer");
+                peer.block_offer_retry = next_retry(retry);
+            }
+            return;
+        }
         if (!id) {
             learn_peers(peer.endpoint, slot.session->advertised_peers());
             return;
@@ -426,6 +470,8 @@ private:
                     peer.retry = next_retry(peer.retry);
                     peer.relay_ready = false;
                     peer.relay_records.clear();
+                    peer.block_reported_tip.reset();
+                    peer.block_acknowledged.reset();
                     peer.verified_until = {};
                 } else {
                     peer.retry = retry_initial_;
@@ -438,6 +484,7 @@ private:
                     }
                     // Do not interleave transaction offers into initial
                     // catch-up before a complete synchronization pass.
+                    if (result.stop == SyncStop::complete) peer.block_reported_tip = slot.session->peer_tip();
                     if (!peer.relay_ready && result.stop == SyncStop::complete) {
                         peer.relay_ready = true;
                         peer.relay_check = now;
@@ -538,7 +585,10 @@ private:
             if (peer.active || now >= peer.expires) continue;
             const bool sync_due = now >= peer.due;
             const bool discovery_due = now >= discovery_deadline(peer);
-            const auto candidate = !discovery_due && (!sync_due || peer.prefer_relay) ?
+            const bool exchange_allowed = !discovery_due && (!sync_due || peer.prefer_relay);
+            const auto block = exchange_allowed && now >= peer.block_offer_due ?
+                block_offer_candidate(peer) : std::nullopt;
+            const auto candidate = exchange_allowed && !block ?
                 relay_candidate(peer, now) : std::nullopt;
             if (discovery_due) {
                 peer.discover_due = deadline_after(now, DISCOVERY_REFRESH, "discovery");
@@ -548,6 +598,11 @@ private:
                     chain.params().network, chain.genesis_id(), options_.service);
                 exchanges_.push_back({index, std::move(session)});
                 discovery_active_ = true;
+            } else if (block) {
+                peer.block_offer_due = deadline_after(now, BLOCK_OFFER_INTERVAL, "block offer");
+                exchanges_.push_back({index, std::make_unique<PeerExchange>(peer.endpoint, node_, *block,
+                    options_.service)});
+                peer.prefer_relay = false;
             } else if (candidate) {
                 const auto* tx = node_.pending_transaction(*candidate);
                 if (!tx) continue; // Never retain a borrowed transaction across a wait.
@@ -620,8 +675,10 @@ private:
         for (const auto& exchange : exchanges_) nearest = std::min(nearest, exchange.session->deadline());
         if (outbound_.size() + exchanges_.size() < slots_) {
             const auto now = Clock::now();
-            for (const auto& peer : peers_) if (!peer.active && now < peer.expires)
+            for (const auto& peer : peers_) if (!peer.active && now < peer.expires) {
                 nearest = std::min({nearest, peer.due, relay_deadline(peer), discovery_deadline(peer)});
+                if (block_offer_candidate(peer)) nearest = std::min(nearest, peer.block_offer_due);
+            }
         }
         return poll_timeout(nearest);
     }
@@ -645,7 +702,7 @@ private:
             if (!accepted.remote) continue;
             if (!listeners_[index].endpoint.is_loopback() && !admits_source(*accepted.remote)) continue;
             inbound_.push_back(std::make_unique<InboundSession>(node_, std::move(accepted.socket),
-                *accepted.remote, inbound_budget_, options_.service, stop_,
+                *accepted.remote, inbound_budget_, options_.service, downloads_, stop_,
                 options_.discovery_port ? &advertise_ : nullptr));
         }
         first_listener_ = (first_listener_ + 1) % listeners_.size();
@@ -657,7 +714,7 @@ private:
     RunCallbacks callbacks_;
     std::size_t slots_;
     BufferBudget inbound_budget_;
-    BlockDownloads downloads_; // Outlives the outbound sessions and their leases.
+    BlockDownloads downloads_; // Outlives both sets of sessions and their leases.
     Clock::duration refresh_;
     Clock::duration limited_;
     Clock::duration retry_initial_;

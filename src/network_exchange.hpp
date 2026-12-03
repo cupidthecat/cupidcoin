@@ -3,9 +3,8 @@
 #include "network_io.hpp"
 
 namespace cupid::transport {
-/** One nonblocking request after the v2 greeting, using a fixed outbound slot.
- * Transaction relay checks its ACK. Discovery returns only bounded decoded
- * candidates. The caller supplies network and genesis from its selected Node.
+/** One nonblocking exchange after the v2 greeting, using a fixed outbound slot.
+ * Block announcements read their bodies only after the receiver asks for them.
  */
 class PeerExchange {
 public:
@@ -13,6 +12,8 @@ public:
                  std::uint32_t network, const Hash& genesis, const ServeLimits& limits);
     PeerExchange(const PeerEndpoint& endpoint, std::uint16_t discovery_port,
                  std::uint32_t network, const Hash& genesis, const ServeLimits& limits);
+    PeerExchange(const PeerEndpoint& endpoint, Node& node, const Hash& block,
+                 const ServeLimits& limits);
     int fd() const noexcept;
     short events() const noexcept;
     Clock::time_point deadline() const noexcept;
@@ -20,19 +21,23 @@ public:
     void service(short events);
     void cancel() noexcept;
     bool finished() const noexcept { return finished_; }
-    bool acknowledged() const noexcept { return id_ && succeeded_; }
+    bool acknowledged() const noexcept { return succeeded_; }
     bool cancelled() const noexcept { return cancelled_; }
     const std::optional<Hash>& id() const noexcept { return id_; }
+    const std::optional<Hash>& offered_block() const noexcept { return offered_block_; }
     std::span<const PeerEndpoint> advertised_peers() const noexcept { return peers_; }
 private:
     PeerExchange(const PeerEndpoint& endpoint, std::uint32_t network, const Hash& genesis,
                  const ServeLimits& limits);
-    enum class Phase { connecting, send_hello, hello, send_request, reply };
+    enum class Phase { connecting, send_hello, hello, send_request, reply, send_body, body_ack };
     void connect();
     void connected();
+    void read_reply(std::size_t& bytes, std::size_t& attempts);
     void finish(bool succeeded = false) noexcept;
     PeerEndpoint endpoint_;
     std::optional<Hash> id_;
+    std::optional<Hash> offered_block_;
+    Node* block_source_ = nullptr;
     std::uint16_t discovery_port_ = 0;
     Hash genesis_;
     ServeLimits limits_;

@@ -1302,7 +1302,8 @@ local storage failures are not assigned a peer misconduct score. A later
 pending-file error can follow an already durable and coherently published block.
 
 Outbound passes share a fixed request table with at most one hash per effective
-slot and no more than 64 entries. A session claims its next unknown body before
+slot and no more than 64 outbound entries. An inbound block offer uses one
+additional reserved entry in the same table. A session claims its next unknown body before
 charging a request or reserving its payload. Another session offering that hash
 waits without either charge, retaining its original pass, idle and lifetime
 deadlines. Waiting sockets are omitted from polling. Completion, failure or
@@ -1327,6 +1328,21 @@ payments eligible again. An acknowledgement records the peer's response and
 provides no proof of propagation beyond that connection. The method sends the
 complete transaction over a configured or learned outbound route.
 See \path{docs/research/runtime-tx-relay.md}.
+
+An optional block offer lets a node that accepts no inbound connections
+publish an accepted block to an outbound destination after a complete sync.
+It offers the next active header after the destination's reported or
+acknowledged position. The receiver can acknowledge a known block, defer an
+offer for a missing parent or busy download slot, or request one body after
+checking the header against known ancestry. A solicited body uses ordinary
+block validation and durable acceptance before the receiver sends its
+acknowledgement. Both directions use their existing frame allowances and
+connection deadlines. One inbound request slot shares duplicate detection
+with outbound sync. Older peers can reject the offer without changing
+synchronization or transaction relay. Header-first announcements draw on
+the comparison in BIP 130~\cite{peerbips}. Short forks use a bounded search
+for a common ancestor. Historical catch-up on long divergent branches uses
+the ordinary pull path through reachable peers.
 
 An optional address exchange uses the same version-two greeting. A dedicated
 connection sends an empty type-9 request and reads a type-10 reply. The reply

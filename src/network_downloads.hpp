@@ -7,14 +7,14 @@
 
 namespace cupid::transport {
 /** Pending body requests shared by one runtime owner.
- * At most one request per outbound slot is retained. This table contains no
- * block data and never treats a requested or received hash as validated state.
+ * Outbound sync slots and one received offer share deduplication while holding
+ * separate capacity. A slow publisher cannot take a slot from sync.
  * It must outlive every lease that refers to it; no other thread may use it.
  */
 class BlockDownloads {
 public:
     explicit BlockDownloads(std::size_t limit = 64) : limit_(limit) {
-        if (limit > entries_.size()) throw Error("block download limit exceeds outbound capacity");
+        if (limit > offer_slot) throw Error("block download limit exceeds outbound capacity");
     }
     BlockDownloads(const BlockDownloads&) = delete;
     BlockDownloads& operator=(const BlockDownloads&) = delete;
@@ -22,7 +22,7 @@ private:
     bool contains(const Hash& id) const noexcept {
         for (std::size_t i = 0; i < limit_; ++i)
             if (entries_[i] && *entries_[i] == id) return true;
-        return false;
+        return entries_[offer_slot] == id;
     }
     std::optional<std::size_t> acquire(const Hash& id) {
         if (contains(id)) return std::nullopt;
@@ -33,7 +33,13 @@ private:
         }
         throw Error("block download claims exhausted");
     }
-    std::array<std::optional<Hash>, 64> entries_{};
+    std::optional<std::size_t> acquire_offer(const Hash& id) noexcept {
+        if (entries_[offer_slot] || contains(id)) return std::nullopt;
+        entries_[offer_slot] = id;
+        return offer_slot;
+    }
+    static constexpr std::size_t offer_slot = 64;
+    std::array<std::optional<Hash>, offer_slot + 1> entries_{};
     std::size_t limit_;
     friend class BlockDownloadLease;
 };
@@ -55,9 +61,15 @@ public:
         slot_ = downloads_->acquire(id);
         return slot_.has_value();
     }
+    bool try_acquire_offer(const Hash& id) noexcept {
+        assert(!slot_);
+        if (!downloads_) return false;
+        slot_ = downloads_->acquire_offer(id);
+        return slot_.has_value();
+    }
     void release() noexcept {
         if (!slot_) return;
-        assert(downloads_ && *slot_ < downloads_->limit_ && downloads_->entries_[*slot_]);
+        assert(downloads_ && downloads_->entries_[*slot_]);
         downloads_->entries_[*slot_].reset();
         slot_.reset();
     }

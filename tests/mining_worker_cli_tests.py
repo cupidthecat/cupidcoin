@@ -195,4 +195,44 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
         last = [first, *(json.loads(line) for line in remaining.splitlines())][-1]
     check(data(node, "verify")["tip"] == last["block"], "worker or node shutdown lost accepted work")
 
+    miner, seed, reader = (root / name for name in ("outbound-miner", "seed", "reader"))
+    miner.mkdir(mode=0o700)
+    seed_endpoint, _ = endpoints()
+    with service(seed, "--listen", seed_endpoint):
+        with service(miner, "--connect", seed_endpoint, "--announce-blocks", "--mine-to", reward,
+                     "--refresh-ms", 1000, "--retry-initial-ms", 50):
+            reports = [json.loads(line) for line in run(miner, "mine-worker", 3).splitlines()]
+            check([report["height"] for report in reports] == [1, 2, 3], "worker skipped a block")
+            mined = reports[-1]
+            deadline = time.monotonic() + 10
+            while data(reader, "sync", seed_endpoint)["height"] < 3:
+                check(time.monotonic() < deadline, "outbound-only miner did not relay its accepted blocks")
+                time.sleep(0.05)
+            check(data(reader, "verify")["tip"] == mined["block"], "reader verified the wrong offered tip")
+    for directory in (miner, seed):
+        reopened = data(directory, "verify")
+        check(reopened["height"] == 3 and reopened["tip"] == mined["block"],
+              "node did not retain the outbound-only miner's chain after restart")
+
+    publisher, seed, reader = (root / name for name in ("fork-publisher", "fork-seed", "fork-reader"))
+    longer = data(publisher, "mine", 3, reward)
+    shorter = data(seed, "mine", 2, rival_reward)
+    seed_endpoint, _ = endpoints()
+    with service(seed, "--listen", seed_endpoint):
+        check(data(reader, "sync", seed_endpoint)["height"] == 2 and
+              data(reader, "verify")["tip"] == shorter["tip"], "reader did not begin on the seed's branch")
+        with service(publisher, "--connect", seed_endpoint, "--announce-blocks", "--refresh-ms", 100):
+            deadline = time.monotonic() + 10
+            received = 0
+            while True:
+                result = data(reader, "sync", seed_endpoint)
+                received += result["new_blocks"]
+                if result["height"] == 3:
+                    break
+                check(time.monotonic() < deadline, "repeated sync stalled the acknowledged fork offers")
+                time.sleep(0.1)
+            check(received == 3, "reader did not obtain all three competing blocks")
+    for directory in (publisher, seed, reader):
+        check(data(directory, "verify")["tip"] == longer["tip"], "reopening lost the selected competing branch")
+
 print(f"{checks} mining worker and peer checks passed")

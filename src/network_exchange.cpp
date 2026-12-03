@@ -38,6 +38,20 @@ PeerExchange::PeerExchange(const PeerEndpoint& endpoint, std::uint16_t discovery
     catch (const Error&) { finish(); }
 }
 
+PeerExchange::PeerExchange(const PeerEndpoint& endpoint, Node& node, const Hash& block,
+                           const ServeLimits& limits)
+    : PeerExchange(endpoint, node.chain().params().network, node.chain().genesis_id(), limits) {
+    offered_block_ = block;
+    block_source_ = &node;
+    try {
+        const auto encoded = encode_header(node.chain().header(block));
+        encoded_.reserve(encoded.size());
+        encoded_.assign(encoded);
+        connect();
+    } catch (const NoBufferCredit&) { finish(); }
+      catch (const Error&) { finish(); }
+}
+
 void PeerExchange::connect() {
     connecting_ = Socket(::socket(socket_family(endpoint_), SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
     if (connecting_.get() < 0) endpoint_error("create request socket for", endpoint_, errno);
@@ -64,7 +78,7 @@ short PeerExchange::events() const noexcept {
 Clock::time_point PeerExchange::deadline() const noexcept {
     if (finished_) return Clock::time_point::max();
     if (!io_) return connect_deadline_;
-    return id_ ? io_->deadline() : std::min(io_->deadline(), connect_deadline_);
+    return id_ || offered_block_ ? io_->deadline() : std::min(io_->deadline(), connect_deadline_);
 }
 void PeerExchange::finish(bool succeeded) noexcept {
     finished_ = true;
@@ -76,6 +90,30 @@ void PeerExchange::finish(bool succeeded) noexcept {
 void PeerExchange::cancel() noexcept { cancelled_ = true; finish(); }
 void PeerExchange::maintain() {
     if (!finished_ && Clock::now() >= deadline()) finish();
+}
+
+void PeerExchange::read_reply(std::size_t& bytes, std::size_t& attempts) {
+    if (offered_block_ && phase_ == Phase::reply) io_->receive({ACK, GETBLOCK, DEFER_BLOCK}, bytes, attempts);
+    else io_->receive({id_ || offered_block_ ? ACK : PEERS}, bytes, attempts);
+    if (!io_->complete()) return;
+    io_->verify();
+    const auto response = io_->message_type();
+    if (response == DEFER_BLOCK) { finish(); return; }
+    if (offered_block_) {
+        if (get_hash(io_->incoming().bytes()) != *offered_block_)
+            throw Error("invalid response to offered block");
+        if (response == GETBLOCK) {
+            io_->reset_input();
+            io_->outgoing().reserve(MAX_BLOCK_BYTES);
+            io_->queue(BLOCK, encode_block(block_source_->block(*offered_block_)));
+            phase_ = Phase::send_body;
+            return;
+        }
+    } else if (id_) {
+        if (get_hash(io_->incoming().bytes()) != *id_)
+            throw Error("invalid relay transaction acknowledgement");
+    } else peers_ = decode_peers(io_->incoming().bytes(), discovery_port_);
+    finish(true);
 }
 
 void PeerExchange::service(short events) {
@@ -96,7 +134,8 @@ void PeerExchange::service(short events) {
         if (io_->has_output()) {
             io_->send(bytes, attempts);
             if (io_->has_output()) return;
-            phase_ = phase_ == Phase::send_hello ? Phase::hello : Phase::reply;
+            if (phase_ == Phase::send_hello) phase_ = Phase::hello;
+            else phase_ = phase_ == Phase::send_body ? Phase::body_ack : Phase::reply;
         }
         if (phase_ == Phase::hello) {
             io_->receive({HELLO}, bytes, attempts);
@@ -104,19 +143,12 @@ void PeerExchange::service(short events) {
             io_->verify();
             check_greeting(io_->message_type(), io_->incoming().bytes(), greeting(network_, genesis_));
             io_->reset_input();
-            io_->queue(id_ ? TX : GETPEERS, encoded_.bytes());
+            const auto request = offered_block_ ? OFFER_BLOCK : (id_ ? TX : GETPEERS);
+            io_->queue(request, encoded_.bytes());
             encoded_.clear();
             phase_ = Phase::send_request;
-        } else if (phase_ == Phase::reply) {
-            io_->receive({id_ ? ACK : PEERS}, bytes, attempts);
-            if (!io_->complete()) return;
-            io_->verify();
-            if (id_) {
-                if (get_hash(io_->incoming().bytes()) != *id_)
-                    throw Error("invalid relay transaction acknowledgement");
-            } else peers_ = decode_peers(io_->incoming().bytes(), discovery_port_);
-            finish(true);
-        } else throw Error("invalid peer request state");
+        } else if (phase_ == Phase::reply || phase_ == Phase::body_ack) read_reply(bytes, attempts);
+        else throw Error("invalid peer request state");
     } catch (const NoBufferCredit&) { finish(); }
       catch (const Error&) { finish(); }
 }

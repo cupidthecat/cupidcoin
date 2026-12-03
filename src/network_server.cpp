@@ -7,13 +7,13 @@ namespace cupid::transport {
 using namespace wire;
 
 InboundSession::InboundSession(Node& node, Socket socket, PeerEndpoint endpoint,
-                                 BufferBudget& budget, ServeLimits limits, StopSignal* stop,
+                                 BufferBudget& budget, ServeLimits limits, BlockDownloads& downloads, StopSignal* stop,
                                  const AdvertisePeers* advertise)
     : node_(node), limits_(limits), stop_(stop), advertise_(advertise), network_(node.chain().params().network),
       genesis_(node.chain().genesis_id()),
       io_(std::move(socket), endpoint, budget, network_,
           checked_duration(limits.idle_timeout, "serve"),
-          checked_duration(limits.max_lifetime, "serve")) {}
+          checked_duration(limits.max_lifetime, "serve")), download_(&downloads) {}
 
 short InboundSession::events() const noexcept { return io_.has_output() ? POLLOUT : POLLIN; }
 
@@ -21,10 +21,11 @@ void InboundSession::receive(std::size_t& bytes_left, std::size_t& attempts_left
     switch (phase_) {
     case Phase::hello: io_.receive({HELLO}, bytes_left, attempts_left); break;
     case Phase::request:
-        if (advertise_) io_.receive({GETHEADERS, TX, GETPEERS}, bytes_left, attempts_left);
-        else io_.receive({GETHEADERS, TX}, bytes_left, attempts_left);
+        if (advertise_) io_.receive({GETHEADERS, TX, GETPEERS, OFFER_BLOCK}, bytes_left, attempts_left);
+        else io_.receive({GETHEADERS, TX, OFFER_BLOCK}, bytes_left, attempts_left);
         break;
     case Phase::blocks: io_.receive({GETBLOCK, DONE}, bytes_left, attempts_left); break;
+    case Phase::offered_body: io_.receive({BLOCK}, bytes_left, attempts_left); break;
     case Phase::closing: throw Error("request after completed peer session");
     }
 }
@@ -57,6 +58,44 @@ void InboundSession::offer_page() {
     io_.queue(HEADERS, payload);
     phase_ = Phase::blocks;
 }
+void InboundSession::check_offer() {
+    const auto header = decode_header(io_.incoming().bytes());
+    io_.reset_input();
+    const auto id = block_id(header);
+    const auto& chain = node_.chain();
+    phase_ = Phase::closing;
+    if (chain.contains(id)) {
+        io_.queue(ACK, id);
+        return;
+    }
+    if (!chain.contains(header.previous) || !download_.available(id)) {
+        io_.queue(DEFER_BLOCK, {});
+        return;
+    }
+    validate_header(header, chain.validation_ancestry(header.previous), chain.params(), unix_time());
+    if (!download_.try_acquire_offer(id)) {
+        io_.queue(DEFER_BLOCK, {});
+        return;
+    }
+    // Entitle the solicited body before asking the peer to send it.
+    io_.incoming().reserve(MAX_BLOCK_BYTES);
+    io_.queue(GETBLOCK, id);
+    requested_ = id;
+    phase_ = Phase::offered_body;
+}
+void InboundSession::accept_offered_body() {
+    const auto bytes = io_.incoming().bytes();
+    if (block_id(decode_header(bytes.first(BLOCK_HEADER_BYTES))) != requested_)
+        throw Error("peer returned an unrequested block");
+    const auto block = decode_block(bytes);
+    io_.queue(ACK, requested_);
+    if (stop_ && stop_->requested()) { stop(); return; }
+    node_call_ = true;
+    node_.accept_block(block);
+    node_call_ = false;
+    download_.release();
+    phase_ = Phase::closing;
+}
 void InboundSession::dispatch() {
     io_.verify();
     if (stop_ && stop_->requested()) { stop(); return; }
@@ -68,6 +107,11 @@ void InboundSession::dispatch() {
         phase_ = Phase::request;
     } else if (type == GETHEADERS) {
         offer_page();
+    } else if (type == OFFER_BLOCK) {
+        check_offer();
+        return;
+    } else if (type == BLOCK) {
+        accept_offered_body();
     } else if (type == GETPEERS) {
         io_.queue(PEERS, (*advertise_)());
         phase_ = Phase::closing;
@@ -102,6 +146,7 @@ void InboundSession::dispatch() {
     io_.reset_input();
 }
 void InboundSession::reject() {
+    download_.release();
     io_.clear();
     phase_ = Phase::closing;
     try { io_.queue(FAILURE, {}); }

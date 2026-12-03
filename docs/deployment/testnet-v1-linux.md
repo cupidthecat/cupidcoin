@@ -84,7 +84,9 @@ sudo systemctl start cupidcoin-testnet-v1.service
 ```
 
 See the source checkout's `docs/test-node-guide.md` for creating a separate
-wallet and running a mining worker on your own node. A seed downloads blocks
-from its configured or discovered outbound peers. Miners behind NAT can use
-a reachable peer they control while block announcement and inbound relay
-remain under development.
+wallet and running a mining worker on your own node. Add `--announce-blocks`
+alongside `--connect` to offer accepted blocks to a reachable peer. This works
+with an outbound-only miner. The receiving peer requests the body after
+checking the header against its own chain and can then serve it to other
+nodes. Both nodes need a build that supports block offers. Historical catch-up
+uses ordinary synchronization.
