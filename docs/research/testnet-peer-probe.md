@@ -1,0 +1,66 @@
+# Independent test-network peer probes
+
+Bitcoin Core's [getblockchaininfo](https://bitcoincore.org/en/doc/30.0.0/rpc/blockchain/getblockchaininfo/)
+exposes the height, identifier and accumulated work of the fully validated
+selected chain separately from header progress. CupidCoin's existing `info`
+and `verify` commands expose the selected chain fields. The operator probe
+uses those fields after ordinary peer synchronization and full verification.
+It does not add a wire message that trusts a peer's assertion of its tip.
+
+Each explicit numeric endpoint is given a separate empty node directory on
+the local Linux filesystem. The probe contacts only that endpoint, preserves
+the directory across its bounded synchronization passes, and invokes a fresh
+process for each pass and for verification. IPv4-mapped IPv6 endpoints are
+normalized before duplicate detection. The probe neither discovers other
+peers nor accepts a mainnet profile. If a peer's view is incomplete, the
+report contains progress and the reason for stopping, without a verified-tip
+entry. A completed view requires a successful full verification and matching
+height. The reported chainwork is the local node's accumulated work, not an
+advertised work value.
+
+Two addresses can belong to the same operator, and matching views do not
+prove that a more-work chain is absent. [Heilman et al., Eclipse Attacks on
+Bitcoin's Peer-to-Peer Network (USENIX Security 2015)](https://www.usenix.org/conference/usenixsecurity15/technical-sessions/presentation/heilman)
+show why a restricted view of peers can matter even when chain validation is
+correct. Operators should select separately controlled endpoints. The probe
+observations are sequential, so a valid difference can result from an
+extension or reorganization between observations. A peer that offers a
+different branch during successive passes may leave the local observer on
+its earlier, higher-work branch. Agreement refers only to the selected
+chains obtained during these observations, not simultaneous remote tips or
+network-wide availability. The probe reports differences for investigation;
+it does not choose a peer by height or modify any node configuration.
+
+The per-pass byte allowance is protocol accounting rather than a physical
+disk or memory quota. Stored bodies, indexes, undo records and SQLite
+journals consume additional space. A full verification still scans the
+retained history, and temporary-directory cleanup cannot be guaranteed
+after a hard kill. The probe is intended for modest test chains and is not a
+continuous monitoring daemon. Increasing the budgets increases resource
+use. No invocation has authority to allocate or spend coins.
+
+The regression fixture uses separate real regtest services, including an
+IPv6 listener. It checks identical fully verified views, a distinct valid
+chain, limits, unreachable peers, wrong-network peers and duplicate numeric
+aliases. The test does not depend on public infrastructure.
+
+## Public observation, December 3, 2026
+
+The Linux x86-64 [preview 5 release](https://github.com/cupidthecat/cupidcoin/releases/tag/testnet-v1-linux-preview.5)
+was downloaded again and verified against its GitHub build provenance,
+including the workflow and full source revision
+`04dea14b3034df3c96d20e1b08067bda0acbe592`. Its archive SHA-256 was
+`9a3c823ac0f517775927aced11eff592cf9a06abc12d03c66792a9cec421b21b`;
+the extracted executable SHA-256 was
+`ce3b67d2c9b439f4f79c4dd6204ea6c8cb15e3d2e13ef1f99a2e7bd25b4a4e47`.
+
+At 18:46 UTC, a WSL 2 observer used the extracted executable to probe
+`45.56.117.237:39454`. Four passes with a four-block limit accepted
+4, 4, 4 and 2 blocks. Full verification returned the same height-14 tip
+as the earlier [public payment record](public-testnet-wallet-2026-12-03.md),
+with accumulated work `0x329dd`. The observation took 3.438 seconds,
+including process startup and verification. The [JSON result](../benchmarks/testnet-peer-probe-2026-12-03.json)
+records the exact tip and pass charges. The seed and observer have the same
+operator, and this was a single public endpoint; the result therefore has
+status `single_peer`. It adds no evidence of independent operators or
+sustained mining.

@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Compare independently verified views obtained from explicit test-network peers."""
+import argparse
+from datetime import datetime, timezone
+import ipaddress
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+
+
+def endpoint(value):
+    match = re.fullmatch(r"(?:\[([0-9A-Fa-f:.]+)\]|([0-9.]+)):([0-9]{1,5})", value)
+    if not match:
+        raise argparse.ArgumentTypeError("use a numeric IPv4:PORT or [IPv6]:PORT endpoint")
+    ipv6, ipv4, port = match.groups()
+    try:
+        address = ipaddress.IPv6Address(ipv6) if ipv6 else ipaddress.IPv4Address(ipv4)
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+            address = address.ipv4_mapped
+        number = int(port)
+        if (not 1 <= number <= 65535 or address.is_unspecified or address.is_multicast or
+                address == ipaddress.IPv4Address("255.255.255.255") or
+                (address.version == 6 and address.is_link_local)):
+            raise ValueError("unsupported peer address or port")
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    return f"[{address}]:{number}" if address.version == 6 else f"{address}:{number}"
+
+
+def bounded_int(maximum):
+    def parse(value):
+        try:
+            number = int(value)
+            if not 1 <= number <= maximum:
+                raise ValueError()
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError(f"expected an integer in 1..{maximum}") from exc
+        return number
+    return parse
+
+
+def run_json(command, timeout):
+    result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
+                            text=True, timeout=timeout)
+    if result.returncode:
+        raise RuntimeError(f"node exited {result.returncode}: {result.stderr.strip()[:500]}")
+    value = json.loads(result.stdout)
+    if not isinstance(value, dict):
+        raise ValueError("node did not return a JSON object")
+    return value
+
+
+def unsigned(value, maximum):
+    return type(value) is int and 0 <= value <= maximum
+
+
+def valid_sync(value, args):
+    return (unsigned(value.get("height"), 2**64 - 1) and
+            unsigned(value.get("new_blocks"), args.max_blocks) and
+            unsigned(value.get("charged_bytes"), args.max_bytes) and
+            value.get("stop") in ("complete", "block_limit", "byte_limit", "time_limit"))
+
+
+def valid_verified(value, network, height):
+    return (value.get("network") == network and unsigned(value.get("height"), 2**64 - 1) and
+            value["height"] == height and isinstance(value.get("tip"), str) and
+            re.fullmatch(r"[0-9a-f]{96}", value["tip"]) and
+            isinstance(value.get("chainwork"), str) and re.fullmatch(r"[0-9a-f]{128}", value["chainwork"]))
+
+
+def check_peer(args, peer):
+    start = time.monotonic()
+    result = {"endpoint": peer, "status": "incomplete", "passes": [], "verified": None,
+              "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    try:
+        # A fresh directory per peer prevents a previous peer's selected work from
+        # masking a behind or divergent peer. No wallet or existing node is opened.
+        with tempfile.TemporaryDirectory(prefix="cupid-peer-probe-") as directory:
+            command = [str(args.node), "--network", args.network, "--datadir", directory]
+            for _ in range(args.max_passes):
+                value = run_json(command + ["sync", peer, "--max-blocks", str(args.max_blocks),
+                                            "--max-bytes", str(args.max_bytes), "--max-time-ms",
+                                            str(args.max_time_ms)], timeout=60)
+                if not valid_sync(value, args):
+                    raise ValueError("invalid synchronization report")
+                result["passes"].append(value)
+                if value["stop"] == "complete":
+                    verified = run_json(command + ["verify"], timeout=60)
+                    if not valid_verified(verified, args.network, value["height"]):
+                        raise ValueError("verified state differs from the synchronization report")
+                    result["verified"] = {key: verified[key] for key in ("height", "tip", "chainwork")}
+                    result["status"] = "complete"
+                    break
+                if value["new_blocks"] == 0:
+                    result["reason"] = "no_progress"
+                    break
+            if result["status"] == "incomplete" and "reason" not in result:
+                result["reason"] = "pass_limit"
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        result["status"] = "error"
+        result["verified"] = None
+        result["reason"] = str(exc)[:600]
+    result["elapsed_seconds"] = round(time.monotonic() - start, 3)
+    result["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("node", type=Path, help="path to a trusted cupidcoin executable")
+    parser.add_argument("peers", type=endpoint, nargs="+", help="one to eight numeric endpoints")
+    parser.add_argument("--network", choices=("regtest", "private-test", "testnet-v1"), default="testnet-v1")
+    parser.add_argument("--max-passes", type=bounded_int(32), default=8)
+    parser.add_argument("--max-blocks", type=bounded_int(256), default=64)
+    parser.add_argument("--max-bytes", type=bounded_int(32 * 1024 * 1024), default=16 * 1024 * 1024)
+    parser.add_argument("--max-time-ms", type=bounded_int(30_000), default=10_000)
+    args = parser.parse_args()
+    if len(args.peers) > 8 or len(set(args.peers)) != len(args.peers):
+        parser.error("supply one to eight distinct numeric endpoints")
+    try:
+        args.node = args.node.resolve(strict=True)
+        if not args.node.is_file():
+            raise ValueError("node path is not a file")
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+
+    results = [check_peer(args, peer) for peer in args.peers]
+    tips = {(r["verified"]["tip"], r["verified"]["chainwork"], r["verified"]["height"])
+            for r in results if r["status"] == "complete"}
+    if any(r["status"] != "complete" for r in results):
+        status, exit_code = "incomplete", 2
+    elif len(tips) > 1:
+        status, exit_code = "divergent", 3
+    else:
+        status, exit_code = ("single_peer" if len(results) == 1 else "agreement"), 0
+    print(json.dumps({"network": args.network, "status": status, "distinct_verified_tips": len(tips),
+                      "limits": {key: getattr(args, key) for key in
+                                 ("max_passes", "max_blocks", "max_bytes", "max_time_ms")},
+                      "peers": results}, indent=2))
+    return exit_code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
