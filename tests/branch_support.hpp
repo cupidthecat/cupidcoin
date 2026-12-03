@@ -124,9 +124,9 @@ struct Snapshot {
 };
 class StoredChain {
 public:
-    explicit StoredChain(const std::filesystem::path& directory)
+    explicit StoredChain(const std::filesystem::path& directory, ChainstateMode mode = ChainstateMode::normal)
         : chain(params), legacy(directory, chain.tip(), params.network), storage(directory, params) {
-        storage.load(chain, legacy, ChainstateMode::normal);
+        storage.load(chain, legacy, mode);
     }
     ChainChange add(const Block& block, const std::function<void(const ChainUpdate&)>& prepare = {}) {
         return storage.accept_block(chain, block, now, prepare);

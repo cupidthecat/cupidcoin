@@ -345,13 +345,14 @@ void retarget_batch(const std::filesystem::path& path, const Hash& owner) {
     same_chain(chain, reference);
 }
 
-void commit_boundaries(const std::filesystem::path& base, const Forks& fixture) {
+void commit_boundaries(const std::filesystem::path& base, const Forks& fixture,
+                       ChainstateMode mode = ChainstateMode::normal) {
     const auto blocks = side(fixture);
     for (const bool acknowledged : {false, true}) {
         const auto path = base / (acknowledged ? "wal" : "veto");
         {
             ConnectionCapture capture;
-            StoredChain stored(path);
+            StoredChain stored(path, mode);
             establish_selected(stored, fixture);
             const auto old = stored.chain;
             if (acknowledged) {
@@ -377,6 +378,10 @@ void commit_boundaries(const std::filesystem::path& base, const Forks& fixture) 
                             (acknowledged ? blocks.size() : 0)),
                     "durable state contains the whole batch or none");
             database.ledger(old.ledger());
+            if (mode == ChainstateMode::persistent_branches)
+                require(database.scalar("SELECT count(*) FROM branch_roots") ==
+                            database.scalar("SELECT count(*) FROM blocks"),
+                        "durable authenticated roots follow the whole batch commit outcome");
         }
         StoredChain reopened(path);
         for (const auto& block : blocks)
@@ -388,7 +393,7 @@ void commit_boundaries(const std::filesystem::path& base, const Forks& fixture) 
     }
     {
         ConnectionCapture capture;
-        StoredChain stored(base / "allocation-after-ack");
+        StoredChain stored(base / "allocation-after-ack", mode);
         establish_selected(stored, fixture);
         WalHook hook(capture.get(), WalAction::deny_allocation);
         std::size_t count = 0;
@@ -451,27 +456,51 @@ void allocation_sweep(const std::filesystem::path& base, const Forks& fixture) {
 }
 
 void item_budget_fallback(const std::filesystem::path& path, const Hash& owner) {
-    ConnectionCapture capture;
-    StoredChain stored(path);
-    const auto genesis = stored.chain.tip_header();
+    const auto genesis = genesis_block(params).header;
     constexpr auto outputs = MAX_OUTPUTS;
     const auto depth = MAX_STAGED_FORK_ITEMS / (outputs + 2) + 1;
-    for (std::size_t i = 0; i < depth; ++i)
-        stored.add(candidate(stored.chain.tip_header(), owner, 1, {}, 0, std::vector<Amount>(outputs, 1)));
     const auto first = candidate(genesis, owner, 2);
     const std::array blocks{first, candidate(first.header, owner, 2)};
-    const auto old_tip = stored.chain.tip();
-    BatchTrace trace(capture.get());
-    require(stored.storage.accept_losing_batch(stored.chain, blocks, now) == 0,
-            "fork transition item budget declines a wide/deep competing branch");
-    trace.stop();
-    require(trace.inserts == 0 && trace.parent_reads == 0 && trace.rereads == 0 &&
-            stored.chain.tip() == old_tip && !stored.chain.contains(id(first)),
-            "initial transition budget is checked before materialization");
-    require_closed(capture.get());
-    for (const auto& block : blocks)
-        require(stored.add(block).added && stored.chain.tip() == old_tip,
-                "same deep branch remains eligible for ordinary acceptance");
+    const auto third = candidate(blocks.back().header, owner, 2);
+    const std::array next{third, candidate(third.header, owner, 2)};
+    Hash old_tip{};
+    {
+        ConnectionCapture capture;
+        StoredChain stored(path);
+        for (std::size_t i = 0; i < depth; ++i)
+            stored.add(candidate(stored.chain.tip_header(), owner, 1, {}, 0, std::vector<Amount>(outputs, 1)));
+        old_tip = stored.chain.tip();
+        BatchTrace trace(capture.get());
+        require(stored.storage.accept_losing_batch(stored.chain, blocks, now) == 0,
+                "fork transition item budget declines a wide/deep competing branch");
+        trace.stop();
+        require(trace.inserts == 0 && trace.parent_reads == 0 && trace.rereads == 0 &&
+                stored.chain.tip() == old_tip && !stored.chain.contains(id(first)),
+                "initial transition budget is checked before materialization");
+        require_closed(capture.get());
+        for (const auto& block : blocks)
+            require(stored.add(block).added && stored.chain.tip() == old_tip,
+                    "same deep branch remains eligible for ordinary acceptance");
+        require(stored.storage.accept_losing_batch(stored.chain, next, now) == 0,
+                "v2 still declines the same deep fork from its retained side parent");
+        require_closed(capture.get());
+    }
+    {
+        StoredChain upgraded(path, ChainstateMode::persistent_branches);
+        require(upgraded.chain.tip() == old_tip && upgraded.chain.contains(id(blocks.back())),
+                "v3 activation preserves the selected chain and losing prefix");
+        const auto selected = upgraded.chain.ledger();
+        require(upgraded.storage.accept_losing_batch(upgraded.chain, next, now) == next.size(),
+                "v3 stages the same deep-prefix batch using its authenticated parent");
+        require(upgraded.chain.tip() == old_tip && upgraded.chain.ledger() == selected,
+                "deep authenticated batch leaves selected state unchanged");
+        for (const auto& block : next)
+            require(*upgraded.chain.delta(id(block)) == reward_delta(block),
+                    "deep authenticated candidate undo matches its reward");
+    }
+    StoredChain reopened(path);
+    require(reopened.chain.tip() == old_tip && reopened.chain.contains(id(next.back())),
+            "normal reopen verifies the deep authenticated batch");
 }
 } // namespace
 
@@ -489,6 +518,7 @@ int main() {
         write_failure(temp.path / "write-failure", fixture);
         retarget_batch(temp.path / "retarget", alice.owner());
         commit_boundaries(temp.path / "commit", fixture);
+        commit_boundaries(temp.path / "authenticated-commit", fixture, ChainstateMode::persistent_branches);
         allocation_sweep(temp.path / "alloc", fixture);
         item_budget_fallback(temp.path / "budget", alice.owner());
         std::cout << "staged fork: " << checks << " checks passed\n";

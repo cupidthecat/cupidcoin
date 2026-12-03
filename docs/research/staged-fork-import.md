@@ -1,6 +1,6 @@
 # Staged competing-branch imports
 
-December 3, 2026. Base: `13dd800127598f2ec274c8f51092d4c3ffd213d1` (PR #118). Follow-up to [#54](https://github.com/cupidthecat/cupidcoin/issues/54) and the separate draft PR #74.
+December 3, 2026. Base: `13dd800127598f2ec274c8f51092d4c3ffd213d1` (PR #118). Follow-up to [#54](https://github.com/cupidthecat/cupidcoin/issues/54) and the separate draft PR #74. This report describes the original v2 staging implementation and measurements. For current v3 acceptance, see [persistent branch state](../persistent-branch-state.md); for the subsequent network integration, see [staged fork synchronization](staged-fork-sync.md).
 
 ## Acceptance and ownership
 

@@ -224,16 +224,220 @@ void migration_and_policy(const std::filesystem::path& path, const Forks& fixtur
 }
 
 void staged_roots(const std::filesystem::path& path, const Forks& fixture) {
-    Node node(path, params, ChainstateMode::persistent_branches);
-    selected(node, fixture);
-    const std::array batch{fixture.b2, fixture.b3, fixture.b4};
-    require(node.try_accept_losing_batch(batch, now) == batch.size(), "staged sync still commits losing prefixes");
+    const std::array batch{fixture.b3, fixture.b4};
+    {
+        ConnectionCapture capture;
+        Node node(path, params, ChainstateMode::persistent_branches);
+        selected(node, fixture);
+        node.accept_block(fixture.b2, now);
+        const Snapshot before(node);
+        // The first parent is already a losing branch. The batch spends a
+        // funding output absent on the selected branch, and then spends a
+        // staged output. No selected ledger or cold undo lookup is allowed.
+        const auto deny = [](void* opaque, int operation, const char* table, const char* column,
+                             const char*, const char*) -> int {
+            if (operation == SQLITE_READ && table &&
+                (std::string_view(table) == "coins" || std::string_view(table) == "transaction_ids" ||
+                 (std::string_view(table) == "blocks" && column && std::string_view(column) == "undo"))) {
+                ++*static_cast<unsigned*>(opaque);
+                return SQLITE_DENY;
+            }
+            return SQLITE_OK;
+        };
+        unsigned denied = 0;
+        require(sqlite3_set_authorizer(capture.get(), deny, &denied) == SQLITE_OK,
+                "deny selected ledger and historical undo reads during authenticated batch");
+        require(node.try_accept_losing_batch(batch, now) == batch.size() && denied == 0,
+                "signed batch commits from the side parent's root without selected or undo reads");
+        require(sqlite3_set_authorizer(capture.get(), nullptr, nullptr) == SQLITE_OK,
+                "remove batch read denial");
+        require(node.chain().tip() == before.chain.tip() && node.chain().ledger() == before.chain.ledger() &&
+                encoded(node.pending()) == before.pending &&
+                read_file(path / "mempool.dat", MAX_MEMPOOL_BYTES) == before.file,
+                "batch preserves selected ledger and pending state");
+        require_closed(capture.get());
+        Database db(path);
+        schema_and_roots(db, node.chain());
+        for (const auto& block : batch)
+            require(*node.chain().delta(id(block)) == fixture.deltas.at(id(block)),
+                    "staged undo agrees with independently specified delta");
+        node.verify();
+    }
+    Node reopened(path, params);
+    require(reopened.persistent_branches() && reopened.chain().contains(id(fixture.b4)),
+            "reopen verifies the staged roots and canonical history");
+    require(reopened.accept_block(fixture.b5, now).tip_changed, "ordinary winner extends staged persistent roots");
+    require(reopened.chain().ledger() == fixture.states.at(id(fixture.b5)),
+            "staged winner has the independently specified selected ledger");
     Database db(path);
-    schema_and_roots(db, node.chain());
-    require(node.accept_block(fixture.b5, now).tip_changed, "ordinary winner extends staged persistent roots");
-    schema_and_roots(db, node.chain());
-    pending_is(node.pending(), {transaction_id(fixture.t), transaction_id(fixture.s)});
-    node.verify();
+    schema_and_roots(db, reopened.chain());
+    pending_is(reopened.pending(), {transaction_id(fixture.t), transaction_id(fixture.s)});
+    reopened.verify();
+}
+
+struct StagedRootTrace {
+    unsigned blocks = 0, roots = 0, final_reads = 0, commits = 0;
+    unsigned expected_roots = 0;
+    bool armed = false, interrupted = false;
+
+    static int trace(unsigned, void* opaque, void* statement, void*) noexcept {
+        auto& self = *static_cast<StagedRootTrace*>(opaque);
+        const auto* sql = sqlite3_sql(static_cast<sqlite3_stmt*>(statement));
+        if (!sql) return 0;
+        const std::string_view query(sql);
+        if (query.starts_with("INSERT INTO blocks(")) ++self.blocks;
+        if (query.starts_with("INSERT INTO branch_roots(")) ++self.roots;
+        if (query == "COMMIT") ++self.commits;
+        if (query == "SELECT node FROM branch_nodes WHERE hash=?1" &&
+            self.roots == self.expected_roots) {
+            ++self.final_reads;
+            // Original root and selected root are checked first. Interrupt
+            // the next read, during independent first-touch verification.
+            if (self.final_reads == 3) self.armed = true;
+        }
+        return 0;
+    }
+    static int progress(void* opaque) noexcept {
+        auto& self = *static_cast<StagedRootTrace*>(opaque);
+        if (!self.armed || self.interrupted) return 0;
+        self.interrupted = true;
+        return 1;
+    }
+};
+
+void staged_root_faults(const std::filesystem::path& path, const Forks& fixture) {
+    ConnectionCapture capture;
+    Store store(path);
+    for (const auto* block : {&fixture.funding, &fixture.a2, &fixture.a3, &fixture.a4, &fixture.b2})
+        store.add(*block);
+    const auto old = store.chain;
+    const std::array batch{fixture.b3, fixture.b4};
+    Database db(path);
+    const auto old_nodes = db.scalar("SELECT count(*) FROM branch_nodes");
+    const auto old_roots = db.scalar("SELECT count(*) FROM branch_roots");
+    const auto unchanged = [&] {
+        require_closed(capture.get());
+        for (const auto& block : batch) chain_is(store.chain, old, id(block));
+        require(db.tip() == old.tip() && db.scalar("SELECT count(*) FROM blocks") == old_roots &&
+                db.scalar("SELECT count(*) FROM branch_roots") == old_roots &&
+                db.scalar("SELECT count(*) FROM branch_nodes") == old_nodes,
+                "failed authenticated batch leaves no durable body, root or tree node");
+        db.ledger(old.ledger());
+    };
+    auto invalid = batch;
+    invalid.back().transactions.front().outputs.front().amount += 100'000;
+    remine(invalid.back());
+    StagedRootTrace invalid_trace;
+    invalid_trace.expected_roots = static_cast<unsigned>(batch.size());
+    require(sqlite3_trace_v2(capture.get(), SQLITE_TRACE_STMT, StagedRootTrace::trace, &invalid_trace) == SQLITE_OK,
+            "trace writes during invalid batch");
+    rejects("invalid signed batch tail rejects every candidate", [&] {
+        store.storage.accept_losing_batch(store.chain, invalid, now);
+    });
+    sqlite3_trace_v2(capture.get(), 0, nullptr, nullptr);
+    require(invalid_trace.blocks == 0 && invalid_trace.roots == 0 && invalid_trace.commits == 0,
+            "invalid tail rejects before candidate writes");
+    unchanged();
+
+    db.execute("CREATE TRIGGER fail_last_root BEFORE INSERT ON branch_roots WHEN NEW.block_id=" +
+        blob(id(batch.back())) + " BEGIN SELECT RAISE(ABORT,'injected final root failure'); END");
+    rejects("last root insertion aborts all previous candidate writes", [&] {
+        store.storage.accept_losing_batch(store.chain, batch, now);
+    }, "injected final root failure");
+    unchanged();
+    db.execute("DROP TRIGGER fail_last_root");
+
+    StagedRootTrace final_trace;
+    final_trace.expected_roots = static_cast<unsigned>(batch.size());
+    require(sqlite3_trace_v2(capture.get(), SQLITE_TRACE_STMT, StagedRootTrace::trace, &final_trace) == SQLITE_OK,
+            "trace independent postwrite root reads");
+    sqlite3_progress_handler(capture.get(), 1, StagedRootTrace::progress, &final_trace);
+    operational_rejection("interrupt independent authenticated reread after all root writes", [&] {
+        store.storage.accept_losing_batch(store.chain, batch, now);
+    });
+    sqlite3_progress_handler(capture.get(), 0, nullptr, nullptr);
+    sqlite3_trace_v2(capture.get(), 0, nullptr, nullptr);
+    require(final_trace.blocks == batch.size() && final_trace.roots == batch.size() &&
+            final_trace.interrupted && final_trace.commits == 0,
+            "postwrite fault reaches actual authenticated reread before commit");
+    unchanged();
+
+    const auto original_root = root_of(db, id(fixture.b2));
+    db.execute("CREATE TRIGGER substitute_parent_root AFTER INSERT ON branch_roots WHEN NEW.block_id=" +
+        blob(id(batch.back())) + " BEGIN UPDATE branch_roots SET root=" + blob(root_of(db, id(fixture.a2))) +
+        " WHERE block_id=" + blob(id(fixture.b2)) + "; END");
+    operational_rejection("postwrite substitution of original parent mapping is rejected", [&] {
+        store.storage.accept_losing_batch(store.chain, batch, now);
+    });
+    unchanged();
+    require(root_of(db, id(fixture.b2)) == original_root, "rollback restores original authenticated parent mapping");
+    db.execute("DROP TRIGGER substitute_parent_root");
+
+    // Damage a first-parent coin leaf only after the last candidate has
+    // derived its own root. Its old hash is still reachable from the parent.
+    Bytes key{0, 0};
+    const auto point_bytes = stored_point(point(fixture.funding.transactions.front()));
+    key.insert(key.end(), point_bytes.begin(), point_bytes.end());
+    const auto leaf_hash = db.bytes("SELECT hash FROM branch_nodes WHERE substr(node,1,54)=" + blob(key));
+    const auto leaf = db.bytes("SELECT node FROM branch_nodes WHERE hash=" + blob(leaf_hash));
+    db.execute("CREATE TRIGGER damage_parent_leaf AFTER INSERT ON branch_roots WHEN NEW.block_id=" +
+        blob(id(batch.back())) + " BEGIN UPDATE branch_nodes SET node=zeroblob(length(node)) WHERE hash=" +
+        blob(leaf_hash) + "; END");
+    bool detected = false;
+    try { store.storage.accept_losing_batch(store.chain, batch, now); }
+    catch (const CoinViewError& error) {
+        detected = std::string_view(error.what()).find("content hash mismatch") != std::string_view::npos;
+    }
+    require(detected, "final first-touch reread detects damage to an original coin leaf");
+    unchanged();
+    require(db.bytes("SELECT node FROM branch_nodes WHERE hash=" + blob(leaf_hash)) == leaf,
+            "rollback restores original authenticated coin bytes");
+    db.execute("DROP TRIGGER damage_parent_leaf");
+
+    WalHook hook(capture.get(), WalAction::deny_allocation);
+    {
+        allocation_fault::Scope scope;
+        const auto count = store.storage.accept_losing_batch(store.chain, batch, now);
+        if (count != batch.size()) std::terminate();
+    }
+    hook.stop();
+    require(hook.calls == 1, "authenticated batch publication needs no allocation after acknowledgement");
+    require_closed(capture.get());
+    require(store.add(fixture.b5).tip_changed, "batch roots remain usable by a later winner");
+    require(store.chain.ledger() == fixture.states.at(id(fixture.b5)), "winner ledger matches fixture");
+    store.storage.verify_branch_state(store.chain);
+}
+
+void staged_unexpected_write(const std::filesystem::path& path, const Forks& fixture) {
+    const std::array batch{fixture.b3, fixture.b4};
+    {
+        ConnectionCapture capture;
+        Store store(path);
+        for (const auto* block : {&fixture.funding, &fixture.a2, &fixture.a3, &fixture.a4, &fixture.b2})
+            store.add(*block);
+        const auto old = store.chain;
+        Database db(path);
+        const auto old_nodes = db.scalar("SELECT count(*) FROM branch_nodes");
+        const auto untouched = point(fixture.funding.transactions.front(), 2);
+        db.execute("CREATE TRIGGER mutate_selected AFTER INSERT ON branch_roots WHEN NEW.block_id=" +
+            blob(id(batch.back())) + " BEGIN UPDATE coins SET checksum=zeroblob(48) WHERE outpoint=" +
+            blob(stored_point(untouched)) + "; END");
+        operational_rejection("unexpected selected write cannot accompany authenticated batch", [&] {
+            store.storage.accept_losing_batch(store.chain, batch, now);
+        });
+        require_closed(capture.get());
+        for (const auto& block : batch) chain_is(store.chain, old, id(block));
+        require(db.tip() == old.tip() && db.scalar("SELECT count(*) FROM blocks") == 5 &&
+                db.scalar("SELECT count(*) FROM branch_roots") == 5 &&
+                db.scalar("SELECT count(*) FROM branch_nodes") == old_nodes,
+                "unexpected write rolls back all speculative tree nodes and roots");
+        db.ledger(old.ledger());
+        rejects("unexpected write requires reopening", [&] { store.storage.require_usable(); }, "reopen");
+        db.execute("DROP TRIGGER mutate_selected");
+    }
+    Store reopened(path);
+    require(reopened.storage.accept_losing_batch(reopened.chain, batch, now) == batch.size(),
+            "reopen after removal of unexpected write allows exact batch retry");
 }
 
 void independent_undo_authority(const std::filesystem::path& path, const Forks& fixture) {
@@ -563,6 +767,8 @@ int main() {
         tree_oracle(alice.owner());
         migration_and_policy(temp.path / "migration", fixture);
         staged_roots(temp.path / "staged", fixture);
+        staged_root_faults(temp.path / "staged-faults", fixture);
+        staged_unexpected_write(temp.path / "staged-unexpected-write", fixture);
         independent_undo_authority(temp.path / "independent-undo", fixture);
         corrupt_live(temp.path / "live-corrupt", fixture);
         corrupt_reopen_and_rebuild(temp.path / "rebuild", fixture);

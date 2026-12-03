@@ -3,14 +3,16 @@
 #include "cupid/consensus.hpp"
 
 namespace cupid::detail {
-/** Reconstruct a candidate parent without copying the selected ledger. Every
- * touched key owns its original and current value; untouched reads borrow base.
- * The base must remain unchanged until publication. Discard this object after
- * any failed transition or preparation; no such failure changes the base.
+/** Reconstruct a candidate parent without copying the selected ledger, or
+ * compose forward from an authenticated, already validated parent. Every
+ * touched key owns its original and current value. The forward-only mode
+ * also records every first validation read for independent base verification.
+ * Discard after any failed transition; no such failure changes the base.
  */
 class BranchState final : public CoinView {
 public:
     BranchState(Ledger& base, const CoinView& selected) noexcept;
+    explicit BranchState(const CoinView& authenticated_parent);
     BranchState(const BranchState&) = delete;
     BranchState& operator=(const BranchState&) = delete;
 
@@ -46,18 +48,22 @@ private:
     };
     enum class Phase { composing, prepared, published };
     void require_composing() const;
-    CoinChange& touch_coin(const OutPoint& point);
-    HistoryChange& touch_transaction(const Hash& id);
+    CoinChange& touch_coin(const OutPoint& point) const;
+    HistoryChange& touch_transaction(const Hash& id) const;
     void remove_coins(const Utxos& coins);
     void restore_coins(const Utxos& coins);
 
-    Ledger& base_;
-    LedgerCoinView resident_;
+    Ledger* base_ = nullptr;
+    std::optional<LedgerCoinView> resident_;
     const CoinView* read_base_;
-    std::map<OutPoint, CoinChange> coins_;
-    std::map<Hash, HistoryChange> history_;
-    std::size_t coin_count_;
-    std::size_t history_count_;
+    mutable std::map<OutPoint, CoinChange> coins_;
+    mutable std::map<Hash, HistoryChange> history_;
+    // A nonempty validated parent contains historical IDs, which forward
+    // transitions never remove. Exact cardinalities are needed only for
+    // selected publication or an initially empty authenticated parent.
+    bool track_counts_ = true;
+    std::size_t coin_count_ = 0;
+    std::size_t history_count_ = 0;
     Ledger additions_;
     std::vector<Utxos::iterator> coin_removals_;
     std::vector<std::set<Hash>::iterator> history_removals_;

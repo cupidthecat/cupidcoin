@@ -143,7 +143,8 @@ private:
     std::size_t add_losing_batch_from_selected(std::span<const Block> blocks, std::uint64_t now,
         const Hash& expected_tip, const CoinView& selected,
         const std::function<void(const StagedForkEntries&, std::span<const StagedForkBody>,
-                                 const detail::BranchState&)>& persist);
+                                 const detail::BranchState&)>& persist,
+        const CoinView* authenticated_parent = nullptr);
     void reserve_arrivals(std::size_t count);
     struct BranchPaths {
         std::vector<Hash> disconnect; // tip to common ancestor (exclusive)

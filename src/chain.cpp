@@ -297,7 +297,8 @@ void Chain::reserve_arrivals(std::size_t count) {
 std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks, std::uint64_t now,
     const Hash& expected_tip, const CoinView& selected,
     const std::function<void(const StagedForkEntries&, std::span<const StagedForkBody>,
-                             const detail::BranchState&)>& persist) {
+                             const detail::BranchState&)>& persist,
+    const CoinView* authenticated_parent) {
     if (expected_tip != tip_) throw CoinViewError("persistent parent does not match the selected tip");
     if (!persist) throw Error("persistent batch validation requires a persistence callback");
     if (blocks.size() < 2 || blocks.size() > MAX_STAGED_FORK_BLOCKS) return 0;
@@ -313,7 +314,10 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
         const auto found = staged.find(id);
         return found == staged.end() ? entries_.at(id) : found->second;
     };
-    detail::BranchState overlay(ledger_, selected);
+    std::optional<detail::BranchState> branch;
+    if (authenticated_parent) branch.emplace(*authenticated_parent);
+    else branch.emplace(ledger_, selected);
+    auto& overlay = *branch;
     for (const auto& block : blocks) {
         const auto id = block_id(block.header);
         if (block.header.previous != previous || entries_.contains(id) || staged.contains(id))
@@ -336,7 +340,7 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
         auto body = encode_block(block);
         if (!charge(bytes_left, body.size())) return 0;
 
-        if (staged.empty()) {
+        if (staged.empty() && !authenticated_parent) {
             const auto paths = branch_paths(tip_, previous, remaining);
             if (!paths) return 0;
             // Counts were obtained from validated canonical deltas. Charge

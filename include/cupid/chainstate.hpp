@@ -57,9 +57,11 @@ public:
     ChainChange accept_block(Chain& chain, const Block& block, std::uint64_t now,
                             const std::function<void(const ChainUpdate&)>& prepare_policy = {});
     /** Attempt one atomic batch of adjacent, new losing or tied blocks. Each is
-     * fully validated against a branch derived from the same pinned selected
-     * state. Reread the selected-base keys before committing. The selected tip
-     * and pending policy do not change.
+     * fully validated against a bounded overlay on the first parent. In v2
+     * the overlay reconstructs that parent from the pinned selected state.
+     * In v3 it reads the verified parent root without historical undo reads.
+     * Independently reread the touched base keys before committing. The
+     * selected tip and pending policy do not change.
      *
      * Return blocks.size() on success, or zero if the batch is ineligible
      * (including resource bounds, a known block or a would-be winner). Zero

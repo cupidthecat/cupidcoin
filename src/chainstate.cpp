@@ -1306,6 +1306,7 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
     if (blocks.size() < 2 || blocks.size() > MAX_STAGED_FORK_BLOCKS) return 0;
 
     const auto expected_tip = chain.tip();
+    const auto first_parent = blocks.front().header.previous;
     WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
     try {
         state.require_tip(expected_tip);
@@ -1316,6 +1317,15 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
         const WriteViewScope parent_scope(transaction, WritePhase::parent);
         const SqliteCoinView stored_parent(state.database, parent_scope);
         const MirroredCoinView parent(stored_parent, resident_parent, state.failed);
+        std::optional<SqliteBranchNodes> parent_nodes;
+        std::optional<detail::PersistentBranchView> authenticated_parent;
+        Hash first_root{}, selected_root{};
+        if (state.persistent && first_parent != expected_tip && chain.contains(first_parent)) {
+            first_root = state.require_root(state.roots, first_parent);
+            selected_root = state.require_root(state.roots, expected_tip);
+            parent_nodes.emplace(state.database, false, &parent_scope);
+            authenticated_parent.emplace(*parent_nodes, first_root);
+        }
         const auto count = chain.add_losing_batch_from_selected(blocks, now, expected_tip, parent,
             [&](const Chain::StagedForkEntries& entries, std::span<const Chain::StagedForkBody> bodies,
                 const detail::BranchState& overlay) {
@@ -1323,6 +1333,7 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
                 state.require_tip(expected_tip);
                 require_changes(0);
                 stored_parent.release_statements();
+                if (parent_nodes) parent_nodes->release_statements();
                 transaction.begin_apply();
                 auto arrival = chain.arrival_order().size();
                 std::size_t expected_writes = bodies.size();
@@ -1351,24 +1362,40 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
                 state.require_tip(expected_tip);
                 {
                     const WriteViewScope selected_scope(transaction, WritePhase::selected);
-                    const SqliteCoinView stored_selected(state.database, selected_scope);
-                    const MirroredCoinView selected(stored_selected, resident_parent, state.failed);
-                    if (!overlay.matches_base(selected)) mirror_disagreement(state.failed);
+                    if (state.persistent) {
+                        // The original parent mapping remains independently
+                        // verified even after all candidate roots are written.
+                        if (state.require_root(state.roots, first_parent) != first_root ||
+                            state.require_root(state.roots, expected_tip) != selected_root)
+                            mirror_disagreement(state.failed);
+                        const SqliteBranchNodes nodes(state.database, false, &selected_scope);
+                        const detail::PersistentBranchView original(nodes, first_root);
+                        const detail::PersistentBranchView selected(nodes, selected_root);
+                        (void)original.empty();
+                        (void)selected.empty();
+                        if (!overlay.matches_base(original)) mirror_disagreement(state.failed);
+                        for (const auto& [id, root] : prepared_roots) {
+                            (void)state.require_root(prepared_roots, id);
+                            const detail::PersistentBranchView staged(nodes, root);
+                            (void)staged.empty();
+                        }
+                    } else {
+                        const SqliteCoinView stored_selected(state.database, selected_scope);
+                        const MirroredCoinView selected(stored_selected, resident_parent, state.failed);
+                        if (!overlay.matches_base(selected)) mirror_disagreement(state.failed);
+                    }
                 }
                 // Counts detect unexpected SQL mutations on the owning connection.
                 // The independent key rereads above, not counters, check the base.
                 transaction.require_phase(WritePhase::selected);
                 state.require_tip(expected_tip);
-                for (const auto& [id, root] : prepared_roots) {
-                    (void)root;
-                    (void)state.require_root(prepared_roots, id);
-                }
                 require_changes(expected_writes);
                 transaction.commit();
-            });
+            }, authenticated_parent ? &*authenticated_parent : nullptr);
         state.roots.merge(prepared_roots);
         if (!transaction.committed()) {
             stored_parent.release_statements();
+            if (parent_nodes) parent_nodes->release_statements();
             require_changes(0);
             if (!transaction.close())
                 throw CoinViewError("chainstate batch transaction cleanup failed; reopen the node");
