@@ -21,13 +21,24 @@ The encrypted backup may predate a saved submission. In particular, the blockcha
 
 The submission record preserves the issuance counts from the authenticated vault snapshot at preparation. Qt displays their maximum with the restored counters and refuses to remove the record while either restored count is lower. A status query can still report a pending or confirmed transaction, and signed export and recovery scanning remain available. Advance the encrypted counters with the vault passphrase and explicit confirmation before checking again or abandoning tracking. This does not resume a suspended private-test or testnet-v1 vault; resumption remains a separate operation after tracking is resolved.
 
-The bounds cover only the issuing copy at that submission. They do not establish whether further addresses were issued, including from another copy or after losing a record. Retire other issuing copies and use independent issuance records to establish complete bounds. The CLI does not read the Qt submission record. Preserve it with the vault and use Qt to reconcile it.
+The bounds cover only the issuing copy at that submission. They do not establish whether further addresses were issued, including from another copy or after losing a record. Retire other issuing copies and use independent issuance records to establish complete bounds.
+
+The CLI and Qt use the same record decoder. These offline commands work with the encrypted vault and require its passphrase; they do not open node storage.
+
+```sh
+cupidcoin --network testnet-v1 hd-submission "$VAULT"
+cupidcoin --network testnet-v1 hd-export-submission "$VAULT" "$TXID" "$SIGNED_FILE"
+cupidcoin --network testnet-v1 hd-advance-recovery "$VAULT" "$RECEIVE_COUNT" "$CHANGE_COUNT"
+cupidcoin --network testnet-v1 hd-abandon-submission "$VAULT" "$TXID"
+```
+
+Inspection reports the exact transaction ID, current counts and minimum counts; `none` means no local record exists. Export refuses occupied destinations and preserves the record. After checking the node status separately, recording the bounds and preserving any signed bytes needed for further reconciliation, explicitly abandon tracking with the exact ID. This command does not cancel, submit or establish confirmation of the transaction. The wallet authenticates the current encrypted vault and checks both bounds while holding the directory lock before removing the exact record. Issuance, payment preparation and signing, and resuming a suspended vault are blocked until the record is removed. CLI payments themselves do not yet publish these records.
 
 ## Local record
 
-The owner-only file is named `.cupid-submission-` followed by the hexadecimal receive-index-zero owner commitment. Its name survives a vault rename in the same directory. Keep the file with the vault when moving it to another directory. The file contains public transaction data, including the exact signed bytes and reviewed fee, as well as links to the vault and selected network. Store it on the same private Linux filesystem as the vault. Exporting a backup of the encrypted vault is a separate operation and does not include this record.
+The owner-only file is named `.cupid-submission-` followed by the hexadecimal receive-index-zero owner commitment. Its name survives a vault rename in the same directory. Keep the file with the vault when moving it to another directory. The file contains public transaction data, including the exact signed bytes and reviewed fee, as well as links to the vault and selected network. Store it on the same private filesystem as the vault. The encrypted vault backup does not contain this record. While a record exists, the backend refuses to copy the vault to another directory; resolve tracking first. A backup already separated from the record cannot discover it.
 
-Qt refuses to open a vault with a damaged or unreadable submission record and leaves the file available for recovery. The CLI can still inspect the encrypted vault and check any independently recorded transaction ID. A damaged record leaves the submission outcome unknown.
+Qt refuses to open a vault with a damaged or unreadable submission record and leaves the file available for recovery. The CLI also refuses issuance, signing, counter changes, copying and record removal in this case. Read-only inspection of the encrypted vault and independently recorded transaction IDs remains possible. A damaged record leaves the submission outcome unknown.
 
 Version 1 has the eight-byte magic `CUPSUB\x01\x00`, four 48-byte hashes (the vault identity, profile genesis, selected tip and change owner), a little-endian u32 change index, a little-endian u64 fee, one canonical signed transaction, then a 48-byte domain-separated SHA3-384 checksum over the preceding bytes. Version 2 uses `CUPSUB\x02\x00` and inserts two little-endian u32 issuance counts, receive then change, after the fee and before the transaction. Its checksum domain is `CupidCoin/wallet-submission/v2`. The reader still accepts version 1 and uses its change index plus one as the minimum change count, with no additional receive bound. Older clients cannot read version 2.
 

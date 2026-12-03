@@ -1,0 +1,122 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#include "wallet_submission.hpp"
+#include "wallet_file.hpp"
+#include "cupid/consensus.hpp"
+#include <algorithm>
+
+namespace cupid {
+HdWalletState HdWalletSubmission::minimum_counts() const noexcept {
+    return {std::max(current.receive_count, recorded.receive_count),
+            std::max(current.change_count, recorded.change_count), current.issuance_suspended};
+}
+
+namespace wallet_submission {
+namespace {
+constexpr std::array<Byte, 8> magic_v1{'C', 'U', 'P', 'S', 'U', 'B', 1, 0};
+constexpr std::array<Byte, 8> magic_v2{'C', 'U', 'P', 'S', 'U', 'B', 2, 0};
+constexpr std::string_view checksum_domain_v1 = "CupidCoin/wallet-submission/v1";
+constexpr std::string_view checksum_domain_v2 = "CupidCoin/wallet-submission/v2";
+constexpr auto header_size_v1 = magic_v1.size() + 4 * Hash{}.size() + sizeof(std::uint32_t) + sizeof(Amount);
+constexpr auto header_size = header_size_v1 + 2 * sizeof(std::uint32_t);
+constexpr auto max_record_size = header_size + MAX_TX_BYTES + Hash{}.size();
+
+template<class UInt>
+void append_integer(Bytes& output, UInt value) {
+    for (std::size_t i = 0; i < sizeof(UInt); ++i)
+        output.push_back(static_cast<Byte>(value >> (8 * i)));
+}
+
+template<class UInt>
+UInt read_integer(std::span<const Byte>& input) {
+    UInt value = 0;
+    for (std::size_t i = 0; i < sizeof(UInt); ++i)
+        value |= static_cast<UInt>(input[i]) << (8 * i);
+    input = input.subspan(sizeof(UInt));
+    return value;
+}
+
+Hash read_hash(std::span<const Byte>& input) {
+    Hash value{};
+    std::copy_n(input.begin(), value.size(), value.begin());
+    input = input.subspan(value.size());
+    return value;
+}
+} // namespace
+
+std::filesystem::path path(const std::filesystem::path& vault, const Hash& anchor) {
+    return vault.parent_path() / (".cupid-submission-" + hex(anchor));
+}
+
+std::optional<HdWalletSubmission> read(const std::filesystem::path& vault, const TestWalletRoot& root,
+        HdWalletState current, std::uint32_t network) {
+    const auto anchor = KeyPair::derive_from_seed(root.derive(0, WalletPurpose::receive, 0)).owner();
+    Bytes record(max_record_size + 1);
+    const auto size = wallet_file::read_private_if_exists(path(vault, anchor), record, max_record_size);
+    if (!size) return std::nullopt;
+    record.resize(*size);
+    if (record.size() <= header_size_v1 + Hash{}.size())
+        throw Error("Invalid wallet submission record");
+    const bool legacy = std::equal(magic_v1.begin(), magic_v1.end(), record.begin());
+    if (!legacy && (!std::equal(magic_v2.begin(), magic_v2.end(), record.begin()) ||
+                    record.size() <= header_size + Hash{}.size()))
+        throw Error("Invalid wallet submission record");
+    auto body = std::span<const Byte>(record).first(record.size() - Hash{}.size());
+    const auto checksum = tagged_hash(legacy ? checksum_domain_v1 : checksum_domain_v2, body);
+    if (!std::equal(checksum.begin(), checksum.end(), std::span<const Byte>(record).last(checksum.size()).begin()))
+        throw Error("Wallet submission record checksum mismatch");
+    body = body.subspan(magic_v1.size());
+    const auto record_anchor = read_hash(body);
+    const auto genesis = read_hash(body);
+    const auto tip = read_hash(body);
+    const auto change_owner = read_hash(body);
+    const auto change_index = read_integer<std::uint32_t>(body);
+    const auto fee = read_integer<Amount>(body);
+    const auto params = test_network_params(test_network_name(network));
+    if (!params || record_anchor != anchor || genesis != block_id(genesis_block(*params).header) ||
+        is_zero(tip) || change_index >= MAX_HD_WALLET_COUNT)
+        throw Error("Wallet submission record does not match this vault and network");
+    HdWalletState issued{0, change_index + 1};
+    if (!legacy) {
+        issued.receive_count = read_integer<std::uint32_t>(body);
+        issued.change_count = read_integer<std::uint32_t>(body);
+        if (issued.receive_count > MAX_HD_WALLET_COUNT || issued.change_count > MAX_HD_WALLET_COUNT ||
+            issued.change_count <= change_index)
+            throw Error("Invalid issuance bounds in wallet submission record");
+    }
+    auto tx = decode_transaction(body);
+    if (tx.network != network || tx.version != 1 || tx.coinbase || tx.inputs.empty() ||
+        tx.outputs.empty() || tx.outputs.size() > 2)
+        throw Error("Invalid signed transaction in wallet submission record");
+    const auto& recipient = tx.outputs.front();
+    const auto change_amount = tx.outputs.size() == 2 ? tx.outputs.back().amount : 0;
+    if (is_zero(recipient.owner) || recipient.amount == 0 || recipient.amount > MAX_MONEY ||
+        fee > MAX_MONEY - recipient.amount || change_amount > MAX_MONEY - recipient.amount - fee ||
+        (tx.outputs.size() == 2 && (change_amount == 0 || tx.outputs.back().owner != change_owner)))
+        throw Error("Wallet submission record has invalid payment outputs");
+    const auto owner = KeyPair::derive_from_seed(root.derive(0, WalletPurpose::change, change_index)).owner();
+    if (owner != change_owner) throw Error("Wallet submission record has foreign change");
+    return HdWalletSubmission{anchor, genesis, tip, {WalletPurpose::change, change_index, owner}, fee,
+                              issued, current, std::move(tx), std::move(record)};
+}
+
+Bytes encode(const Hash& anchor, const Hash& genesis, const Hash& tip, const HdWalletAddress& change,
+        Amount fee, HdWalletState issued, const Transaction& tx) {
+    if (issued.issuance_suspended || issued.change_count <= change.index)
+        throw Error("Vault issuance state does not include the reviewed change reservation");
+    const auto signed_bytes = encode_transaction(tx);
+    Bytes record;
+    record.reserve(header_size + signed_bytes.size() + Hash{}.size());
+    record.insert(record.end(), magic_v2.begin(), magic_v2.end());
+    for (const auto* hash : std::array<const Hash*, 4>{&anchor, &genesis, &tip, &change.owner})
+        record.insert(record.end(), hash->begin(), hash->end());
+    append_integer(record, change.index);
+    append_integer(record, fee);
+    append_integer(record, issued.receive_count);
+    append_integer(record, issued.change_count);
+    record.insert(record.end(), signed_bytes.begin(), signed_bytes.end());
+    const auto checksum = tagged_hash(checksum_domain_v2, record);
+    record.insert(record.end(), checksum.begin(), checksum.end());
+    return record;
+}
+} // namespace wallet_submission
+} // namespace cupid
