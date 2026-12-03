@@ -199,6 +199,7 @@ void usage() {
         "Run accepts one listener per family and up to 64 distinct peers. Its options are:\n"
         "  --remember-peers (restore previously completed peers from the data directory)\n"
         "  --discover-port PORT [--advertise ENDPOINT]... (solicited public-address exchange)\n"
+        "  --remember-discovered-peers (keep verified learned routes across restarts)\n"
         "  --local-rpc (serve same-UID Unix RPC alongside peers)\n"
         "  --max-outbound N --max-peers N --max-buffer-bytes N\n"
         "  --max-blocks N --max-bytes N --max-time-ms N (per synchronization pass)\n"
@@ -277,6 +278,11 @@ RunOptions run_options(int argc, char** argv, int index, bool& remember_peers) {
         if (option == "--remember-peers") {
             if (remember_peers) throw Error("--remember-peers cannot repeat");
             remember_peers = true;
+            continue;
+        }
+        if (option == "--remember-discovered-peers") {
+            if (options.remember_discovered) throw Error("--remember-discovered-peers cannot repeat");
+            options.remember_discovered = true;
             continue;
         }
         if (option == "--listen" || option == "--connect" || option == "--advertise") {
@@ -987,6 +993,9 @@ int main(int argc, char** argv) {
                     validate_run_options(options);
                 }
                 RunCallbacks callbacks;
+                callbacks.discovery_cache_error = [&](std::string_view error) {
+                    report_run_error(errors, "cupidcoin: learned peer cache: ", error);
+                };
                 callbacks.ready = [&, listeners = options.listen.size(), peers = options.connect.size()] {
                     std::ostringstream record;
                     record.exceptions(std::ios::badbit | std::ios::failbit);

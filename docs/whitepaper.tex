@@ -1318,9 +1318,13 @@ It excludes special-purpose addresses, limits each IPv4 /24 or IPv6 /48 to
 one live learned destination and admits at most four candidates from any
 reporting prefix. Only an explicit local advertisement or an endpoint that
 completed synchronization is eligible for outbound advertisement. Learned
-entries expire after 30 minutes without a complete pass and are not written
-to the configured-peer cache. These rules bound candidate occupancy and
-initiation costs without establishing peer identity or route independence.
+entries expire after 30 minutes without a complete pass. A separate opt-in
+restart cache records completed passes with their reporting prefixes and
+local timestamps. It is bound to the network, genesis and discovery port.
+A restart can probe observations younger than 24 hours, using at most 30
+minutes of their remaining allowance. Reuse of a cached route still requires
+a complete fresh pass before relay or advertisement. These rules bound
+candidate occupancy without establishing peer identity or route independence.
 See \path{docs/research/solicited-peer-discovery.md}.
 
 Stop notification uses an owned nonblocking pipe with one consumer. A prior
@@ -1355,7 +1359,7 @@ address records~\cite{peerbips}. BIP 324's
 specified ephemeral secp256k1 ECDH handshake is not a post-quantum transport
 ~\cite{bip324}. Eclipse research shows why simultaneous sockets and independent
 consensus checks alone do not ensure honest information sources~\cite{eclipse}.
-Public bootstrap, durable learned addresses, inventory negotiation, encrypted
+Public bootstrap, inventory negotiation, encrypted
 transport and compact-block relay remain open. Per-pass and frame limits do
 not bound repeated bandwidth or total accepted history. Sustained work policy,
 portable socket backends and testing on independent hosts remain unfinished.

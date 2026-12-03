@@ -123,6 +123,8 @@ struct RunOptions {
     std::optional<std::uint16_t> discovery_port;
     /** Explicit public locators for our listeners, at most one per family. */
     std::vector<PeerEndpoint> advertise;
+    /** Persist successfully used learned routes as fallible, network-bound restart hints. */
+    bool remember_discovered = false;
 };
 
 /** Validate without opening Node or sockets. There may be at most one listener
@@ -131,7 +133,8 @@ struct RunOptions {
  * positive; retry_initial must not exceed retry_max. Credit and deadline
  * arithmetic must be representable. Invalid options throw Error. allow_empty
  * is for preliminary CLI validation before loading a local peer cache; the
- * resolved options must pass validation again before opening sockets.
+ * resolved options must pass validation again before opening sockets. A run
+ * with learned peer persistence can also start from eligible cached routes.
  */
 void validate_run_options(const RunOptions& options, bool allow_empty = false);
 
@@ -146,7 +149,7 @@ struct PeerSyncOutcome {
     bool learned = false;
 };
 
-/** Both callbacks run on the owner without a live SQL scope. They must return
+/** Callbacks run on the owner without a live SQL scope. They must return
  * promptly and must not reenter Node or networking. They may request stop;
  * exceptions propagate and close the runtime.
  */
@@ -155,6 +158,8 @@ struct RunCallbacks {
     std::function<void()> ready;
     /** Called synchronously after a pass closes, with an owned outcome. */
     std::function<void(PeerSyncOutcome)> sync_finished;
+    /** An optional learned-cache failure disables its use for this run. */
+    std::function<void(std::string_view)> discovery_cache_error{};
 };
 
 /** Sticky stop notification with an owned nonblocking wake pipe. It has one

@@ -209,7 +209,7 @@ if(BUILD_TESTING)
         target_link_libraries(peer_cache_tests PRIVATE cupid_core)
         target_include_directories(peer_cache_tests PRIVATE src)
         target_compile_options(peer_cache_tests PRIVATE -Wall -Wextra -Wpedantic)
-        target_link_options(peer_cache_tests PRIVATE -Wl,--wrap=rename)
+        target_link_options(peer_cache_tests PRIVATE -Wl,--wrap=rename -Wl,--wrap=fsync)
         add_test(NAME peer_cache COMMAND peer_cache_tests)
         set_tests_properties(peer_cache PROPERTIES TIMEOUT 30)
         add_test(NAME runtime_namespace COMMAND ${Python3_EXECUTABLE}

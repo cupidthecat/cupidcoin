@@ -3,6 +3,7 @@
 #include "network_sync.hpp"
 #include "network_exchange.hpp"
 #include "network_endpoint.hpp"
+#include "peer_cache.hpp"
 #include "peer_discovery.hpp"
 #include "local_rpc_runtime.hpp"
 #include <algorithm>
@@ -17,7 +18,8 @@
 namespace cupid {
 namespace {
 std::size_t outbound_slots(const RunOptions& options) {
-    if (options.discovery_port && !options.connect.empty()) return options.max_outbound;
+    if (options.remember_discovered || (options.discovery_port && !options.connect.empty()))
+        return options.max_outbound;
     return std::min(options.max_outbound, options.connect.size());
 }
 } // namespace
@@ -58,7 +60,10 @@ void RunControl::request_stop() const noexcept {
 void validate_run_options(const RunOptions& options, bool allow_empty) {
     using namespace transport;
     validate_service_limits(options.service);
-    if (!allow_empty && options.listen.empty() && options.connect.empty()) throw Error("run needs a listener or peer");
+    if (options.remember_discovered && !options.discovery_port)
+        throw Error("learned peer persistence requires a discovery port");
+    if (!allow_empty && !options.remember_discovered && options.listen.empty() && options.connect.empty())
+        throw Error("run needs a listener or peer");
     if (options.listen.size() > 2) throw Error("run allows one listener per address family");
     if (options.listen.size() == 2 && options.listen[0].family() == options.listen[1].family())
         throw Error("run allows one listener per address family");
@@ -158,8 +163,6 @@ constexpr auto RELAY_REANNOUNCE = std::chrono::minutes(5);
 constexpr auto DISCOVERY_INTERVAL = std::chrono::seconds(5);
 constexpr auto DISCOVERY_REFRESH = std::chrono::minutes(5);
 constexpr auto ADDRESS_LIFETIME = std::chrono::minutes(30);
-constexpr std::size_t MAX_LEARNED_PEERS = 32;
-constexpr std::size_t MAX_FROM_GROUP = 4;
 
 class Runtime {
 public:
@@ -192,6 +195,10 @@ public:
     }
 private:
     void loop() {
+        if (stopping()) return;
+        restore_learned();
+        if (stopping()) return;
+        if (peers_.empty() && options_.listen.empty()) throw Error("run needs a listener or eligible peer");
         for (const auto& endpoint : options_.listen) {
             if (stopping()) return;
             listeners_.push_back({endpoint, listen_socket(endpoint)});
@@ -434,36 +441,66 @@ private:
             }
             // Destruction closes the pass before publishing its owned result.
             outbound_.erase(outbound_.begin() + static_cast<std::ptrdiff_t>(i));
+            if (reschedule && !failure && result.stop == SyncStop::complete && learned_cache_ && peer.reported_by)
+                remember_learned(peer);
             if (callbacks_.sync_finished) callbacks_.sync_finished(std::move(outcome));
             if (reschedule && stopping()) return;
         }
+    }
+    void cache_failed(const Error& error) {
+        learned_cache_.reset();
+        if (callbacks_.discovery_cache_error) callbacks_.discovery_cache_error(error.what());
+    }
+    void restore_learned() {
+        if (!options_.remember_discovered) return;
+        std::uint64_t wall_time;
+        try {
+            wall_time = unix_time();
+            const auto& chain = node_.chain();
+            learned_cache_.emplace(node_.directory() / "learned-peers.dat", chain.params().network,
+                                   chain.genesis_id(), *options_.discovery_port, wall_time);
+        } catch (const Error& error) {
+            cache_failed(error);
+            return;
+        }
+        const auto now = Clock::now();
+        for (const auto& record : learned_cache_->records()) {
+            const auto seconds = LEARNED_CACHE_LIFETIME - (wall_time - record.confirmed_at);
+            const auto lifetime = std::min(Clock::duration(ADDRESS_LIFETIME),
+                Clock::duration(std::chrono::seconds(seconds)));
+            admit_learned(record.endpoint, record.reported_by, now, deadline_after(now, lifetime, "discovery"));
+        }
+    }
+    void remember_learned(const PeerState& peer) {
+        try { learned_cache_->remember(peer.endpoint, *peer.reported_by, unix_time()); }
+        catch (const Error& error) { cache_failed(error); }
     }
     void learn_peers(const PeerEndpoint& reporter, std::span<const PeerEndpoint> candidates) {
         const auto source = address_group(reporter);
         const auto now = Clock::now();
         const auto expires = deadline_after(now, ADDRESS_LIFETIME, "discovery");
+        for (const auto& candidate : candidates) admit_learned(candidate, source, now, expires);
+    }
+    void admit_learned(const PeerEndpoint& candidate, const AddressGroup& source,
+                       Clock::time_point now, Clock::time_point expires) {
+        const auto target = address_group(candidate);
+        if (target == source || std::ranges::find(options_.advertise, candidate) != options_.advertise.end() ||
+            std::ranges::find(options_.listen, candidate) != options_.listen.end()) return;
         const auto live = [&](const PeerState& peer) { return peer.active || now < peer.expires; };
-        auto from_source = std::ranges::count_if(peers_, [&](const PeerState& peer) {
+        const auto from_source = std::ranges::count_if(peers_, [&](const PeerState& peer) {
             return peer.reported_by == source && live(peer);
         });
-        for (const auto& candidate : candidates) {
-            if (from_source >= static_cast<std::ptrdiff_t>(MAX_FROM_GROUP)) break;
-            if (std::ranges::find(options_.advertise, candidate) != options_.advertise.end() ||
-                std::ranges::find(options_.listen, candidate) != options_.listen.end()) continue;
-            const auto target = address_group(candidate);
-            if (std::ranges::any_of(peers_, [&](const PeerState& peer) {
+        if (from_source >= static_cast<std::ptrdiff_t>(MAX_FROM_REPORTER) ||
+            std::ranges::any_of(peers_, [&](const PeerState& peer) {
                 return live(peer) && address_group(peer.endpoint) == target;
-            })) continue;
-            PeerState learned(candidate, now, retry_initial_);
-            learned.reported_by = source;
-            learned.expires = expires;
-            const auto expired = std::ranges::find_if(peers_, [&](const PeerState& peer) { return !live(peer); });
-            if (expired != peers_.end()) *expired = std::move(learned);
-            else if (peers_.size() < options_.connect.size() + MAX_LEARNED_PEERS)
-                peers_.push_back(std::move(learned));
-            else break;
-            ++from_source;
-        }
+            })) return;
+        PeerState learned(candidate, now, retry_initial_);
+        learned.reported_by = source;
+        learned.expires = expires;
+        const auto expired = std::ranges::find_if(peers_, [&](const PeerState& peer) { return !live(peer); });
+        if (expired != peers_.end()) *expired = std::move(learned);
+        else if (peers_.size() < options_.connect.size() + MAX_LEARNED_PEERS)
+            peers_.push_back(std::move(learned));
     }
     Bytes peer_advertisement() {
         const auto now = Clock::now();
@@ -631,6 +668,7 @@ private:
     std::vector<ReadyPeer> ready_;
     std::array<std::optional<std::size_t>, 2> listener_events_{};
     std::optional<LocalRpcRuntime> local_rpc_;
+    std::optional<LearnedPeerCache> learned_cache_;
     std::optional<std::size_t> rpc_event_;
     std::size_t first_peer_ = 0;
     std::size_t first_listener_ = 0;
