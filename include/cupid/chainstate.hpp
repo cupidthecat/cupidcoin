@@ -6,9 +6,12 @@
 #include <optional>
 
 namespace cupid {
-enum class ChainstateMode { normal, reindex };
+/** Explicit persistent_branches activation upgrades the database once, after
+ * validating all canonical history. Subsequent normal opens use the new format.
+ */
+enum class ChainstateMode { normal, reindex, persistent_branches };
 
-/** Logical scan volume from a successful cached startup, excluding genesis.
+/** Logical volume of the first cached startup scan, excluding genesis.
  * Counts include inactive branches. Byte totals cover canonical body and undo
  * BLOB payloads only; they are not disk I/O or allocated memory measurements.
  * The report describes startup, even after subsequent chain changes.
@@ -21,6 +24,9 @@ struct StartupStorageReport {
     std::uint64_t largest_record_payload_bytes = 0;
     std::uint64_t selected_coins = 0;
     std::uint64_t selected_transaction_ids = 0;
+    /** Canonical blocks fully revalidated to establish persistent roots on
+     * this open, additional to the cached scan above. */
+    std::uint64_t branch_roots_verified = 0;
     bool operator==(const StartupStorageReport&) const = default;
 };
 
@@ -38,8 +44,9 @@ public:
     Chainstate& operator=(const Chainstate&) = delete;
     void load(Chain& chain, BlockLog& legacy, ChainstateMode mode);
     /** Validate, persist and publish one block using the store's parameter set.
-     * Direct extensions and forks read the selected base in one owned SQLite
-     * write transaction before updating the store and preparing policy. The synchronous
+     * Direct extensions and winning forks compare the selected base in one
+     * owned SQLite write transaction. In persistent mode, losing forks read
+     * their authenticated parent root directly. The synchronous
      * callback prepares policy state before commit; it must not mutate the Chain,
      * start another state-changing or coin-view operation, or retain update
      * references. Reading owned blocks is allowed. Its selected view is immutable
@@ -98,6 +105,10 @@ public:
     std::size_t replayed_blocks() const;
     /** Absent for initial legacy import or explicit reindex. */
     std::optional<StartupStorageReport> startup_storage_report() const;
+    bool persistent_branches() const;
+    /** Compare the persistent roots and reachable nodes with independently
+     * replayed canonical history. No writes or repair are performed. */
+    void verify_branch_state(const Chain& verified) const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

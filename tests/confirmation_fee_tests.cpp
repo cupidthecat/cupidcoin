@@ -63,7 +63,8 @@ Block connect(Node& node, const Hash& miner, std::uint64_t salt,
     return block;
 }
 
-void check_mature_cohorts(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+void check_mature_cohorts(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob,
+                          ChainstateMode initial = ChainstateMode::normal) {
     const auto miner = KeyPair::generate().owner();
     Block funding;
     Hash tip;
@@ -71,7 +72,7 @@ void check_mature_cohorts(const std::filesystem::path& directory, const KeyPair&
     std::uint64_t wall = 1000;
     const auto clock = [&] { return wall; };
     for (unsigned cohort = 0; cohort < 4; ++cohort) {
-        Node node(directory, params, ChainstateMode::normal, {}, clock);
+        Node node(directory, params, cohort == 0 ? initial : ChainstateMode::normal, {}, clock);
         if (cohort == 0) {
             require(!node.estimate_confirmation_fee(1).rate_per_kb, "empty estimator has no rate");
             funding = fund(node, alice.owner(), 64);
@@ -364,6 +365,8 @@ int main() {
         const auto alice = KeyPair::generate();
         const auto bob = KeyPair::generate();
         check_mature_cohorts(temporary.path / "cohorts", alice, bob);
+        check_mature_cohorts(temporary.path / "persistent-cohorts", alice, bob,
+                             ChainstateMode::persistent_branches);
         check_removals(temporary.path / "removals", alice, bob);
         check_restart_and_faults(temporary.path / "faults", alice, bob);
         check_window(temporary.path / "window", alice, bob);

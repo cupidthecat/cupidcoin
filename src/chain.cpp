@@ -61,6 +61,38 @@ private:
     const LedgerDelta* delta_;
 };
 
+/** The authenticated parent is independent of the legacy selected-state
+ * reconstruction. Retain that comparison when the selected state will change.
+ */
+class ComparedParent final : public CoinView {
+public:
+    ComparedParent(const CoinView& primary, const CoinView& independent, bool& disagreement) noexcept
+        : primary_(primary), independent_(independent), disagreement_(disagreement) {}
+    std::optional<Coin> coin(const OutPoint& point) const override {
+        const auto value = primary_.coin(point);
+        if (value != independent_.coin(point)) reject();
+        return value;
+    }
+    bool contains_transaction(const Hash& id) const override {
+        const auto value = primary_.contains_transaction(id);
+        if (value != independent_.contains_transaction(id)) reject();
+        return value;
+    }
+    bool empty() const override {
+        const auto value = primary_.empty();
+        if (value != independent_.empty()) reject();
+        return value;
+    }
+private:
+    [[noreturn]] void reject() const {
+        disagreement_ = true;
+        throw CoinViewError("authenticated parent differs from independently reconstructed state; reopen the node");
+    }
+    const CoinView& primary_;
+    const CoinView& independent_;
+    bool& disagreement_;
+};
+
 /** Publish a delta validated against this unchanged ledger. The additions are
  * separately allocated copies so the retained undo delta keeps its own nodes.
  * These containers share the default allocator and nonthrowing key comparisons;
@@ -194,10 +226,13 @@ ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
 
 ChainChange Chain::add_from_selected(const Block& b, std::uint64_t now,
                                      const Hash& expected_tip, const CoinView& selected,
-                                     const std::function<void(const ChainUpdate&)>& persist) {
+                                     const std::function<void(const ChainUpdate&)>& persist,
+                                     const CoinView* authenticated_parent, bool* disagreement) {
     if (expected_tip != tip_) throw CoinViewError("persistent parent does not match the selected tip");
     if (!persist) throw Error("persistent parent validation requires a persistence callback");
-    return add_impl(b, now, persist, &selected);
+    if (authenticated_parent && !disagreement)
+        throw Error("authenticated parent requires a disagreement guard");
+    return add_impl(b, now, persist, &selected, authenticated_parent, disagreement);
 }
 
 void Chain::reserve_arrivals(std::size_t count) {
@@ -281,7 +316,8 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
 
 ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
                             const std::function<void(const ChainUpdate&)>& persist,
-                            const CoinView* selected_base) {
+                            const CoinView* selected_base, const CoinView* authenticated_parent,
+                            bool* disagreement) {
     const auto id = block_id(b.header);
     if (const auto known = entries_.find(id); known != entries_.end()) {
         if (known->second.body_hash != block_body_checksum(encode_block(b)))
@@ -293,23 +329,37 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     const auto headers = validation_ancestry(b.header.previous);
     // Reject invalid candidate headers before reconstructing side-chain state.
     validate_header(b.header, headers, params_, now);
-    auto remaining = std::numeric_limits<std::size_t>::max();
-    const auto paths = branch_paths(tip_, b.header.previous, remaining).value();
+    const auto work = add_work(parent->second.work, block_work(b.header.bits));
+    ChainChange change;
+    change.added = true;
+    change.tip_changed = work > entries_.at(tip_).work;
     const bool extends_tip = b.header.previous == tip_;
+    // A losing persistent import needs only its authenticated parent. The
+    // selected tables and resident ledger do not change. Reconstruct the paths
+    // on a winner (and in the standalone/reference implementation).
+    BranchPaths paths;
+    const bool reconstruct = !authenticated_parent || change.tip_changed;
+    if (reconstruct) {
+        auto remaining = std::numeric_limits<std::size_t>::max();
+        paths = branch_paths(tip_, b.header.previous, remaining).value();
+    }
     const LedgerCoinView resident_parent(ledger_);
     std::optional<detail::BranchState> fork_state;
+    std::optional<ComparedParent> compared;
     const CoinView* parent_view = selected_base ? selected_base : &resident_parent;
-    if (!extends_tip) {
+    if (!extends_tip && reconstruct) {
         fork_state.emplace(ledger_, *parent_view);
         for (const auto& old : paths.disconnect) fork_state->disconnect(entries_.at(old).delta);
         for (const auto& next : paths.connect) fork_state->connect(entries_.at(next).delta);
         parent_view = &*fork_state;
     }
+    if (authenticated_parent) {
+        if (reconstruct) {
+            compared.emplace(*authenticated_parent, *parent_view, *disagreement);
+            parent_view = &*compared;
+        } else parent_view = authenticated_parent;
+    }
     auto delta = validate_block_delta(b, headers, *parent_view, params_, now);
-    const auto work = add_work(parent->second.work, block_work(b.header.bits));
-    ChainChange change;
-    change.added = true;
-    change.tip_changed = work > entries_.at(tip_).work;
     Ledger additions;
     if (change.tip_changed) {
         if (fork_state) {

@@ -194,6 +194,7 @@ void Node::verify() const {
     if (verified.tip() != chain_.tip() || verified.work() != chain_.work() ||
         verified.ledger() != chain_.ledger())
         throw Error("cached chainstate differs from full validation");
+    chainstate_.verify_branch_state(verified);
 }
 
 bool Node::higher_fee_rate(const PendingScore& left, const PendingScore& right) {

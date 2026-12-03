@@ -43,6 +43,8 @@ struct ChainUpdate {
     std::span<const Byte> body; // Canonical bytes, valid only during the callback.
     const Hash& previous_tip;
     bool tip_changed;
+    // Persistent losing imports do not reconstruct a selected transition;
+    // their path vectors are empty. Winners always supply the exact suffixes.
     const std::vector<Hash>& disconnect;
     const std::vector<Hash>& connect;
     /** The selected state after publication; unchanged for a losing branch. */
@@ -97,14 +99,19 @@ private:
      */
     Chain reconstruct_cached(const CachedBlockSource& source, const Hash& tip) const;
     /** Chainstate supplies the selected tip's view in its owned write transaction.
-     * Competing parents are reconstructed over that same view.
+     * An optional authenticated parent is the primary validation view. The
+     * selected-state reconstruction remains an independent check for winners.
      */
     ChainChange add_from_selected(const Block& block, std::uint64_t now,
                                   const Hash& expected_tip, const CoinView& selected,
-                                  const std::function<void(const ChainUpdate&)>& persist);
+                                  const std::function<void(const ChainUpdate&)>& persist,
+                                  const CoinView* authenticated_parent = nullptr,
+                                  bool* disagreement = nullptr);
     ChainChange add_impl(const Block& block, std::uint64_t now,
                          const std::function<void(const ChainUpdate&)>& persist,
-                         const CoinView* selected_base);
+                         const CoinView* selected_base,
+                         const CoinView* authenticated_parent = nullptr,
+                         bool* disagreement = nullptr);
     struct StagedForkBody {
         Hash id;
         Bytes body;
