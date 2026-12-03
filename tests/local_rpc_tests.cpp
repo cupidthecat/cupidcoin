@@ -91,6 +91,7 @@ void send_bytes(int fd, std::span<const Byte> data, bool allow_auth_close = fals
 
 Bytes frame(std::span<const Byte> payload) {
     Bytes result;
+    result.reserve(4 + payload.size());
     const auto length = static_cast<std::uint32_t>(payload.size());
     for (unsigned i = 0; i < 4; ++i) result.push_back(static_cast<Byte>(length >> (8 * i)));
     result.insert(result.end(), payload.begin(), payload.end());
@@ -466,12 +467,39 @@ void check_filesystem(const std::filesystem::path& directory) {
     }
     require(read_file(socket, 1) == Bytes{9}, "cleanup did not unlink replacement");
 }
+
+void check_scoped_reply(const std::filesystem::path& directory) {
+    create_directories_durable(directory);
+    require(::chmod(directory.c_str(), 0700) == 0, "private test socket directory");
+    const auto listener = raw_listener(directory);
+    const auto profile = testnet_v1_params();
+    const auto genesis = block_id(genesis_block(profile).header);
+    const auto network = std::array<Byte, 4>{0x54, 0x50, 0x55, 0x43};
+    Bytes request{2, 1};
+    request.insert(request.end(), network.begin(), network.end());
+    request.insert(request.end(), genesis.begin(), genesis.end());
+    auto peer = std::async(std::launch::async, [&] {
+        Socket connection(::accept4(listener.fd(), nullptr, nullptr, SOCK_CLOEXEC));
+        const timeval timeout{2, 0};
+        require(::setsockopt(connection.fd(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == 0,
+                "set test peer receive timeout");
+        require(read_response(connection.fd()) == frame(request), "client sent the named profile and genesis");
+        Bytes reply{2, 1, 0};
+        reply.insert(reply.end(), request.begin() + 2, request.end());
+        reply.back() ^= 1;
+        send_bytes(connection.fd(), frame(reply));
+    });
+    const LocalRpcClient client(directory, profile, 2s);
+    rejects("client refuses wrong genesis in successful reply", [&] { client.info(); }, "genesis mismatch");
+    peer.get();
+}
 } // namespace
 
 int main() {
     try {
         TemporaryDirectory temporary;
         check_filesystem(temporary.path / "paths");
+        check_scoped_reply(temporary.path / "scope");
         check_queries(temporary.path / "queries", KeyPair::generate(), KeyPair::generate());
         check_manifest(temporary.path / "manifest");
         check_work_budget(temporary.path / "work-budget");

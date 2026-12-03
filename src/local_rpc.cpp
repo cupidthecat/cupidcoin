@@ -19,7 +19,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using Deadline = Clock::time_point;
 using Milliseconds = std::chrono::milliseconds;
-constexpr Byte version = 1;
+constexpr Byte legacy_version = 1, scoped_version = 2;
 enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history = 5,
                         submit = 6, prepare = 7, prepare_multi = 8, observe_fee = 9,
                         prepare_batches = 10, mining_header = 11, mining_proof = 12 };
@@ -28,6 +28,15 @@ constexpr auto max_history_entries = MAX_HISTORY_BLOCKS * (MAX_BLOCK_SIGNATURES 
 constexpr auto max_mining_request = 2 + sizeof(std::uint32_t) + 2 * Hash{}.size() + sizeof(std::uint64_t);
 constexpr auto max_mining_reply = 3 + BLOCK_HEADER_BYTES;
 constexpr auto mining_refresh = std::chrono::seconds(30);
+constexpr auto scope_size = sizeof(std::uint32_t) + Hash{}.size();
+
+bool mining_operation(Byte operation) noexcept {
+    return operation == Operation::mining_header || operation == Operation::mining_proof;
+}
+
+std::size_t wallet_scope_size(const Chain& chain) noexcept {
+    return chain.params().network == REGTEST_NETWORK ? 0 : scope_size;
+}
 
 void check_timeout(Milliseconds timeout) {
     if (timeout.count() <= 0 || timeout > Milliseconds{30000})
@@ -520,6 +529,7 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         const auto expected = reader.hash();
         const auto tx = decode_transaction(reader.rest());
         if (transaction_id(tx) != expected) throw Error("Local RPC transaction ID mismatch");
+        reply.data.reserve(reply.data.size() + expected.size());
         reply.hash(node.submit(tx));
         return;
     }
@@ -540,7 +550,8 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         const auto fee = reader.amount();
         reader.finish();
         if (!owners.contains(change)) throw Error("Local RPC change owner not in requested set");
-        reply.append(encode_payment_request(node.prepare_payment(owners, change, recipient, amount, fee)));
+        const auto request = node.prepare_payment(owners, change, recipient, amount, fee);
+        reply.append(encode_payment_request(request, node.chain().params().network));
         return;
     }
     case Operation::observe_fee: {
@@ -580,7 +591,7 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
             offset += page.size();
             return WatchOwners(page);
         }, change, recipient, amount, fee, budget);
-        const auto encoded = encode_payment_request(request);
+        const auto encoded = encode_payment_request(request, node.chain().params().network);
         if (encoded.size() > MAX_LOCAL_RPC_REPLY - 3 - 2 * Hash{}.size())
             throw Error("Local RPC payment manifest reply exceeds limit");
         if (Clock::now() >= deadline || node.chain().tip() != expected_tip)
@@ -597,6 +608,8 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
 class MiningJob {
 public:
     explicit MiningJob(const Hash& reward_owner) : reward_owner_(reward_owner) {}
+
+    void invalidate() noexcept { current_.reset(); }
 
     void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         if (operation != Operation::mining_header && operation != Operation::mining_proof)
@@ -644,15 +657,33 @@ private:
     Deadline refresh_at_{};
 };
 
-Bytes dispatch_request(Node& node, std::span<const Byte> request, MiningJob* mining = nullptr) {
+Bytes dispatch_request(Node& node, std::span<const Byte> request, bool wallet_enabled = true,
+                       MiningJob* mining = nullptr) {
     Reader reader(request);
-    if (reader.integer<Byte>() != version) throw Error("Unsupported local RPC version");
+    const auto version = reader.integer<Byte>();
     const auto operation = reader.integer<Byte>();
+    const auto& chain = node.chain();
+    const bool scoped = !mining_operation(operation) && wallet_enabled && wallet_scope_size(chain) != 0;
+    if (version != (scoped ? scoped_version : legacy_version)) throw Error("Unsupported local RPC version");
     Writer reply;
     reply.data = {version, operation, ok};
     try {
-        if (mining) mining->dispatch(node, operation, reader, reply);
-        else dispatch(node, operation, reader, reply);
+        if (mining_operation(operation)) {
+            if (!mining) throw Error("Local RPC mining is disabled");
+            mining->dispatch(node, operation, reader, reply);
+        } else {
+            if (!wallet_enabled) throw Error("Local RPC wallet operations are disabled");
+            if (scoped) {
+                const auto network = reader.integer<std::uint32_t>();
+                const auto genesis = reader.hash();
+                if (network != chain.params().network || genesis != chain.genesis_id())
+                    throw Error("Local RPC profile differs from the requested network or genesis");
+                reply.integer(network);
+                reply.hash(genesis);
+            }
+            dispatch(node, operation, reader, reply);
+            if (mining && operation == Operation::submit) mining->invalidate();
+        }
     } catch (const Error&) {
         reply.data = {version, operation, rejected};
     }
@@ -677,7 +708,7 @@ struct LocalRpcServer::Impl {
 
 LocalRpcServer::LocalRpcServer(const std::filesystem::path& directory, ConsensusParams params,
                                Milliseconds timeout) {
-    if (params.network != REGTEST_NETWORK) throw Error("local RPC is regtest only");
+    if (!supported_test_network(params.network)) throw Error("local RPC requires a supported test network");
     check_timeout(timeout);
     impl_ = std::make_unique<Impl>(directory, params, timeout);
 }
@@ -691,8 +722,8 @@ std::filesystem::path prepare_local_rpc_directory(const std::filesystem::path& p
 }
 
 struct LocalRpcRuntime::Impl {
-    explicit Impl(const std::filesystem::path& path, std::optional<Hash> mining_owner)
-        : directory(path, false), listener(directory) {
+    Impl(const std::filesystem::path& path, bool wallet_ops, std::optional<Hash> mining_owner)
+        : directory(path, false), listener(directory), wallet_enabled(wallet_ops) {
         if (mining_owner) mining.emplace(*mining_owner);
     }
 
@@ -708,6 +739,7 @@ struct LocalRpcRuntime::Impl {
     };
     Directory directory;
     Listener listener;
+    bool wallet_enabled;
     std::optional<Peer> peer;
     std::optional<MiningJob> mining;
 
@@ -747,8 +779,9 @@ struct LocalRpcRuntime::Impl {
                 listener.check();
                 // The complete frame and EOF have been verified before any
                 // state change. The caller is the sole Node owner.
-                auto reply = dispatch_request(node, p.body, mining ? &*mining : nullptr);
-                if (reply.empty() || reply.size() > (mining ? max_mining_reply : MAX_LOCAL_RPC_REPLY))
+                auto reply = dispatch_request(node, p.body, wallet_enabled, mining ? &*mining : nullptr);
+                const auto limit = wallet_enabled ? MAX_LOCAL_RPC_REPLY + wallet_scope_size(node.chain()) : max_mining_reply;
+                if (reply.empty() || reply.size() > limit)
                     throw Error("Local RPC reply exceeds limit");
                 Writer length;
                 length.integer(static_cast<std::uint32_t>(reply.size()));
@@ -777,7 +810,8 @@ struct LocalRpcRuntime::Impl {
             if (p.phase == Peer::Phase::prefix) {
                 Reader prefix(p.prefix);
                 const auto length = prefix.integer<std::uint32_t>();
-                if (length == 0 || length > (mining ? max_mining_request : MAX_LOCAL_RPC_REQUEST)) {
+                const auto limit = wallet_enabled ? MAX_LOCAL_RPC_REQUEST + wallet_scope_size(node.chain()) : max_mining_request;
+                if (length == 0 || length > limit) {
                     peer.reset();
                     return;
                 }
@@ -791,9 +825,9 @@ struct LocalRpcRuntime::Impl {
     }
 };
 
-LocalRpcRuntime::LocalRpcRuntime(const std::filesystem::path& directory,
+LocalRpcRuntime::LocalRpcRuntime(const std::filesystem::path& directory, bool wallet_enabled,
                                  std::optional<Hash> mining_owner)
-    : impl_(std::make_unique<Impl>(directory, mining_owner)) {}
+    : impl_(std::make_unique<Impl>(directory, wallet_enabled, mining_owner)) {}
 LocalRpcRuntime::~LocalRpcRuntime() = default;
 int LocalRpcRuntime::fd() const {
     return impl_->peer ? impl_->peer->fd.get() : impl_->listener.fd();
@@ -837,9 +871,10 @@ bool LocalRpcServer::serve_one(Milliseconds wait) {
     try {
         authenticate(peer.get());
         impl.listener.check();
-        const auto request = read_frame(peer.get(), MAX_LOCAL_RPC_REQUEST, deadline);
+        const auto extra = wallet_scope_size(impl.node.chain());
+        const auto request = read_frame(peer.get(), MAX_LOCAL_RPC_REQUEST + extra, deadline);
         const auto reply = dispatch_request(impl.node, request);
-        send_frame(peer.get(), reply, MAX_LOCAL_RPC_REPLY, deadline);
+        send_frame(peer.get(), reply, MAX_LOCAL_RPC_REPLY + extra, deadline);
     } catch (const Error&) {
         // Authentication, framing and transport errors affect this peer only.
     }
@@ -852,17 +887,34 @@ bool LocalRpcServer::serve_one(Milliseconds wait) {
 LocalRpcClient::LocalRpcClient(std::filesystem::path directory, Milliseconds timeout)
     : directory_(std::move(directory)), timeout_(timeout) { check_timeout(timeout_); }
 
+LocalRpcClient::LocalRpcClient(std::filesystem::path directory, const ConsensusParams& params, Milliseconds timeout)
+    : LocalRpcClient(std::move(directory), timeout) {
+    if (!supported_test_network(params.network)) throw Error("local RPC requires a supported test network");
+    network_ = params.network;
+    if (network_ != REGTEST_NETWORK) genesis_ = block_id(genesis_block(params).header);
+}
+
 Bytes LocalRpcClient::exchange(Byte operation, std::span<const Byte> body) const {
-    if (body.size() > MAX_LOCAL_RPC_REQUEST - 2) throw Error("Local RPC request exceeds limit");
+    const bool mining = mining_operation(operation);
+    const auto scoped = genesis_.has_value() && !mining;
+    const auto version = scoped ? scoped_version : legacy_version;
+    const auto extra = scoped ? scope_size : 0;
+    const auto request_limit = mining ? max_mining_request : MAX_LOCAL_RPC_REQUEST + extra;
+    const auto reply_limit = mining ? max_mining_reply : MAX_LOCAL_RPC_REPLY + extra;
+    if (body.size() > request_limit - 2 - extra) throw Error("Local RPC request exceeds limit");
     const auto deadline = Clock::now() + timeout_;
     const Directory directory(directory_, false);
     const auto fd = connect_peer(directory, deadline);
     Writer request;
     request.data = {version, operation};
+    if (scoped) {
+        request.integer(network_);
+        request.hash(*genesis_);
+    }
     request.append(body);
-    send_frame(fd.get(), request.data, MAX_LOCAL_RPC_REQUEST, deadline);
+    send_frame(fd.get(), request.data, request_limit, deadline);
     if (::shutdown(fd.get(), SHUT_WR) != 0) throw Error("Cannot finish local RPC request");
-    auto reply = read_frame(fd.get(), MAX_LOCAL_RPC_REPLY, deadline);
+    auto reply = read_frame(fd.get(), reply_limit, deadline);
     Reader reader(reply);
     if (reader.integer<Byte>() != version || reader.integer<Byte>() != operation)
         throw Error("Local RPC reply version or operation mismatch");
@@ -872,6 +924,8 @@ Bytes LocalRpcClient::exchange(Byte operation, std::span<const Byte> body) const
         throw Error("Local RPC request rejected by node");
     }
     if (status != ok) throw Error("Invalid local RPC reply status");
+    if (scoped && (reader.integer<std::uint32_t>() != network_ || reader.hash() != *genesis_))
+        throw Error("Local RPC reply network or genesis mismatch");
     const auto payload = reader.rest();
     return Bytes(payload.begin(), payload.end());
 }
@@ -1003,6 +1057,7 @@ WatchHistoryPage LocalRpcClient::watch_history(const WatchOwners& owners, std::u
 
 PaymentRequest LocalRpcClient::prepare_payment(const Hash& owner, const Hash& recipient,
                                                 Amount amount, Amount fee) const {
+    if (network_ != REGTEST_NETWORK) throw Error("Single-owner payment preparation is regtest only");
     Writer writer;
     writer.hash(owner);
     writer.hash(recipient);
@@ -1026,8 +1081,8 @@ PaymentRequest LocalRpcClient::prepare_payment(const WatchOwners& owners, const 
     writer.hash(recipient);
     writer.integer(amount);
     writer.integer(fee);
-    auto request = decode_payment_request(exchange(Operation::prepare_multi, writer.data));
-    const auto checked = inspect_payment_request(request);
+    auto request = decode_payment_request(exchange(Operation::prepare_multi, writer.data), network_);
+    const auto checked = inspect_payment_request(request, network_);
     if (request.mode != PaymentRequestMode::multi_owner || checked.intent.recipient != recipient ||
         checked.intent.amount != amount || checked.intent.fee != fee ||
         (request.transaction.outputs.size() == 2 && request.transaction.outputs[1].owner != change_owner) ||
@@ -1058,8 +1113,8 @@ PaymentRequest LocalRpcClient::prepare_payment_batches(std::span<const Hash> own
     Reader reader(response);
     if (reader.hash() != expected_tip || reader.hash() != payment_manifest_commitment(manifest))
         throw Error("Local RPC payment preparation snapshot mismatch");
-    auto request = decode_payment_request(reader.rest());
-    const auto checked = inspect_payment_request(request);
+    auto request = decode_payment_request(reader.rest(), network_);
+    const auto checked = inspect_payment_request(request, network_);
     if (request.mode != PaymentRequestMode::multi_owner || checked.intent.recipient != recipient ||
         checked.intent.amount != amount || checked.intent.fee != fee ||
         (request.transaction.outputs.size() == 2 && request.transaction.outputs[1].owner != change_owner) ||
@@ -1121,6 +1176,7 @@ FeeObservation LocalRpcClient::fee_observe(std::uint64_t blocks, std::optional<H
 }
 
 Hash LocalRpcClient::submit(const Transaction& tx, const Hash& expected_txid) const {
+    if (tx.network != network_) throw Error("Local RPC transaction belongs to a different network");
     if (transaction_id(tx) != expected_txid) throw Error("Local RPC transaction ID mismatch");
     Writer writer;
     writer.hash(expected_txid);

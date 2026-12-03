@@ -185,7 +185,6 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
                        std::span<const std::string_view> args, std::ostream& output, bool rpc,
                        ConsensusParams params) {
     if (!is_watch_command(command)) throw Error("unknown watch command");
-    if (rpc && params.network != REGTEST_NETWORK) throw Error("local RPC is regtest only");
     const bool indexed = command == "watch-history-indexed";
     if (rpc && indexed) throw Error("indexed history requires direct access to the stopped node");
     std::optional<Cursor> cursor;
@@ -230,7 +229,7 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
     std::ostringstream record;
     record.imbue(std::locale::classic());
     if (rpc) {
-        const LocalRpcClient client(directory);
+        const LocalRpcClient client(directory, params);
         if (command == "watch-balance") {
             print_balance(record, owner_set, client.watch_balance(owners));
         } else if (command == "watch-pending") {

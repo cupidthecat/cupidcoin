@@ -52,6 +52,9 @@ class LocalRpcClient {
 public:
     explicit LocalRpcClient(std::filesystem::path directory,
                             std::chrono::milliseconds timeout = LOCAL_RPC_TIMEOUT);
+    /** Use network- and genesis-bound wallet requests with named non-regtest profiles. */
+    LocalRpcClient(std::filesystem::path directory, const ConsensusParams& params,
+                   std::chrono::milliseconds timeout = LOCAL_RPC_TIMEOUT);
     LocalRpcInfo info() const;
     WatchBalance watch_balance(const WatchOwners& owners) const;
     PendingHistory watch_pending(const WatchOwners& owners) const;
@@ -88,5 +91,7 @@ private:
     Bytes exchange(Byte operation, std::span<const Byte> body) const;
     std::filesystem::path directory_;
     std::chrono::milliseconds timeout_;
+    std::uint32_t network_ = REGTEST_NETWORK;
+    std::optional<Hash> genesis_;
 };
 } // namespace cupid

@@ -119,7 +119,7 @@ struct RunOptions {
     std::chrono::milliseconds retry_max{60'000};
     /** Opt-in authenticated local Unix RPC on the same Node owner. */
     bool local_rpc = false;
-    /** Opt-in mining-only Unix RPC with a single operator-selected reward owner. */
+    /** Opt-in Unix mining operations with a single operator-selected reward owner. */
     std::optional<Hash> mining_owner;
     /** Opt into solicited discovery. Only this unprivileged port can be learned. */
     std::optional<std::uint16_t> discovery_port;

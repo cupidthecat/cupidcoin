@@ -13,8 +13,8 @@ std::filesystem::path prepare_local_rpc_directory(const std::filesystem::path& d
  */
 class LocalRpcRuntime {
 public:
-    explicit LocalRpcRuntime(const std::filesystem::path& directory,
-                             std::optional<Hash> mining_owner = std::nullopt);
+    LocalRpcRuntime(const std::filesystem::path& directory, bool wallet_enabled,
+                    std::optional<Hash> mining_owner);
     ~LocalRpcRuntime();
     LocalRpcRuntime(const LocalRpcRuntime&) = delete;
     LocalRpcRuntime& operator=(const LocalRpcRuntime&) = delete;

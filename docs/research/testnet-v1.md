@@ -58,9 +58,10 @@ their transaction witnesses as usual.
 
 The encrypted HD wallet has its own `CUPHDT` version-one identifier and
 `CupidCoin/testnet-v1-wallet-root/v1` HKDF salt. It uses the same suspension
-and recovery procedures as the private wallet. The original single-key
-wallet and local RPC apply to regtest. Start with a new vault for this
-profile and keep independent records of issued addresses for recovery.
+and recovery procedures as the private wallet. Start with a new vault for
+this profile and keep independent records of issued addresses for recovery.
+The [local RPC interface](local-rpc.md) binds wallet queries, preparation and
+submission to the testnet-v1 network and genesis.
 
 ## Validation and operation
 

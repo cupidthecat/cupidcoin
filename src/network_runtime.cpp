@@ -63,8 +63,8 @@ void validate_run_options(const RunOptions& options, bool allow_empty) {
     validate_service_limits(options.service);
     if (options.remember_discovered && !options.discovery_port)
         throw Error("learned peer persistence requires a discovery port");
-    if (options.mining_owner && (is_zero(*options.mining_owner) || options.local_rpc))
-        throw Error("mining requires a nonzero reward owner and its own local RPC mode");
+    if (options.mining_owner && is_zero(*options.mining_owner))
+        throw Error("mining requires a nonzero reward owner");
     if (!allow_empty && !options.remember_discovered && !options.mining_owner &&
         options.listen.empty() && options.connect.empty())
         throw Error("run needs a listener or peer");
@@ -110,8 +110,8 @@ void validate_run_options(const RunOptions& options, bool allow_empty) {
 }
 void run_peers(Node& node, RunOptions options, RunControl& control, RunCallbacks callbacks) {
     validate_run_options(options);
-    if (options.local_rpc && node.chain().params().network != REGTEST_NETWORK)
-        throw Error("local RPC is regtest only");
+    if (options.local_rpc && !supported_test_network(node.chain().params().network))
+        throw Error("local RPC requires a supported test network");
     if (options.mining_owner && !supported_test_network(node.chain().params().network))
         throw Error("local mining requires a supported test network");
     if (control.impl_->requested()) return;
@@ -217,7 +217,7 @@ private:
         }
         if (stopping()) return;
         if (options_.local_rpc || options_.mining_owner)
-            local_rpc_.emplace(node_.directory(), options_.mining_owner);
+            local_rpc_.emplace(node_.directory(), options_.local_rpc, options_.mining_owner);
         if (stopping()) return;
         if (callbacks_.ready) callbacks_.ready();
         for (;;) {

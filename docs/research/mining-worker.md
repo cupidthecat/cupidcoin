@@ -16,10 +16,10 @@ check the selected chain for the submitted block.
 
 ## Job and proof
 
-The mining socket reuses the authenticated, same-effective-UID Unix RPC
-transport. `--mine-to` and `--local-rpc` select separate services on the same
-socket path. The wallet operations stay available through `--local-rpc`
-on regtest. The mining service accepts two operations on all test profiles.
+The mining socket uses the authenticated, same-effective-UID Unix RPC
+transport. `--mine-to` enables mining operations and `--local-rpc` enables
+wallet operations. Pass both flags to serve both on the same socket.
+Each flag works on regtest, private-test and testnet-v1.
 The usual four-byte length prefix and version-one RPC framing apply.
 Both operation bodies begin with the four-byte little-endian network ID and
 the 48-byte genesis ID.
@@ -30,8 +30,9 @@ the 48-byte genesis ID.
 | 12, submit nonce | 48-byte nonce-zero header ID, eight-byte little-endian nonce | One byte `0` for stale, or `1` followed by the accepted block ID |
 
 The runtime retains one template. It replaces it at the next header request
-after its parent leaves the selected tip or after 30 seconds. New pending payments
-can therefore wait for a refresh. The proof request changes only the nonce.
+after its parent leaves the selected tip, a wallet RPC submission succeeds,
+or 30 seconds elapse. Payments arriving over the peer network can wait for
+the next refresh. The proof request changes only the nonce.
 If its identifier or parent is stale, the node leaves state untouched. If a
 nonce solves the retained header, the node validates and commits the full
 retained block through its ordinary admission path. It acknowledges the
@@ -39,7 +40,7 @@ resulting block ID after that operation returns.
 
 The owner still assembles and validates blocks synchronously. Nonce search
 and socket waits happen outside that work. Templates have the existing block
-size and signature limits. RPC requests and replies are at most 110 and 135
+size and signature limits. Mining requests and replies are at most 110 and 135
 bytes before their length prefixes. Each node has one reward destination and
 a shared nonce space. Run one CPU worker per node to avoid duplicate searches.
 

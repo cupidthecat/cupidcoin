@@ -1,4 +1,4 @@
-"""Exercise the testnet mining worker, live peers and stale work after a reorganization."""
+"""Exercise testnet mining, live peers and wallet RPC while the node stays online."""
 
 from contextlib import contextmanager
 import hashlib
@@ -52,12 +52,12 @@ def endpoints():
 
 
 @contextmanager
-def service(directory, *options):
-    process = subprocess.Popen(command(directory, "run", *options),
+def service(directory, *options, profile="testnet-v1"):
+    process = subprocess.Popen(command(directory, "run", *options, profile=profile),
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         ready, _, _ = select.select([process.stdout], [], [], 10)
-        check(ready and process.stdout.readline().startswith("Running testnet-v1 peer service"),
+        check(ready and process.stdout.readline().startswith(f"Running {profile} peer service"),
               "node did not start its listeners")
         yield
     finally:
@@ -72,18 +72,18 @@ def service(directory, *options):
         check(not (directory / "local-rpc.sock").exists(), "node left the mining socket")
 
 
-def request(directory, operation, body=b""):
+def request(directory, operation, body=b"", version=1):
     with socket.socket(socket.AF_UNIX) as peer:
         peer.settimeout(5)
         peer.connect(str(directory / "local-rpc.sock"))
-        payload = bytes((1, operation)) + body
+        payload = bytes((version, operation)) + body
         peer.sendall(struct.pack("<I", len(payload)) + payload)
         peer.shutdown(socket.SHUT_WR)
         reply = bytearray()
         while received := peer.recv(1024):
             reply.extend(received)
     check(len(reply) >= 7 and struct.unpack_from("<I", reply)[0] == len(reply) - 4 and
-          reply[4:6] == bytes((1, operation)), "malformed local mining response")
+          reply[4:6] == bytes((version, operation)), "malformed local RPC response")
     return bytes(reply[6:])
 
 
@@ -235,4 +235,63 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
     for directory in (publisher, seed, reader):
         check(data(directory, "verify")["tip"] == longer["tip"], "reopening lost the selected competing branch")
 
-print(f"{checks} mining worker and peer checks passed")
+    online, offline = root / "online", root / "offline"
+    wallet, payment_request, signed = (root / name for name in ("offline.vault", "review.pay", "signed.tx"))
+    run(offline, "hd-init", wallet, password_input=password * 2)
+    owner = data(offline, "hd-address", wallet, "receive", password_input=password)["address"]
+    change = data(offline, "hd-address", wallet, "change", password_input=password)["address"]
+    online.mkdir(mode=0o700)
+    funded = data(online, "mine", 13, owner)
+    with service(online, "--local-rpc", "--mine-to", reward):
+        info = data(online, "rpc-info")
+        check(info["tip"] == funded["tip"] and info["tip_height"] == funded["height"],
+              "scoped wallet query reported the wrong selected chain")
+        check(request(online, 1, scope, version=2).startswith(b"\x00" + scope),
+              "testnet reply did not echo its scope")
+        check(request(online, 1, scope[:-1] + bytes((scope[-1] ^ 1,)), version=2) == b"\x01",
+              "testnet wallet accepted a different genesis")
+        for other in ("regtest", "private-test"):
+            run(online, "rpc-info", profile=other, success=False)
+        run(online, "rpc-prepare-payment", owner, recipient, 1, "0.001", payment_request, success=False)
+        check(not payment_request.exists(), "testnet permitted single-owner preparation")
+        stale = work(online, scope)
+        stale_nonce = get_nonce(stale, True)
+        compact_request = root / "compact.pay"
+        compact_txid = run(online, "rpc-hd-prepare-payment", change, recipient, "1.25", "0.001",
+                           compact_request, owner, change)
+        txid = run(online, "rpc-hd-prepare-batches", info["tip"], change, recipient, "1.25", "0.001",
+                   payment_request, owner, change)
+        review = data(offline, "inspect-payment", payment_request)
+        check(compact_txid == txid and compact_request.read_bytes() == payment_request.read_bytes() and
+              review["txid"] == txid and review["request_version"] == 3 and review["network"] == "testnet-v1",
+              "offline review identified a different payment")
+        run(offline, "hd-sign-payment", wallet, 0, payment_request, txid, recipient, "1.25", "0.001",
+            signed, password_input=password)
+        check(not offline.exists(), "offline signer created chainstate")
+        check(run(online, "rpc-submit", signed, txid) == txid and
+              data(online, "rpc-info")["pending_count"] == 1, "online payment was not queued")
+        check(len(data(online, "rpc-watch-pending", recipient)["entries"]) == 1,
+              "running node did not report the pending payment")
+        check(submit(online, scope, stale, stale_nonce) == b"\x00\x00" and
+              work(online, scope)[56:104] != stale[56:104],
+              "payment admission did not replace the cached mining template")
+        confirmed = data(online, "mine-worker", 1)
+        fees = data(online, "rpc-fee-observe", 1)
+        watch = data(online, "rpc-watch-balance", recipient)
+        check(confirmed["height"] == 14 and data(online, "rpc-info")["pending_count"] == 0 and
+              fees["transactions"] == 1 and fees["total_fee_units"] == 100000 and
+              watch["confirmed"] == "1.25000000",
+              "new template did not confirm the accepted payment and fee")
+    check(data(online, "watch-balance", recipient) == watch and
+          data(online, "verify")["tip"] == confirmed["block"], "reopening lost the confirmed payment")
+
+    private = root / "private"
+    private.mkdir(mode=0o700)
+    private_genesis = data(private, "info", profile="private-test")["tip"]
+    private_endpoint, _ = endpoints()
+    with service(private, "--local-rpc", "--listen", private_endpoint, profile="private-test"):
+        check(data(private, "rpc-info", profile="private-test")["tip"] == private_genesis,
+              "private-test RPC reported the wrong genesis")
+        run(private, "rpc-info", success=False)
+
+print(f"{checks} mining worker, peer and wallet RPC checks passed")
