@@ -90,14 +90,19 @@ for recording independently established conservative issuance bounds.
 
 ## Remaining work
 
-There is no persistent public owner or transaction-history index in this
-slice. Preparing a payment derives public owner commitments linearly across
+The optional [persistent public history cache](persistent-wallet-history.md)
+provides indexed first-receipt discovery through the reusable
+`TestHdWallet::scan_recovery_indexed` API and the opt-in
+`hd-recovery-scan-indexed` command on both test networks. Each initial index
+open verifies the full selected source; private-test recovery preserves
+issuance suspension. The direct recovery path remains available.
+Preparing a payment derives public owner commitments linearly across
 the issued range, then locates the selected owners in a second bounded pass.
 With supplied locators, signing derives only the distinct input keys and
-change key. Recovery scans selected block bodies once per owner page and
+change key. Direct recovery scans selected block bodies once per owner page and
 may revisit UTXO rows on continuation. Memory is bounded by owner, UTXO and
 transaction page limits, but runtime increases with both chain length and
-requested owner count. A future authenticated public owner index should bind
+requested owner count. A future persistent derivation owner index should bind
 coverage to the vault root and counters and bind historical results to a
 selected tip. Missing rows, stale snapshots and unauthenticated locators must
 never establish completeness or authorize a signature.

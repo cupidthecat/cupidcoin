@@ -6,6 +6,7 @@
 
 namespace cupid {
 class Node;
+class WalletHistoryIndex;
 inline constexpr std::uint32_t MAX_HD_WALLET_COUNT = 1'000'000;
 inline constexpr std::uint32_t MAX_HD_EXPORT_PAGE = 128;
 inline constexpr std::uint32_t MAX_HD_SPEND_OWNERS = 256;
@@ -151,6 +152,15 @@ public:
      * changed. Runtime scales with the explicit ranges and chain length. */
     static HdRecoveryScan scan_recovery(const std::filesystem::path& file, std::span<const Byte> passphrase,
         const Node& node, HdWalletState bounds, const std::function<void(const HdRecoveryPage&)>& visit = {},
+        std::optional<Hash> expected_tip = std::nullopt, std::uint32_t network = REGTEST_NETWORK);
+    /** Use a verified public history snapshot to find first receipts without
+     * rereading all block bodies for each owner page. UTXO checks, explicit
+     * ranges and issuance limitations are identical to scan_recovery. The
+     * selected network must match the Node and authenticated vault profile.
+     * Suspended private-test wallets remain suspended. */
+    static HdRecoveryScan scan_recovery_indexed(const std::filesystem::path& file,
+        std::span<const Byte> passphrase, const WalletHistoryIndex& history, HdWalletState bounds,
+        const std::function<void(const HdRecoveryPage&)>& visit = {},
         std::optional<Hash> expected_tip = std::nullopt, std::uint32_t network = REGTEST_NETWORK);
     /** Advance both counters after recovering their safe upper bounds. No counter
      * may decrease or resume suspended issuance. A chain scan cannot discover

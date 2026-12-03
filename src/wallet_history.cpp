@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/wallet_history.hpp"
 #include "cupid/node.hpp"
+#include "wallet_history_scan.hpp"
 #include <algorithm>
 #include <limits>
 
@@ -34,43 +35,24 @@ std::optional<WatchHistoryCursor> WatchHistoryPage::continuation() const {
 }
 
 namespace {
-void accumulate(Amount& sum, Amount amount) {
-    if (amount > MAX_MONEY || sum > MAX_MONEY - amount)
-        throw Error("history amount exceeds money range");
-    sum += amount;
-}
+using history_detail::accumulate;
 
 void scan_block(const Block& block, const LedgerDelta& delta, const WatchOwners& owners,
                 const Hash& block_hash, std::uint64_t confirmations,
                 std::vector<HistoryEntry>& entries) {
-    // Undo contains only outputs that existed before this block. Earlier regular
-    // transactions supply inputs created and consumed inside the same block.
-    std::map<Hash, const Transaction*> earlier;
-    for (const auto& tx : block.transactions) {
-        const auto txid = transaction_id(tx);
+    history_detail::scan_transactions(block, delta, [&](std::uint32_t, const Hash& txid,
+        const Transaction& tx, const std::vector<const TxOutput*>& previous) {
         Amount received = 0;
         Amount spent = 0;
         for (const auto& output : tx.outputs)
             if (owners.contains(output.owner)) accumulate(received, output.amount);
-        for (const auto& input : tx.inputs) {
-            const auto old = delta.spent.find(input.previous);
-            const TxOutput* output = nullptr;
-            if (old != delta.spent.end()) {
-                output = &old->second.output;
-            } else {
-                const auto prior = earlier.find(input.previous.txid);
-                if (prior == earlier.end() || input.previous.index >= prior->second->outputs.size())
-                    throw Error("history input missing from block and undo data");
-                output = &prior->second->outputs[input.previous.index];
-            }
+        for (const auto* output : previous) {
             if (owners.contains(output->owner)) accumulate(spent, output->amount);
         }
         if (received != 0 || spent != 0)
             entries.push_back({txid, block_hash, block.header.height, confirmations,
                                tx.coinbase, received, spent});
-        if (!tx.coinbase && !earlier.emplace(txid, &tx).second)
-            throw Error("duplicate transaction in history block");
-    }
+    });
 }
 HistoryPage scan_history(const Node& node, const WatchOwners& owners,
                          std::uint64_t first_height, std::uint64_t count,

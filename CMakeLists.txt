@@ -24,7 +24,7 @@ endif()
 add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp src/amount.cpp
     src/chain.cpp src/branch_state.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
-    src/node.cpp src/wallet_history.cpp src/watch_cli.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
+    src/node.cpp src/wallet_history.cpp src/wallet_history_index.cpp src/watch_cli.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
     src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/network_relay.cpp src/peer_cache.cpp
     src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/fee_estimate.cpp
     src/local_rpc.cpp)
@@ -229,6 +229,11 @@ if(BUILD_TESTING)
         target_compile_options(wallet_history_tests PRIVATE -Wall -Wextra -Wpedantic)
         add_test(NAME wallet_history COMMAND wallet_history_tests)
         set_tests_properties(wallet_history PROPERTIES TIMEOUT 90)
+        add_executable(wallet_history_index_tests tests/wallet_history_index_tests.cpp)
+        target_link_libraries(wallet_history_index_tests PRIVATE cupid_core)
+        target_compile_options(wallet_history_index_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+        add_test(NAME wallet_history_index COMMAND wallet_history_index_tests)
+        set_tests_properties(wallet_history_index PROPERTIES TIMEOUT 180)
         add_executable(local_rpc_tests tests/local_rpc_tests.cpp)
         target_link_libraries(local_rpc_tests PRIVATE cupid_core)
         target_compile_options(local_rpc_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)

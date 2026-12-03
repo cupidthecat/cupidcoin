@@ -3,6 +3,7 @@
 #include "cupid/node.hpp"
 #include "cupid/amount.hpp"
 #include "cupid/local_rpc.hpp"
+#include "cupid/wallet_history_index.hpp"
 #include <charconv>
 #include <iomanip>
 #include <locale>
@@ -177,7 +178,7 @@ void print_utxos(std::ostream& out, const WatchUtxoPage& page) {
 
 bool is_watch_command(std::string_view command) noexcept {
     return command == "watch-balance" || command == "watch-history" || command == "watch-pending" ||
-        command == "watch-utxos";
+        command == "watch-utxos" || command == "watch-history-indexed";
 }
 
 void run_watch_command(const std::filesystem::path& directory, std::string_view command,
@@ -185,10 +186,12 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
                        ConsensusParams params) {
     if (!is_watch_command(command)) throw Error("unknown watch command");
     if (rpc && params.network != REGTEST_NETWORK) throw Error("local RPC is regtest only");
+    const bool indexed = command == "watch-history-indexed";
+    if (rpc && indexed) throw Error("indexed history requires direct access to the stopped node");
     std::optional<Cursor> cursor;
     std::optional<WatchUtxoCursor> utxo_cursor;
     std::uint64_t first_height = 0, count = 0;
-    if (command == "watch-history") {
+    if (command == "watch-history" || indexed) {
         if (args.size() < 3 || args.size() > MAX_WATCH_OWNERS + 3)
             throw Error("watch-history requires FIRST COUNT ADDRESS... or --cursor TOKEN COUNT ADDRESS...");
         if (args.front() == "--cursor") {
@@ -246,6 +249,14 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
             print_pending(record, owner_set, node.pending_history(owners));
         } else if (command == "watch-utxos") {
             print_utxos(record, node.watch_utxos(owners, count, utxo_cursor));
+        } else if (indexed) {
+            const auto tip = cursor ? std::optional<Hash>(cursor->tip) : std::nullopt;
+            const auto height = node.chain().tip_header().height;
+            if (tip && *tip != node.chain().tip()) throw Error("history tip changed; restart the scan");
+            if (first_height > height && first_height - height != 1)
+                throw Error("history starts beyond the selected tip");
+            const WalletHistoryIndex history(node);
+            print_history(record, owner_set, history.history(owners, first_height, count, tip).history);
         } else {
             const auto page = cursor
                 ? watch_history(node, WatchHistoryCursor{owners, cursor->tip, first_height}, count)
