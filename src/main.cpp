@@ -186,7 +186,7 @@ void usage() {
         "rpc-info                          Query the running local node\n"
         "rpc-watch-balance|rpc-watch-history|rpc-watch-pending|rpc-watch-utxos\n"
         "                                  Same arguments and output as corresponding watch commands\n"
-        "rpc-prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare a single-owner request locally\n"
+        "rpc-prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare a single-owner request on regtest\n"
         "rpc-hd-prepare-payment CHANGE RECIPIENT AMOUNT FEE REQUEST OWNER...  Prepare a multi-owner request\n"
         "rpc-hd-prepare-batches TIP CHANGE RECIPIENT AMOUNT FEE REQUEST OWNER...  Prepare a bounded owner manifest\n"
         "rpc-hd-prepare-batches TIP CHANGE RECIPIENT AMOUNT FEE REQUEST --owners-file FILE\n"
@@ -203,7 +203,7 @@ void usage() {
         "  --discover-port PORT [--advertise ENDPOINT]... (solicited public-address exchange)\n"
         "  --remember-discovered-peers (keep verified learned routes across restarts)\n"
         "  --local-rpc (serve same-UID Unix RPC alongside peers)\n"
-        "  --mine-to ADDRESS (serve mining-only Unix RPC alongside peers)\n"
+        "  --mine-to ADDRESS (serve Unix mining jobs alongside peers)\n"
         "  --announce-blocks (offer accepted blocks to outbound peers)\n"
         "  --max-outbound N --max-peers N --max-buffer-bytes N\n"
         "  --max-blocks N --max-bytes N --max-time-ms N (per synchronization pass)\n"
@@ -214,7 +214,7 @@ void usage() {
         "Regtest is the default. private-test is for isolated integration tests.\n"
         "testnet-v1 uses a separate ASERT chain with valueless test coins.\n"
         "Private-test requires explicit addresses for mining and balances and supports network-bound\n"
-        "HD vaults and multi-owner payment requests. Single-key wallets and RPC remain regtest-only.\n"
+        "HD vaults and multi-owner payment requests. Single-key wallets remain regtest-only.\n"
         "Private-test backup copies suspend issuance and signing until explicitly resumed.\n"
         "Neither test network has monetary value.\n"
         "Use a Linux filesystem for wallet permissions.\n"
@@ -820,7 +820,7 @@ void rpc_stop_handler(int) { rpc_stop = 1; }
 /** The standalone CLI installs handlers before opening the node, then checks
  * the stop flag between serial calls. An active call is not interrupted.
  */
-void run_local_rpc(const std::filesystem::path& directory) {
+void run_local_rpc(const std::filesystem::path& directory, const ConsensusParams& params) {
     rpc_stop = 0;
     struct sigaction action{}, old_int{}, old_term{};
     action.sa_handler = rpc_stop_handler;
@@ -838,7 +838,7 @@ void run_local_rpc(const std::filesystem::path& directory) {
             (void)::sigaction(SIGTERM, &old_term, nullptr);
         }
     } restore{old_int, old_term};
-    LocalRpcServer server(directory);
+    LocalRpcServer server(directory, params);
     while (!rpc_stop) server.serve_one();
 }
 }
@@ -892,7 +892,7 @@ int main(int argc, char** argv) {
             if (argc-index < minimum || argc-index > maximum)
                 throw Error("wrong argument count; use --help");
         };
-        // The legacy single-key format and current RPC protocol are regtest only.
+        // The legacy single-key wallet stays confined to regtest.
         if (params.network != REGTEST_NETWORK) {
             const bool deterministic_wallet = command == "hd-init" || command == "hd-state" ||
                 command == "hd-address" || command == "hd-owners" || command == "hd-recovery-owners" ||
@@ -916,7 +916,7 @@ int main(int argc, char** argv) {
                        command != "history" && command != "history-indexed" && command != "pending-history" &&
                        command != "fee-observe" && command != "fee-quote" &&
                        command != "hd-prepare-payment" && command != "inspect-payment" &&
-                       !deterministic_wallet && !is_watch_command(command)) {
+                       !deterministic_wallet && !is_watch_command(command) && !command.starts_with("rpc-")) {
                 throw Error("command is not supported on " + std::string(network_name(params.network)));
             }
         }
@@ -927,11 +927,11 @@ int main(int argc, char** argv) {
         }
         if (command.starts_with("rpc-")) {
             if (plaintext || passphrase_fd >= 0) throw Error("Local RPC does not accept wallet secrets");
-            if (directory.empty()) directory = default_directory();
-            const LocalRpcClient client(directory);
+            if (directory.empty()) directory = default_directory(params.network);
+            const LocalRpcClient client(directory, params);
             if (command == "rpc-serve") {
                 need(0,0);
-                run_local_rpc(directory);
+                run_local_rpc(directory, params);
             } else if (command == "rpc-info") {
                 need(0,0);
                 const auto info = client.info();
@@ -944,6 +944,7 @@ int main(int argc, char** argv) {
                 std::cout << hex(client.submit(tx, expected)) << '\n';
             } else if (command == "rpc-prepare-payment") {
                 need(5,5);
+                if (params.network != REGTEST_NETWORK) throw Error("Single-owner payment preparation is regtest only");
                 const auto owner = parse_address(argv[index], REGTEST_NETWORK);
                 const auto recipient = parse_address(argv[index+1], REGTEST_NETWORK);
                 const auto request = client.prepare_payment(owner, recipient, parse_amount(argv[index+2]),
@@ -952,26 +953,26 @@ int main(int argc, char** argv) {
                 std::cout << hex(transaction_id(request.transaction)) << '\n';
             } else if (command == "rpc-hd-prepare-payment") {
                 need(6, static_cast<int>(MAX_WATCH_OWNERS + 5));
-                const auto change = parse_address(argv[index], REGTEST_NETWORK);
-                const auto recipient = parse_address(argv[index+1], REGTEST_NETWORK);
+                const auto change = parse_address(argv[index], params.network);
+                const auto recipient = parse_address(argv[index+1], params.network);
                 const auto amount = parse_amount(argv[index+2]);
                 const auto fee = parse_amount(argv[index+3]);
                 const auto destination = hd_path(argv[index+4]);
                 std::vector<Hash> owners;
                 for (int i = index + 5; i < argc; ++i)
-                    owners.push_back(parse_address(argv[i], REGTEST_NETWORK));
+                    owners.push_back(parse_address(argv[i], params.network));
                 const WatchOwners set(owners);
                 if (!set.contains(change) || amount == 0 || fee > MAX_MONEY - amount || is_zero(recipient))
                     throw Error("invalid payment intent or change owner");
                 if (wallet_exists(destination)) throw Error("payment request destination already exists");
                 const auto request = client.prepare_payment(set, change, recipient, amount, fee);
-                write_file_new(destination, encode_payment_request(request));
+                write_file_new(destination, encode_payment_request(request, params.network));
                 std::cout << hex(transaction_id(request.transaction)) << '\n';
             } else if (command == "rpc-hd-prepare-batches") {
                 need(7, static_cast<int>(MAX_LOCAL_RPC_PAYMENT_OWNERS + 6));
                 const auto tip = hash_from_hex(argv[index]);
-                const auto change = parse_address(argv[index+1], REGTEST_NETWORK);
-                const auto recipient = parse_address(argv[index+2], REGTEST_NETWORK);
+                const auto change = parse_address(argv[index+1], params.network);
+                const auto recipient = parse_address(argv[index+2], params.network);
                 const auto amount = parse_amount(argv[index+3]);
                 const auto fee = parse_amount(argv[index+4]);
                 const auto destination = hd_path(argv[index+5]);
@@ -988,10 +989,10 @@ int main(int argc, char** argv) {
                     }
                 } else {
                     for (int i = index+6; i < argc; ++i)
-                        owners.push_back(parse_address(argv[i], REGTEST_NETWORK));
+                        owners.push_back(parse_address(argv[i], params.network));
                 }
                 const auto request = client.prepare_payment_batches(owners, tip, change, recipient, amount, fee);
-                write_file_new(destination, encode_payment_request(request));
+                write_file_new(destination, encode_payment_request(request, params.network));
                 std::cout << hex(transaction_id(request.transaction)) << '\n';
             } else if (command == "rpc-fee-observe") {
                 need(0,2);
@@ -1003,7 +1004,7 @@ int main(int argc, char** argv) {
                     throw Error("too many watch command arguments");
                 std::vector<std::string_view> args;
                 for (int i = index; i < argc; ++i) args.emplace_back(argv[i]);
-                run_watch_command(directory, std::string_view(command).substr(4), args, std::cout, true);
+                run_watch_command(directory, std::string_view(command).substr(4), args, std::cout, true, params);
             } else {
                 throw Error("unknown local RPC command; use --help");
             }
@@ -1028,8 +1029,6 @@ int main(int argc, char** argv) {
         if (command == "run") {
             bool remember_peers = false;
             auto options = run_options(argc, argv, index, remember_peers, params.network);
-            if (options.local_rpc && params.network != REGTEST_NETWORK)
-                throw Error("local RPC is regtest only");
             if (directory.empty()) directory = default_directory(params.network);
             // Inspect reporting descriptors before the wake pipe can reuse an
             // already-closed stdout/stderr number.

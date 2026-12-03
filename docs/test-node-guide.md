@@ -71,6 +71,30 @@ above apply, and the funds are valueless. Public bootstrap remains under
 qualification.
 [Testnet-v1 parameters and evidence](research/testnet-v1.md)
 
+### Connect a wallet to the running node
+
+Start the node in a directory owned by your Linux user with mode `0700`.
+Run the RPC commands under the same account with the same network and
+data-directory options. Use the published seed for public testnet:
+
+```sh
+install -d -m 700 "$HOME/cupidcoin-testnet"
+"$NODE" --network testnet-v1 --datadir "$HOME/cupidcoin-testnet" \
+  run --connect 45.56.117.237:39454 --local-rpc
+# From another terminal:
+"$NODE" --network testnet-v1 --datadir "$HOME/cupidcoin-testnet" rpc-info
+```
+
+Use the tip from `rpc-info` and public wallet addresses to prepare a
+payment with `rpc-hd-prepare-batches TIP CHANGE RECIPIENT AMOUNT FEE REQUEST
+--owners-file FILE`. The file contains one testnet address per line and
+includes the designated change address. Review and sign the request
+with the encrypted vault in a separate wallet process. Then run
+`rpc-submit TXFILE TXID` and use `rpc-watch-pending` and
+`rpc-watch-balance` to follow the payment. Private-test supports the
+same commands with its own addresses and a private-test peer endpoint.
+[Local RPC protocol and limits](research/local-rpc.md)
+
 ### Mine while the node serves peers
 
 Use a private node directory owned by your Linux user with mode `0700`.
@@ -88,7 +112,9 @@ Give `mine-worker` a positive count to stop after that many acknowledgments.
 Stop either command with Ctrl+C. The worker refreshes its header after each
 nonce batch and resumes with the same job when the tip and template agree.
 Use one worker per node. The mining socket requires the same account and
-network. [Job format and validation](research/mining-worker.md)
+network. Add `--local-rpc` to the same `run` command to enable wallet
+queries and submissions alongside mining.
+[Job format and validation](research/mining-worker.md)
 
 ## Run a payment
 

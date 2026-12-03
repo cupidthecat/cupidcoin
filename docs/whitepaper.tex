@@ -37,8 +37,8 @@ versioned \texttt{testnet-v1} profile. They support transactional indexed chains
 validation, reorganization, a bounded mempool, and coordinated listeners
 with paged synchronization over manually selected numeric IPv4 and IPv6 TCP
 endpoints. Each profile supports encrypted deterministic multi-address
-wallets and multi-owner offline payment requests. Legacy single-key
-wallets and local RPC remain regtest-only.
+wallets, multi-owner offline payment requests and authenticated local
+Unix RPC. Legacy single-key wallets remain regtest-only.
 Mainnet is disabled. Public
 monetary parameters in this paper are proposals awaiting project approval.
 The implementation provides a concrete basis for compatibility tests, resource
@@ -1108,7 +1108,7 @@ activity still require independent issuance records. The index stores no
 wallet root and remains outside consensus and the running RPC interface.
 See \path{docs/research/persistent-wallet-history.md}.
 
-On regtest, an authenticated local Unix-domain stream interface lets a
+An authenticated local Unix-domain stream interface lets a
 separate wallet process query the running node, prepare public payment
 requests and submit already signed transactions. The server and client
 require private filesystem paths and matching Linux effective user
@@ -1121,9 +1121,12 @@ chainstate ownership. Synchronous validation and storage operations
 are not preemptible. Payment preparation and fee responses are checked
 by the client; private keys and passphrases do not cross the interface.
 A lost submission acknowledgement is inconclusive, and an accepted
-transaction is queued locally. Wallet RPC remains regtest-only
-pending separate network and genesis binding of RPC clients and services. See
-\path{docs/research/local-rpc.md}.
+transaction is queued locally. On private-test and testnet-v1, the
+service checks the network ID and genesis hash on every wallet request.
+The client checks the same fields on successful replies. Regtest keeps
+its original framing. A node that explicitly enables wallet and mining
+operations rebuilds its mining template after accepting a wallet RPC
+submission. See \path{docs/research/local-rpc.md}.
 
 The bounded payment preparation operation accepts a sorted, distinct public
 manifest of up to 1024 owners, including fresh change, and an expected selected
