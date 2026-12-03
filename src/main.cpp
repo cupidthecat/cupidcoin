@@ -5,6 +5,7 @@
 #include "cupid/wallet_history.hpp"
 #include "cupid/hd_wallet.hpp"
 #include "cupid/fee_estimate.hpp"
+#include "cupid/local_rpc.hpp"
 #include "watch_cli.hpp"
 #include <openssl/crypto.h>
 #include <openssl/ui.h>
@@ -182,6 +183,12 @@ void usage() {
         "sync ENDPOINT [--max-blocks N] [--max-bytes N] [--max-time-ms N]\n"
         "                                  Fetch a bounded batch from a peer; repeat to resume\n"
         "relay ENDPOINT FILE [TXID]        Send a transaction to a numeric peer\n"
+        "rpc-serve                         Own the local node and serve same-UID Unix RPC until SIGINT/SIGTERM\n"
+        "rpc-info                          Query the running local node\n"
+        "rpc-watch-balance|rpc-watch-history|rpc-watch-pending|rpc-watch-utxos\n"
+        "                                  Same arguments and output as corresponding watch commands\n"
+        "rpc-prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare a single-owner request locally\n"
+        "rpc-submit FILE TXID              Submit signed transaction with mandatory reviewed ID\n"
         "verify                            Fully validate stored blocks and compare chainstate\n"
         "reindex                           Rebuild chainstate by validating stored blocks\n"
         "--version                         Print the core and dependency versions\n\n"
@@ -637,6 +644,34 @@ void print_hd_address(const HdWalletAddress& value) {
 void print_hd_state(HdWalletState state) {
     std::cout << "{\"receive_count\":" << state.receive_count << ",\"change_count\":" << state.change_count << "}\n";
 }
+
+volatile sig_atomic_t rpc_stop = 0;
+void rpc_stop_handler(int) { rpc_stop = 1; }
+
+/** The standalone CLI installs handlers before opening the node, then checks
+ * the stop flag between serial calls. An active call is not interrupted.
+ */
+void run_local_rpc(const std::filesystem::path& directory) {
+    rpc_stop = 0;
+    struct sigaction action{}, old_int{}, old_term{};
+    action.sa_handler = rpc_stop_handler;
+    if (::sigemptyset(&action.sa_mask) != 0 || ::sigaction(SIGINT, &action, &old_int) != 0)
+        throw Error("Cannot install local RPC SIGINT handler");
+    if (::sigaction(SIGTERM, &action, &old_term) != 0) {
+        (void)::sigaction(SIGINT, &old_int, nullptr);
+        throw Error("Cannot install local RPC SIGTERM handler");
+    }
+    struct Restore {
+        struct sigaction& old_int;
+        struct sigaction& old_term;
+        ~Restore() {
+            (void)::sigaction(SIGINT, &old_int, nullptr);
+            (void)::sigaction(SIGTERM, &old_term, nullptr);
+        }
+    } restore{old_int, old_term};
+    LocalRpcServer server(directory);
+    while (!rpc_stop) server.serve_one();
+}
 }
 
 int main(int argc, char** argv) {
@@ -678,6 +713,42 @@ int main(int argc, char** argv) {
             if (argc-index < minimum || argc-index > maximum)
                 throw Error("wrong argument count; use --help");
         };
+        if (command.starts_with("rpc-")) {
+            if (plaintext || passphrase_fd >= 0) throw Error("Local RPC does not accept wallet secrets");
+            if (directory.empty()) directory = default_directory();
+            const LocalRpcClient client(directory);
+            if (command == "rpc-serve") {
+                need(0,0);
+                run_local_rpc(directory);
+            } else if (command == "rpc-info") {
+                need(0,0);
+                const auto info = client.info();
+                std::cout << "{\"tip\":\"" << hex(info.tip) << "\",\"tip_height\":" << info.tip_height
+                          << ",\"pending_count\":" << info.pending_count << "}\n";
+            } else if (command == "rpc-submit") {
+                need(2,2);
+                const auto expected = hash_from_hex(argv[index+1]);
+                const auto tx = read_reviewed_transaction(argv[index], expected);
+                std::cout << hex(client.submit(tx, expected)) << '\n';
+            } else if (command == "rpc-prepare-payment") {
+                need(5,5);
+                const auto owner = parse_address(argv[index], REGTEST_NETWORK);
+                const auto recipient = parse_address(argv[index+1], REGTEST_NETWORK);
+                const auto request = client.prepare_payment(owner, recipient, parse_amount(argv[index+2]),
+                                                            parse_amount(argv[index+3]));
+                write_file_new(argv[index+4], encode_payment_request(request));
+                std::cout << hex(transaction_id(request.transaction)) << '\n';
+            } else if (is_watch_command(std::string_view(command).substr(4))) {
+                if (static_cast<std::size_t>(argc-index) > MAX_WATCH_OWNERS + 3)
+                    throw Error("too many watch command arguments");
+                std::vector<std::string_view> args;
+                for (int i = index; i < argc; ++i) args.emplace_back(argv[i]);
+                run_watch_command(directory, std::string_view(command).substr(4), args, std::cout, true);
+            } else {
+                throw Error("unknown local RPC command; use --help");
+            }
+            return 0;
+        }
         if (command == "relay") {
             need(2,3);
             const auto endpoint = endpoint_argument(argv[index]);
