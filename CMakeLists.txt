@@ -225,6 +225,9 @@ if(BUILD_TESTING)
         add_test(NAME local_rpc_cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/local_rpc_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(local_rpc_cli PROPERTIES TIMEOUT 90)
+        add_test(NAME local_rpc_runtime COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/local_rpc_runtime_tests.py $<TARGET_FILE:cupidcoin>)
+        set_tests_properties(local_rpc_runtime PROPERTIES TIMEOUT 120)
         add_executable(watch_cli_tests tests/watch_cli_tests.cpp)
         target_link_libraries(watch_cli_tests PRIVATE cupid_core)
         target_include_directories(watch_cli_tests PRIVATE src)

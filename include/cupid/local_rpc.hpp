@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #pragma once
 #include "cupid/node.hpp"
+#include "cupid/fee_estimate.hpp"
 #include <chrono>
 #include <memory>
 
@@ -55,6 +56,13 @@ public:
                                   std::optional<Hash> expected_tip = std::nullopt) const;
     PaymentRequest prepare_payment(const Hash& owner, const Hash& recipient,
                                    Amount amount, Amount fee) const;
+    /** Prepare a multi-owner request and independently check its authenticated
+     * previous outputs, recipient, fee and designated change before returning. */
+    PaymentRequest prepare_payment(const WatchOwners& owners, const Hash& change_owner,
+                                   const Hash& recipient, Amount amount, Amount fee) const;
+    /** Historical fee observation at the selected tip, not a confirmation forecast. */
+    FeeObservation fee_observe(std::uint64_t blocks = MAX_FEE_OBSERVATION_BLOCKS,
+                               std::optional<Hash> expected_tip = std::nullopt) const;
     /** Expected base transaction ID is mandatory and checked again by the server.
      * Node independently validates the supplied complete signed transaction.
      */
