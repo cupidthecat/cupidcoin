@@ -494,6 +494,8 @@ void fork_lookup_cost(const std::filesystem::path& base, const Hash& owner) {
             sqlite3_trace_v2(capture.get(), 0, nullptr, nullptr);
             require(losing.coins > 0 && losing.history > 0 && reads.coins > 0 && reads.history > 0,
                     "fork imports query both persistent coins and transaction history");
+            require(losing.coins <= depth * 5 && losing.history <= depth * 5,
+                    "consecutive losing branches reuse checked prefix work");
             const auto result = std::pair{losing, reads};
             if (reference) require(result == *reference, "unrelated UTXOs do not add fork base lookups");
             reference = result;
@@ -501,6 +503,140 @@ void fork_lookup_cost(const std::filesystem::path& base, const Hash& owner) {
                       << ", losing coin/history reads " << losing.coins << "/" << losing.history
                       << ", winner " << reads.coins << "/" << reads.history << '\n';
         }
+    }
+}
+
+void warmed_fork_parent_reads(const std::filesystem::path& base, const Forks& fixture) {
+    for (const auto* fault : {"other-coin", "same-coin", "other-history", "checksum"}) {
+        const auto path = base / fault;
+        ConnectionCapture capture;
+        StoredChain stored(path);
+        for (const auto* block : {&fixture.funding, &fixture.a2, &fixture.a3, &fixture.a4, &fixture.b2})
+            stored.add(*block);
+        // The earlier side block already reconstructed this selected output.
+        const auto changed = point(fixture.a4.transactions.front());
+        const auto original = stored.chain.ledger().coins.at(changed);
+        Database external(path);
+        Database same(capture.get());
+        auto& writer = std::string_view(fault) == "same-coin" ? same : external;
+        if (std::string_view(fault) == "other-history") {
+            writer.execute("DELETE FROM transaction_ids WHERE id=" + blob(changed.txid));
+        } else if (std::string_view(fault) == "checksum") {
+            writer.execute("UPDATE coins SET checksum=zeroblob(48) WHERE outpoint=" + blob(stored_point(changed)));
+        } else {
+            auto damaged = original;
+            --damaged.output.amount;
+            writer.put_coin(changed, damaged);
+        }
+        operational_rejection("a previously checked prefix must not hide stored changes", [&] {
+            stored.add(fixture.b3);
+        });
+        require(!stored.chain.contains(id(fixture.b3)) && external.tip() == id(fixture.a4) &&
+                    external.scalar("SELECT count(*) FROM blocks") == 5,
+                "the damaged base cannot publish a subsequent losing block");
+        require_closed(capture.get());
+        if (std::string_view(fault) == "checksum") {
+            external.put_coin(changed, original);
+            require(stored.add(fixture.b3).added, "a repaired checksum permits fresh branch reconstruction");
+        }
+    }
+}
+
+BaseReads counted_add(StoredChain& stored, sqlite3* database, const Block& block) {
+    BaseReads reads;
+    require(sqlite3_trace_v2(database, SQLITE_TRACE_STMT, BaseReads::count, &reads) == SQLITE_OK,
+            "observe branch reconstruction reads");
+    try {
+        require(stored.add(block).added, "candidate is retained");
+    } catch (...) {
+        sqlite3_trace_v2(database, 0, nullptr, nullptr);
+        throw;
+    }
+    sqlite3_trace_v2(database, 0, nullptr, nullptr);
+    return reads;
+}
+
+void fork_reuse_invalidation(const std::filesystem::path& base, const Forks& fixture) {
+    BaseReads warm;
+    for (const auto* mode : {"warm", "rollback", "replacement", "failed-policy"}) {
+        ConnectionCapture capture;
+        StoredChain stored(base / mode);
+        for (const auto* block : {&fixture.funding, &fixture.a2, &fixture.a3, &fixture.a4, &fixture.b2})
+            stored.add(*block);
+        const std::string_view action(mode);
+        if (action == "rollback") {
+            Database writer(capture.get());
+            writer.execute("BEGIN IMMEDIATE");
+            writer.execute("UPDATE coins SET checksum=zeroblob(48)");
+            writer.execute("ROLLBACK");
+        } else if (action == "replacement") {
+            const Chain copy = stored.chain;
+            stored.chain = copy;
+        } else if (action == "failed-policy") {
+            const auto old = stored.chain;
+            rejects("failed losing-block policy", [&] {
+                stored.add(fixture.b3, [](const ChainUpdate&) { throw Error("injected losing policy"); });
+            }, "injected losing policy");
+            chain_is(stored.chain, old, id(fixture.b3));
+        }
+        const auto reads = counted_add(stored, capture.get(), fixture.b3);
+        if (action == "warm") warm = reads;
+        else require(reads.coins > warm.coins && reads.history > warm.history,
+                     "changed connection, replaced chain or failed import discards the checked prefix");
+        require(stored.chain.entry(id(fixture.b3)).delta == fixture.deltas.at(id(fixture.b3)),
+                "retained payment delta is independent of prefix reuse");
+        const auto sibling = candidate(fixture.b2.header, fixture.a2.transactions.front().outputs.front().owner, 99);
+        require(!stored.add(sibling).tip_changed, "competing sibling is retained without selection");
+        require(!stored.add(fixture.b4).tip_changed && stored.chain.entry(id(fixture.b4)).delta ==
+                    fixture.deltas.at(id(fixture.b4)), "switching back to a sibling resolves the signed spend correctly");
+        require(stored.add(fixture.b5).tip_changed && stored.chain.ledger() == fixture.states.at(id(fixture.b5)),
+                "winning reorganization matches the independent ledger after cache churn");
+        Database database(base / mode);
+        database.ledger(fixture.states.at(id(fixture.b5)));
+    }
+}
+
+void fork_reuse_limit(const std::filesystem::path& path, const Hash& owner) {
+    constexpr unsigned depth = 20;
+    const std::vector<Amount> outputs(128, 1);
+    BlockHeader alternate;
+    BaseReads initial, warm, cold_after_restart;
+    {
+        ConnectionCapture capture;
+        StoredChain stored(path);
+        stored.add(candidate(stored.chain.tip_header(), owner, 0));
+        alternate = stored.chain.tip_header();
+        for (unsigned i = 0; i < depth; ++i)
+            stored.add(candidate(stored.chain.tip_header(), owner, 1, {}, 0, outputs));
+        auto first = candidate(alternate, owner, 2, {}, 0, outputs);
+        initial = counted_add(stored, capture.get(), first);
+        auto second = candidate(first.header, owner, 2, {}, 0, outputs);
+        warm = counted_add(stored, capture.get(), second);
+        alternate = second.header;
+        require(initial.coins > warm.coins * 4, "small enough fork prefix is reused");
+    }
+    {
+        ConnectionCapture capture;
+        StoredChain stored(path);
+        auto third = candidate(alternate, owner, 2, {}, 0, outputs);
+        cold_after_restart = counted_add(stored, capture.get(), third);
+        require(cold_after_restart.coins >= initial.coins, "ordinary reopen starts without a retained overlay");
+        alternate = third.header;
+        bool evicted = false;
+        for (unsigned i = 3; i < depth; ++i) {
+            const auto block = candidate(alternate, owner, 2, {}, 0, outputs);
+            const auto reads = counted_add(stored, capture.get(), block);
+            if (reads.coins >= initial.coins) evicted = true;
+            require(stored.chain.tip_header().height == depth + 1, "losing or tied block preserves the selected height");
+            alternate = block.header;
+        }
+        require(evicted, "oversize overlay falls back to uncached reconstruction");
+        const auto winner = candidate(alternate, owner, 2);
+        require(stored.add(winner).tip_changed, "oversize fork still wins under the ordinary consensus rule");
+        Database database(path);
+        database.ledger(stored.chain.ledger());
+        std::cout << "fork retention: first/warm/reopen coin reads " << initial.coins << '/'
+                  << warm.coins << '/' << cold_after_restart.coins << ", oversize fallback observed\n";
     }
 }
 
@@ -905,6 +1041,9 @@ int main(int argc, char** argv) {
         fork_parent_reads(temporary.path / "disk-parent", alice, bob);
         fork_selected_reads(temporary.path / "disk-selected", alice, bob);
         fork_lookup_cost(temporary.path / "depth", alice.owner());
+        warmed_fork_parent_reads(temporary.path / "warmed-parent", fixture);
+        fork_reuse_invalidation(temporary.path / "reuse-invalidation", fixture);
+        fork_reuse_limit(temporary.path / "reuse-limit", alice.owner());
         genesis_forks(alice.owner());
         node_recovery(temporary.path / "node", fixture, alice.owner());
         invalid_and_callback_failures(fixture, bob);

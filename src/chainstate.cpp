@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/chainstate.hpp"
 #include "cupid/crypto.hpp"
+#include "branch_state.hpp"
 #include "chainstate_codec.hpp"
 #include <sqlite3.h>
 #include <algorithm>
@@ -454,6 +455,11 @@ struct Chainstate::Impl {
     bool failed = false;
     bool operation_active = false;
     std::size_t replayed = 0;
+    detail::BranchReuse fork_reuse;
+    std::weak_ptr<const int> reuse_chain;
+    std::size_t reuse_arrival = 0;
+    sqlite3_int64 reuse_version = 0;
+    sqlite3_int64 reuse_changes = 0;
 
     Impl(const std::filesystem::path& directory, const ConsensusParams& parameters)
         : params(parameters), genesis(block_id(genesis_block(params).header)),
@@ -896,6 +902,17 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
     WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
     try {
         state.require_tip(expected_tip);
+        // BEGIN IMMEDIATE pins the selected database and excludes another
+        // writer until commit. data_version is connection-local; total_changes
+        // also observes writes (even rolled back ones) on this connection.
+        const auto version = direct ? 0 : coin_view_read([&] { return scalar(state.database, "PRAGMA data_version"); });
+        const auto changes = sqlite3_total_changes64(state.database);
+        if (!direct && !chain.reuse_identity_.token)
+            chain.reuse_identity_.token = std::make_shared<const int>(0);
+        if (state.reuse_chain.lock() != chain.reuse_identity_.token || state.reuse_arrival != chain.arrival_order().size() ||
+            state.reuse_version != version || state.reuse_changes != changes || direct)
+            state.fork_reuse = {};
+        bool retain = false;
         const LedgerCoinView resident_parent(chain.ledger());
         const WriteViewScope parent_scope(transaction, WritePhase::parent);
         const SqliteCoinView stored_parent(state.database, parent_scope);
@@ -926,16 +943,30 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                 }
                 transaction.require_phase(WritePhase::selected);
                 state.require_tip(selected_tip);
+                // A losing block writes exactly one block record. Do not bind
+                // cached selected-base values to unexpected local mutations.
+                const auto before_commit = sqlite3_total_changes64(state.database);
+                retain = !update.tip_changed && before_commit > changes && before_commit - changes == 1;
                 transaction.commit();
-            });
+                if (sqlite3_total_changes64(state.database) != before_commit) retain = false;
+            }, &state.fork_reuse);
         // A defensive known-block return cannot leave an outer transaction open.
         if (!transaction.committed() && !transaction.close())
             throw CoinViewError("chainstate write transaction cleanup failed; reopen the node");
+        if (retain && state.fork_reuse.snapshot) {
+            state.reuse_chain = chain.reuse_identity_.token;
+            state.reuse_arrival = chain.arrival_order().size();
+            state.reuse_version = version;
+            state.reuse_changes = sqlite3_total_changes64(state.database);
+        } else {
+            state.fork_reuse = {};
+        }
         return change;
     } catch (...) {
         // No supported publication operation can throw after acknowledgement.
         // If that invariant is ever broken, the durable state still wins on reopen.
         if (transaction.committed()) state.failed = true;
+        state.fork_reuse = {};
         transaction.close();
         throw;
     }

@@ -22,15 +22,57 @@ BranchState::BranchState(Ledger& base, const CoinView& selected) noexcept
     : base_(base), resident_(base), read_base_(&selected),
       coin_count_(base.coins.size()), history_count_(base.transaction_ids.size()) {}
 
+BranchState::BranchState(Ledger& base, const CoinView& selected, Snapshot&& snapshot) noexcept
+    : base_(base), resident_(base), read_base_(&selected),
+      coins_(std::move(snapshot.coins)), history_(std::move(snapshot.history)),
+      coin_count_(snapshot.coin_count), history_count_(snapshot.history_count),
+      generation_(snapshot.generation + 1) {}
+
+bool BranchState::fits(std::size_t budget, const LedgerDelta& delta) const noexcept {
+    for (const auto count : {coins_.size(), history_.size(), delta.created.size(),
+                             delta.spent.size(), delta.transaction_ids.size()}) {
+        if (count > budget) return false;
+        budget -= count;
+    }
+    return true;
+}
+
+BranchState::Snapshot BranchState::release() noexcept {
+    assert(phase_ == Phase::composing);
+    return {std::move(coins_), std::move(history_), coin_count_, history_count_, generation_};
+}
+
+// Reused transitions do not replace a fresh check of a cached key actually
+// requested by the next candidate. A generation avoids scanning the prefix
+// to reset these flags. Each retained block adds a distinct history entry.
+void BranchState::check_base(const OutPoint& point, const CoinChange& change) const {
+    if (phase_ != Phase::composing || change.checked == generation_) return;
+    if (read_base_->coin(point) != change.before)
+        throw CoinViewError("cached branch coin differs from the current selected base");
+    change.checked = generation_;
+}
+
+void BranchState::check_base(const Hash& id, const HistoryChange& change) const {
+    if (phase_ != Phase::composing || change.checked == generation_) return;
+    if (read_base_->contains_transaction(id) != change.before)
+        throw CoinViewError("cached branch history differs from the current selected base");
+    change.checked = generation_;
+}
+
 std::optional<Coin> BranchState::coin(const OutPoint& point) const {
     const auto changed = coins_.find(point);
-    if (changed != coins_.end()) return changed->second.after;
+    if (changed != coins_.end()) {
+        check_base(point, changed->second);
+        return changed->second.after;
+    }
     return read_base_->coin(point);
 }
 
 bool BranchState::contains_transaction(const Hash& id) const {
     const auto changed = history_.find(id);
-    return changed != history_.end() ? changed->second.after : read_base_->contains_transaction(id);
+    if (changed == history_.end()) return read_base_->contains_transaction(id);
+    check_base(id, changed->second);
+    return changed->second.after;
 }
 
 bool BranchState::empty() const noexcept {
@@ -43,16 +85,22 @@ void BranchState::require_composing() const {
 
 BranchState::CoinChange& BranchState::touch_coin(const OutPoint& point) {
     const auto changed = coins_.find(point);
-    if (changed != coins_.end()) return changed->second;
+    if (changed != coins_.end()) {
+        check_base(point, changed->second);
+        return changed->second;
+    }
     const auto before = read_base_->coin(point);
-    return coins_.emplace(point, CoinChange{before, before}).first->second;
+    return coins_.emplace(point, CoinChange{before, before, generation_}).first->second;
 }
 
 BranchState::HistoryChange& BranchState::touch_transaction(const Hash& id) {
     const auto changed = history_.find(id);
-    if (changed != history_.end()) return changed->second;
+    if (changed != history_.end()) {
+        check_base(id, changed->second);
+        return changed->second;
+    }
     const bool before = read_base_->contains_transaction(id);
-    return history_.emplace(id, HistoryChange{before, before}).first->second;
+    return history_.emplace(id, HistoryChange{before, before, generation_}).first->second;
 }
 
 void BranchState::remove_coins(const Utxos& coins) {

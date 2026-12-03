@@ -2,8 +2,10 @@
 #pragma once
 #include "cupid/consensus.hpp"
 #include <functional>
+#include <memory>
 
 namespace cupid {
+namespace detail { struct BranchReuse; }
 struct ChainEntry {
     BlockHeader header;
     Hash body_hash{};
@@ -92,15 +94,28 @@ private:
      */
     ChainChange add_from_selected(const Block& block, std::uint64_t now,
                                   const Hash& expected_tip, const CoinView& selected,
-                                  const std::function<void(const ChainUpdate&)>& persist);
+                                  const std::function<void(const ChainUpdate&)>& persist,
+                                  detail::BranchReuse* reuse);
     ChainChange add_impl(const Block& block, std::uint64_t now,
                          const std::function<void(const ChainUpdate&)>& persist,
-                         const CoinView* selected_base);
+                         const CoinView* selected_base, detail::BranchReuse* reuse = nullptr);
     struct BranchPaths {
         std::vector<Hash> disconnect; // tip to common ancestor (exclusive)
         std::vector<Hash> connect; // common ancestor (exclusive) to new parent
     };
     BranchPaths branch_paths(const Hash& from, const Hash& to) const;
+    // The persistent fork cache must not follow a copied, moved or replaced
+    // Chain, even if its tip and arrival count happen to be identical.
+    struct ReuseIdentity {
+        std::shared_ptr<const int> token;
+        ReuseIdentity() = default;
+        ReuseIdentity(const ReuseIdentity&) noexcept {}
+        ReuseIdentity(ReuseIdentity&& other) noexcept { other.token.reset(); }
+        ReuseIdentity& operator=(const ReuseIdentity&) noexcept { token.reset(); return *this; }
+        ReuseIdentity& operator=(ReuseIdentity&& other) noexcept {
+            token.reset(); other.token.reset(); return *this;
+        }
+    } reuse_identity_;
     ConsensusParams params_;
     std::map<Hash, ChainEntry> entries_;
     std::vector<Hash> arrival_order_;

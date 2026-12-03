@@ -171,15 +171,16 @@ ChainChange Chain::add_persistent(const Block& b, std::uint64_t now,
 
 ChainChange Chain::add_from_selected(const Block& b, std::uint64_t now,
                                      const Hash& expected_tip, const CoinView& selected,
-                                     const std::function<void(const ChainUpdate&)>& persist) {
+                                     const std::function<void(const ChainUpdate&)>& persist,
+                                     detail::BranchReuse* reuse) {
     if (expected_tip != tip_) throw CoinViewError("persistent parent does not match the selected tip");
     if (!persist) throw Error("persistent parent validation requires a persistence callback");
-    return add_impl(b, now, persist, &selected);
+    return add_impl(b, now, persist, &selected, reuse);
 }
 
 ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
                             const std::function<void(const ChainUpdate&)>& persist,
-                            const CoinView* selected_base) {
+                            const CoinView* selected_base, detail::BranchReuse* reuse) {
     const auto id = block_id(b.header);
     if (const auto known = entries_.find(id); known != entries_.end()) {
         if (known->second.body_hash != block_body_checksum(encode_block(b)))
@@ -191,23 +192,35 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     const auto headers = validation_ancestry(b.header.previous);
     // Reject invalid candidate headers before reconstructing side-chain state.
     validate_header(b.header, headers, params_, now);
-    const auto paths = branch_paths(tip_, b.header.previous);
     const bool extends_tip = b.header.previous == tip_;
+    const auto work = add_work(parent->second.work, block_work(b.header.bits));
+    const bool wins = work > entries_.at(tip_).work;
+    BranchPaths paths;
     const LedgerCoinView resident_parent(ledger_);
     std::optional<detail::BranchState> fork_state;
     const CoinView* parent_view = selected_base ? selected_base : &resident_parent;
     if (!extends_tip) {
-        fork_state.emplace(ledger_, *parent_view);
-        for (const auto& old : paths.disconnect) fork_state->disconnect(entries_.at(old).delta);
-        for (const auto& next : paths.connect) fork_state->connect(entries_.at(next).delta);
+        // Always recheck the complete durable parent before a reorganization.
+        if (!wins && reuse && reuse->snapshot && reuse->tip == tip_ && reuse->parent == b.header.previous) {
+            paths.disconnect = std::move(reuse->disconnect);
+            paths.connect = std::move(reuse->connect);
+            fork_state.emplace(ledger_, *parent_view, std::move(*reuse->snapshot));
+        } else {
+            if (reuse) *reuse = {};
+            paths = branch_paths(tip_, b.header.previous);
+            fork_state.emplace(ledger_, *parent_view);
+            for (const auto& old : paths.disconnect) fork_state->disconnect(entries_.at(old).delta);
+            for (const auto& next : paths.connect) fork_state->connect(entries_.at(next).delta);
+        }
         parent_view = &*fork_state;
     }
+    if (reuse) *reuse = {};
     auto delta = validate_block_delta(b, headers, *parent_view, params_, now);
-    const auto work = add_work(parent->second.work, block_work(b.header.bits));
     ChainChange change;
     change.added = true;
-    change.tip_changed = work > entries_.at(tip_).work;
+    change.tip_changed = wins;
     Ledger additions;
+    std::optional<detail::BranchState::Snapshot> next_snapshot;
     if (change.tip_changed) {
         if (fork_state) {
             fork_state->connect(delta);
@@ -215,6 +228,22 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
         } else {
             additions.coins = delta.created;
             additions.transaction_ids = delta.transaction_ids;
+        }
+    } else if (reuse && fork_state && paths.disconnect.capacity() < detail::MAX_FORK_REUSE_ITEMS &&
+               paths.connect.capacity() < detail::MAX_FORK_REUSE_ITEMS - paths.disconnect.capacity()) {
+        const auto capacity = paths.connect.size() == paths.connect.capacity() ?
+            std::max<std::size_t>(1, paths.connect.size() * 2) : paths.connect.capacity();
+        const auto remaining = detail::MAX_FORK_REUSE_ITEMS - paths.disconnect.capacity();
+        if (capacity <= remaining && fork_state->fits(remaining - capacity, delta)) {
+            // The persistence callback receives the path to the parent, not the
+            // candidate. Reserve the extra slot before acknowledging the write.
+            paths.connect.reserve(capacity);
+            // The standard permits implementations to reserve more than asked.
+            if (paths.connect.capacity() <= remaining &&
+                fork_state->fits(remaining - paths.connect.capacity(), delta)) {
+                fork_state->connect(delta);
+                next_snapshot.emplace(fork_state->release());
+            }
         }
     }
     // Allocate before the durability boundary. Moving a prepared map node and
@@ -269,6 +298,10 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
         tip_ = id;
         if (extends_tip) publish_delta(ledger_, installed.position->second.delta, additions);
         else fork_state->publish();
+    } else if (next_snapshot) {
+        static_assert(std::is_nothrow_move_assignable_v<detail::BranchReuse>);
+        paths.connect.push_back(id);
+        *reuse = {tip_, id, std::move(paths.disconnect), std::move(paths.connect), std::move(next_snapshot)};
     }
     return change;
 }
