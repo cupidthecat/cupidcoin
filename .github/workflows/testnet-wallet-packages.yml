@@ -18,29 +18,25 @@ on:
       - docs/source-sbom.cdx.json
       - src/qt_wallet_*
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
-  package:
-    name: Build Ubuntu wallet ${{ matrix.arch }}
+  package_amd64:
+    name: Build Ubuntu wallet amd64
     if: github.event_name == 'pull_request' || (github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            machine: x86_64
-            runner: ubuntu-24.04
-          - arch: arm64
-            machine: aarch64
-            runner: ubuntu-24.04-arm
     env:
       CC: gcc
       CXX: g++
-    steps:
+      ARCH: amd64
+      MACHINE: x86_64
+    steps: &package_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -49,9 +45,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qt6-base-dev dpkg-dev
       - name: Rebuild at two paths
-        env:
-          ARCH: ${{ matrix.arch }}
-          MACHINE: ${{ matrix.machine }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(uname -m)" = "$MACHINE"
@@ -64,36 +57,43 @@ jobs:
         shell: bash
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: wallet-${{ matrix.arch }}
+          name: wallet-${{ env.ARCH }}
           path: build/packages/
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
 
-  verify:
-    name: Install Ubuntu wallet ${{ matrix.arch }}
-    needs: package
-    runs-on: ${{ matrix.runner }}
+  package_arm64:
+    name: Build Ubuntu wallet arm64
+    if: github.event_name == 'pull_request' || (github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    env:
+      CC: gcc
+      CXX: g++
+      ARCH: arm64
+      MACHINE: aarch64
+    steps: *package_steps
+
+  verify_amd64:
+    name: Install Ubuntu wallet amd64
+    needs: package_amd64
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    steps:
+    env:
+      ARCH: amd64
+    steps: &verify_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: wallet-${{ matrix.arch }}
+          name: wallet-${{ env.ARCH }}
           path: build/packages
       - name: Validate, install and launch the package
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(dpkg --print-architecture)" = "$ARCH"
           (cd build/packages && sha256sum -c SHA256SUMS)
           packages=(build/packages/*.deb)
           test "${#packages[@]}" -eq 1
@@ -108,15 +108,24 @@ jobs:
         shell: bash
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: wallet-install-${{ matrix.arch }}
+          name: wallet-install-${{ env.ARCH }}
           path: build/packages/qualification.json
           if-no-files-found: error
           retention-days: 14
 
+  verify_arm64:
+    name: Install Ubuntu wallet arm64
+    needs: package_arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      ARCH: arm64
+    steps: *verify_steps
+
   attest:
     name: Attest the default-branch wallet packages
     if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
-    needs: verify
+    needs: [verify_amd64, verify_arm64]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

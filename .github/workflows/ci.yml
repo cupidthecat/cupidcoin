@@ -2,8 +2,14 @@ name: Core validation
 
 on:
   push:
+    branches: [main]
+    tags: ['**']
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -71,10 +77,10 @@ jobs:
         run: python3 contrib/prepare-mldsa-test.py
       - name: Install Qt wallet development files
         if: matrix.qt_wallet == 'ON'
-        run: sudo apt-get update && sudo apt-get install -y qt6-base-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qt6-base-dev
       - name: Configure
         run: >-
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
           -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
           -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
           -DCUPID_SANITIZERS=${{ matrix.sanitizers }}
@@ -88,7 +94,7 @@ jobs:
       - name: Build
         run: cmake --build build -j4
       - name: Test
-        run: ctest --test-dir build --output-on-failure -E '^(endpoint|runtime)_namespace$'
+        run: ctest --test-dir build --parallel 4 --output-on-failure -E '^(endpoint|runtime)_namespace$'
       - name: Test native IPv4 and IPv6 sessions
         run: |
           sudo -n unshare --net -- /bin/sh -ec '
