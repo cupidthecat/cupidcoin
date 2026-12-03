@@ -205,6 +205,7 @@ void usage() {
         "rpc-submit FILE TXID              Submit signed transaction with mandatory reviewed ID\n"
         "verify                            Fully validate stored blocks and compare chainstate\n"
         "reindex                           Rebuild chainstate by validating stored blocks\n"
+        "enable-branch-state               Validate history and enable persistent branch roots\n"
         "--version                         Print the core and dependency versions\n\n"
         "ENDPOINT is PORT (127.0.0.1), IPv4:PORT, or [IPv6]:PORT. Ports are 1..65535.\n"
         "IPv6 listeners accept IPv6 only. Wildcard addresses are for listening only.\n"
@@ -980,7 +981,7 @@ int main(int argc, char** argv) {
                 (void)parse_address(argv[index], params.network);
             } else if (command != "owner-address" && command != "info" &&
                        command != "chain-anchors" &&
-                       command != "verify" && command != "reindex" &&
+                       command != "verify" && command != "reindex" && command != "enable-branch-state" &&
                        command != "run" && command != "serve" && command != "sync" && command != "mine-worker" &&
                        command != "relay" && command != "submit" &&
                        command != "export-block" && command != "import-block" &&
@@ -1532,7 +1533,7 @@ int main(int argc, char** argv) {
             } else throw Error("unknown deterministic wallet command; use --help");
             return 0;
         }
-        if (command == "reindex") need(0,0);
+        if (command == "reindex" || command == "enable-branch-state") need(0,0);
         if (directory.empty()) directory = default_directory(params.network);
         const auto legacy_path = directory / "wallet.pem";
         const auto wallet_path = directory / "wallet.cpw";
@@ -1661,12 +1662,14 @@ int main(int argc, char** argv) {
             std::cout << "]}\n";
             return 0;
         }
-        Node node(directory, params, command == "reindex" ? ChainstateMode::reindex : ChainstateMode::normal);
+        const auto mode = command == "reindex" ? ChainstateMode::reindex :
+            command == "enable-branch-state" ? ChainstateMode::persistent_branches : ChainstateMode::normal;
+        Node node(directory, params, mode);
         const auto load_wallet = [&]() {
             const wallet_file::Lock lock(directory);
             return read_wallet();
         };
-        if (command == "info" || command == "verify" || command == "reindex") {
+        if (command == "info" || command == "verify" || command == "reindex" || command == "enable-branch-state") {
             need(0,0);
             if (command == "verify") node.verify();
             print_info(node);

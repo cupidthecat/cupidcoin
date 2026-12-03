@@ -957,7 +957,7 @@ void continuous_catchup(const std::filesystem::path& directory, const KeyPair& a
             }
             if (value.header.height == 3)
                 expected_delta.spent.emplace(OutPoint{funding_id, 1}, Coin{reward.outputs[1], 1, true});
-            require(node.chain().entry(id(value)).delta == expected_delta &&
+            require(*node.chain().delta(id(value)) == expected_delta &&
                         stored.bytes("SELECT undo FROM blocks WHERE id=" + persistent_test::blob(id(value))) ==
                             persistent_test::stored_delta(expected_delta),
                     "downloaded reward/payment undo has exactly the fixture's coins, heights and introduced identifiers");

@@ -41,7 +41,7 @@ void expected_forks(const std::filesystem::path& directory, const Forks& fixture
                 called = true;
                 chain_is(stored.chain, old, accepted);
                 require(update.id == accepted && update.previous_tip == old.tip() &&
-                            update.entry.delta == fixture.deltas.at(accepted) &&
+                            update.entry.resident_delta() == fixture.deltas.at(accepted) &&
                             update.selected_height == selected[index]->header.height &&
                             update.tip_changed == (selected_id != old.tip()),
                         "policy receives the exact candidate delta and prospective selected height");
@@ -70,7 +70,7 @@ void expected_forks(const std::filesystem::path& directory, const Forks& fixture
                     "published branch matches independently specified coins and transaction history");
             require(fixture.reference(selected_id) == expected,
                     "full materialized validation agrees with the independently specified branch state");
-            require(stored.chain.entry(accepted).delta == fixture.deltas.at(accepted),
+            require(*stored.chain.delta(accepted) == fixture.deltas.at(accepted),
                     "retained undo preserves the exact per-block net changes");
             require(!stored.chain.ledger().coins.contains(point(fixture.p)),
                     "created-and-consumed intermediate output never enters the selected UTXO set");
@@ -107,7 +107,7 @@ void expected_forks(const std::filesystem::path& directory, const Forks& fixture
                     reopened.chain().ledger() == fixture.states.at(id(fixture.a6)),
                 "ordinary reopen recovers all selected metadata replacements and history");
         for (const auto* block : sequence)
-            require(reopened.chain().entry(id(*block)).delta == fixture.deltas.at(id(*block)),
+            require(*reopened.chain().delta(id(*block)) == fixture.deltas.at(id(*block)),
                     "reopen retains undo for winning and losing branches");
         reopened.verify();
     }
@@ -290,7 +290,7 @@ void inactive_delta_preconditions(const Forks& fixture) {
         for (const auto& block_id : valid.arrival_order()) {
             const auto& entry = valid.entry(block_id);
             consume(CachedBlock{fixture.bodies.at(block_id), entry.work,
-                block_id == id(fixture.b3) ? wrong : entry.delta});
+                block_id == id(fixture.b3) ? wrong : *valid.delta(block_id)});
         }
     }, valid.tip(), valid.ledger());
     const auto old = restored;
@@ -334,7 +334,7 @@ void chain_allocation_sweep(const Forks& fixture) {
         } else {
             require(reached && retained && retained->height == 3 && trial.tip() == id(fixture.b5) &&
                         trial.ledger() == fixture.states.at(id(fixture.b5)) &&
-                        trial.entry(id(fixture.b5)).delta == fixture.deltas.at(id(fixture.b5)),
+                        *trial.delta(id(fixture.b5)) == fixture.deltas.at(id(fixture.b5)),
                     "successful branch publication allocates nothing after its callback acknowledges");
             complete = true;
             break;
@@ -822,7 +822,7 @@ void cached_delta_repair(const std::filesystem::path& directory, const Forks& fi
     {
         Node reopened(directory, params);
         const Snapshot old(reopened);
-        require(reopened.chain().entry(id(fixture.b3)).delta == wrong,
+        require(*reopened.chain().delta(id(fixture.b3)) == wrong,
                 "locally cached inactive undo reaches reconstruction with its well-formed wrong coin value");
         rejects("cached inactive undo cannot drive a branch extension", [&] {
             reopened.accept_block(fixture.b5, now);
@@ -836,7 +836,7 @@ void cached_delta_repair(const std::filesystem::path& directory, const Forks& fi
     }
     {
         Node reindexed(directory, params, ChainstateMode::reindex);
-        require(reindexed.chain().entry(id(fixture.b3)).delta == fixture.deltas.at(id(fixture.b3)),
+        require(*reindexed.chain().delta(id(fixture.b3)) == fixture.deltas.at(id(fixture.b3)),
                 "reindex repairs derived inactive undo from independently validated bodies");
         require(reindexed.accept_block(fixture.b5, now).tip_changed &&
                     reindexed.chain().ledger() == fixture.states.at(id(fixture.b5)),
@@ -1123,7 +1123,7 @@ void unrelated_state_allocation_bound() {
                 allocation_fault::Scope scope(limit);
                 result = chain.add_persistent(*block, now, [&](const ChainUpdate& update) {
                     selected_matches = update.tip_changed == winning && update.selected_height == selected_height &&
-                        update.entry.delta.spent.empty() && update.entry.delta.created.empty() &&
+                        update.entry.resident_delta().spent.empty() && update.entry.resident_delta().created.empty() &&
                         update.selected_view.coin(untouched.first) == untouched.second &&
                         update.selected_view.coin(last.first) == last.second && !update.selected_view.empty() &&
                         update.selected_view.contains_transaction(a1_transaction) == !winning &&

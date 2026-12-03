@@ -828,7 +828,7 @@ void sparse_validation_tests() {
     rejects("sparse persistence failure", [&] {
         chain.add_persistent(block, now, [&](const ChainUpdate& update) {
             reached_persistence = true;
-            require(update.id == id && update.entry.delta == expected && update.tip_changed,
+            require(update.id == id && update.entry.resident_delta() == expected && update.tip_changed,
                     "persistence receives the complete owned delta");
             require_selected_view(update, resulting, 3);
             require(!update.selected_view.coin(original) && !update.selected_view.coin(intermediate) &&
@@ -861,7 +861,7 @@ void sparse_validation_tests() {
             require_unchanged(trial, before, id);
         } else {
             require(persisted && trial.tip() == id && trial.ledger() == resulting &&
-                    trial.entry(id).delta == expected, "allocation sweep finishes with the expected state");
+                    *trial.delta(id) == expected, "allocation sweep finishes with the expected state");
             completed = true;
             break;
         }
@@ -875,7 +875,7 @@ void sparse_validation_tests() {
         allocation_fault::Scope fault(std::numeric_limits<std::size_t>::max());
         change = chain.add_persistent(block, now, [&](const ChainUpdate& update) {
             old_state_visible = chain.tip() == before.tip() && chain.ledger() == before.ledger() &&
-                                !chain.contains(id) && update.entry.delta == expected;
+                                !chain.contains(id) && update.entry.resident_delta() == expected;
             require_selected_view(update, resulting, 3);
             retained_selected_coin = update.selected_view.coin(final);
             fault.forbid_more();
@@ -883,7 +883,7 @@ void sparse_validation_tests() {
     }
     require(old_state_visible && change.added && change.tip_changed,
             "persistence sees the old state and successful publication needs no C++ allocations");
-    require(chain.ledger() == resulting && chain.entry(id).delta == expected,
+    require(chain.ledger() == resulting && *chain.delta(id) == expected,
             "publication retains the full undo delta and the exact resulting ledger");
     require(retained_selected_coin == resulting.coins.at(final),
             "owning result survives the prospective view and selected-state publication");
@@ -925,7 +925,7 @@ void sparse_validation_tests() {
     }
     require(change.tip_changed && chain.ledger() == fork_result,
             "sparse reorganization restores exactly the fixture's parent coins without postcommit allocation");
-    require(chain.entry(id).delta == expected, "reorganization retains the original block's undo delta");
+    require(*chain.delta(id) == expected, "reorganization retains the original block's undo delta");
 }
 
 void active_tip_allocation_bound_test() {
@@ -989,7 +989,7 @@ void active_index_tests() {
     std::vector<CachedBlock> cached;
     const auto remember = [&](const Block& block) {
         const auto& entry = chain.entry(block_id(block.header));
-        cached.push_back(CachedBlock{block, entry.work, entry.delta});
+        cached.push_back(CachedBlock{block, entry.work, *chain.delta(block_id(block.header))});
     };
     std::vector<Hash> original{chain.tip()};
     require_active_index(chain, original);

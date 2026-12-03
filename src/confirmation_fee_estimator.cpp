@@ -154,6 +154,7 @@ void ConfirmationFeeEstimator::load(const Chain& chain, std::span<const FeePoolE
         if (start > height || count > MAX_CONFIRMATION_FEE_RECORDS)
             throw Error("invalid confirmation fee history bounds");
         std::map<Hash, Record> restored;
+        std::map<std::uint64_t, std::vector<Hash>> confirmations;
         Hash last{};
         for (std::uint32_t i = 0; i < count; ++i) {
             const auto id = reader.hash();
@@ -166,9 +167,9 @@ void ConfirmationFeeEstimator::load(const Chain& chain, std::span<const FeePoolE
                 record.outcome > Outcome::removed)
                 throw Error("invalid confirmation fee record");
             if (record.outcome == Outcome::confirmed) {
-                if (record.confirmed <= record.admitted || record.confirmed > height ||
-                    !chain.entry(chain.active_id(record.confirmed)).delta.transaction_ids.contains(id))
+                if (record.confirmed <= record.admitted || record.confirmed > height)
                     throw Error("confirmation fee record is not on the selected chain");
+                confirmations[record.confirmed].push_back(id);
             } else if (record.confirmed != 0) {
                 throw Error("unconfirmed fee record has a confirmation height");
             }
@@ -181,6 +182,14 @@ void ConfirmationFeeEstimator::load(const Chain& chain, std::span<const FeePoolE
             last = id;
         }
         if (!reader.empty()) throw Error("trailing confirmation fee history");
+        // The file is sorted by transaction identifier. Group confirmations
+        // by height so each historical undo is acquired only once per load.
+        for (const auto& [confirmed, ids] : confirmations) {
+            const auto undo = chain.delta(chain.active_id(confirmed));
+            for (const auto& id : ids)
+                if (!undo->transaction_ids.contains(id))
+                    throw Error("confirmation fee record is not on the selected chain");
+        }
         records_ = std::move(restored);
         start_height_ = start;
     } catch (...) {
@@ -245,9 +254,11 @@ void ConfirmationFeeEstimator::published(const Chain& chain, std::span<const Fee
         std::erase_if(records_, [height](const auto& item) {
             return !within_window(item.second.admitted, height);
         });
+        std::shared_ptr<const LedgerDelta> confirmed;
         for (auto& [id, record] : records_) {
             if (record.outcome != Outcome::pending) continue;
-            if (extension && chain.entry(chain.tip()).delta.transaction_ids.contains(id)) {
+            if (extension && !confirmed) confirmed = chain.delta(chain.tip());
+            if (confirmed && confirmed->transaction_ids.contains(id)) {
                 record.outcome = Outcome::confirmed;
                 record.confirmed = height;
             } else if (!find_pending(pending, id) || (newly_admitted && *newly_admitted == id)) {

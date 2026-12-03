@@ -25,7 +25,7 @@ void compare_nodes(const Node& source, const Node& restored) {
             "restored complete index and selected ledger match the source");
     for (const auto& id : expected.arrival_order()) {
         require(encode_block(restored.block(id)) == encode_block(source.block(id)) &&
-                    actual.entry(id).delta == expected.entry(id).delta &&
+                    *actual.delta(id) == *expected.delta(id) &&
                     actual.entry(id).work == expected.entry(id).work,
                 "every active and inactive body and reversible state matches");
     }
@@ -200,9 +200,23 @@ void forged_signature(const fs::path& root, const KeyPair& alice, const KeyPair&
 
     // Even trusted local cache damage that survives normal structural checks
     // cannot be exported as a verified source when replay differs.
-    Node source(root / "signed-source", params);
-    auto& delta = const_cast<LedgerDelta&>(source.chain().entry(id(fixture.a2)).delta);
-    delta.spent.begin()->second.height = 0;
+    const auto damaged = root / "damaged-source";
+    {
+        Node source(damaged, params);
+        fixture.before_win(source);
+    }
+    {
+        Database database(damaged);
+        const auto block = id(fixture.b3);
+        auto delta = fixture.deltas.at(block);
+        ++delta.spent.begin()->second.output.amount;
+        const auto undo = stored_delta(delta);
+        const auto work = database.bytes("SELECT work FROM blocks WHERE id=" + blob(block));
+        const auto hash = tagged_hash_parts("CupidCoin/chainstate-record/v1", {block, work, undo});
+        database.execute("UPDATE blocks SET undo=" + blob(undo) + ",state_hash=" + blob(hash) +
+                         " WHERE id=" + blob(block));
+    }
+    Node source(damaged, params);
     rejects("source undo disagreement", [&] {
         export_history_archive(source, root / "bad-source.archive");
     }, "source block index");
@@ -321,7 +335,7 @@ void damage_readback(Event event) {
     // ordinary cached startup. The restore's independently captured digest
     // must still reject it before publishing the directory.
     Node reopened(stage, params);
-    require(reopened.chain().entry(damaged_branch).delta == damaged_undo,
+    require(*reopened.chain().delta(damaged_branch) == damaged_undo,
             "checksummed inactive undo survives ordinary cached load");
 }
 void persisted_readback_damage(const fs::path& root, const HistoryArchiveReport& report) {
@@ -332,9 +346,9 @@ void persisted_readback_damage(const fs::path& root, const HistoryArchiveReport&
     {
         Node source(base, params);
         for (const auto& id : source.chain().arrival_order()) {
-            if (!source.chain().is_active(id) && !source.chain().entry(id).delta.spent.empty()) {
+            if (!source.chain().is_active(id) && !source.chain().delta(id)->spent.empty()) {
                 damaged_branch = id;
-                damaged_undo = source.chain().entry(id).delta;
+                damaged_undo = *source.chain().delta(id);
                 break;
             }
         }

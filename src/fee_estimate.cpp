@@ -55,7 +55,8 @@ private:
 
 void scan_block(const Chain& chain, const Block& block, const Hash& id, FeeObservation& result) {
     const auto& entry = chain.entry(id);
-    const auto& delta = entry.delta;
+    const auto undo = chain.delta(id);
+    const auto& delta = *undo;
     if (block_id(block.header) != id || block.header.height == 0 ||
         block.header.height != entry.header.height)
         throw Error("Fee observation block identity mismatch");
