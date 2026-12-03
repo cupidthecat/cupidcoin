@@ -343,7 +343,7 @@ if(BUILD_TESTING)
         add_executable(local_rpc_tests tests/local_rpc_tests.cpp)
         target_link_libraries(local_rpc_tests PRIVATE cupid_core)
         target_compile_options(local_rpc_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
-        target_link_options(local_rpc_tests PRIVATE -Wl,--wrap=getsockopt)
+        target_link_options(local_rpc_tests PRIVATE -Wl,--wrap=getsockopt -Wl,--wrap=fsync)
         add_test(NAME local_rpc COMMAND local_rpc_tests)
         set_tests_properties(local_rpc PROPERTIES TIMEOUT 90)
         add_test(NAME local_rpc_cli COMMAND ${Python3_EXECUTABLE}
