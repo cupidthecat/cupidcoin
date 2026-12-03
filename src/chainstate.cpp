@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/chainstate.hpp"
 #include "cupid/crypto.hpp"
+#include "branch_state.hpp"
 #include "chainstate_codec.hpp"
 #include <sqlite3.h>
 #include <algorithm>
@@ -966,6 +967,75 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
     } catch (...) {
         // No supported publication operation can throw after acknowledgement.
         // If that invariant is ever broken, the durable state still wins on reopen.
+        if (transaction.committed()) state.failed = true;
+        transaction.close();
+        throw;
+    }
+}
+
+std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block> blocks,
+                                          std::uint64_t now) {
+    auto& state = *impl_;
+    if (state.operation_active)
+        throw CoinViewError("cannot accept a batch while a chainstate operation is active");
+    require_usable();
+    if (codec::parameters(chain.params()) != codec::parameters(state.params))
+        throw Error("chain consensus parameters differ from the persistent store");
+    if (blocks.size() < 2 || blocks.size() > MAX_STAGED_FORK_BLOCKS) return 0;
+
+    const auto expected_tip = chain.tip();
+    WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
+    try {
+        state.require_tip(expected_tip);
+        const auto changes_before = sqlite3_total_changes64(state.database);
+        const auto require_changes = [&](std::size_t inserted) {
+            if (changes_before < 0 ||
+                changes_before > std::numeric_limits<sqlite3_int64>::max() -
+                                 static_cast<sqlite3_int64>(inserted) ||
+                sqlite3_total_changes64(state.database) !=
+                    changes_before + static_cast<sqlite3_int64>(inserted)) {
+                state.failed = true;
+                throw CoinViewError("unexpected chainstate mutation during staged import; reopen the node");
+            }
+        };
+        const LedgerCoinView resident_parent(chain.ledger());
+        const WriteViewScope parent_scope(transaction, WritePhase::parent);
+        const SqliteCoinView stored_parent(state.database, parent_scope);
+        const MirroredCoinView parent(stored_parent, resident_parent, state.failed);
+        const auto count = chain.add_losing_batch_from_selected(blocks, now, expected_tip, parent,
+            [&](const Chain::StagedForkEntries& entries, std::span<const Chain::StagedForkBody> bodies,
+                const detail::BranchState& overlay) {
+                transaction.require_phase(WritePhase::parent);
+                state.require_tip(expected_tip);
+                require_changes(0);
+                stored_parent.release_statements();
+                transaction.begin_apply();
+                auto arrival = chain.arrival_order().size();
+                for (const auto& record : bodies)
+                    state.insert_entry(record.id, entries.at(record.id), record.body, ++arrival);
+                transaction.begin_selected();
+                state.require_tip(expected_tip);
+                {
+                    const WriteViewScope selected_scope(transaction, WritePhase::selected);
+                    const SqliteCoinView stored_selected(state.database, selected_scope);
+                    const MirroredCoinView selected(stored_selected, resident_parent, state.failed);
+                    if (!overlay.matches_base(selected)) mirror_disagreement(state.failed);
+                }
+                // Counts detect unexpected SQL mutations on the owning connection.
+                // The independent key rereads above, not counters, check the base.
+                transaction.require_phase(WritePhase::selected);
+                state.require_tip(expected_tip);
+                require_changes(bodies.size());
+                transaction.commit();
+            });
+        if (!transaction.committed()) {
+            stored_parent.release_statements();
+            require_changes(0);
+            if (!transaction.close())
+                throw CoinViewError("chainstate batch transaction cleanup failed; reopen the node");
+        }
+        return count;
+    } catch (...) {
         if (transaction.committed()) state.failed = true;
         transaction.close();
         throw;

@@ -74,6 +74,40 @@ void publish_delta(Ledger& ledger, const LedgerDelta& delta, Ledger& additions) 
     ledger.coins.merge(additions.coins);
     ledger.transaction_ids.merge(additions.transaction_ids);
 }
+
+bool charge(std::size_t& remaining, std::size_t amount) noexcept {
+    if (amount > remaining) return false;
+    remaining -= amount;
+    return true;
+}
+
+template<class ReadHeader>
+std::optional<std::vector<BlockHeader>> validation_headers(const ConsensusParams& params,
+        const Hash& tip, std::size_t& remaining, ReadHeader read) {
+    const auto& last = read(tip);
+    std::uint64_t count = MEDIAN_TIME_WINDOW;
+    if (params.uses_interval_retarget() && params.retarget_interval >= 2 &&
+        last.height != std::numeric_limits<std::uint64_t>::max() &&
+        (last.height + 1) % params.retarget_interval == 0) {
+        count = std::max(count, params.retarget_interval);
+    }
+    std::vector<BlockHeader> result;
+    auto current = tip;
+    while (count-- != 0) {
+        if (!charge(remaining, 1)) return std::nullopt;
+        const auto& header = read(current);
+        result.push_back(header);
+        if (header.height == 0) break;
+        current = header.previous;
+    }
+    std::reverse(result.begin(), result.end());
+    return result;
+}
+
+bool charge_delta(std::size_t& remaining, const LedgerDelta& delta) noexcept {
+    return charge(remaining, delta.spent.size()) && charge(remaining, delta.created.size()) &&
+           charge(remaining, delta.transaction_ids.size());
+}
 } // namespace
 
 Chain::Chain(ConsensusParams params) : params_(params) {
@@ -118,26 +152,13 @@ std::vector<BlockHeader> Chain::ancestry(const Hash& tip) const {
 }
 
 std::vector<BlockHeader> Chain::validation_ancestry(const Hash& tip) const {
-    const auto& last = entries_.at(tip).header;
-    std::uint64_t count = MEDIAN_TIME_WINDOW;
-    if (params_.uses_interval_retarget() && params_.retarget_interval >= 2 &&
-        last.height != std::numeric_limits<std::uint64_t>::max() &&
-        (last.height + 1) % params_.retarget_interval == 0) {
-        count = std::max(count, params_.retarget_interval);
-    }
-    std::vector<BlockHeader> result;
-    auto current = tip;
-    while (count-- != 0) {
-        const auto& header = entries_.at(current).header;
-        result.push_back(header);
-        if (header.height == 0) break;
-        current = header.previous;
-    }
-    std::reverse(result.begin(), result.end());
-    return result;
+    auto remaining = std::numeric_limits<std::size_t>::max();
+    return validation_headers(params_, tip, remaining,
+        [this](const Hash& id) -> const BlockHeader& { return entries_.at(id).header; }).value();
 }
 
-Chain::BranchPaths Chain::branch_paths(const Hash& from, const Hash& to) const {
+std::optional<Chain::BranchPaths> Chain::branch_paths(const Hash& from, const Hash& to,
+                                                      std::size_t& remaining) const {
     BranchPaths result;
     auto left = from;
     auto right = to;
@@ -145,10 +166,12 @@ Chain::BranchPaths Chain::branch_paths(const Hash& from, const Hash& to) const {
         const auto& a = entries_.at(left).header;
         const auto& b = entries_.at(right).header;
         if (a.height >= b.height) {
+            if (!charge(remaining, 1)) return std::nullopt;
             result.disconnect.push_back(left);
             left = a.previous;
         }
         if (b.height >= a.height) {
+            if (!charge(remaining, 1)) return std::nullopt;
             result.connect.push_back(right);
             right = b.previous;
         }
@@ -177,6 +200,85 @@ ChainChange Chain::add_from_selected(const Block& b, std::uint64_t now,
     return add_impl(b, now, persist, &selected);
 }
 
+void Chain::reserve_arrivals(std::size_t count) {
+    const auto size = arrival_order_.size();
+    const auto limit = arrival_order_.max_size();
+    if (count > limit - size) throw Error("block index capacity exhausted");
+    if (size + count <= arrival_order_.capacity()) return;
+    const auto capacity = arrival_order_.capacity();
+    const auto grown = capacity > limit / 2 ? limit : std::max<std::size_t>(1, capacity * 2);
+    arrival_order_.reserve(std::max(size + count, grown));
+}
+
+std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks, std::uint64_t now,
+    const Hash& expected_tip, const CoinView& selected,
+    const std::function<void(const StagedForkEntries&, std::span<const StagedForkBody>,
+                             const detail::BranchState&)>& persist) {
+    if (expected_tip != tip_) throw CoinViewError("persistent parent does not match the selected tip");
+    if (!persist) throw Error("persistent batch validation requires a persistence callback");
+    if (blocks.size() < 2 || blocks.size() > MAX_STAGED_FORK_BLOCKS) return 0;
+    auto previous = blocks.front().header.previous;
+    if (previous == tip_ || !entries_.contains(previous)) return 0;
+
+    std::size_t remaining = MAX_STAGED_FORK_ITEMS;
+    std::size_t bytes_left = MAX_STAGED_FORK_BYTES;
+    StagedForkEntries staged;
+    std::vector<StagedForkBody> bodies;
+    bodies.reserve(blocks.size());
+    const auto entry_for = [&](const Hash& id) -> const ChainEntry& {
+        const auto found = staged.find(id);
+        return found == staged.end() ? entries_.at(id) : found->second;
+    };
+    detail::BranchState overlay(ledger_, selected);
+    for (const auto& block : blocks) {
+        const auto id = block_id(block.header);
+        if (block.header.previous != previous || entries_.contains(id) || staged.contains(id))
+            return 0;
+        const auto headers = validation_headers(params_, previous, remaining,
+            [&](const Hash& key) -> const BlockHeader& { return entry_for(key).header; });
+        if (!headers) return 0;
+        validate_header(block.header, *headers, params_, now);
+        const auto work = add_work(entry_for(previous).work, block_work(block.header.bits));
+        // Selection and mempool preparation for a winner remain on the
+        // ordinary single-block path, including its complete reconstruction.
+        if (work > entries_.at(tip_).work) return 0;
+
+        // These counts bound the candidate's possible net delta before
+        // validation allocates it, and also charge ephemeral inputs/outputs.
+        if (!charge(remaining, block.transactions.size())) return 0;
+        for (const auto& tx : block.transactions)
+            if (!charge(remaining, tx.inputs.size()) || !charge(remaining, tx.outputs.size()))
+                return 0;
+        auto body = encode_block(block);
+        if (!charge(bytes_left, body.size())) return 0;
+
+        if (staged.empty()) {
+            const auto paths = branch_paths(tip_, previous, remaining);
+            if (!paths) return 0;
+            for (const auto& key : paths->disconnect)
+                if (!charge_delta(remaining, entries_.at(key).delta)) return 0;
+            for (const auto& key : paths->connect)
+                if (!charge_delta(remaining, entries_.at(key).delta)) return 0;
+            for (const auto& key : paths->disconnect) overlay.disconnect(entries_.at(key).delta);
+            for (const auto& key : paths->connect) overlay.connect(entries_.at(key).delta);
+        }
+        auto delta = validate_block_delta(block, *headers, overlay, params_, now);
+        overlay.connect(delta);
+        const auto body_hash = block_body_checksum(body);
+        staged.emplace(id, ChainEntry{block.header, body_hash, work, std::move(delta)});
+        bodies.push_back({id, std::move(body)});
+        previous = id;
+    }
+
+    // Publication has no allocation boundary after the durable callback.
+    // The map nodes use the same allocator, and the arrival vector is reserved.
+    reserve_arrivals(bodies.size());
+    persist(staged, bodies, overlay);
+    entries_.merge(staged);
+    for (const auto& record : bodies) arrival_order_.push_back(record.id);
+    return bodies.size();
+}
+
 ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
                             const std::function<void(const ChainUpdate&)>& persist,
                             const CoinView* selected_base) {
@@ -191,7 +293,8 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     const auto headers = validation_ancestry(b.header.previous);
     // Reject invalid candidate headers before reconstructing side-chain state.
     validate_header(b.header, headers, params_, now);
-    const auto paths = branch_paths(tip_, b.header.previous);
+    auto remaining = std::numeric_limits<std::size_t>::max();
+    const auto paths = branch_paths(tip_, b.header.previous, remaining).value();
     const bool extends_tip = b.header.previous == tip_;
     const LedgerCoinView resident_parent(ledger_);
     std::optional<detail::BranchState> fork_state;
@@ -224,12 +327,7 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     std::map<Hash, ChainEntry> prepared;
     prepared.emplace(id, ChainEntry{b.header, body_hash, work, std::move(delta)});
     auto entry = prepared.extract(id);
-    if (arrival_order_.size() == arrival_order_.capacity()) {
-        const auto size = arrival_order_.size();
-        const auto limit = arrival_order_.max_size();
-        if (size == limit) throw Error("block index capacity exhausted");
-        arrival_order_.reserve(size > limit / 2 ? limit : std::max<std::size_t>(1, size * 2));
-    }
+    reserve_arrivals(1);
     std::size_t active_size = 0;
     std::size_t shared_size = 0;
     if (change.tip_changed) {

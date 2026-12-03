@@ -97,6 +97,15 @@ void BranchState::connect(const LedgerDelta& delta) {
     }
 }
 
+bool BranchState::matches_base(const CoinView& selected) const {
+    require_composing();
+    for (const auto& [point, change] : coins_)
+        if (selected.coin(point) != change.before) return false;
+    for (const auto& [id, change] : history_)
+        if (selected.contains_transaction(id) != change.before) return false;
+    return true;
+}
+
 void BranchState::prepare_publication() {
     require_composing();
     for (const auto& [point, change] : coins_) {
