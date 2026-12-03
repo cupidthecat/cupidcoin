@@ -359,6 +359,11 @@ FeeObservation Controller::observe_fees() const {
     return rpc_ ? rpc_->fee_observe() : observe_fee_rate(node());
 }
 
+ConfirmationFeeEstimate Controller::estimate_fee(std::uint64_t target) const {
+    const auto selected = info();
+    return rpc_ ? rpc_->fee_estimate(target, selected.tip) : node().estimate_confirmation_fee(target, selected.tip);
+}
+
 PaymentReview Controller::prepare_offline(const PaymentRequest& request, const Hash& expected_txid,
         std::uint32_t change_index, const Hash& recipient, Amount amount, Amount fee,
         std::span<const Byte> passphrase) {
@@ -387,11 +392,25 @@ PaymentReview Controller::prepare_offline(const PaymentRequest& request, const H
 
 PaymentReview Controller::prepare(const Hash& recipient, Amount amount, Amount fee,
                                   std::span<const Byte> passphrase) {
+    return *prepare_payment(recipient, amount, fee, passphrase, false, {});
+}
+
+std::optional<PaymentReview> Controller::prepare_at_rate(const Hash& recipient, Amount amount,
+        Amount rate_per_kb, std::span<const Byte> passphrase,
+        const std::function<bool(const PaymentReview&)>& approve) {
+    if (!approve) throw Error("Rate preparation requires explicit approval of the exact fee");
+    return prepare_payment(recipient, amount, rate_per_kb, passphrase, true, approve);
+}
+
+std::optional<PaymentReview> Controller::prepare_payment(const Hash& recipient, Amount amount, Amount fee_or_rate,
+        std::span<const Byte> passphrase, bool rate_based,
+        const std::function<bool(const PaymentReview&)>& approve) {
     require_vault();
     if (state_.issuance_suspended) throw Error("Resume issuance before signing payments");
     const auto selected = info();
     if (has_review()) throw Error("Finish or discard the current payment review first");
-    if (amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient))
+    const auto minimum_fee = rate_based ? quote_fee(1, 1, fee_or_rate).fee : fee_or_rate;
+    if (amount == 0 || amount > MAX_MONEY || minimum_fee > MAX_MONEY - amount || is_zero(recipient))
         throw Error("Invalid payment amount, fee or recipient");
     if (owner_count() == 0) throw Error("Issue a receiving address before spending");
     if (rpc_ && owner_count() >= MAX_LOCAL_RPC_PAYMENT_OWNERS)
@@ -407,8 +426,8 @@ PaymentReview Controller::prepare(const Hash& recipient, Amount amount, Amount f
             prepared.change = reserve_change(passphrase);
             // reserve_change clears any inspected page. RPC preparation must
             // include every issued owner, not merely the displayed page.
-            if (owner_count() <= MAX_WATCH_OWNERS) {
-                prepared.request = rpc_->prepare_payment(watch_owners(), prepared.change.owner, recipient, amount, fee);
+            if (!rate_based && owner_count() <= MAX_WATCH_OWNERS) {
+                prepared.request = rpc_->prepare_payment(watch_owners(), prepared.change.owner, recipient, amount, fee_or_rate);
             } else {
                 static_assert(MAX_LOCAL_RPC_PAYMENT_OWNERS <= MAX_HD_MANIFEST_OWNERS);
                 const auto manifest = TestHdWallet::export_issued_manifest(vault_, passphrase,
@@ -416,8 +435,9 @@ PaymentReview Controller::prepare(const Hash& recipient, Amount amount, Amount f
                 std::vector<Hash> commitments;
                 commitments.reserve(manifest.size());
                 for (const auto& entry : manifest) commitments.push_back(entry.owner);
-                prepared.request = rpc_->prepare_payment_batches(commitments, selected.tip,
-                    prepared.change.owner, recipient, amount, fee);
+                prepared.request = rate_based ? rpc_->prepare_payment_batches_at_rate(commitments, selected.tip,
+                    prepared.change.owner, recipient, amount, fee_or_rate) : rpc_->prepare_payment_batches(
+                    commitments, selected.tip, prepared.change.owner, recipient, amount, fee_or_rate);
                 // Retain only the locators needed by the independently checked signer.
                 const auto inspected = inspect_payment_request(prepared.request, network());
                 for (const auto& entry : manifest) {
@@ -427,7 +447,9 @@ PaymentReview Controller::prepare(const Hash& recipient, Amount amount, Amount f
                 }
             }
         } else {
-            prepared = TestHdWallet::prepare_payment(vault_, passphrase, node(), recipient, amount, fee, network());
+            prepared = rate_based ? TestHdWallet::prepare_payment_at_rate(vault_, passphrase, node(),
+                recipient, amount, fee_or_rate, network()) : TestHdWallet::prepare_payment(vault_, passphrase,
+                node(), recipient, amount, fee_or_rate, network());
             refresh_vault(expected, passphrase);
         }
         if (prepared.change.purpose != WalletPurpose::change || prepared.change.index != prior.change_count ||
@@ -439,14 +461,32 @@ PaymentReview Controller::prepare(const Hash& recipient, Amount amount, Amount f
         const auto checked = inspect_payment_request(prepared.request, network());
         if (info().tip != selected.tip)
             throw Error("Selected tip changed during preparation; prepare again");
+        const auto quote = rate_based ? std::optional(quote_fee(prepared.request.transaction.inputs.size(),
+            prepared.request.transaction.outputs.size(), fee_or_rate)) : std::nullopt;
+        const auto fee = quote ? quote->fee : fee_or_rate;
+        if (checked.intent.recipient != recipient || checked.intent.amount != amount || checked.intent.fee != fee ||
+            (prepared.request.transaction.outputs.size() == 2 &&
+                prepared.request.transaction.outputs[1].owner != prepared.change.owner))
+            throw Error("Prepared payment differs from the reviewed intent");
+        const auto rate = rate_based ? std::optional<Amount>(fee_or_rate) : std::nullopt;
+        if (quote) {
+            const PaymentReview unsigned_review{checked.txid, selected.tip, recipient, amount, fee,
+                prepared.change, checked.change, prepared.request.transaction.inputs.size(), quote->bytes - 4, false, rate};
+            if (!approve(unsigned_review)) return std::nullopt;
+            verify_vault(passphrase);
+            if (has_review() || info().tip != selected.tip || state_ != expected)
+                throw Error("Wallet or selected tip changed during review; prepare again");
+        }
         auto tx = TestHdWallet::sign_payment(vault_, passphrase, prepared.request,
             prepared.change.index, checked.txid, recipient, amount, fee, prepared.input_owners, network());
         verify_vault(passphrase);
         if (tx.outputs.size() == 2 && tx.outputs[1].owner != prepared.change.owner)
             throw Error("Signed change differs from the reviewed vault address");
+        const auto signed_bytes = encode_transaction(tx).size();
+        if (quote && signed_bytes + 4 != quote->bytes) throw Error("Signed size differs from the approved rate quote");
         const PaymentReview review{transaction_id(tx), selected.tip, recipient, amount, fee,
             prepared.change, checked.change,
-            tx.inputs.size(), encode_transaction(tx).size()};
+            tx.inputs.size(), signed_bytes, false, rate};
         draft_ = Draft{review, std::move(tx)};
         return review;
     } catch (const std::exception& error) {

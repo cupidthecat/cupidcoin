@@ -158,6 +158,35 @@ void check_controller(const std::filesystem::path& root) {
             tx.outputs[1].owner == exported.change.owner && tx.outputs[1].amount == 40 * COIN - 3000 &&
             controller.pending().entries.size() == 1,
             "export preserves exact reviewed transaction and leaves local mempool unchanged");
+    const auto before_rate = controller.state().change_count;
+    const auto sparse = controller.estimate_fee(6);
+    require(sparse.target == 6 && !sparse.rate_per_kb && sparse.status != ConfirmationFeeStatus::estimated &&
+            controller.state().change_count == before_rate, "direct fee evidence is read-only and sparse-safe");
+    const Amount rate = 1000;
+    const auto quote = quote_fee(1, 2, rate);
+    rejects("rate preparation requires approval callback", [&] {
+        controller.prepare_at_rate(outsider, COIN, rate, bytes(pass), {});
+    });
+    require(controller.state().change_count == before_rate, "missing approval reserves no change");
+    bool reviewed = false;
+    const auto declined = controller.prepare_at_rate(outsider, COIN, rate, bytes(pass), [&](const PaymentReview& preview) {
+        reviewed = true;
+        require(preview.fee == quote.fee && preview.bytes + 4 == quote.bytes && preview.rate_per_kb == rate &&
+                preview.recipient == outsider && preview.amount == COIN && preview.change.index == before_rate,
+                "unsigned rate review exposes the exact authenticated fee and change");
+        return false;
+    });
+    require(reviewed && !declined && !controller.has_review() && controller.state().change_count == before_rate + 1 &&
+            controller.pending().entries.size() == 1, "declining exact fee consumes only the reserved index");
+    std::optional<PaymentReview> preview;
+    const auto approved = controller.prepare_at_rate(outsider, COIN, rate, bytes(pass), [&](const PaymentReview& value) {
+        preview = value;
+        return true;
+    });
+    require(approved && preview && approved->txid == preview->txid && approved->fee == preview->fee &&
+            approved->bytes == preview->bytes && approved->change == preview->change && controller.has_review(),
+            "local signature matches the exact approved rate quote");
+    controller.discard();
     controller.backup(backup, bytes(pass), bytes(replacement));
     const auto saved_state = controller.state();
     const std::vector<HdWalletAddress> saved_owners(controller.owners().begin(), controller.owners().end());
@@ -503,11 +532,16 @@ void check_large_controller(const std::filesystem::path& root) {
                 "RPC payment needs no whole-wallet display");
         controller.select_issued_page(WalletPurpose::receive, 0, 1, bytes(pass));
         require(controller.balance().confirmed == 0, "displayed page has no available coins");
-        const auto online = controller.prepare(recipient, COIN, fee, bytes(pass));
-        require(online.change.index == 6 && online.input_count == 1 &&
-                online.change_amount == offline.change_amount - COIN - fee &&
+        const auto selected_tip = controller.info().tip;
+        const auto online = controller.prepare_at_rate(recipient, COIN, 1000, bytes(pass), [&](const PaymentReview& preview) {
+            require(preview.fee == quote_fee(1, 2, 1000).fee && preview.rate_per_kb == 1000 &&
+                    preview.tip == selected_tip, "large RPC returns a tip-bound exact quote");
+            return true;
+        });
+        require(online && online->change.index == 6 && online->input_count == 1 &&
+                online->change_amount == offline.change_amount - COIN - online->fee &&
                 !controller.has_issued_page(), "large RPC preparation selects outside the displayed page");
-        require(controller.submit(online.txid) == online.txid &&
+        require(controller.submit(online->txid) == online->txid &&
                 controller.state() == HdWalletState{300, 7},
                 "independent RPC node accepts reviewed large-wallet signature");
         controller.close_vault();
@@ -588,8 +622,11 @@ void check_widgets(const std::filesystem::path& root) {
     prepare.click();
     require(rejected && !submit.isEnabled() && RegtestHdWallet::load(root / "original.hd", bytes(pass)) == prior,
             "default-No payment confirmation can be cancelled before signing or issuance");
+    auto& prepare_rate = widget<QPushButton>(window, "paymentPrepareRate");
+    require(prepare_rate.isEnabled(), "connected funded wallet exposes rate preparation");
     widget<QPushButton>(window, "nodeDisconnect").click();
-    require(!prepare.isEnabled() && receive.isEnabled(), "disconnect releases the node and disables payment");
+    require(!prepare.isEnabled() && !prepare_rate.isEnabled() && receive.isEnabled(),
+            "disconnect releases the node and disables online payment preparation");
     Node reopened(root / "node");
     require(reopened.pending().size() == 2, "GUI disconnect releases exclusive lock without changing pending state");
 }
@@ -609,8 +646,62 @@ void check_rpc_widgets(const std::filesystem::path& root) {
     require(widget<QLabel>(window, "balanceText").text().contains(QStringLiteral("Selected height: 4")) &&
             widget<QPushButton>(window, "paymentPrepare").isEnabled(),
             "RPC GUI shows real selected chain and enables authorized payment preparation");
+    auto& estimate_button = widget<QPushButton>(window, "feeEstimate");
+    require(estimate_button.isEnabled(), "connected RPC wallet can query confirmation evidence");
+    auto& rate_input = widget<QLineEdit>(window, "paymentRate");
+    rate_input.setText(QStringLiteral("777"));
+    QTimer::singleShot(0, &window, [&] {
+        if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+            dialog->setIntValue(3);
+            dialog->accept();
+        }
+    });
+    estimate_button.click();
+    const auto evidence = widget<QLabel>(window, "feeEvidence").text();
+    require(evidence.contains(QStringLiteral("No estimate:")) && evidence.contains(QStringLiteral("Target: 3 blocks")) &&
+            rate_input.text() == QStringLiteral("777"), "sparse RPC estimate does not overwrite an explicit rate");
+    const auto prior_rate = RegtestHdWallet::load(root / "rpc.hd", bytes(pass));
+    auto& prepare_rate = widget<QPushButton>(window, "paymentPrepareRate");
+    require(prepare_rate.isEnabled(), "funded RPC wallet exposes rate preparation");
+    widget<QLineEdit>(window, "paymentRecipient").setText(QString::fromStdString(address(KeyPair::generate().owner())));
+    widget<QLineEdit>(window, "paymentAmount").setText(QStringLiteral("1"));
+    widget<QLineEdit>(window, "paymentRate").setText(QStringLiteral("1000"));
+    int rate_dialogs = 0;
+    bool exact_declined = false;
+    QTimer rate_answer;
+    QObject::connect(&rate_answer, &QTimer::timeout, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        if (auto* message = qobject_cast<QMessageBox*>(dialog)) {
+            if (rate_dialogs == 0) { ++rate_dialogs; message->done(QMessageBox::Yes); return; }
+            if (rate_dialogs == 2) {
+                ++rate_dialogs;
+                exact_declined = message->defaultButton() == message->button(QMessageBox::No) &&
+                    message->text().contains(QStringLiteral("Fee:")) &&
+                    message->text().contains(QStringLiteral("Transaction ID:")) &&
+                    message->text().contains(QStringLiteral("Framed size:"));
+                message->done(QMessageBox::No);
+                return;
+            }
+        } else if (rate_dialogs == 1) {
+            if (auto* input = dialog->findChild<QLineEdit*>(QStringLiteral("passphrase"))) {
+                ++rate_dialogs;
+                input->setText(QString::fromLatin1(pass.data(), static_cast<qsizetype>(pass.size())));
+                dialog->accept();
+                return;
+            }
+        }
+        dialog->reject();
+    });
+    rate_answer.start(10);
+    prepare_rate.click();
+    rate_answer.stop();
+    require(rate_dialogs == 3 && exact_declined && !widget<QPushButton>(window, "paymentSubmit").isEnabled() &&
+            RegtestHdWallet::load(root / "rpc.hd", bytes(pass)).change_count == prior_rate.change_count + 1,
+            "Qt asks for exact fee and ID approval before signing a rate quote; rejection consumes only change");
     widget<QPushButton>(window, "nodeDisconnect").click();
-    require(!widget<QPushButton>(window, "paymentPrepare").isEnabled(), "RPC disconnect disables payment");
+    require(!widget<QPushButton>(window, "paymentPrepare").isEnabled() && !estimate_button.isEnabled(),
+            "RPC disconnect disables payment and confirmation evidence queries");
     server.stop();
 }
 
