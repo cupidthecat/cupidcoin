@@ -9,6 +9,7 @@ public:
     InboundSession(Node& node, Socket socket, PeerEndpoint endpoint, BufferBudget& budget,
                    ServeLimits limits, StopSignal* stop = nullptr);
     int fd() const noexcept { return io_.fd(); }
+    const PeerEndpoint& remote() const noexcept { return io_.endpoint(); }
     short events() const noexcept;
     Clock::time_point deadline() const noexcept { return io_.deadline(); }
     bool stopped() const noexcept { return stopped_; }

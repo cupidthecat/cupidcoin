@@ -130,6 +130,7 @@ public:
             std::uint32_t network, Clock::duration idle, Clock::duration lifetime,
             OperationBudget* operation = nullptr, bool transfer_idle = false);
     int fd() const noexcept { return socket_.get(); }
+    const PeerEndpoint& endpoint() const noexcept { return endpoint_; }
     bool has_output() const noexcept { return has_output_; }
     bool complete() const noexcept { return message_ && incoming_size_ == message_->payload_size; }
     Clock::time_point deadline() const noexcept;

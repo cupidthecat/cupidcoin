@@ -19,6 +19,10 @@ def inside(binary, parent_namespace):
                 ["ip", "link", "set", "cupidruntime0", "up"],
                 ["ip", "address", "add", "192.0.2.1/32", "dev", "cupidruntime0"],
                 ["ip", "-6", "address", "add", "2001:db8::1/128", "dev", "cupidruntime0", "nodad"]]
+    for address in ("192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.5", "198.51.100.2"):
+        commands.append(["ip", "address", "add", f"{address}/32", "dev", "cupidruntime0"])
+    for address in ("2001:db8:1:1::2", "2001:db8:1:2::3", "2001:db8:1:3::4", "2001:db8:1:4::5", "2001:db8:2::2"):
+        commands.append(["ip", "-6", "address", "add", f"{address}/128", "dev", "cupidruntime0", "nodad"])
     for command in commands:
         result = subprocess.run(command, text=True, capture_output=True, timeout=10)
         if result.returncode:
