@@ -1071,9 +1071,20 @@ resident ledger and does not collect every UTXO in the result. The checks
 still scan the matching ranges and resident ledger for each page, and
 reservation state can change at the same tip. These queries require no
 wallet secret; they do not establish completeness of a recovered address
-set or acceptance of a pending payment by other nodes. A persistent wallet
-index, removal notifications, explicit coin control and incremental recovery
-across reorganizations remain open.
+set or acceptance of a pending payment by other nodes. Removal notifications
+and explicit coin control remain open.
+
+Both test profiles offer a separate, rebuildable SQLite index for confirmed
+public owner history. Each height binds a block identifier and an ordered
+digest of its owner events. A fresh process derives those events from the
+selected block bodies and undo data and checks the complete cache against
+that source. Refresh replaces a reorganized suffix in one transaction and
+checks the resulting snapshot. Queries remain bound to the selected tip.
+An indexed recovery scan can find the first confirmed receipt for each
+owner across several bounded address pages. Saved addresses without chain
+activity still require independent issuance records. The index stores no
+wallet root and remains outside consensus and the running RPC interface.
+See \path{docs/research/persistent-wallet-history.md}.
 
 On regtest, an authenticated local Unix-domain stream interface lets a
 separate wallet process query the running node, prepare public payment
@@ -1273,7 +1284,7 @@ Different hashes can download concurrently, but each pass retains page order.
 A slow owner can delay the other offers until its existing deadline or failure;
 the table does not establish a node-wide bandwidth or work bound.
 
-After completing synchronization with a configured destination, the runtime
+After completing synchronization with an outbound destination, the runtime
 can propagate a locally admitted pending transaction to that peer. It reuses
 the outbound slot budget and opens a version-two session with the configured
 network and genesis. The receiver uses ordinary transaction admission and
@@ -1281,9 +1292,26 @@ returns the base transaction identifier. An exact acknowledgement suppresses
 offers of that identifier to the same destination for five minutes. Failed
 offers back off. A reorganization clears remembered offers, making recovered
 payments eligible again. An acknowledgement records the peer's response and
-provides no proof of propagation beyond that connection. The method requires
-an explicit or remembered outbound route and sends the complete transaction.
+provides no proof of propagation beyond that connection. The method sends the
+complete transaction over a configured or learned outbound route.
 See \path{docs/research/runtime-tx-relay.md}.
+
+An optional address exchange uses the same version-two greeting. A dedicated
+connection sends an empty type-9 request and reads a type-10 reply. The reply
+has one count byte and up to eight fixed 19-byte records, each with an address
+family, 16 address bytes and a little-endian port. IPv4 uses twelve trailing
+zero bytes. The exchange shares the outbound slot budget and has a five-second
+deadline. Older peers can reject it independently of synchronization.
+
+The learned table retains up to 32 candidates on one operator-selected port.
+It excludes special-purpose addresses, limits each IPv4 /24 or IPv6 /48 to
+one live learned destination and admits at most four candidates from any
+reporting prefix. Only an explicit local advertisement or an endpoint that
+completed synchronization is eligible for outbound advertisement. Learned
+entries expire after 30 minutes without a complete pass and are not written
+to the configured-peer cache. These rules bound candidate occupancy and
+initiation costs without establishing peer identity or route independence.
+See \path{docs/research/solicited-peer-discovery.md}.
 
 Stop notification uses an owned nonblocking pipe with one consumer. A prior
 notification prevents socket work; an observed byte sets a sticky owner flag
@@ -1310,17 +1338,16 @@ partial status record. Regular files and other devices retain operating-system
 stall limits. Reporting is therefore best-effort telemetry, not a durable log
 or a universal shutdown-latency guarantee.
 
-Manual scheduling is distinct from address discovery and independent selection.
 Bitcoin Core's address manager and outbound roles illustrate the separate
 source, netgroup and connection-history concerns~\cite{corepeers}. BIPs 31,
 130 and 155 provide comparisons for liveness, header announcements and typed
-address records; none is implemented by this change~\cite{peerbips}. BIP 324's
+address records~\cite{peerbips}. BIP 324's
 specified ephemeral secp256k1 ECDH handshake is not a post-quantum transport
 ~\cite{bip324}. Eclipse research shows why simultaneous sockets and independent
 consensus checks alone do not ensure honest information sources~\cite{eclipse}.
-Public discovery, inventory negotiation, encrypted transport and compact-block
-relay remain open. Per-pass and frame limits do not bound repeated bandwidth
-or total accepted history. Persistent peer selection, sustained work policy,
+Public bootstrap, durable learned addresses, inventory negotiation, encrypted
+transport and compact-block relay remain open. Per-pass and frame limits do
+not bound repeated bandwidth or total accepted history. Sustained work policy,
 portable socket backends and testing on independent hosts remain unfinished.
 The decision record in
 \path{docs/research/peer-runtime-2026-12-02.md} states the source pins and limits.

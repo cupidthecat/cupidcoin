@@ -1,8 +1,9 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "network_runtime.hpp"
 #include "network_sync.hpp"
-#include "network_relay.hpp"
+#include "network_exchange.hpp"
 #include "network_endpoint.hpp"
+#include "peer_discovery.hpp"
 #include "local_rpc_runtime.hpp"
 #include <algorithm>
 #include <cerrno>
@@ -14,6 +15,12 @@
 #include <unistd.h>
 
 namespace cupid {
+namespace {
+std::size_t outbound_slots(const RunOptions& options) {
+    if (options.discovery_port && !options.connect.empty()) return options.max_outbound;
+    return std::min(options.max_outbound, options.connect.size());
+}
+} // namespace
 struct RunControl::Impl final : transport::StopSignal {
     Impl() {
         int descriptors[2];
@@ -56,6 +63,17 @@ void validate_run_options(const RunOptions& options, bool allow_empty) {
     if (options.listen.size() == 2 && options.listen[0].family() == options.listen[1].family())
         throw Error("run allows one listener per address family");
     if (options.connect.size() > 64) throw Error("run allows at most 64 configured peers");
+    if (options.discovery_port && *options.discovery_port < 1024)
+        throw Error("discovery port must be in 1024..65535");
+    if (options.advertise.size() > 2 || (options.advertise.size() == 2 &&
+        options.advertise[0].family() == options.advertise[1].family()))
+        throw Error("run allows one advertisement per address family");
+    for (const auto& endpoint : options.advertise) {
+        if (!options.discovery_port || !discoverable(endpoint, *options.discovery_port) ||
+            std::ranges::none_of(options.listen, [&](const auto& listener) {
+                return listener.family() == endpoint.family() && !listener.is_loopback();
+            })) throw Error("advertisement requires discovery and a matching non-loopback listener");
+    }
     for (std::size_t i = 0; i < options.connect.size(); ++i) {
         options.connect[i].require_peer();
         if (std::find(options.connect.begin(), options.connect.begin() + static_cast<std::ptrdiff_t>(i),
@@ -73,7 +91,7 @@ void validate_run_options(const RunOptions& options, bool allow_empty) {
                           options.retry_initial, options.retry_max})
         (void)deadline_after(now, checked_duration(interval, "run"), "run");
     if (options.retry_initial > options.retry_max) throw Error("run initial retry exceeds maximum retry");
-    const auto slots = std::min(options.max_outbound, options.connect.size());
+    const auto slots = outbound_slots(options);
     if (slots > std::numeric_limits<std::size_t>::max() / OUTBOUND_SLOT_BYTES)
         throw Error("run outbound frame credit overflows");
     const auto reserved = slots * OUTBOUND_SLOT_BYTES;
@@ -97,6 +115,8 @@ struct Listener {
     Socket socket;
 };
 struct PeerState {
+    PeerState(const PeerEndpoint& address, Clock::time_point now, Clock::duration initial)
+        : endpoint(address), due(now), retry(initial), relay_retry(initial) {}
     PeerEndpoint endpoint;
     std::optional<Hash> cursor;
     Clock::time_point due;
@@ -114,30 +134,39 @@ struct PeerState {
     std::size_t next_transaction = 0;
     bool relay_ready = false;
     bool prefer_relay = false;
+    std::optional<AddressGroup> reported_by;
+    Clock::time_point expires = Clock::time_point::max();
+    Clock::time_point discover_due = Clock::time_point::max();
+    Clock::time_point verified_until{};
 };
 struct Outbound {
     std::size_t peer;
     std::unique_ptr<SyncSession> session;
 };
-struct Relay {
+struct Exchange {
     std::size_t peer;
-    std::unique_ptr<RelaySession> session;
+    std::unique_ptr<PeerExchange> session;
 };
 struct ReadyPeer {
     InboundSession* inbound;
     SyncSession* outbound;
-    RelaySession* relay;
+    PeerExchange* exchange;
     std::size_t event;
 };
 constexpr auto RELAY_INTERVAL = std::chrono::milliseconds(250);
 constexpr auto RELAY_REANNOUNCE = std::chrono::minutes(5);
+constexpr auto DISCOVERY_INTERVAL = std::chrono::seconds(5);
+constexpr auto DISCOVERY_REFRESH = std::chrono::minutes(5);
+constexpr auto ADDRESS_LIFETIME = std::chrono::minutes(30);
+constexpr std::size_t MAX_LEARNED_PEERS = 32;
+constexpr std::size_t MAX_FROM_GROUP = 4;
 
 class Runtime {
 public:
     Runtime(Node& node, RunOptions options, StopSignal* stop, RunCallbacks callbacks,
             std::size_t max_connections)
         : node_(node), options_(std::move(options)), stop_(stop), callbacks_(std::move(callbacks)),
-          slots_(std::min(options_.max_outbound, options_.connect.size())),
+          slots_(outbound_slots(options_)),
           inbound_budget_(options_.service.max_buffer_bytes - slots_ * OUTBOUND_SLOT_BYTES),
           downloads_(slots_),
           refresh_(checked_duration(options_.refresh_interval, "run")),
@@ -148,15 +177,11 @@ public:
         listeners_.reserve(options_.listen.size());
         inbound_.reserve(options_.service.max_peers);
         outbound_.reserve(slots_);
-        relays_.reserve(slots_);
+        exchanges_.reserve(slots_);
         if (slots_ != 0) pending_ids_.reserve(MAX_MEMPOOL_TXS);
-        peers_.reserve(options_.connect.size());
+        peers_.reserve(options_.connect.size() + (options_.discovery_port ? MAX_LEARNED_PEERS : 0));
         const auto now = Clock::now();
-        for (const auto& endpoint : options_.connect) {
-            PeerState peer{endpoint, {}, now, retry_initial_, false, {}, {},
-                           Clock::time_point::max(), retry_initial_};
-            peers_.push_back(std::move(peer));
-        }
+        for (const auto& endpoint : options_.connect) peers_.emplace_back(endpoint, now, retry_initial_);
         relay_tip_ = node_.chain().tip();
         events_.reserve(2 + options_.listen.size() + options_.service.max_peers + slots_);
         ready_.reserve(options_.service.max_peers + slots_);
@@ -180,7 +205,7 @@ private:
             maintain();
             cleanup();
             if (stopping()) return;
-            if (accept_limit_reached() && inbound_.empty() && outbound_.empty() && relays_.empty()) return;
+            if (accept_limit_reached() && inbound_.empty() && outbound_.empty() && exchanges_.empty()) return;
             admit_outbound();
             dial_one();
             cleanup();
@@ -202,10 +227,11 @@ private:
                 if (peer.inbound) {
                     if (Clock::now() >= peer.inbound->deadline()) peer.inbound->stop();
                     else if (event != 0) peer.inbound->service(event);
-                } else if (peer.relay) {
-                    if (!node_.pending_transaction(peer.relay->id())) peer.relay->cancel();
-                    else if (event != 0 || Clock::now() >= peer.relay->deadline())
-                        peer.relay->service(event);
+                } else if (peer.exchange) {
+                    const auto& id = peer.exchange->id();
+                    if (id && !node_.pending_transaction(*id)) peer.exchange->cancel();
+                    else if (event != 0 || Clock::now() >= peer.exchange->deadline())
+                        peer.exchange->service(event);
                 } else if (event != 0 || Clock::now() >= peer.outbound->deadline())
                     peer.outbound->service(event);
             }
@@ -270,9 +296,10 @@ private:
         for (auto& peer : inbound_) if (now >= peer->deadline()) peer->stop();
         for (auto& peer : outbound_) peer.session->maintain();
         refresh_relay();
-        for (auto& relay : relays_) {
-            if (!node_.pending_transaction(relay.session->id())) relay.session->cancel();
-            else relay.session->maintain();
+        for (auto& exchange : exchanges_) {
+            const auto& id = exchange.session->id();
+            if (id && !node_.pending_transaction(*id)) exchange.session->cancel();
+            else exchange.session->maintain();
         }
     }
     Clock::duration next_retry(Clock::duration retry) const noexcept {
@@ -307,7 +334,7 @@ private:
         }
         // An earlier transmission cannot be recalled, but no stale attempt
         // should continue sending after an observed selected-branch change.
-        if (reorg) for (auto& relay : relays_) relay.session->cancel();
+        if (reorg) for (auto& exchange : exchanges_) if (exchange.session->id()) exchange.session->cancel();
     }
     Clock::time_point relay_deadline(const PeerState& peer) const noexcept {
         if (!peer.relay_ready || pending_ids_.empty()) return Clock::time_point::max();
@@ -329,13 +356,19 @@ private:
         peer.relay_check = nearest;
         return std::nullopt;
     }
-    void finish_relay(Relay& slot, bool reschedule) {
+    void finish_exchange(Exchange& slot, bool reschedule) {
         auto& peer = peers_[slot.peer];
         peer.active = false;
-        if (!reschedule || slot.session->cancelled() ||
-            !node_.pending_transaction(slot.session->id())) return;
+        const auto& id = slot.session->id();
+        if (!id) discovery_active_ = false;
+        if (!reschedule || slot.session->cancelled()) return;
+        if (!id) {
+            learn_peers(peer.endpoint, slot.session->advertised_peers());
+            return;
+        }
+        if (!node_.pending_transaction(*id)) return;
         const auto now = Clock::now();
-        auto& record = peer.relay_records.at(slot.session->id());
+        auto& record = peer.relay_records.at(*id);
         if (slot.session->acknowledged()) {
             record.due = deadline_after(now, RELAY_REANNOUNCE, "relay");
             record.retry = retry_initial_;
@@ -353,11 +386,11 @@ private:
     }
     void cleanup(bool reschedule = true) {
         std::erase_if(inbound_, [](const auto& peer) { return peer->stopped(); });
-        for (std::size_t i = 0; i < relays_.size();) {
-            auto& slot = relays_[i];
+        for (std::size_t i = 0; i < exchanges_.size();) {
+            auto& slot = exchanges_[i];
             if (!slot.session->finished()) { ++i; continue; }
-            finish_relay(slot, reschedule);
-            relays_.erase(relays_.begin() + static_cast<std::ptrdiff_t>(i));
+            finish_exchange(slot, reschedule);
+            exchanges_.erase(exchanges_.begin() + static_cast<std::ptrdiff_t>(i));
         }
         for (std::size_t i = 0; i < outbound_.size();) {
             auto& slot = outbound_[i];
@@ -367,7 +400,7 @@ private:
             peer.active = false;
             const auto failure = slot.session->failure();
             const auto result = slot.session->result();
-            PeerSyncOutcome outcome{peer.endpoint, result};
+            PeerSyncOutcome outcome{peer.endpoint, result, peer.reported_by.has_value()};
             if (failure) {
                 outcome.outcome = failure;
             }
@@ -378,9 +411,16 @@ private:
                     peer.retry = next_retry(peer.retry);
                     peer.relay_ready = false;
                     peer.relay_records.clear();
+                    peer.verified_until = {};
                 } else {
                     peer.retry = retry_initial_;
                     peer.due = deadline_after(now, result.stop == SyncStop::complete ? refresh_ : limited_, "run");
+                    if (options_.discovery_port && result.stop == SyncStop::complete) {
+                        peer.verified_until = deadline_after(now, ADDRESS_LIFETIME, "discovery");
+                        if (peer.reported_by) peer.expires = peer.verified_until;
+                        // Only completed synchronization makes an endpoint eligible for address requests.
+                        if (peer.discover_due == Clock::time_point::max()) peer.discover_due = now;
+                    }
                     // Do not interleave transaction offers into initial
                     // catch-up before a complete synchronization pass.
                     if (!peer.relay_ready && result.stop == SyncStop::complete) {
@@ -398,16 +438,72 @@ private:
             if (reschedule && stopping()) return;
         }
     }
+    void learn_peers(const PeerEndpoint& reporter, std::span<const PeerEndpoint> candidates) {
+        const auto source = address_group(reporter);
+        const auto now = Clock::now();
+        const auto expires = deadline_after(now, ADDRESS_LIFETIME, "discovery");
+        const auto live = [&](const PeerState& peer) { return peer.active || now < peer.expires; };
+        auto from_source = std::ranges::count_if(peers_, [&](const PeerState& peer) {
+            return peer.reported_by == source && live(peer);
+        });
+        for (const auto& candidate : candidates) {
+            if (from_source >= static_cast<std::ptrdiff_t>(MAX_FROM_GROUP)) break;
+            if (std::ranges::find(options_.advertise, candidate) != options_.advertise.end() ||
+                std::ranges::find(options_.listen, candidate) != options_.listen.end()) continue;
+            const auto target = address_group(candidate);
+            if (std::ranges::any_of(peers_, [&](const PeerState& peer) {
+                return live(peer) && address_group(peer.endpoint) == target;
+            })) continue;
+            PeerState learned(candidate, now, retry_initial_);
+            learned.reported_by = source;
+            learned.expires = expires;
+            const auto expired = std::ranges::find_if(peers_, [&](const PeerState& peer) { return !live(peer); });
+            if (expired != peers_.end()) *expired = std::move(learned);
+            else if (peers_.size() < options_.connect.size() + MAX_LEARNED_PEERS)
+                peers_.push_back(std::move(learned));
+            else break;
+            ++from_source;
+        }
+    }
+    Bytes peer_advertisement() {
+        const auto now = Clock::now();
+        auto peers = options_.advertise;
+        peers.reserve(wire::MAX_PEER_RECORDS);
+        for (std::size_t turn = 0; turn < peers_.size() && peers.size() < wire::MAX_PEER_RECORDS; ++turn) {
+            const auto& peer = peers_[(next_advertised_ + turn) % peers_.size()];
+            if (now >= peer.verified_until || !discoverable(peer.endpoint, *options_.discovery_port)) continue;
+            const auto group = address_group(peer.endpoint);
+            if (std::ranges::none_of(peers, [&](const auto& other) { return address_group(other) == group; }))
+                peers.push_back(peer.endpoint);
+        }
+        if (!peers_.empty()) next_advertised_ = (next_advertised_ + 1) % peers_.size();
+        return encode_peers(peers);
+    }
+    Clock::time_point discovery_deadline(const PeerState& peer) const noexcept {
+        if (!options_.discovery_port || discovery_active_ || !peer.relay_ready)
+            return Clock::time_point::max();
+        return std::max(peer.discover_due, next_discovery_);
+    }
     void admit_outbound() {
-        if (outbound_.size() + relays_.size() >= slots_ || peers_.empty()) return;
+        if (outbound_.size() + exchanges_.size() >= slots_ || peers_.empty()) return;
         const auto now = Clock::now();
         for (std::size_t turn = 0; turn < peers_.size(); ++turn) {
             const auto index = (first_candidate_ + turn) % peers_.size();
             auto& peer = peers_[index];
-            if (peer.active) continue;
+            if (peer.active || now >= peer.expires) continue;
             const bool sync_due = now >= peer.due;
-            const auto candidate = (!sync_due || peer.prefer_relay) ? relay_candidate(peer, now) : std::nullopt;
-            if (candidate) {
+            const bool discovery_due = now >= discovery_deadline(peer);
+            const auto candidate = !discovery_due && (!sync_due || peer.prefer_relay) ?
+                relay_candidate(peer, now) : std::nullopt;
+            if (discovery_due) {
+                peer.discover_due = deadline_after(now, DISCOVERY_REFRESH, "discovery");
+                next_discovery_ = deadline_after(now, DISCOVERY_INTERVAL, "discovery");
+                const auto& chain = node_.chain();
+                auto session = std::make_unique<PeerExchange>(peer.endpoint, *options_.discovery_port,
+                    chain.params().network, chain.genesis_id(), options_.service);
+                exchanges_.push_back({index, std::move(session)});
+                discovery_active_ = true;
+            } else if (candidate) {
                 const auto* tx = node_.pending_transaction(*candidate);
                 if (!tx) continue; // Never retain a borrowed transaction across a wait.
                 peer.relay_records.try_emplace(*candidate, PeerState::RelayRecord{now, retry_initial_});
@@ -415,9 +511,9 @@ private:
                 // attempt-rate floor even when no reply was received.
                 peer.relay_due = deadline_after(now, RELAY_INTERVAL, "relay");
                 const auto& chain = node_.chain();
-                auto session = std::make_unique<RelaySession>(peer.endpoint, *tx, *candidate,
+                auto session = std::make_unique<PeerExchange>(peer.endpoint, *tx, *candidate,
                     chain.params().network, chain.genesis_id(), options_.service);
-                relays_.push_back({index, std::move(session)});
+                exchanges_.push_back({index, std::move(session)});
                 peer.prefer_relay = false;
             } else if (sync_due) {
                 auto session = std::make_unique<SyncSession>(node_, peer.endpoint, options_.sync,
@@ -463,10 +559,10 @@ private:
             ready_.push_back({nullptr, peer.session.get(), nullptr, events_.size()});
             events_.push_back({peer.session->fd(), peer.session->events(), 0});
         }
-        for (auto& relay : relays_) {
-            if (relay.session->fd() < 0) continue;
-            ready_.push_back({nullptr, nullptr, relay.session.get(), events_.size()});
-            events_.push_back({relay.session->fd(), relay.session->events(), 0});
+        for (auto& exchange : exchanges_) {
+            if (exchange.session->fd() < 0) continue;
+            ready_.push_back({nullptr, nullptr, exchange.session.get(), events_.size()});
+            events_.push_back({exchange.session->fd(), exchange.session->events(), 0});
         }
         if (ready_.empty()) first_peer_ = 0;
         else first_peer_ %= ready_.size();
@@ -476,10 +572,12 @@ private:
         if (local_rpc_) nearest = std::min(nearest, local_rpc_->deadline());
         for (const auto& peer : inbound_) nearest = std::min(nearest, peer->deadline());
         for (const auto& peer : outbound_) nearest = std::min(nearest, peer.session->deadline());
-        for (const auto& relay : relays_) nearest = std::min(nearest, relay.session->deadline());
-        if (outbound_.size() + relays_.size() < slots_)
-            for (const auto& peer : peers_) if (!peer.active)
-                nearest = std::min(nearest, std::min(peer.due, relay_deadline(peer)));
+        for (const auto& exchange : exchanges_) nearest = std::min(nearest, exchange.session->deadline());
+        if (outbound_.size() + exchanges_.size() < slots_) {
+            const auto now = Clock::now();
+            for (const auto& peer : peers_) if (!peer.active && now < peer.expires)
+                nearest = std::min({nearest, peer.due, relay_deadline(peer), discovery_deadline(peer)});
+        }
         return poll_timeout(nearest);
     }
     void accept_ready(std::array<bool, 2> available) {
@@ -502,7 +600,8 @@ private:
             if (!accepted.remote) continue;
             if (!listeners_[index].endpoint.is_loopback() && !admits_source(*accepted.remote)) continue;
             inbound_.push_back(std::make_unique<InboundSession>(node_, std::move(accepted.socket),
-                *accepted.remote, inbound_budget_, options_.service, stop_));
+                *accepted.remote, inbound_budget_, options_.service, stop_,
+                options_.discovery_port ? &advertise_ : nullptr));
         }
         first_listener_ = (first_listener_ + 1) % listeners_.size();
     }
@@ -522,9 +621,10 @@ private:
     std::size_t accepted_ = 0;
     std::vector<Listener> listeners_;
     std::vector<PeerState> peers_;
+    const AdvertisePeers advertise_ = [this] { return peer_advertisement(); };
     std::vector<std::unique_ptr<InboundSession>> inbound_;
     std::vector<Outbound> outbound_;
-    std::vector<Relay> relays_;
+    std::vector<Exchange> exchanges_;
     std::vector<Hash> pending_ids_;
     Hash relay_tip_{};
     std::vector<pollfd> events_;
@@ -536,6 +636,9 @@ private:
     std::size_t first_listener_ = 0;
     std::size_t first_candidate_ = 0;
     std::size_t first_dial_ = 0;
+    std::size_t next_advertised_ = 0;
+    Clock::time_point next_discovery_{};
+    bool discovery_active_ = false;
 };
 } // namespace
 

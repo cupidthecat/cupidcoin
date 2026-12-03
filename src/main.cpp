@@ -196,6 +196,7 @@ void usage() {
         "Hostnames and scoped/link-local IPv6 addresses are unsupported.\n"
         "Run accepts one listener per family and up to 64 distinct peers. Its options are:\n"
         "  --remember-peers (restore previously completed peers from the data directory)\n"
+        "  --discover-port PORT [--advertise ENDPOINT]... (solicited public-address exchange)\n"
         "  --local-rpc (serve same-UID Unix RPC alongside peers)\n"
         "  --max-outbound N --max-peers N --max-buffer-bytes N\n"
         "  --max-blocks N --max-bytes N --max-time-ms N (per synchronization pass)\n"
@@ -276,10 +277,11 @@ RunOptions run_options(int argc, char** argv, int index, bool& remember_peers) {
             remember_peers = true;
             continue;
         }
-        if (option == "--listen" || option == "--connect") {
+        if (option == "--listen" || option == "--connect" || option == "--advertise") {
             if (index == argc) throw Error("run endpoint option needs one value");
-            auto& endpoints = option == "--listen" ? options.listen : options.connect;
-            const auto maximum = option == "--listen" ? 2U : 64U;
+            auto& endpoints = option == "--listen" ? options.listen :
+                (option == "--connect" ? options.connect : options.advertise);
+            const auto maximum = option == "--connect" ? 64U : 2U;
             if (endpoints.size() == maximum) throw Error("run endpoint list exceeds its limit");
             endpoints.push_back(endpoint_argument(argv[index++]));
             continue;
@@ -295,6 +297,7 @@ RunOptions run_options(int argc, char** argv, int index, bool& remember_peers) {
         else if (option == "--limit-interval-ms") flag = 128;
         else if (option == "--retry-initial-ms") flag = 256;
         else if (option == "--retry-max-ms") flag = 512;
+        else if (option == "--discover-port") flag = 1024;
         else throw Error("unknown run option");
         if (index == argc || (seen & flag) != 0)
             throw Error("run option needs one value and cannot repeat");
@@ -311,6 +314,10 @@ RunOptions run_options(int argc, char** argv, int index, bool& remember_peers) {
         case 128: options.limit_interval = duration_value(value); break;
         case 256: options.retry_initial = duration_value(value); break;
         case 512: options.retry_max = duration_value(value); break;
+        case 1024:
+            if (value < 1024 || value > 65535) throw Error("discovery port must be in 1024..65535");
+            options.discovery_port = static_cast<std::uint16_t>(value);
+            break;
         default: throw Error("unknown run option state");
         }
     }
@@ -962,7 +969,8 @@ int main(int argc, char** argv) {
                 callbacks.sync_finished = [&](PeerSyncOutcome outcome) {
                     const auto endpoint = outcome.endpoint.to_string();
                     if (const auto* result = std::get_if<SyncResult>(&outcome.outcome)) {
-                        if (cache && result->stop == SyncStop::complete) cache->remember(outcome.endpoint);
+                        if (cache && !outcome.learned && result->stop == SyncStop::complete)
+                            cache->remember(outcome.endpoint);
                         std::ostringstream record;
                         record.exceptions(std::ios::badbit | std::ios::failbit);
                         record << "{\"peer\":\"" << endpoint << "\",\"new_blocks\":" << result->new_blocks

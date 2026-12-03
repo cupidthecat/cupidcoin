@@ -226,7 +226,13 @@ Concurrent outbound passes share ownership of requested block bodies. When two p
 
 Completed passes emit JSON with `peer`, `new_blocks`, `stop` and `charged_bytes`; peer failures go to standard error. Reporting keeps one bounded record per stream. An unread pipe, socket or direct devpts slave can cause later records to be omitted, with an omission count emitted when capacity returns. Permanent output errors disable that stream, and shutdown does not wait to drain it. Regular-file and arbitrary-device stalls remain operating-system limits. These records are best-effort status, not a durable transaction log.
 
-SIGINT or SIGTERM wakes the owner, lets an executing Node unit finish, and closes the peer sessions. An unreported Node failure still propagates; a partial pass is not reported as complete. This command adds manual coordination and retries. Public discovery, independent peer selection, automatic transaction/block announcements, authenticated RPC and sustained multi-host validation remain open.
+SIGINT or SIGTERM wakes the owner, lets an executing Node unit finish, and closes the peer sessions. The command reports complete or failed synchronization passes. Sustained testing across independent hosts, block announcements, and public bootstrap remain open.
+
+### Discover peer addresses
+
+Add `--discover-port PORT` to `run` to let a test node ask compatible peers for addresses after synchronization. Start from at least one known `--connect` destination. The node only dials learned addresses on the selected port, which must be in `1024..65535`. A listening node can add `--advertise ENDPOINT` for one public endpoint per address family. Its advertised port must match `PORT`, and the process must listen outside loopback for that family.
+
+The node learns addresses in memory and can continue to use them if the original bootstrap connection disappears. Use `--connect` for private, loopback or other addresses excluded from automatic dialing. `--remember-peers` continues to store configured destinations only. Keep the test profiles on isolated infrastructure and use addresses controlled by the test operators. [Discovery protocol and limits](research/solicited-peer-discovery.md).
 
 ## Protocol choices
 

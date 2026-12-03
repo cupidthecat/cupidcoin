@@ -7,7 +7,9 @@ namespace cupid::wire {
 inline constexpr std::array<Byte, 8> MAGIC{'C','P','R','P','2','P','0','1'};
 inline constexpr std::uint32_t WIRE_VERSION = 2;
 inline constexpr Byte HELLO = 1, GETHEADERS = 2, BLOCK = 3, DONE = 4, TX = 5, ACK = 6;
-inline constexpr Byte HEADERS = 7, GETBLOCK = 8, FAILURE = 255;
+inline constexpr Byte HEADERS = 7, GETBLOCK = 8, GETPEERS = 9, PEERS = 10, FAILURE = 255;
+inline constexpr std::size_t MAX_PEER_RECORDS = 8;
+inline constexpr std::size_t PEER_RECORD_BYTES = 19;
 inline constexpr std::size_t MAX_STREAM_BYTES = 134'217'728;
 inline constexpr std::size_t MAX_LOCATORS = 80;
 // Even a full page of maximum-size block bodies fits in the stream budget.

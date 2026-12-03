@@ -7,8 +7,9 @@ namespace cupid::transport {
 using namespace wire;
 
 InboundSession::InboundSession(Node& node, Socket socket, PeerEndpoint endpoint,
-                                 BufferBudget& budget, ServeLimits limits, StopSignal* stop)
-    : node_(node), limits_(limits), stop_(stop), network_(node.chain().params().network),
+                                 BufferBudget& budget, ServeLimits limits, StopSignal* stop,
+                                 const AdvertisePeers* advertise)
+    : node_(node), limits_(limits), stop_(stop), advertise_(advertise), network_(node.chain().params().network),
       genesis_(node.chain().genesis_id()),
       io_(std::move(socket), endpoint, budget, network_,
           checked_duration(limits.idle_timeout, "serve"),
@@ -19,7 +20,10 @@ short InboundSession::events() const noexcept { return io_.has_output() ? POLLOU
 void InboundSession::receive(std::size_t& bytes_left, std::size_t& attempts_left) {
     switch (phase_) {
     case Phase::hello: io_.receive({HELLO}, bytes_left, attempts_left); break;
-    case Phase::request: io_.receive({GETHEADERS, TX}, bytes_left, attempts_left); break;
+    case Phase::request:
+        if (advertise_) io_.receive({GETHEADERS, TX, GETPEERS}, bytes_left, attempts_left);
+        else io_.receive({GETHEADERS, TX}, bytes_left, attempts_left);
+        break;
     case Phase::blocks: io_.receive({GETBLOCK, DONE}, bytes_left, attempts_left); break;
     case Phase::closing: throw Error("request after completed peer session");
     }
@@ -64,6 +68,9 @@ void InboundSession::dispatch() {
         phase_ = Phase::request;
     } else if (type == GETHEADERS) {
         offer_page();
+    } else if (type == GETPEERS) {
+        io_.queue(PEERS, (*advertise_)());
+        phase_ = Phase::closing;
     } else if (type == TX) {
         // The ACK is admitted and fully prepared before submission can succeed.
         io_.outgoing().reserve(HASH_BYTES);
