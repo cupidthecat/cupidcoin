@@ -214,4 +214,25 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
         check(reopened["height"] == 3 and reopened["tip"] == mined["block"],
               "node did not retain the outbound-only miner's chain after restart")
 
+    publisher, seed, reader = (root / name for name in ("fork-publisher", "fork-seed", "fork-reader"))
+    longer = data(publisher, "mine", 3, reward)
+    shorter = data(seed, "mine", 2, rival_reward)
+    seed_endpoint, _ = endpoints()
+    with service(seed, "--listen", seed_endpoint):
+        check(data(reader, "sync", seed_endpoint)["height"] == 2 and
+              data(reader, "verify")["tip"] == shorter["tip"], "reader did not begin on the seed's branch")
+        with service(publisher, "--connect", seed_endpoint, "--announce-blocks", "--refresh-ms", 100):
+            deadline = time.monotonic() + 10
+            received = 0
+            while True:
+                result = data(reader, "sync", seed_endpoint)
+                received += result["new_blocks"]
+                if result["height"] == 3:
+                    break
+                check(time.monotonic() < deadline, "repeated sync stalled the acknowledged fork offers")
+                time.sleep(0.1)
+            check(received == 3, "reader did not obtain all three competing blocks")
+    for directory in (publisher, seed, reader):
+        check(data(directory, "verify")["tip"] == longer["tip"], "reopening lost the selected competing branch")
+
 print(f"{checks} mining worker and peer checks passed")

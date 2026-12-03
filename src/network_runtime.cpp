@@ -145,7 +145,8 @@ struct PeerState {
     std::size_t next_transaction = 0;
     bool relay_ready = false;
     bool prefer_relay = false;
-    std::optional<Hash> block_cursor;
+    std::optional<Hash> block_reported_tip;
+    std::optional<Hash> block_acknowledged;
     Clock::time_point block_offer_due{};
     Clock::duration block_offer_retry{};
     std::optional<AddressGroup> reported_by;
@@ -378,20 +379,23 @@ private:
         return std::nullopt;
     }
     std::optional<Hash> block_offer_candidate(const PeerState& peer) const {
-        if (!options_.announce_blocks || !peer.relay_ready || !peer.block_cursor) return std::nullopt;
+        if (!options_.announce_blocks || !peer.relay_ready || !peer.block_reported_tip) return std::nullopt;
         const auto& chain = node_.chain();
-        auto anchor = *peer.block_cursor;
+        std::optional<std::uint64_t> after;
+        if (peer.block_acknowledged && chain.is_active(*peer.block_acknowledged))
+            after = chain.header(*peer.block_acknowledged).height;
+        auto anchor = *peer.block_reported_tip;
         // Walk only a short competing fork from the peer's validated tip.
         // Recovery from longer forks depends on ordinary pull sync.
         for (std::size_t skipped = 0; skipped < wire::PAGE_HEADERS; ++skipped) {
             if (chain.is_active(anchor)) {
-                const auto height = chain.header(anchor).height;
-                if (height == chain.tip_header().height) return std::nullopt;
-                return chain.active_id(height + 1);
+                after = std::max(after.value_or(0), chain.header(anchor).height);
+                break;
             }
             anchor = chain.header(anchor).previous;
         }
-        return std::nullopt;
+        if (!after || *after == chain.tip_header().height) return std::nullopt;
+        return chain.active_id(*after + 1);
     }
     void finish_exchange(Exchange& slot, bool reschedule) {
         auto& peer = peers_[slot.peer];
@@ -403,9 +407,13 @@ private:
         if (block) {
             const auto now = Clock::now();
             if (slot.session->acknowledged()) {
-                peer.block_cursor = block;
+                // A peer can store this branch before it has enough work to
+                // select it. A later sync still reports the peer's chosen tip.
+                peer.block_acknowledged = block;
                 peer.block_offer_retry = retry_initial_;
             } else {
+                // The remote may have lost the previously stored branch.
+                peer.block_acknowledged.reset();
                 const auto retry = std::max(peer.block_offer_retry, retry_initial_);
                 peer.block_offer_due = deadline_after(now,
                     std::max(retry, Clock::duration(BLOCK_OFFER_INTERVAL)), "block offer");
@@ -462,7 +470,8 @@ private:
                     peer.retry = next_retry(peer.retry);
                     peer.relay_ready = false;
                     peer.relay_records.clear();
-                    peer.block_cursor.reset();
+                    peer.block_reported_tip.reset();
+                    peer.block_acknowledged.reset();
                     peer.verified_until = {};
                 } else {
                     peer.retry = retry_initial_;
@@ -475,7 +484,7 @@ private:
                     }
                     // Do not interleave transaction offers into initial
                     // catch-up before a complete synchronization pass.
-                    if (result.stop == SyncStop::complete) peer.block_cursor = slot.session->peer_tip();
+                    if (result.stop == SyncStop::complete) peer.block_reported_tip = slot.session->peer_tip();
                     if (!peer.relay_ready && result.stop == SyncStop::complete) {
                         peer.relay_ready = true;
                         peer.relay_check = now;
