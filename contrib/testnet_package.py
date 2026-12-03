@@ -1,16 +1,44 @@
-"""Archive a verified Linux testnet build with deterministic member metadata."""
+"""Archive and verify a native Linux testnet node."""
 
+import argparse
 import gzip
 import hashlib
 import io
 import json
 import os
+from pathlib import Path
 import platform
 import re
 import shutil
 import subprocess
 import tarfile
 import tempfile
+
+
+SOURCE_FILES = {
+    "LICENSE": "LICENSE",
+    "NOTICE.md": "NOTICE.md",
+    "README.md": "docs/deployment/testnet-v1-linux.md",
+    "cupidcoin-testnet-v1.service": "contrib/systemd/cupidcoin-testnet-v1.service",
+    "source-sbom.cdx.json": "docs/source-sbom.cdx.json",
+}
+ELF_MACHINES = {"x86_64": 62, "aarch64": 183}
+GENESIS = {
+    "regtest": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+    "private-test": "0a4411e50b429d6adcf2a2f4408c82aacac20e91ddab04ec3844152daeb9c934adc6dcc960077745ece7657130483340",
+    "testnet-v1": "000bbe49ac64ac8d2bf7ed1b6bf4738ffd51969c060c2958528e7b5c13f0cec818e4b9561c077147527fe22feb93f3cf",
+}
+
+
+def _native_machine():
+    machine = platform.machine()
+    if platform.system() != "Linux" or machine not in ELF_MACHINES:
+        raise ValueError("testnet packaging supports native Linux x86-64 and ARM64 builds")
+    return machine
+
+
+def _package_basename(revision, machine):
+    return f"cupidcoin-testnet-v1-linux-{machine}-{revision[:12]}"
 
 
 def _first_line(command, env):
@@ -52,19 +80,13 @@ def _openssl_license(tree):
 
 
 def make_package(tree, build, revision, epoch, dependency_hashes, env):
-    machine = platform.machine()
-    if platform.system() != "Linux" or machine not in ("x86_64", "aarch64"):
-        raise ValueError("testnet packaging supports native Linux x86-64 and ARM64 builds")
+    machine = _native_machine()
     binary = build / "cupidcoin"
-    contents = {
+    contents = {name: (tree / source).read_bytes() for name, source in SOURCE_FILES.items()}
+    contents.update({
         "bin/cupidcoin": binary.read_bytes(),
-        "LICENSE": (tree / "LICENSE").read_bytes(),
-        "NOTICE.md": (tree / "NOTICE.md").read_bytes(),
-        "README.md": (tree / "docs/deployment/testnet-v1-linux.md").read_bytes(),
-        "cupidcoin-testnet-v1.service": (tree / "contrib/systemd/cupidcoin-testnet-v1.service").read_bytes(),
-        "source-sbom.cdx.json": (tree / "docs/source-sbom.cdx.json").read_bytes(),
         "licenses/OpenSSL-LICENSE.txt": _openssl_license(tree),
-    }
+    })
     # The C++ compiler is the one CMake selected. The dependency builders use CC.
     cxx = _compiler(build, "CXX")
     metadata = {
@@ -83,7 +105,7 @@ def make_package(tree, build, revision, epoch, dependency_hashes, env):
         "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in contents.items()},
     }
     contents["BUILD-INFO.json"] = (json.dumps(metadata, sort_keys=True, indent=2) + "\n").encode()
-    basename = f"cupidcoin-testnet-v1-linux-{machine}-{revision[:12]}"
+    basename = _package_basename(revision, machine)
     path = build / (basename + ".tar.gz")
     with path.open("wb") as stream:
         with gzip.GzipFile(fileobj=stream, mode="wb", filename="", mtime=epoch, compresslevel=9) as compressed:
@@ -112,3 +134,61 @@ def publish_package(archive, directory):
                 raise ValueError(f"package destination is not a regular file: {destination}")
             subprocess.run(["cmp", archive, destination], check=True)
     return destination
+
+
+def verify_package(path, revision, epoch):
+    machine = _native_machine()
+    top = _package_basename(revision, machine)
+    if path.name != top + ".tar.gz":
+        raise ValueError("archive name does not match the native architecture and source revision")
+    payloads = {*SOURCE_FILES, "bin/cupidcoin", "licenses/OpenSSL-LICENSE.txt"}
+    expected = sorted(f"{top}/{name}" for name in payloads | {"BUILD-INFO.json"})
+
+    with tarfile.open(path, "r:gz") as archive:
+        members = archive.getmembers()
+        if [member.name for member in members] != expected or any(not member.isfile() for member in members):
+            raise ValueError("package member list does not match the release layout")
+        metadata = json.load(archive.extractfile(f"{top}/BUILD-INFO.json"))
+        if (metadata["profile"], metadata["target"], metadata["source_revision"], metadata["source_date_epoch"]) != (
+                "testnet-v1", f"linux-{machine}", revision, epoch):
+            raise ValueError("package metadata differs from the requested profile, host or revision")
+        observed = {}
+        for member in members:
+            name = member.name.split("/", 1)[1]
+            mode = 0o755 if name == "bin/cupidcoin" else 0o644
+            if (member.mode, member.uid, member.gid, member.mtime) != (mode, 0, 0, epoch):
+                raise ValueError(f"invalid archive metadata for {name}")
+            if name in payloads:
+                with archive.extractfile(member) as stream:
+                    observed[name] = hashlib.sha256(stream.read()).hexdigest()
+        if observed != metadata["sha256"]:
+            raise ValueError("package member digests differ from the build inventory")
+        executable = archive.extractfile(f"{top}/bin/cupidcoin").read()
+
+    if executable[:7] != b"\x7fELF\x02\x01\x01" or int.from_bytes(executable[18:20], "little") != ELF_MACHINES[machine]:
+        raise ValueError("the executable is not a native little-endian ELF64 node")
+
+    with tempfile.TemporaryDirectory(prefix="cupid-package-check-") as temporary:
+        root = Path(temporary)
+        binary = root / "cupidcoin"
+        binary.write_bytes(executable)
+        binary.chmod(0o700)
+        runtime = _runtime_inputs(binary, dict(os.environ, LC_ALL="C"))
+        if runtime != metadata["elf_runtime"]:
+            raise ValueError("the executable runtime differs from the build inventory")
+        for profile, genesis in GENESIS.items():
+            state = json.loads(subprocess.check_output(
+                [binary, "--network", profile, "--datadir", root / profile, "verify"], text=True, timeout=20))
+            if (state["network"], state["height"], state["tip"]) != (profile, 0, genesis):
+                raise ValueError(f"unexpected genesis from the packaged {profile} node")
+    return {"source_revision": revision, "target": metadata["target"], "elf_runtime": runtime,
+            "verified_genesis": GENESIS}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Verify and execute a trusted, freshly built testnet archive.")
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--revision", required=True)
+    parser.add_argument("--source-date-epoch", required=True, type=int)
+    options = parser.parse_args()
+    print(json.dumps(verify_package(options.archive, options.revision, options.source_date_epoch), sort_keys=True))

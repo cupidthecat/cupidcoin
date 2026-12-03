@@ -27,6 +27,35 @@ timestamps. The gzip header carries the same timestamp and has an empty
 filename field. The command prints the final archive's SHA-256. These checks
 compare builds using matched inputs and toolchains. [Reproducible Builds archive metadata](https://reproducible-builds.org/docs/archives/)
 
+## Hosted release candidates
+
+The `Linux testnet packages` workflow builds native x86-64 and ARM64
+candidates on Ubuntu 22.04. Each job compares two clean builds, checks the
+archive inventory and executable architecture, and runs the packaged node
+against the pinned genesis of each test profile. Download the architecture
+artifact for its archive, `SHA256SUMS` and the qualification result.
+
+Run the workflow against the approved default-branch revision when preparing
+a preview. The final job signs a GitHub build provenance attestation for both
+archives. Pull request runs build and test packaging changes. The release
+maintainer verifies the attestation and downloaded digest before attaching
+the archive to a preview release.
+
+Verify an official attested preview against the commit named by its release
+tag before installing. Supply the full commit to `REVISION` and set `ARCHIVE`
+to the downloaded tarball.
+
+```sh
+gh attestation verify "$ARCHIVE" --repo cupidthecat/cupidcoin \
+  --signer-workflow cupidthecat/cupidcoin/.github/workflows/testnet-packages.yml \
+  --source-ref refs/heads/main --source-digest "$REVISION" --deny-self-hosted-runners
+```
+
+The attestation authenticates the archive digest and its GitHub workflow
+origin. The build inventory includes the runner's compiler and ELF runtime
+requirements. Operators can independently rebuild the exact revision with a
+matching toolchain. [GitHub artifact attestation verification](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/verify-attestations)
+
 ## Install a seed node
 
 Compare the archive SHA-256 against the digest from your trusted source or
