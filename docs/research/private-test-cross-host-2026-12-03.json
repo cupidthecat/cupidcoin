@@ -1,0 +1,23 @@
+{
+  "profile": "private-test",
+  "source": "7dda0afc6755e78ca27cceeb3ee7216d89aee518",
+  "binary_sha256": "4761a40db008e389c91743fc67109b3aa7e29f2e078e5c76f569586216fb2ace",
+  "fixture_sha256": "e6116f5aa8e14678b26c979ed8ed4c7c58567c4d95cf2e0d30057744ce96a082",
+  "transport": "SSH forwards bound to IPv4 loopback at both ends",
+  "partial_height": 3,
+  "shared_height": 100,
+  "competing_height": 102,
+  "recovered_pending": 1,
+  "verified_height": 103,
+  "verified_tip": "0957874a10cf8252d155ee1deeef36807d66ca73d5bd9feaf611b76ec132e714a18eb01463c75619877e1a265394c028",
+  "verified_balance": "1.00000000",
+  "checks": [
+    "artifact equality",
+    "bounded import and process restart",
+    "private payment relay",
+    "partition and reorganization across hosts",
+    "payment reconfirmation",
+    "full verification on both nodes"
+  ],
+  "elapsed_seconds": 13.97
+}
