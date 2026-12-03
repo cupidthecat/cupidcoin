@@ -1,6 +1,6 @@
 # Rebuilding the Linux node and its dependencies
 
-The hosted relocation check builds the node twice with the same compiled
+The hosted relocation check builds the node and history utility twice with the same compiled
 OpenSSL and SQLite libraries. The dependency rebuild check also compiles both
 libraries in each directory. Run it from the Git revision under review.
 
@@ -13,7 +13,7 @@ The checker archives the current commit and extracts it at two paths. The
 builders check the pinned source archives in each tree. The second tree can
 reuse the downloaded archives, and it compiles its own libraries. Both builds
 use the commit's timestamp as `SOURCE_DATE_EPOCH`. The checker prints SHA-256
-digests and compares all three outputs byte for byte.
+digests and compares both libraries and both executables byte for byte.
 
 The OpenSSL staging build uses `/usr/lib/cupidcoin/openssl` for its compiled
 runtime paths. OpenSSL's `DESTDIR` prepends a private staging root to install
