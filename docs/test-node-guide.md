@@ -116,6 +116,12 @@ network. Add `--local-rpc` to the same `run` command to enable wallet
 queries and submissions alongside mining.
 [Job format and validation](research/mining-worker.md)
 
+To divide one job among separate machines, use the
+[`mining-work` file exchange](research/external-mining-work.md). Each worker
+gets a reviewed header and a disjoint nonce range. Return the solved proof to
+the node operator for explicit submission. The continuous `mine-worker`
+command does not coordinate ranges between workers.
+
 ## Run a payment
 
 Amounts below are decimal coins, with up to eight decimal places. Every calculation in the ledger uses integer units.
