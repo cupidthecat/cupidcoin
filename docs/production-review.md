@@ -1,0 +1,48 @@
+# Independent review preparation
+
+December 3, 2026. The merged reference for this record is
+`254baad05d261da56440c00a718136f0093525a5`. Review a clean checkout of the
+specific release candidate and record its full commit, dependency and binary
+digests, host, commands, outputs and exceptions. The existing developer
+tests and this checklist are not an external security audit or release approval.
+
+## Review evidence and acceptance
+
+| Area | Entry points and existing evidence | Required independent assessment |
+| --- | --- | --- |
+| Authorization | `src/crypto.cpp`, `src/consensus.cpp`, `src/wallet_payment.cpp`; official ML-DSA vectors, Wycheproof and separate implementation tests in [validation](validation.md) | Transcript separation, canonical encodings, previous-output binding, provider error handling, mutation and side-channel review |
+| Consensus | `src/chain.cpp`, `src/pow.cpp`, `src/consensus.cpp`; branch, target, monetary and invalid-block fixtures | Independent rule implementation or vectors, cumulative work, tie behavior, timestamp and difficulty edges, cross-profile rejection, overflow and adversarial sequences |
+| Storage | `src/chainstate.cpp`, `src/branch_state.cpp`; [startup scan accounting](research/startup-storage-report.md), [persistent forks](research/persistent-forks.md) | Corrupted records, rollback and ambiguous commit acknowledgements, restart, full replay and reindex, resident-state growth, deep forks, physical power loss and disk-full recovery |
+| Wallet | `src/hd_wallet.cpp`, `src/wallet_file.cpp`, `src/wallet_derivation.cpp`, `src/wallet_payment.cpp`, `src/local_rpc.cpp`; [offline payment](research/offline-payment.md) and [Qt wallet](qt-wallet.md) | Independent format and cryptographic review, entropy, recovery bounds, change authorization, authenticated previous outputs, multiple issuing copies, local credential boundary, interrupted publication, exact signed-byte recovery |
+| Peer operation | `src/network_*.cpp`, `src/peer_cache.cpp`, `src/peer_discovery.cpp`; [peer probe](research/testnet-peer-probe.md), [listener qualification](research/testnet-dual-stack-2026-12-03.md) | Distinct operator and route independence, protocol parser and resource exhaustion, stale or poisoned discovery, partition and reconnect, invalid or conflicting branches, sustained throughput, WAN IPv6 |
+| Economics and release | [whitepaper](whitepaper.pdf), [roadmap](roadmap.md), [Linux deployment](deployment/testnet-v1-linux.md) | Independent review of issuance proposals, hashpower economics, operational limits, release provenance and reproducibility; no permanent launch parameters without owner approval |
+
+## Reproduction and reporting
+
+Follow [the test-node guide](test-node-guide.md) to build with the pinned
+OpenSSL and SQLite dependencies. Run the full GCC and Clang sanitizer suites,
+the codec and chainstate fuzz targets, wallet storage tests on each supported
+platform, and the IPv4/IPv6 namespace tests. Record skipped tests and causes;
+do not treat a skipped namespace or cancelled hosted job as passing evidence.
+Use disposable test profiles, not the disabled mainnet profile, throughout.
+
+The peer comparison tool should be run against endpoints selected by separate
+operators. Record who controls each endpoint, the observed route family, test
+window, binary revision and whether synchronization and local full verification
+finished. Record divergent valid views separately from connection failures.
+Do not infer independence from addresses alone, or advertise IPv6 before
+successful external verification. The current public evidence uses one operator.
+
+Recovering a deterministic ML-DSA vault from a seed or encrypted backup is not
+equivalent to recovering all issued addresses from chain activity. Include
+issued but unused addresses, explicitly bounded scans, changed selected tips,
+old backups and more than one issuing copy in the wallet review. Require a
+conservative independently established issuance bound before resuming issuance.
+
+For each finding, include severity, affected revision, reproducible steps,
+observed and expected behavior, exploit prerequisites, a minimal fix or design
+requirement and a regression test. Retest the patched revision independently.
+Release authorization remains separate from the findings list: unresolved
+consensus or custody risks block launch, as do missing independent qualification
+and the owner's explicit monetary, genesis, inaugural mining and first-transfer
+approvals. No testnet exercise satisfies these mainnet approvals.
