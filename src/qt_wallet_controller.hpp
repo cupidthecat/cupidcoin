@@ -17,6 +17,7 @@ struct PaymentReview {
     std::size_t input_count;
     std::size_t bytes;
     bool offline = false;
+    std::optional<Amount> rate_per_kb{};
 };
 
 using SubmissionStatus = TransactionStatus;
@@ -100,6 +101,12 @@ public:
      * The reservation remains consumed even if signing fails or review is discarded. */
     PaymentReview prepare(const Hash& recipient, Amount amount, Amount fee,
                           std::span<const Byte> passphrase);
+    /** Prepare at an explicit atomic-unit rate per 1,000 framed bytes.
+     * The caller must approve the authenticated exact fee and unsigned ID
+     * before signing. Declining consumes the reserved change index only.
+     * The approval callback must not reenter the controller. */
+    std::optional<PaymentReview> prepare_at_rate(const Hash& recipient, Amount amount, Amount rate_per_kb,
+        std::span<const Byte> passphrase, const std::function<bool(const PaymentReview&)>& approve);
     /** Sign a multi-owner request against independently established intent and
      * an already issued change index, with no node attached. Export only. */
     PaymentReview prepare_offline(const PaymentRequest& request, const Hash& expected_txid,
@@ -136,6 +143,9 @@ private:
     void persist_recovery(HdWalletState counts, std::span<const Byte> passphrase, bool resume);
     HdWalletAddress issue(WalletPurpose purpose, std::span<const Byte> passphrase);
     WatchOwners watch_owners() const;
+    std::optional<PaymentReview> prepare_payment(const Hash& recipient, Amount amount, Amount fee_or_rate,
+        std::span<const Byte> passphrase, bool rate_based,
+        const std::function<bool(const PaymentReview&)>& approve);
     const Draft& checked_draft(const Hash& expected_txid) const;
     std::optional<Draft> read_submission(const std::filesystem::path& vault, const Hash& anchor,
                                         std::span<const Byte> passphrase) const;

@@ -26,6 +26,7 @@ private:
     void show_utxos(const WatchUtxoPage& page);
     void show_pending(const PendingHistory& page);
     void prepare_payment();
+    void prepare_rate_payment();
     void finish_payment(bool export_file);
     void restore_vault();
     void backup_vault();
@@ -43,12 +44,12 @@ private:
     std::uint64_t history_first_ = 1;
     std::optional<Hash> history_tip_;
     QLineEdit *node_path_{}, *vault_path_{}, *receive_address_{};
-    QLineEdit *recipient_{}, *amount_{}, *fee_{};
+    QLineEdit *recipient_{}, *amount_{}, *fee_{}, *rate_{};
     QLabel *status_{}, *node_state_{}, *vault_state_{}, *balance_{}, *history_range_{}, *fee_state_{};
     QPushButton *node_browse_{}, *node_open_{}, *node_close_{}, *vault_browse_{}, *vault_open_{},
         *vault_create_{}, *vault_close_{}, *backup_{}, *restore_{}, *receive_{}, *refresh_{},
         *history_older_{}, *history_latest_{}, *utxo_next_{}, *utxo_first_{}, *fee_observe_{},
-        *prepare_{}, *export_{}, *submit_{}, *discard_{}, *rpc_open_{}, *watch_open_{},
+        *prepare_{}, *prepare_rate_{}, *export_{}, *submit_{}, *discard_{}, *rpc_open_{}, *watch_open_{},
         *watch_close_{}, *recovery_preview_{}, *recovery_advance_{}, *check_submission_{},
         *resume_issuance_{},
         *offline_change_{}, *offline_sign_{}, *recovery_scan_{}, *issued_page_{}, *clear_page_{};
