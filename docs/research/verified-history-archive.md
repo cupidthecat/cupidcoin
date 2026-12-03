@@ -1,0 +1,197 @@
+# Verified canonical history archive
+
+This is an offline recovery path for [issue #3](https://github.com/cupidthecat/cupidcoin/issues/3).
+It preserves all accepted bodies, including losing branches, without trusting
+SQLite undo records or a selected-chain snapshot as independent proof of valid
+history. The existing SQLite schema and live validation paths are unchanged.
+Normal startup still scans retained history. Replacing resident undo records
+would require changes to fork reconstruction, fee observation, wallet history
+and full verification; the archive addresses the separate recovery prerequisite.
+
+## Commands
+
+Build the `cupidcoin-history` target alongside `cupidcoin`. The tool requires an
+explicit implemented test profile (`regtest`, `private-test` or `testnet-v1`).
+Use an existing owner-controlled destination parent on a filesystem supporting
+exclusive rename. Stop the source node before export; the offline API acquires
+the existing directory lock and rejects a missing or uninitialized source.
+
+```sh
+cupidcoin-history export regtest ./node-a ./history-archive.bin
+cupidcoin-history verify regtest ./history-archive.bin EXPECTED_COMMITMENT
+cupidcoin-history restore regtest ./history-archive.bin ./new-node EXPECTED_COMMITMENT
+cupidcoin --network regtest --datadir ./new-node verify
+```
+
+Save the 96-character hexadecimal `commitment` from the successful export
+independently of the archive. Replace `EXPECTED_COMMITMENT` with that exact
+value. Verification may omit the expected commitment for a self-contained
+consensus check, in which case `source_bound` is false. Even a valid archive
+can omit losing branches, claim another selected history or represent an
+earlier export. A supplied commitment matches the source only if the caller
+obtained it independently from that source. A commitment is neither a
+signature nor a network checkpoint.
+
+Export takes the normal cached chainstate path, which may recover a WAL,
+checkpoint, or upgrade the schema. It does not open, repair or export the
+pending transaction file or wallet. The API also accepts an existing locked
+`Node`, with the caller responsible for serializing operations. Verification
+opens the archive read-only and does not need any node data directory.
+Restore builds a new directory; it refuses every existing destination,
+including an empty directory. Wallets, private keys, pending transactions,
+peer records and configuration are outside this format. Back them up by their
+own supported methods.
+
+## Version 1 format
+
+All integer fields are unsigned little-endian. The 224-byte header is:
+
+| Field | Bytes |
+| --- | ---: |
+| Magic/version, ASCII `CUPHIS01` | 8 |
+| Genesis block identifier | 48 |
+| Consensus parameter hash | 48 |
+| Non-genesis block count in acceptance order | 8 |
+| Selected tip identifier | 48 |
+| Selected cumulative work | 64 |
+
+The parameter hash uses the domain `CupidCoin/history-parameters/v1` and
+the complete versioned chainstate parameter encoding. It binds rules beyond
+genesis and network identity, including maturity, difficulty rules and
+consensus limits. An encoding change needs a reviewed compatibility policy.
+
+Each record consists of a four-byte canonical body length, a 48-byte
+`block_body_checksum` and the canonical body. Length must be within existing
+consensus bounds. The record count must be possible given the file length;
+there is no new maximum chain length, fork age, or consensus rule. The footer
+is ASCII `CUPHEND1` followed by the 48-byte transcript commitment. Starting
+from the tagged hash of the header under `CupidCoin/history-header/v1`, each
+record updates it with the previous commitment and its exact 52-byte prefix
+under `CupidCoin/history-record/v1`. The prefix commits to the canonical body.
+Truncation, duplicates, extra trailing bytes, wrong order, invalid work,
+invalid signatures and wrong selected tip are rejected. Unlike journal-tail
+recovery, the parser never truncates an input.
+
+## Publication and verification
+
+Export streams canonical bodies to a fresh private sibling file. After
+flushing it, the tool reads the staged bytes through the strict archive parser
+and replays every body through the ordinary consensus validator, including
+historical ML-DSA signatures. It compares each reconstructed block's header,
+work, body digest and reversible state and the complete selected ledger and
+arrival sequence with the source. Only then does it close and exclusively
+rename the file into place.
+
+Restore reads one canonical record at a time into a fresh authoritative
+SQLite store through `Chainstate::accept_block`. It verifies the expected
+commitment and selected state before closing the store. The legacy log stays
+at its 64-byte prologue; the restored canonical bodies exist once in SQLite.
+The tool also computes a separate internal rolling digest of all derived
+block records and the selected coins and historical transaction IDs. After
+closing the validated store, it reopens it through normal cached integrity
+checks, compares the actual canonical archive commitment and the derived-state
+digest, and checks that no pending transactions were introduced. This checks
+persisted inactive undo without retaining two complete ledgers during
+readback. The internal digest is not an archive field.
+
+The staged directory is synced and renamed without replacement; its parent
+is synced afterward. Linux uses `renameat2(RENAME_NOREPLACE)`, and the
+Darwin implementation uses `renameatx_np(RENAME_EXCL)`. An unsupported
+filesystem fails publication. The parent must be owned by the caller and not
+writable by other users. The local owner is trusted against concurrent
+tampering with staging files. On ordinary errors, the tool attempts to
+remove only its own unpublished staging object. An interruption can leave a
+hidden `.cupid-history-*.partial` sibling; it is not a completed export or
+restored node. An error after rename can leave a complete final object, so
+inspect and verify it before retrying. Never delete the source or its archive
+to recover from a failed publication.
+
+## Resource and pruning boundaries
+
+Body buffering is proportional to one canonical block, bounded by the
+existing 4 MiB limit, plus temporary decoding/validation allocations. The
+derived-state comparison uses one encoded undo record at a time (existing
+16 MiB limit). The archive adds 280 bytes of fixed framing and 52 bytes per
+body; it stores no derived state. These are logical bytes rather than actual
+filesystem allocation, SQLite page usage or total working memory.
+
+Verification still retains a chain index, undo and selected ledger. Export
+also retains the source index and ledger during independent replay. Restore
+needs disk space for the complete new SQLite database and transient WAL and
+uses a cached reopen after replay. These costs grow with history. No
+constant-memory or bounded-time startup claim is made.
+
+## Measurements and failure tests
+
+The [raw measurements](../benchmarks/history-archive-2026-12-03.json) were
+collected on December 3, 2026 from the implementation based on `92614a1`.
+GCC 13.3.0 compiled Release binaries with OpenSSL 3.5.10 and SQLite 3.54.1.
+The host exposed 20 logical CPUs from an Intel i7-13700H to x86-64 WSL2
+with Linux 5.15.153.1 and glibc 2.39. Linked archive SHA-256 values were:
+
+- `libcrypto.a`: `1b5c108a9d991cf4b99dac7caa42f59ade48c7c8d884bb430bfc2026bbfe19f9`
+- `libsqlite3.a`: `231a901ebb8d1005a4ea582fbf19cf77e6416ea2c60d9dbc58f2ce099fa48b43`
+
+Each disposable fixture uses standard regtest parameters and a fresh ephemeral
+key, and confirms one self-payment every fourth block after maturity permits
+spending. The collector measures fresh processes with GNU time and a monotonic
+wall clock. All phases include process initialization and termination; OS caches
+were not evicted. The recorded workloads are single branches, with one sample
+per size, so the timings are observations rather than comparative estimates.
+
+| Stored blocks | 100 | 1,000 | 3,000 |
+| --- | ---: | ---: | ---: |
+| Confirmed payments / input signatures | 0 / 0 | 225 / 225 | 725 / 725 |
+| Canonical body bytes | 23,900 | 1,473,350 | 4,694,350 |
+| Archive bytes | 29,380 | 1,525,630 | 4,850,630 |
+| Source / restored SQLite bytes (each) | 147,456 | 2,777,088 | 8,638,464 |
+| Export peak RSS, KiB | 9,924 | 15,304 | 25,992 |
+| Verify peak RSS, KiB | 8,312 | 9,436 | 12,140 |
+| Restore peak RSS, KiB | 9,840 | 13,980 | 22,312 |
+| Export wall time, ms | 23.4 | 214.4 | 630.7 |
+| Verify wall time, ms | 6.8 | 109.4 | 377.8 |
+| Restore wall time, ms | 423.0 | 2,160.3 | 5,894.7 |
+
+The exported, independently verified and restored commitments agreed in
+every run. Ordinary node full verification also reproduced the selected tip,
+work and record count after restoration. The source and restored closed SQLite
+file lengths happened to agree in these fixtures; byte-identical physical
+databases are neither required nor claimed. Each restored legacy log remained
+64 bytes. Archive files were smaller because they omit the derived index and
+ledger and are not live databases.
+
+After building pinned dependencies, reproduce with:
+
+```sh
+cmake -S . -B build-gcc -DCMAKE_BUILD_TYPE=Release -DCUPID_BENCHMARKS=ON \
+  -DOPENSSL_ROOT_DIR="$PWD/.deps/openssl" -DOPENSSL_USE_STATIC_LIBS=TRUE \
+  -DCMAKE_PREFIX_PATH="$PWD/.deps/sqlite"
+cmake --build build-gcc --target cupidcoin cupidcoin-history history_archive_fixture -j4
+python3 contrib/measure-history-archive.py build-gcc --blocks 100 1000 3000
+```
+
+GCC 13.3.0 and Clang 18.1.3 Debug builds with address and undefined-behavior
+sanitizers passed the 176-check archive suite, 20-check CLI suite and existing
+394-check storage suite. Tests cover signed inactive branches and subsequent
+reorganizations, same-tip incomplete archives, recomputed framing around an
+invalid signature, malformed sizes, truncation, trailing data, incorrect
+network/rules, existing and concurrently created destinations, and a
+checksummed inactive undo change between replay and readback. A test-only
+instrumented object interrupts child processes after writing archive data,
+after a committed restore block, before exclusive rename and after exclusive
+rename. Prior to rename no final name appears; afterward the complete visible
+object can be verified. The production library contains no test hook.
+These tests exercise process interruption, not actual device power loss,
+disk-full conditions or native Darwin publication. The growth measurements do
+not cover adversarial forks or maximum-sized records.
+
+An archive by itself authorizes no pruning. Independent consensus validation
+still needs the complete canonical history. The live store also serves bodies,
+supports arbitrary valid reorganizations and wallet recovery. Before any
+online pruning, the node would need an independently durable archive backing
+store, tested complete recovery, an authenticated mapping from every retained
+identifier to available canonical bytes, an atomic publication/recovery
+protocol for moving storage, and a design for persistent branch reconstruction,
+history lookup and integrity checks. This tool does not supply that live
+backing-store interface or remove any source record. No arbitrary maximum age
+of a valid branch is introduced.
