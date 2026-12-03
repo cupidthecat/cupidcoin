@@ -6,12 +6,11 @@
 namespace cupid::wire {
 namespace {
 Hash checksum(std::uint32_t network, Byte type, std::span<const Byte> payload) {
-    Bytes data;
-    data.reserve(5 + payload.size());
-    put32(data, network);
-    data.push_back(type);
-    data.insert(data.end(), payload.begin(), payload.end());
-    return tagged_hash("CupidCoin/wire/v1", data);
+    const std::array<Byte, 5> prefix{
+        static_cast<Byte>(network), static_cast<Byte>(network >> 8),
+        static_cast<Byte>(network >> 16), static_cast<Byte>(network >> 24), type
+    };
+    return tagged_hash_parts("CupidCoin/wire/v1", {prefix, payload});
 }
 } // namespace
 

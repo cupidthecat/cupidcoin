@@ -109,6 +109,12 @@ void hash_tests() {
     check(hex(tagged_hash("", {})) ==
           "5c3577c1e3caed412fcbd83acbe2dadd09253e2e582c0b4fee5d8e6bab8b3359ab889baf1abd5e8ead09b80bd1bfb282",
           "Empty tagged hash vector");
+    const Bytes first{'a'}, second{'b', 'c'};
+    check(hex(tagged_hash_parts("CupidCoin/test/v1", {first, {}, second})) ==
+          "402583e3829c57f8e4d32c1cbe63b0e805e38b68503c314284a3a5a06ea843d3aa76b6bf95ca51c73e4cc8c523ea5c9a",
+          "Segmented hash disagrees with the independent concatenated vector");
+    check(tagged_hash_parts("", {}) == tagged_hash("", {}),
+          "No segments must hash the empty transcript");
     check(tagged_hash("a", Bytes{'b', 'c'}) != tagged_hash("ab", Bytes{'c'}),
           "Tag length does not separate ambiguous concatenations");
     check(tagged_hash(std::string_view("a\0b", 3), Bytes{'c'}) != tagged_hash("a", Bytes{'c'}),
