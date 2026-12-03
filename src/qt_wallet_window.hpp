@@ -17,7 +17,7 @@ namespace cupid::qt_wallet {
  * in the window's public state or passed through command-line arguments. */
 class WalletWindow final : public QMainWindow {
 public:
-    explicit WalletWindow(QWidget* parent = nullptr);
+    explicit WalletWindow(ConsensusParams params = {}, QWidget* parent = nullptr);
 private:
     void closeEvent(QCloseEvent* event) override;
     void action(const std::function<void()>& perform);
@@ -35,9 +35,10 @@ private:
     void preview_recovery();
     void scan_recovery();
     void select_issued_page();
-    void advance_recovery();
+    void recover_counters(bool resume);
     void prepare_offline();
     void status(const QString& message);
+    QString owner_address(const Hash& owner) const;
 
     Controller controller_;
     std::optional<PaymentReview> review_;
@@ -52,6 +53,7 @@ private:
         *history_older_{}, *history_latest_{}, *utxo_next_{}, *utxo_first_{}, *fee_observe_{},
         *prepare_{}, *export_{}, *submit_{}, *discard_{}, *rpc_open_{}, *watch_open_{},
         *watch_close_{}, *recovery_preview_{}, *recovery_advance_{}, *check_submission_{},
+        *resume_issuance_{},
         *offline_change_{}, *offline_sign_{}, *recovery_scan_{}, *issued_page_{}, *clear_page_{};
     QString page_scope_;
     QPlainTextEdit* review_text_{};

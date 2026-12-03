@@ -46,18 +46,11 @@ std::uint64_t integer(std::string_view value) {
     return result;
 }
 
-std::string_view network_name(std::uint32_t network) {
-    if (network == REGTEST_NETWORK) return "regtest";
-    if (network == PRIVATE_TEST_NETWORK) return "private-test";
-    if (network == TESTNET_V1_NETWORK) return "testnet-v1";
-    throw Error("unsupported test network");
-}
-
 std::filesystem::path default_directory(std::uint32_t network = REGTEST_NETWORK) {
     if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg)
-        return std::filesystem::path(xdg) / "cupidcoin" / network_name(network);
+        return std::filesystem::path(xdg) / "cupidcoin" / test_network_name(network);
     if (const char* home = std::getenv("HOME"); home && *home)
-        return std::filesystem::path(home) / ".local" / "share" / "cupidcoin" / network_name(network);
+        return std::filesystem::path(home) / ".local" / "share" / "cupidcoin" / test_network_name(network);
     throw Error("set --datadir when HOME and XDG_DATA_HOME are unavailable");
 }
 
@@ -621,7 +614,7 @@ const char* sync_stop_name(SyncStop stop) {
 }
 
 void print_info(const Node& node, std::ostream& output = std::cout) {
-    output << "{\"network\":\"" << network_name(node.chain().params().network)
+    output << "{\"network\":\"" << test_network_name(node.chain().params().network)
               << "\",\"height\":" << node.chain().tip_header().height
               << ",\"tip\":\"" << hex(node.chain().tip())
               << "\",\"chainwork\":\"" << hex(node.chain().work())
@@ -667,7 +660,7 @@ void print_payment(const PaymentRequest& request, std::uint32_t network) {
     const auto display_address = [network](const Hash& owner) {
         return address(owner, network, network == REGTEST_NETWORK ? AddressFormat::legacy : AddressFormat::bech32m);
     };
-    std::cout << "{\"network\":\"" << network_name(network) << "\",\"txid\":\"" << hex(checked.txid)
+    std::cout << "{\"network\":\"" << test_network_name(network) << "\",\"txid\":\"" << hex(checked.txid)
               << "\",\"request_version\":" << static_cast<std::uint32_t>(request.mode) << ",\"owner\":";
     if (request.mode == PaymentRequestMode::single_owner) std::cout << '"' << display_address(intent.owner) << '"';
     else std::cout << "null";
@@ -731,7 +724,7 @@ void print_hd_counts(HdWalletState state) {
 
 void print_hd_state(HdWalletState state, std::uint32_t network = REGTEST_NETWORK) {
     if (network == REGTEST_NETWORK) print_hd_counts(state);
-    else std::cout << "{\"network\":\"" << network_name(network) << "\",\"receive_count\":"
+    else std::cout << "{\"network\":\"" << test_network_name(network) << "\",\"receive_count\":"
                    << state.receive_count << ",\"change_count\":" << state.change_count
                    << ",\"issuance_suspended\":" << (state.issuance_suspended ? "true" : "false") << "}";
     std::cout << '\n';
@@ -794,7 +787,7 @@ void print_hd_recovery(const std::filesystem::path& file, std::span<const Byte> 
     std::cout << ",\"observed\":";
     print_hd_counts(report.observed);
     if (supports_wallet_issuance_suspension(network))
-        std::cout << ",\"network\":\"" << network_name(network) << "\",\"issuance_suspended\":"
+        std::cout << ",\"network\":\"" << test_network_name(network) << "\",\"issuance_suspended\":"
                   << (report.issued_at_start.issuance_suspended ? "true" : "false");
     std::cout << ",\"coverage\":\"confirmed_selected_chain_within_ranges\",\"issuance_complete\":false,"
                  "\"counters_advanced\":false}" << std::endl;
@@ -857,11 +850,9 @@ int main(int argc, char** argv) {
             if (option == "--network") {
                 if (selected_network || ++index >= argc) throw Error("--network needs one test profile");
                 selected_network = true;
-                const std::string_view profile = argv[index++];
-                if (profile == "private-test") params = private_test_params();
-                else if (profile == "testnet-v1") params = testnet_v1_params();
-                else if (profile != "regtest")
-                    throw Error("unsupported network; choose regtest, private-test or testnet-v1");
+                const auto profile = test_network_params(argv[index++]);
+                if (!profile) throw Error("unsupported network; choose regtest, private-test or testnet-v1");
+                params = *profile;
             } else if (option == "--datadir") {
                 if (!directory.empty() || ++index >= argc) throw Error("--datadir needs one directory");
                 directory = argv[index++];
@@ -917,7 +908,7 @@ int main(int argc, char** argv) {
                        command != "fee-observe" && command != "fee-quote" &&
                        command != "hd-prepare-payment" && command != "inspect-payment" &&
                        !deterministic_wallet && !is_watch_command(command) && !command.starts_with("rpc-")) {
-                throw Error("command is not supported on " + std::string(network_name(params.network)));
+                throw Error("command is not supported on " + std::string(test_network_name(params.network)));
             }
         }
         if (command == "owner-address") {
@@ -1055,7 +1046,7 @@ int main(int argc, char** argv) {
                 callbacks.ready = [&, listeners = options.listen.size(), peers = options.connect.size()] {
                     std::ostringstream record;
                     record.exceptions(std::ios::badbit | std::ios::failbit);
-                    record << "Running " << network_name(params.network) << " peer service with " << listeners
+                    record << "Running " << test_network_name(params.network) << " peer service with " << listeners
                            << " listener(s) and " << peers << " configured peer(s)\n";
                     output.emit(record.str());
                 };
@@ -1082,7 +1073,7 @@ int main(int argc, char** argv) {
                 run_peers(node, std::move(options), control, std::move(callbacks));
                 std::ostringstream record;
                 record.exceptions(std::ios::badbit | std::ios::failbit);
-                record << "Stopped " << network_name(params.network) << " peer service\n";
+                record << "Stopped " << test_network_name(params.network) << " peer service\n";
                 print_info(node, record);
                 output.emit(record.str());
                 return 0;
@@ -1110,7 +1101,7 @@ int main(int argc, char** argv) {
                           << node.chain().tip_header().height << ",\"stop\":\"" << sync_stop_name(result.stop)
                           << "\",\"charged_bytes\":" << result.charged_bytes << "}\n";
             } else {
-                std::cout << "Starting " << network_name(params.network) << " peer listener at "
+                std::cout << "Starting " << test_network_name(params.network) << " peer listener at "
                           << endpoint.to_string() << std::endl;
                 serve(node, endpoint);
             }

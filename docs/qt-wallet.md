@@ -1,6 +1,6 @@
-# Native regtest wallet
+# Native wallet for the test networks
 
-The optional Qt 6 Widgets client is a C++20 application for Linux and WSL with graphical display support. It calls the same deterministic vault, address, money, watch query, fee observation, signing and node interfaces as the command line. It is an experimental regtest client, not a production wallet.
+The optional Qt 6 Widgets client runs on Linux and WSL with graphical display support. It uses the same deterministic vault, address, watch query, signing and node interfaces as the command line. It supports regtest, private-test and testnet-v1.
 
 ## Build and test
 
@@ -11,21 +11,24 @@ cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DCUPID_QT_WALLET=ON
 cmake --build build-qt --target cupidcoin-qt qt_wallet_tests
 ctest --test-dir build-qt -R '^qt_wallet$' --output-on-failure
 ./build-qt/cupidcoin-qt
+./build-qt/cupidcoin-qt --network testnet-v1
 ```
 
 If using the pinned OpenSSL and SQLite prefixes, supply the same CMake arguments shown in the README. The test runs with Qt's offscreen platform, without a display server. Runtime wallet files and node data should reside on a private Linux filesystem.
 
 ## Using the client
 
-1. Choose an explicit deterministic vault file, then create or open it with the passphrase dialog. Creation requires confirmation. The vault may be used for receiving and backups without a node.
-2. Select an existing private local regtest data directory. Choose RPC to connect to a same-UID local service (start the node with `run --local-rpc` or use the standalone `rpc-serve` command). The directory must have mode 0700. The wallet never opens or locks the node in RPC mode; the service can continue synchronizing with peers. Choose Direct only when the other node is stopped. Direct mode owns the exclusive data-directory lock until disconnection. There is no automatic fallback between modes.
+1. Select the network when launching the wallet with `--network`. The default is regtest. The window shows the selected network, which determines the addresses, vault files and payment requests it accepts. Create or open an encrypted vault with the passphrase dialog. Receiving and backups can work offline.
+2. Select an existing local data directory for that network. Choose RPC to connect to a node run by the same Linux user with `run --local-rpc` or `rpc-serve`. Set the directory mode to `0700`. The node keeps ownership of the directory and can continue synchronizing. Choose Direct for exclusive use when the other node is stopped. [Testnet connection example](test-node-guide.md#connect-a-wallet-to-the-running-node)
 3. Issue a new receiving address from the Overview tab; the backend persists its index before the client displays it. For up to 256 issued owners, the public views can cover the whole vault. For larger vaults, choose Inspect issued page, unlock locally, and specify a branch and up to 128 issued indices. Balance, history and UTXO views then cover that page only; the scope is displayed explicitly. Changing issuance clears the inspected page. No whole-vault total is inferred from a page. Refresh after local operations or reconnect after external chain changes.
 4. Enter a recipient, exact decimal amount and explicit fee. Optional recent fee observations are historical samples, not confirmation forecasts or automatic fee selection. Confirm the intent and enter the passphrase to prepare a signed review. Direct mode uses the scalable wallet backend to select across all issued owners in bounded pages and sign only the selected inputs and designated change; the inspected page does not restrict selection. RPC accepts at most 1024 owners including fresh change. Above 256, the wallet exports the complete finite manifest from one authenticated snapshot, checks its identity and counters, and sends it with the selected tip to the bounded preparation operation. Larger or excessively expensive requests require Direct mode. Preparation durably consumes a change index before selection, even if selection fails or the review is discarded. The wallet authenticates parent contents and checks the intended recipient, amount, fee and independently derived change before signing locally. RPC receives only public owners, payment intent and, upon submission, the signed transaction. Review the recipient, amount, fee, change, input count, transaction ID and observed tip.
 5. Export the reviewed transaction to a new file or explicitly confirm submitting that exact transaction. Export does not reserve inputs. Submission asks the node to validate and queue it; acceptance is not confirmation or automatic peer broadcast. If an acknowledgement is missing, the wallet retains the signed draft, blocks new payments and does not automatically retry. Check submission looks for its exact ID in the local mempool and last 16 confirmed blocks. Absence is inconclusive. Export a signed copy and retain the ID before closing or explicitly abandoning an unresolved review; the draft is held in memory, not a durable journal.
 
-Watch-only mode accepts 1–256 explicit public regtest addresses without a vault. It provides public balances, history, pending activity and UTXOs; signing and issuance are disabled.
+Watch-only mode accepts 1–256 explicit public addresses for the selected network. It shows balances, history, pending activity and UTXOs without opening a vault.
 
 Backup and restore use the encrypted vault backend and require both source and new destination passphrases. Existing files are never overwritten. Maintain one issuing copy of a vault; older backups cannot establish safe issuance counts on their own. Preview recovery derives a bounded page of candidate addresses without issuing them, and can display the candidate set's current confirmed balance when connected. A zero balance is not evidence that an address was unused.
+
+Private-test and testnet-v1 backups and restores suspend issuance and payment signing in the destination. A suspended vault can still show funds and run recovery scans. **Advance recovery counts** preserves suspension. To resume, use **Resume issuance** and confirm independently recorded upper bounds for both address branches, including unfunded addresses. Retire other issuing copies before confirming. The next address is issued from the restored and confirmed counters.
 
 In Direct mode, Scan confirmed recovery accepts explicit exclusive receive and change bounds, up to 4096 candidate addresses combined per GUI scan. It scans verified selected block bodies and checks the UTXO index in bounded pages. A completed scan reports its selected tip, scanned bounds, observed next indices, starting issuance counters, and scanned-range balances, including addresses that were funded but now have zero confirmed balance. The dialog retains only the first 128 historically funded addresses for detailed display. No partial scan is presented as complete. RPC does not implement this full confirmed recovery scan.
 
@@ -41,7 +44,7 @@ Direct preparation and offline signing support the backend's per-purpose issuanc
 
 Passphrases are entered in masked Qt fields, not command arguments, environment variables or logs. The dialog clears its fields and explicitly cleanses its owned UTF-8 buffers. Qt strings, platform input methods, allocators and other UI internals may retain copies; GUI memory is not hardened against process inspection or forensic recovery. Signing keys are scoped to preparation. A signed draft is retained until exported, queued or discarded; it is public transaction data that may authorize spending if copied. The same node independently validates the transaction on queueing. UTXO inspection does not implement coin-control signing.
 
-There is no public network, automatic broadcasting, hardware wallet support, platform packaging, accessibility audit or independent security review in this client. The local controller in `src/qt_wallet_controller.hpp` separates direct and same-UID RPC access. RPC authenticates local OS credentials and filesystem paths, not a remote identity or hostile process running as the same user. Stop the node before using Direct mode. The CMake option remains off by default; the x86-64 GCC CI job enables it and runs offscreen wallet tests.
+A connected testnet-v1 node can relay queued transactions through its configured peers. The wallet has no peer listener and relies on the node for peer traffic. Hardware wallet support, platform packaging, an accessibility audit and independent security review remain open. The local controller in `src/qt_wallet_controller.hpp` separates direct and same-UID RPC access. RPC authenticates local OS credentials and filesystem paths, not a remote identity or hostile process running as the same user. Stop the node before using Direct mode. The CMake option remains off by default; the x86-64 GCC CI job enables it and runs offscreen wallet tests.
 
 ## Toolkit license
 

@@ -11,6 +11,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace cupid {
@@ -161,6 +162,20 @@ constexpr ConsensusParams testnet_v1_params() noexcept {
     params.coinbase_maturity = 12;
     params.max_future_seconds = 120;
     return params;
+}
+
+constexpr std::optional<ConsensusParams> test_network_params(std::string_view profile) noexcept {
+    if (profile == "regtest") return ConsensusParams{};
+    if (profile == "private-test") return private_test_params();
+    if (profile == "testnet-v1") return testnet_v1_params();
+    return std::nullopt;
+}
+
+constexpr std::string_view test_network_name(std::uint32_t network) {
+    if (network == REGTEST_NETWORK) return "regtest";
+    if (network == PRIVATE_TEST_NETWORK) return "private-test";
+    if (network == TESTNET_V1_NETWORK) return "testnet-v1";
+    throw Error("unsupported test network");
 }
 
 std::string hex(std::span<const Byte> bytes);
