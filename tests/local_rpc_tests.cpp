@@ -289,6 +289,7 @@ void check_manifest(const std::filesystem::path& directory) {
             "funded owners lie in separate selector pages");
     Hash tip{}, old_tip{};
     PaymentRequest direct;
+    PaymentRequest direct_rate;
     {
         Node node(directory, params);
         node.mine(alice.owner(), now);
@@ -297,6 +298,11 @@ void check_manifest(const std::filesystem::path& directory) {
         tip = node.chain().tip();
         direct = node.prepare_payment(WatchOwners(std::array{alice.owner(), bob.owner(), change.owner()}),
                                       change.owner(), recipient, 60 * COIN, 1000);
+        bool sent = false;
+        direct_rate = node.prepare_payment_batches_at_rate([&]() -> std::optional<WatchOwners> {
+            if (std::exchange(sent, true)) return std::nullopt;
+            return WatchOwners(std::array{alice.owner(), bob.owner(), change.owner()});
+        }, change.owner(), recipient, 60 * COIN, 1000);
     }
     {
         Service service(directory, 3s);
@@ -313,6 +319,15 @@ void check_manifest(const std::filesystem::path& directory) {
         const auto checked = inspect_payment_request(request);
         require(checked.prevouts.size() == 2 && checked.change == 40 * COIN - 1000 &&
                 client.info().pending_count == 0, "exact intent and no reservation");
+        const auto rate_request = client.prepare_payment_batches_at_rate(reverse, tip, change.owner(),
+                                                                         recipient, 60 * COIN, 1000);
+        const auto rate_checked = inspect_payment_request(rate_request);
+        require(encode_payment_request(rate_request) == encode_payment_request(direct_rate) &&
+                rate_checked.intent.fee == quote_fee(2, 2, 1000).fee &&
+                client.info().pending_count == 0, "bounded RPC selects exact rate across owner pages");
+        rejects("stale rate preparation tip", [&] {
+            client.prepare_payment_batches_at_rate(owners, old_tip, change.owner(), recipient, 60 * COIN, 1000);
+        });
         rejects("stale real selected tip", [&] {
             client.prepare_payment_batches(owners, old_tip, change.owner(), recipient, 60 * COIN, 1000);
         });
@@ -394,6 +409,9 @@ void check_work_budget(const std::filesystem::path& directory) {
         });
         rejects("server dense owner work cap", [&] {
             client.prepare_payment_batches(std::span(&dense, 1), tip, dense, recipient, 1001, 0);
+        });
+        rejects("server dense owner rate work cap", [&] {
+            client.prepare_payment_batches_at_rate(std::span(&dense, 1), tip, dense, recipient, 1001, 1);
         });
         std::cout << "Two capped RPC rejections: " << std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - start).count() << " ms\n";

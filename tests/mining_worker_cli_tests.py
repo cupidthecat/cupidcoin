@@ -265,6 +265,13 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
         check(compact_txid == txid and compact_request.read_bytes() == payment_request.read_bytes() and
               review["txid"] == txid and review["request_version"] == 3 and review["network"] == "testnet-v1",
               "offline review identified a different payment")
+        rate_request = root / "scoped-rate.pay"
+        rate_review = data(online, "rpc-hd-prepare-batches-rate", info["tip"], change, recipient,
+                           "1.25", 1000, rate_request, owner, change)
+        check(rate_review == data(offline, "inspect-payment", rate_request, 1000) and
+              rate_review["network"] == "testnet-v1" and rate_review["fee"] == "0.00005486" and
+              data(online, "rpc-info")["pending_count"] == 0,
+              "Scoped rate preparation disagreed with independent offline review")
         run(offline, "hd-sign-payment", wallet, 0, payment_request, txid, recipient, "1.25", "0.001",
             signed, password_input=password)
         check(not offline.exists(), "offline signer created chainstate")

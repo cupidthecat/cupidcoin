@@ -141,6 +141,8 @@ void usage() {
         "hd-create-payment FILE RECIPIENT AMOUNT FEE TXFILE  Sign a multi-address payment into a file\n"
         "hd-prepare-payment CHANGE RECIPIENT AMOUNT FEE REQUEST OWNER...  Prepare from public owners\n"
         "hd-prepare-payment CHANGE RECIPIENT AMOUNT FEE REQUEST --owners-file FILE  Read one public address per line\n"
+        "hd-prepare-payment-rate CHANGE RECIPIENT AMOUNT RATE REQUEST OWNER...  Review a payment at atomic units per framed kB\n"
+        "hd-prepare-vault-rate FILE RECIPIENT AMOUNT RATE REQUEST  Reserve change and prepare an unsigned rate payment\n"
         "hd-sign-payment FILE CHANGE_INDEX REQUEST TXID RECIPIENT AMOUNT FEE TXFILE  Sign offline\n"
         "hd-migrate-payment CPW HD AMOUNT FEE TXFILE   Sign a transfer to a new HD receiving address\n"
         "address [legacy|bech32m]           Print this wallet's regtest address (default: legacy)\n"
@@ -165,7 +167,7 @@ void usage() {
         "send ADDRESS AMOUNT FEE           Sign and queue a payment; decimal coin units\n"
         "create-payment ADDRESS AMOUNT FEE FILE  Sign a transaction into a new file\n"
         "prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare an unsigned payment without a wallet\n"
-        "inspect-payment REQUEST           Check parent hashes and display exact payment details\n"
+        "inspect-payment REQUEST [RATE]    Check parent hashes and exact payment details, optionally verify rate\n"
         "sign-payment REQUEST TXID RECIPIENT AMOUNT FEE FILE  Sign a reviewed request without a node\n"
         "submit FILE [TXID]                Validate and queue a transaction file\n"
         "export-block HASH FILE            Export an accepted block to a new file\n"
@@ -185,6 +187,7 @@ void usage() {
         "rpc-hd-prepare-payment CHANGE RECIPIENT AMOUNT FEE REQUEST OWNER...  Prepare a multi-owner request\n"
         "rpc-hd-prepare-batches TIP CHANGE RECIPIENT AMOUNT FEE REQUEST OWNER...  Prepare a bounded owner manifest\n"
         "rpc-hd-prepare-batches TIP CHANGE RECIPIENT AMOUNT FEE REQUEST --owners-file FILE\n"
+        "rpc-hd-prepare-batches-rate TIP CHANGE RECIPIENT AMOUNT RATE REQUEST OWNER...  Review a payment at atomic units per framed kB\n"
         "rpc-fee-observe [BLOCKS] [TIP]    Observe recent selected-chain fees over local RPC\n"
         "rpc-submit FILE TXID              Submit signed transaction with mandatory reviewed ID\n"
         "verify                            Fully validate stored blocks and compare chainstate\n"
@@ -663,8 +666,15 @@ void print_transaction_status(const Hash& id, const TransactionObservation& obse
               << ",\"status\":\"" << names.at(static_cast<std::size_t>(observation.status)) << "\"}\n";
 }
 
-void print_payment(const PaymentRequest& request, std::uint32_t network) {
+void print_payment(const PaymentRequest& request, std::uint32_t network,
+                   std::optional<Amount> rate_per_kb = std::nullopt,
+                   std::optional<std::uint32_t> change_index = std::nullopt) {
     const auto checked = inspect_payment_request(request, network);
+    std::optional<FeeQuote> quote;
+    if (rate_per_kb) {
+        quote = quote_fee(request.transaction.inputs.size(), request.transaction.outputs.size(), *rate_per_kb);
+        if (checked.intent.fee != quote->fee) throw Error("payment fee differs from requested rate quote");
+    }
     const auto& intent = checked.intent;
     const auto display_address = [network](const Hash& owner) {
         return address(owner, network, network == REGTEST_NETWORK ? AddressFormat::legacy : AddressFormat::bech32m);
@@ -680,6 +690,8 @@ void print_payment(const PaymentRequest& request, std::uint32_t network) {
               << "\",\"change_owner\":";
     if (request.transaction.outputs.size() == 2) std::cout << '"' << display_address(request.transaction.outputs[1].owner) << '"';
     else std::cout << "null";
+    if (quote) std::cout << ",\"rate_per_kb\":" << *rate_per_kb << ",\"framed_bytes\":" << quote->bytes;
+    if (change_index) std::cout << ",\"change_index\":" << *change_index;
     std::cout << ",\"input_total\":\"" << format_amount(checked.input_total)
               << "\",\"chain_status\":\"unverified\",\"inputs\":[";
     for (std::size_t i = 0; i < request.transaction.inputs.size(); ++i) {
@@ -899,7 +911,8 @@ int main(int argc, char** argv) {
                 command == "hd-recovery-scan" || command == "hd-recovery-scan-indexed" ||
                 command == "hd-advance-recovery" ||
                 command == "hd-resume-issuance" || command == "hd-backup" || command == "hd-restore" ||
-                command == "hd-sign-payment" || command == "hd-send" || command == "hd-create-payment";
+                command == "hd-sign-payment" || command == "hd-send" || command == "hd-create-payment" ||
+                command == "hd-prepare-vault-rate";
             if (plaintext || (passphrase_fd >= 0 && !deterministic_wallet))
                 throw Error("wallet options require a deterministic vault command on the selected network");
             if (command == "mine") {
@@ -916,7 +929,7 @@ int main(int argc, char** argv) {
                        command != "history" && command != "history-indexed" && command != "pending-history" &&
                        command != "transaction-status" &&
                        command != "fee-observe" && command != "fee-quote" &&
-                       command != "hd-prepare-payment" && command != "inspect-payment" &&
+                       command != "hd-prepare-payment" && command != "hd-prepare-payment-rate" && command != "inspect-payment" &&
                        !deterministic_wallet && !is_watch_command(command) && !command.starts_with("rpc-")) {
                 throw Error("command is not supported on " + std::string(test_network_name(params.network)));
             }
@@ -973,13 +986,14 @@ int main(int argc, char** argv) {
                 const auto request = client.prepare_payment(set, change, recipient, amount, fee);
                 write_file_new(destination, encode_payment_request(request, params.network));
                 std::cout << hex(transaction_id(request.transaction)) << '\n';
-            } else if (command == "rpc-hd-prepare-batches") {
+            } else if (command == "rpc-hd-prepare-batches" || command == "rpc-hd-prepare-batches-rate") {
+                const bool rate_based = command == "rpc-hd-prepare-batches-rate";
                 need(7, static_cast<int>(MAX_LOCAL_RPC_PAYMENT_OWNERS + 6));
                 const auto tip = hash_from_hex(argv[index]);
                 const auto change = parse_address(argv[index+1], params.network);
                 const auto recipient = parse_address(argv[index+2], params.network);
                 const auto amount = parse_amount(argv[index+3]);
-                const auto fee = parse_amount(argv[index+4]);
+                const auto fee_or_rate = rate_based ? integer(argv[index+4]) : parse_amount(argv[index+4]);
                 const auto destination = hd_path(argv[index+5]);
                 if (wallet_exists(destination)) throw Error("payment request destination already exists");
                 std::vector<Hash> owners;
@@ -996,9 +1010,12 @@ int main(int argc, char** argv) {
                     for (int i = index+6; i < argc; ++i)
                         owners.push_back(parse_address(argv[i], params.network));
                 }
-                const auto request = client.prepare_payment_batches(owners, tip, change, recipient, amount, fee);
+                const auto request = rate_based
+                    ? client.prepare_payment_batches_at_rate(owners, tip, change, recipient, amount, fee_or_rate)
+                    : client.prepare_payment_batches(owners, tip, change, recipient, amount, fee_or_rate);
                 write_file_new(destination, encode_payment_request(request, params.network));
-                std::cout << hex(transaction_id(request.transaction)) << '\n';
+                if (rate_based) print_payment(request, params.network, fee_or_rate);
+                else std::cout << hex(transaction_id(request.transaction)) << '\n';
             } else if (command == "rpc-fee-observe") {
                 need(0,2);
                 const auto count = argc-index >= 1 ? integer(argv[index]) : MAX_FEE_OBSERVATION_BLOCKS;
@@ -1169,14 +1186,16 @@ int main(int argc, char** argv) {
             std::cout << hex(transaction_id(request.transaction)) << '\n';
             return 0;
         }
-        if (command == "hd-prepare-payment") {
+        if (command == "hd-prepare-payment" || command == "hd-prepare-payment-rate") {
+            const bool rate_based = command == "hd-prepare-payment-rate";
             need(6,static_cast<int>(MAX_PAYMENT_OWNER_STREAM + 5));
             const auto change = parse_address(argv[index], params.network);
             const auto recipient = parse_address(argv[index+1], params.network);
             const auto amount = parse_amount(argv[index+2]);
-            const auto fee = parse_amount(argv[index+3]);
+            const auto fee_or_rate = rate_based ? integer(argv[index+3]) : parse_amount(argv[index+3]);
+            const auto minimum_fee = rate_based ? quote_fee(1, 1, fee_or_rate).fee : fee_or_rate;
             const auto destination = hd_path(argv[index+4]);
-            if (amount == 0 || fee > MAX_MONEY - amount || is_zero(recipient) || is_zero(change))
+            if (amount == 0 || minimum_fee > MAX_MONEY - amount || is_zero(recipient) || is_zero(change))
                 throw Error("invalid payment intent or change owner");
             if (wallet_exists(destination)) throw Error("payment request destination already exists");
             int next_owner = index + 5;
@@ -1214,18 +1233,22 @@ int main(int argc, char** argv) {
             if (!first) throw Error("payment owner stream is empty");
             if (directory.empty()) directory = default_directory(params.network);
             const Node node(directory, params);
-            const auto request = node.prepare_payment_batches([&]() -> std::optional<WatchOwners> {
+            const auto next = [&]() -> std::optional<WatchOwners> {
                 if (first) return std::exchange(first, std::nullopt);
                 return next_page();
-            }, change, recipient, amount, fee);
+            };
+            const auto request = rate_based
+                ? node.prepare_payment_batches_at_rate(next, change, recipient, amount, fee_or_rate)
+                : node.prepare_payment_batches(next, change, recipient, amount, fee_or_rate);
             write_file_new(destination, encode_payment_request(request, params.network));
-            std::cout << hex(transaction_id(request.transaction)) << '\n';
+            if (rate_based) print_payment(request, params.network, fee_or_rate);
+            else std::cout << hex(transaction_id(request.transaction)) << '\n';
             return 0;
         }
         if (command == "inspect-payment") {
-            need(1,1);
+            need(1,2);
             print_payment(decode_payment_request(read_file(argv[index], MAX_PAYMENT_REQUEST_BYTES), params.network),
-                          params.network);
+                          params.network, argc-index == 2 ? std::optional<Amount>(integer(argv[index+1])) : std::nullopt);
             return 0;
         }
         if (command == "submit") {
@@ -1361,6 +1384,24 @@ int main(int argc, char** argv) {
                     change_index, txid, recipient, amount, fee, {}, params.network);
                 write_file_new(destination, encode_transaction(tx));
                 std::cout << hex(transaction_id(tx)) << '\n';
+            } else if (command == "hd-prepare-vault-rate") {
+                need(5,5);
+                const auto file = hd_path(argv[index]);
+                const auto recipient = parse_address(argv[index+1], params.network);
+                const auto amount = parse_amount(argv[index+2]);
+                const auto rate = integer(argv[index+3]);
+                const auto destination = hd_path(argv[index+4]);
+                if (amount == 0 || quote_fee(1, 1, rate).fee > MAX_MONEY - amount || is_zero(recipient))
+                    throw Error("invalid payment amount, recipient or fee rate");
+                if (wallet_exists(destination)) throw Error("payment request destination already exists");
+                if (directory.empty()) directory = default_directory(params.network);
+                const Node node(directory, params);
+                Passphrase passphrase;
+                read_passphrase(passphrase_fd, passphrase, false);
+                const auto prepared = TestHdWallet::prepare_payment_at_rate(file, passphrase.value(), node,
+                    recipient, amount, rate, params.network);
+                write_file_new(destination, encode_payment_request(prepared.request, params.network));
+                print_payment(prepared.request, params.network, rate, prepared.change.index);
             } else if (command == "hd-send" || command == "hd-create-payment") {
                 const bool save = command == "hd-create-payment";
                 need(save ? 5 : 4, save ? 5 : 4);

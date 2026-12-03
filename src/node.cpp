@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/node.hpp"
+#include "cupid/fee_estimate.hpp"
 #include <algorithm>
 #include <limits>
 #include <numeric>
@@ -351,7 +352,8 @@ Node::PaymentSelection Node::select_payment(const WatchOwners& owners, const Has
 
 Node::PaymentSelection Node::select_payment(const PaymentOwnerPages& next, const Hash& change_owner,
                                             const Hash& recipient, Amount amount, Amount fee,
-                                            const PaymentPreparationLimits& budget) const {
+                                            const PaymentPreparationLimits& budget,
+                                            std::optional<Amount> rate_per_kb) const {
     chainstate_.require_usable();
     if (amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient) ||
         is_zero(change_owner) || !next)
@@ -361,19 +363,31 @@ Node::PaymentSelection Node::select_payment(const PaymentOwnerPages& next, const
     tx.network = chain_.params().network;
     const auto height = next_height(chain_);
     const auto tip = chain_.tip();
-    const Amount target = amount + fee;
+    // A rate payment may have either one or two outputs. Reject an
+    // unaffordable quote without overflowing, even for a hostile rate.
+    const auto rate_target = [&](std::size_t inputs, std::size_t outputs) -> std::optional<Amount> {
+        static_assert(MAX_MONEY <= std::numeric_limits<Amount>::max() / 1000);
+        const auto bytes = quote_fee(inputs, outputs, 0).bytes;
+        if (*rate_per_kb > (MAX_MONEY - amount) * 1000 / bytes) return std::nullopt;
+        return amount + quote_fee(inputs, outputs, *rate_per_kb).fee;
+    };
+    const auto single_target = rate_per_kb ? rate_target(1, 1) : std::optional<Amount>(amount + fee);
+    if (!single_target) throw Error("payment fee rate exceeds money range");
+    const Amount target = *single_target;
+    const auto single_change_target = rate_per_kb ? rate_target(1, 2) : std::nullopt;
     struct Candidate { OutPoint point; Coin coin; };
-    const auto preferred = [target](const Candidate& left, const Candidate& right) {
+    const auto preferred = [target, rate_per_kb](const Candidate& left, const Candidate& right) {
         const auto a = left.coin.output.amount;
         const auto b = right.coin.output.amount;
         if (a == b) return left.point < right.point;
-        if (a >= target && b >= target) return a < b;
+        if (!rate_per_kb && a >= target && b >= target) return a < b;
         return a > b;
     };
     // A single sufficient coin wins. Otherwise the k largest values cover
     // at least as much as any other k inputs for the same explicit fee.
     std::vector<Candidate> candidates;
     std::optional<Candidate> exact;
+    std::optional<Candidate> single_change;
     bool found_change = false;
     std::size_t owner_count = 0;
     std::size_t visited = 0;
@@ -402,6 +416,14 @@ Node::PaymentSelection Node::select_payment(const PaymentOwnerPages& next, const
                     return false;
                 }
                 if (exact) return true;
+                if (rate_per_kb && single_change_target && coin.output.amount > *single_change_target) {
+                    if (!single_change || coin.output.amount < single_change->coin.output.amount ||
+                        (coin.output.amount == single_change->coin.output.amount && point < single_change->point))
+                        single_change = candidate;
+                    candidates.clear();
+                    return true;
+                }
+                if (single_change) return true;
                 // Pages need not be disjoint. A duplicate already discarded from
                 // the heap cannot outrank its current worst member.
                 if (owner_count > page->values().size() &&
@@ -423,19 +445,39 @@ Node::PaymentSelection Node::select_payment(const PaymentOwnerPages& next, const
     if (chain().tip() != tip) throw Error("payment selection tip changed");
     if (!found_change) throw Error("payment change owner is absent from owner stream");
     if (exact) candidates.assign(1, *exact);
+    else if (single_change) candidates.assign(1, *single_change);
     else std::sort_heap(candidates.begin(), candidates.end(), preferred);
     Amount total = 0;
+    std::optional<Amount> selected_target;
     for (const auto& [outpoint, coin] : candidates) {
         const auto& output = coin.output;
         if (output.amount > MAX_MONEY - total) throw Error("selected inputs exceed money range");
         total += output.amount;
         tx.inputs.push_back({outpoint, 0xffffffffU, {}, {}});
         selection.coins.push_back(coin);
-        if (total >= target) break;
+        if (rate_per_kb) {
+            const auto no_change = rate_target(tx.inputs.size(), 1);
+            if (!no_change) break;
+            if (total == *no_change) {
+                selected_target = no_change;
+                break;
+            }
+            const auto with_change = rate_target(tx.inputs.size(), 2);
+            if (with_change && total > *with_change) {
+                selected_target = with_change;
+                break;
+            }
+        } else if (total >= target) {
+            selected_target = target;
+            break;
+        }
     }
-    if (total < target) throw Error("insufficient mature, unreserved funds");
+    if (!selected_target) {
+        if (rate_per_kb) throw Error("no exact fee-rate payment found within the mature, unreserved input budget");
+        throw Error("insufficient mature, unreserved funds");
+    }
     tx.outputs.push_back({amount, ML_DSA_65, recipient});
-    if (total > target) tx.outputs.push_back({total - target, ML_DSA_65, change_owner});
+    if (total > *selected_target) tx.outputs.push_back({total - *selected_target, ML_DSA_65, change_owner});
     return selection;
 }
 
@@ -463,6 +505,19 @@ PaymentRequest Node::prepare_payment_batches(const PaymentOwnerPages& next, cons
     if (!supported_test_network(chain().params().network)) throw Error("unsupported offline payment network");
     return prepare_selected_payment(select_payment(next, change_owner, recipient, amount, fee, budget),
                                     PaymentRequestMode::multi_owner, budget);
+}
+
+PaymentRequest Node::prepare_payment_batches_at_rate(const PaymentOwnerPages& next, const Hash& change_owner,
+        const Hash& recipient, Amount amount, Amount rate_per_kb, const PaymentPreparationLimits& budget) const {
+    if (!supported_test_network(chain().params().network)) throw Error("unsupported offline payment network");
+    auto request = prepare_selected_payment(select_payment(next, change_owner, recipient, amount, 0, budget,
+                                             rate_per_kb), PaymentRequestMode::multi_owner, budget);
+    const auto checked = inspect_payment_request(request, chain_.params().network);
+    if (checked.intent.fee != quote_fee(request.transaction.inputs.size(),
+                                        request.transaction.outputs.size(), rate_per_kb).fee)
+        throw Error("prepared payment fee differs from rate quote");
+    check_preparation_deadline(budget);
+    return request;
 }
 
 PaymentRequest Node::prepare_selected_payment(PaymentSelection selection, PaymentRequestMode mode,
