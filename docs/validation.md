@@ -758,3 +758,7 @@ verified the attested Linux x86-64 preview 5 and used it to replay the same
 public seed in four bounded passes. A fresh process fully verified height
 14. The result was `single_peer`; the regression test separately covers
 agreement and divergence with real local peers, including IPv6.
+
+## December 3 merged-baseline paper update
+
+The paper update describes the implementation at `254baad05d261da56440c00a718136f0093525a5`, including the exact rate quote, startup scan counters, statement reuse and qualified testnet observation. Tectonic 0.17.0 rebuilt the 34-page PDF twice with cached resources and `SOURCE_DATE_EPOCH=1796256000`; the files matched byte for byte (SHA-256 `f9ba3f36d91164afbd25ee743fcd2fe9fc6087e85bedf119968ba7a1f94ee199`). Poppler rendered all pages at 90 dpi. Pages 1–8 and 12–13 match the earlier rendering; the remaining pages were inspected in contact sheets for layout and clipping. The separate [independent review preparation](production-review.md) describes the outstanding review scope, not external review results. Pending implementation PRs are not represented as merged in this revision of the paper.

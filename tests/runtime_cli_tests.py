@@ -180,6 +180,9 @@ def invalid_arguments(root):
              ["--listen", "127.0.0.1:29001", "--listen", "127.0.0.2:29002"],
              ["--listen", "[::1]:29001", "--listen", "[::]:29002"],
              ["--connect", "127.0.0.1:29001", "--connect", "[::ffff:127.0.0.1]:29001"],
+             ["--sync-only"], ["--sync-only", "[::]:29001"],
+             ["--connect", "127.0.0.1:29001", "--sync-only", "[::ffff:127.0.0.1]:29001"],
+             ["--sync-only", "127.0.0.1:29001", "--sync-only", "127.0.0.1:29001"],
              [*base, "--listen", "[::1]:29002", "--listen", "127.0.0.2:29003"],
              [*base, "--max-outbound", "65"], [*base, "--max-buffer-bytes", "57"],
              [*base, "--retry-initial-ms", "61", "--retry-max-ms", "60"],
@@ -259,6 +262,13 @@ def remember_peers(root):
     run(source, "mine", 2)
     cache = target / "peers.dat"
     with service(source, ["--listen", remote], 1, 0):
+        pull_only = root / "remember-pull-only"
+        with service(pull_only, ["--sync-only", remote, "--remember-peers", "--discover-port", "39454"], 0, 1) as active:
+            result = active.result(remote, "complete")
+            check(result["new_blocks"] == 2 and not (pull_only / "peers.dat").exists(),
+                  "a pull-only route imports blocks without persisting a full-relay destination")
+        check(json.loads(run(pull_only, "verify"))["height"] == 2,
+              "pull-only synchronization persists the validated chain")
         partial = root / "remember-partial"
         with service(partial, ["--connect", remote, "--remember-peers", "--max-blocks", "1",
                                "--limit-interval-ms", "60000"], 0, 1) as active:

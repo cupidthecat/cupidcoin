@@ -74,6 +74,11 @@ void option_boundaries(const std::filesystem::path& directory) {
     add([](auto& value) { value.listen.push_back(endpoint("127.0.0.2", 29002)); });
     add([](auto& value) { value.connect = {endpoint("127.0.0.1", 29003), PeerEndpoint::parse("[::ffff:127.0.0.1]:29003")}; });
     add([](auto& value) { value.connect = {endpoint("0.0.0.0", 29003)}; });
+    add([](auto& value) { value.sync_only = {endpoint("127.0.0.1", 29003)}; });
+    add([](auto& value) {
+        value.connect = {endpoint("127.0.0.1", 29003), endpoint("127.0.0.1", 29004)};
+        value.sync_only = {value.connect[0], value.connect[0]};
+    });
     add([](auto& value) { value.max_outbound = 0; });
     add([](auto& value) { value.max_outbound = 65; });
     add([](auto& value) { value.remember_discovered = true; });

@@ -129,6 +129,9 @@ struct RunOptions {
     bool remember_discovered = false;
     /** Offer accepted active blocks to destinations after their first complete sync. */
     bool announce_blocks = false;
+    /** Explicit subset of connect used exclusively for pull synchronization.
+     * These peers do not participate in discovery, unsolicited offers or caches. */
+    std::vector<PeerEndpoint> sync_only;
 };
 
 /** Validate without opening Node or sockets. There may be at most one listener
@@ -151,6 +154,8 @@ struct PeerSyncOutcome {
     std::variant<SyncResult, std::exception_ptr> outcome;
     /** Learned peers do not become configured peers when a pass completes. */
     bool learned = false;
+    /** A manually selected pull-only route must not be persisted as a relay peer. */
+    bool sync_only = false;
 };
 
 /** Callbacks run on the owner without a live SQL scope. They must return
