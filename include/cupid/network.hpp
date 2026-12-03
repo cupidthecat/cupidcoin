@@ -54,7 +54,10 @@ struct ServeLimits {
  * Serve bounded concurrent sessions on one numeric endpoint on the calling thread.
  * IPv6 listeners explicitly use IPV6_V6ONLY. A wildcard binds only that family;
  * a loopback bind admits only loopback peers. Non-loopback binds admit unicast
- * peers of that family. Scoped/link-local IPv6 endpoints are unsupported.
+ * peers of that family. Concurrent sessions on non-loopback listeners have a
+ * per-prefix limit (IPv4 /24, IPv6 /48) of floor(max_peers / 2), clamped to
+ * 1..8. Each source address can use up to four slots within that limit.
+ * Scoped/link-local IPv6 endpoints are unsupported.
  * The caller must serialize all access to Node. A running validation or storage operation
  * is not preempted by a deadline. Only successful byte transfers renew idle time.
  * Each connection serves one header page or transaction. Buffer-credit exhaustion
@@ -101,7 +104,7 @@ Hash relay_transaction(const Transaction& tx, std::uint16_t port);
 struct RunOptions {
     std::vector<PeerEndpoint> listen;
     std::vector<PeerEndpoint> connect;
-    /** max_peers limits inbound peers; max_buffer_bytes covers both directions.
+    /** max_peers and inbound source limits apply as in serve; max_buffer_bytes covers both directions.
      * Each effective outbound slot retains a fixed entitlement before the
      * remaining frame credit becomes available to inbound sessions. Sync and
      * best-effort pending transaction relay share these outbound slots.

@@ -183,7 +183,8 @@ inline PeerEndpoint free_endpoint(std::string_view host) {
     Listener temporary{std::string(host)};
     return temporary.named();
 }
-inline Socket connect(const PeerEndpoint& target, Clock::time_point end = Clock::now() + 5s) {
+inline Socket connect(const PeerEndpoint& target, Clock::time_point end = Clock::now() + 5s,
+                      std::string_view source = {}) {
     const auto text = target.to_string();
     const auto host = target.family() == PeerEndpoint::Family::ipv4 ? text.substr(0, text.find(':')) :
         text.substr(1, text.find(']') - 1);
@@ -191,6 +192,11 @@ inline Socket connect(const PeerEndpoint& target, Clock::time_point end = Clock:
     for (;;) {
         Socket socket(::socket(address.family, SOCK_STREAM | SOCK_CLOEXEC, 0));
         if (socket.get() < 0) throw Error("cannot create runtime fixture client");
+        if (!source.empty()) {
+            const auto local = native(source, 0);
+            if (::bind(socket.get(), local.address(), local.size) != 0)
+                throw Error("cannot bind runtime fixture client source");
+        }
         if (::connect(socket.get(), address.address(), address.size) == 0) return socket;
         if ((errno != ECONNREFUSED && errno != EINTR) || Clock::now() >= end)
             throw Error("runtime fixture connect failed");

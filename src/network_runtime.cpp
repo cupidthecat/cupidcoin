@@ -249,6 +249,22 @@ private:
         return !accept_limit_reached() && inbound_.size() < options_.service.max_peers &&
                inbound_budget_.available(PEER_HEADER_BYTES);
     }
+    /** Cap concurrent sessions from each source address and prefix before allocating a session. */
+    bool admits_source(const PeerEndpoint& source) const noexcept {
+        const auto prefix_limit = std::clamp<std::size_t>(options_.service.max_peers / 2, 1, 8);
+        const auto address_limit = std::min<std::size_t>(prefix_limit, 4);
+        const auto address = source.address_bytes();
+        const auto prefix = address.first(source.family() == PeerEndpoint::Family::ipv4 ? 3 : 6);
+        std::size_t at_address = 0, in_prefix = 0;
+        for (const auto& peer : inbound_) {
+            const auto& remote = peer->remote();
+            if (remote.family() != source.family()) continue;
+            const auto other = remote.address_bytes();
+            if (std::ranges::equal(other, address) && ++at_address == address_limit) return false;
+            if (std::ranges::equal(other.first(prefix.size()), prefix) && ++in_prefix == prefix_limit) return false;
+        }
+        return true;
+    }
     void maintain() {
         const auto now = Clock::now();
         for (auto& peer : inbound_) if (now >= peer->deadline()) peer->stop();
@@ -484,6 +500,7 @@ private:
             if (accepted.socket.get() < 0) continue;
             if (max_connections_ != 0) ++accepted_;
             if (!accepted.remote) continue;
+            if (!listeners_[index].endpoint.is_loopback() && !admits_source(*accepted.remote)) continue;
             inbound_.push_back(std::make_unique<InboundSession>(node_, std::move(accepted.socket),
                 *accepted.remote, inbound_budget_, options_.service, stop_));
         }
