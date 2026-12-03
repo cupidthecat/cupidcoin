@@ -1,10 +1,12 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/hd_wallet.hpp"
+#include "cupid/node.hpp"
 #include "hd_wallet_envelope.hpp"
 #include "wallet_file.hpp"
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace cupid {
@@ -118,6 +120,66 @@ KeyPair derive(const RegtestWalletRoot& root, WalletPurpose purpose, std::uint32
     return KeyPair::derive_from_seed(root.derive(0, purpose, index));
 }
 
+std::uint32_t count_for(HdWalletState state, WalletPurpose purpose) {
+    return offset_for(purpose) == receive_offset ? state.receive_count : state.change_count;
+}
+
+std::vector<HdWalletAddress> derive_owner_page(const RegtestWalletRoot& root, WalletPurpose purpose,
+                                             std::uint32_t start, std::uint32_t count) {
+    std::vector<HdWalletAddress> result;
+    result.reserve(count);
+    for (std::uint32_t index = start; index < start + count; ++index)
+        result.push_back({purpose, index, derive(root, purpose, index).owner()});
+    return result;
+}
+
+/** Walk the two derivation ranges without retaining a wallet-sized key set. */
+class OwnerPages {
+public:
+    OwnerPages(const RegtestWalletRoot& root, HdWalletState bounds) : root_(root), bounds_(bounds) {}
+    std::vector<HdWalletAddress> next() {
+        if (purpose_ == WalletPurpose::receive && offset_ == bounds_.receive_count) {
+            purpose_ = WalletPurpose::change;
+            offset_ = 0;
+        }
+        const auto count = std::min(MAX_HD_EXPORT_PAGE, count_for(bounds_, purpose_) - offset_);
+        auto page = derive_owner_page(root_, purpose_, offset_, count);
+        offset_ += count;
+        return page;
+    }
+private:
+    const RegtestWalletRoot& root_;
+    HdWalletState bounds_;
+    WalletPurpose purpose_ = WalletPurpose::receive;
+    std::uint32_t offset_ = 0;
+};
+
+WatchOwners watch_owners(std::span<const HdWalletAddress> addresses) {
+    std::vector<Hash> commitments;
+    commitments.reserve(addresses.size());
+    for (const auto& address : addresses) commitments.push_back(address.owner);
+    return WatchOwners(commitments);
+}
+
+std::set<Hash> selected_owners(const PaymentInspection& checked) {
+    std::set<Hash> result;
+    for (const auto& output : checked.prevouts) result.insert(output.owner);
+    return result;
+}
+
+std::vector<HdWalletAddress> locate_owners(const RegtestWalletRoot& root, HdWalletState state,
+                                         std::set<Hash> needed) {
+    OwnerPages pages(root, state);
+    std::vector<HdWalletAddress> result;
+    while (!needed.empty()) {
+        const auto page = pages.next();
+        if (page.empty()) throw Error("payment input owner is not an issued deterministic address");
+        for (const auto& address : page)
+            if (needed.erase(address.owner) != 0) result.push_back(address);
+    }
+    return result;
+}
+
 HdWalletSpendSession derive_spend_session(const Payload& payload, HdWalletState state,
                                           std::uint32_t change_index) {
     if (state.receive_count + state.change_count > MAX_HD_SPEND_OWNERS || change_index >= state.change_count)
@@ -157,11 +219,7 @@ std::vector<HdWalletAddress> owners(const std::filesystem::path& file,
     if (start > limit || count > limit - start)
         throw Error("Owner export range exceeds issued addresses");
     const RegtestWalletRoot root(payload.root());
-    std::vector<HdWalletAddress> result;
-    result.reserve(count);
-    for (std::uint32_t index = start; index < start + count; ++index)
-        result.push_back({purpose, index, derive(root, purpose, index).owner()});
-    return result;
+    return derive_owner_page(root, purpose, start, count);
 }
 } // namespace
 
@@ -245,6 +303,76 @@ HdWalletSpendSession RegtestHdWallet::resume_spend(const std::filesystem::path& 
     return derive_spend_session(payload, state_of(payload), change_index);
 }
 
+HdWalletPreparedPayment RegtestHdWallet::prepare_payment(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount, Amount fee) {
+    if (node.chain().params().network != REGTEST_NETWORK)
+        throw Error("deterministic wallet payments are regtest only");
+    wallet_file::Lock lock(directory(file));
+    Payload payload;
+    const auto original = unlock(file, passphrase, payload);
+    auto state = state_of(payload);
+    if (state.change_count == MAX_HD_WALLET_COUNT)
+        throw Error("deterministic wallet change issuance exhausted");
+    const RegtestWalletRoot root(payload.root());
+    const HdWalletAddress change{WalletPurpose::change, state.change_count,
+                                 derive(root, WalletPurpose::change, state.change_count).owner()};
+    ++state.change_count;
+    set_state(payload, state);
+    replace(file, passphrase, payload, original);
+
+    OwnerPages pages(root, state);
+    auto request = node.prepare_payment_batches([&]() -> std::optional<WatchOwners> {
+        const auto page = pages.next();
+        if (page.empty()) return std::nullopt;
+        return watch_owners(page);
+    }, change.owner, recipient, amount, fee);
+    auto locators = locate_owners(root, state, selected_owners(inspect_payment_request(request)));
+    return {std::move(request), change, std::move(locators)};
+}
+
+Transaction RegtestHdWallet::sign_payment(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, const PaymentRequest& request, std::uint32_t change_index,
+    const Hash& expected_txid, const Hash& recipient, Amount amount, Amount fee,
+    std::span<const HdWalletAddress> input_owners) {
+    const auto checked = inspect_payment_request(request);
+    if (request.mode != PaymentRequestMode::multi_owner || checked.txid != expected_txid ||
+        checked.intent.recipient != recipient || checked.intent.amount != amount || checked.intent.fee != fee)
+        throw Error("payment does not match reviewed deterministic payment");
+    wallet_file::Lock lock(directory(file));
+    Payload payload;
+    (void)unlock(file, passphrase, payload);
+    const auto state = state_of(payload);
+    if (change_index >= state.change_count) throw Error("deterministic wallet change address was not issued");
+    const RegtestWalletRoot root(payload.root());
+    auto change_key = derive(root, WalletPurpose::change, change_index);
+    const auto change_owner = change_key.owner();
+    if (request.transaction.outputs.size() == 2 && request.transaction.outputs[1].owner != change_owner)
+        throw Error("payment change does not match the designated deterministic address");
+    auto needed = selected_owners(checked);
+    std::vector<HdWalletAddress> located;
+    if (input_owners.empty()) {
+        located = locate_owners(root, state, needed);
+        input_owners = located;
+    }
+    if (input_owners.size() != needed.size())
+        throw Error("deterministic input locators must cover the exact input owners");
+    std::vector<KeyPair> keys;
+    keys.reserve(needed.size() + 1);
+    for (const auto& address : input_owners) {
+        if (address.index >= count_for(state, address.purpose) || needed.erase(address.owner) != 1)
+            throw Error("invalid or duplicate deterministic input locator");
+        if (address.owner == change_owner) {
+            if (address.purpose != WalletPurpose::change || address.index != change_index)
+                throw Error("deterministic input locator does not match designated change");
+            continue;
+        }
+        keys.push_back(KeyPair::from_seed(root.derive(0, address.purpose, address.index), address.owner));
+    }
+    if (!needed.empty()) throw Error("missing deterministic input locator");
+    keys.push_back(std::move(change_key));
+    return sign_payment_request(request, keys, change_owner, expected_txid, recipient, amount, fee);
+}
+
 std::vector<HdWalletAddress> RegtestHdWallet::export_owners(const std::filesystem::path& file,
     std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count) {
     return owners(file, passphrase, purpose, start, count, false);
@@ -253,6 +381,71 @@ std::vector<HdWalletAddress> RegtestHdWallet::export_owners(const std::filesyste
 std::vector<HdWalletAddress> RegtestHdWallet::recovery_owners(const std::filesystem::path& file,
     std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count) {
     return owners(file, passphrase, purpose, start, count, true);
+}
+
+HdRecoveryScan RegtestHdWallet::scan_recovery(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, const Node& node, HdWalletState bounds,
+    const std::function<void(const HdRecoveryPage&)>& visit, std::optional<Hash> expected_tip) {
+    validate(bounds);
+    const auto& chain = node.chain();
+    if (chain.params().network != REGTEST_NETWORK) throw Error("deterministic recovery is regtest only");
+    const auto tip = chain.tip();
+    const auto tip_height = chain.tip_header().height;
+    if (expected_tip && *expected_tip != tip) throw Error("recovery tip changed; restart the scan");
+    if (tip_height == std::numeric_limits<std::uint64_t>::max()) throw Error("block height exhausted");
+    wallet_file::Lock lock(directory(file));
+    Payload payload;
+    (void)unlock(file, passphrase, payload);
+    const RegtestWalletRoot root(payload.root());
+    HdRecoveryScan result{tip, tip_height, state_of(payload), bounds, {}};
+    OwnerPages pages(root, bounds);
+    for (auto addresses = pages.next(); !addresses.empty(); addresses = pages.next()) {
+        HdRecoveryPage page{tip, tip_height, {}};
+        std::map<Hash, std::size_t> index;
+        for (const auto& address : addresses) {
+            if (!index.emplace(address.owner, page.addresses.size()).second)
+                throw Error("duplicate deterministic recovery owner");
+            page.addresses.push_back({address, std::nullopt, 0, 0});
+        }
+        // Scan every selected body, so outputs that were later spent still
+        // establish historical use. Genesis contains no spendable outputs.
+        for (std::uint64_t height = 1; height <= tip_height; ++height) {
+            const auto block = node.block(chain.active_id(height));
+            for (const auto& tx : block.transactions) {
+                for (const auto& output : tx.outputs) {
+                    const auto found = index.find(output.owner);
+                    if (found == index.end()) continue;
+                    auto& entry = page.addresses[found->second];
+                    if (!entry.first_received_height) entry.first_received_height = height;
+                }
+            }
+        }
+        // The watch query checks indexed results and omissions against the
+        // resident selected ledger before returning each bounded page.
+        const auto watch = watch_owners(addresses);
+        std::optional<WatchUtxoCursor> cursor;
+        do {
+            auto utxos = node.watch_utxos(watch, MAX_WATCH_UTXOS, cursor);
+            if (utxos.tip != tip) throw Error("recovery tip changed; restart the scan");
+            for (const auto& coin : utxos.entries) {
+                auto& entry = page.addresses[index.at(coin.key.owner)];
+                if (!entry.first_received_height || coin.amount > MAX_MONEY - entry.confirmed)
+                    throw CoinViewError("recovery UTXO disagrees with selected history");
+                entry.confirmed += coin.amount;
+                if (coin.mature_next_block) entry.mature_next_block += coin.amount;
+            }
+            cursor = std::move(utxos.cursor);
+        } while (cursor);
+        for (const auto& entry : page.addresses) {
+            if (!entry.first_received_height) continue;
+            auto& count = entry.address.purpose == WalletPurpose::receive ?
+                result.observed.receive_count : result.observed.change_count;
+            count = std::max(count, entry.address.index + 1);
+        }
+        if (visit) visit(page);
+        if (node.chain().tip() != tip) throw Error("recovery tip changed; restart the scan");
+    }
+    return result;
 }
 
 void RegtestHdWallet::advance_recovery(const std::filesystem::path& file,
