@@ -671,3 +671,11 @@ These checks exercised the two local test profiles, wallet history and
 reorganization behavior, ML-DSA interoperation, and admission from distinct
 IPv4 and IPv6 prefixes. Public reachability, sustained load across independent
 hosts and independent security review require separate evidence.
+
+## Two-host private-test run, December 3, 2026
+
+A WSL node and a separate Linux server tested bounded synchronization,
+payment relay, a competing branch, payment recovery and reconfirmation over
+loopback-only SSH forwards. Both nodes completed full verification at the
+same height-103 tip. The [cross-host record](research/private-test-cross-host-2026-12-03.md)
+contains the source revision, binary digests, reproduction steps and limits.
