@@ -40,6 +40,7 @@ public:
     bool has_vault() const noexcept { return !vault_.empty(); }
     const std::filesystem::path& vault_file() const { return vault_; }
     HdWalletState state() const { return state_; }
+    /** All issued owners only when the vault fits the finite watch limit. */
     std::span<const HdWalletAddress> owners() const { return owners_; }
     HdWalletAddress receive(std::span<const Byte> passphrase);
     /** Issue a fresh change index for an independently prepared offline request. */
@@ -55,13 +56,31 @@ public:
     bool has_watch_only() const noexcept { return watch_only_.has_value(); }
     bool has_subject() const noexcept { return has_vault() || has_watch_only(); }
     std::size_t owner_count() const noexcept {
-        return watch_only_ ? watch_only_->values().size() : owners_.size();
+        return watch_only_ ? watch_only_->values().size() : state_.receive_count + state_.change_count;
+    }
+    bool has_full_view() const noexcept { return has_subject() && owner_count() <= MAX_WATCH_OWNERS; }
+    bool has_public_view() const noexcept { return has_full_view() || view_page_.has_value(); }
+    /** Select a bounded issued page for inspection, not payment selection. */
+    void select_issued_page(WalletPurpose purpose, std::uint32_t start, std::uint32_t count,
+                            std::span<const Byte> passphrase);
+    void clear_issued_page() noexcept { view_page_.reset(); }
+    std::size_t view_owner_count() const noexcept {
+        return view_page_ ? view_page_->values().size() : (has_full_view() ? owner_count() : 0);
+    }
+    bool has_issued_page() const noexcept { return view_page_.has_value(); }
+    bool can_prepare() const noexcept {
+        return has_vault() && has_node() && !has_review() && owner_count() != 0 &&
+            state_.change_count < MAX_HD_WALLET_COUNT &&
+            (!uses_rpc() || owner_count() < MAX_HD_SPEND_OWNERS);
     }
 
     /** Preview addresses for manual recovery. This does not issue addresses. */
     std::vector<HdWalletAddress> recovery_owners(WalletPurpose purpose, std::uint32_t start,
         std::uint32_t count, std::span<const Byte> passphrase) const;
     WatchBalance inspect_owners(const WatchOwners& owners) const;
+    /** Direct-only scan; callbacks must not reenter the controller. */
+    HdRecoveryScan scan_recovery(HdWalletState bounds, std::span<const Byte> passphrase,
+        const std::function<void(const HdRecoveryPage&)>& visit = {}) const;
     /** Caller establishes conservative issuance counts independently.
      * A zero balance cannot establish an unused index. */
     void advance_recovery(HdWalletState counts, std::span<const Byte> passphrase);
@@ -105,6 +124,9 @@ private:
     const Node& node() const;
     void require_vault() const;
     void require_subject() const;
+    void require_public_view() const;
+    void verify_vault(std::span<const Byte> passphrase) const;
+    void refresh_vault(HdWalletState expected, std::span<const Byte> passphrase);
     void require_resolved() const;
     HdWalletAddress issue(WalletPurpose purpose, std::span<const Byte> passphrase);
     WatchOwners watch_owners() const;
@@ -114,8 +136,10 @@ private:
     std::filesystem::path node_directory_;
     std::filesystem::path vault_;
     HdWalletState state_{};
+    Hash vault_anchor_{};
     std::vector<HdWalletAddress> owners_;
     std::optional<WatchOwners> watch_only_;
+    std::optional<WatchOwners> view_page_;
     std::optional<Draft> draft_;
 };
 } // namespace cupid::qt_wallet

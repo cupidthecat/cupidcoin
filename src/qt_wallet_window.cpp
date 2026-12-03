@@ -226,6 +226,13 @@ WalletWindow::WalletWindow(QWidget* parent) : QMainWindow(parent) {
         watch_row->addWidget(item);
     watch_row->addStretch();
     paths->addRow(watch_row);
+    auto* scan_row = new QHBoxLayout;
+    recovery_scan_ = button(QStringLiteral("Scan confirmed recovery…"), "recoveryScan");
+    issued_page_ = button(QStringLiteral("Inspect issued page…"), "issuedPage");
+    clear_page_ = button(QStringLiteral("Clear page scope"), "clearPage");
+    for (auto* item : {recovery_scan_, issued_page_, clear_page_}) scan_row->addWidget(item);
+    scan_row->addStretch();
+    paths->addRow(scan_row);
     layout->addWidget(connections);
 
     auto* tabs = new QTabWidget;
@@ -400,6 +407,13 @@ WalletWindow::WalletWindow(QWidget* parent) : QMainWindow(parent) {
     }); });
     connect(recovery_preview_, &QPushButton::clicked, this, [this] { action([&] { preview_recovery(); }); });
     connect(recovery_advance_, &QPushButton::clicked, this, [this] { action([&] { advance_recovery(); }); });
+    connect(recovery_scan_, &QPushButton::clicked, this, [this] { action([&] { scan_recovery(); }); });
+    connect(issued_page_, &QPushButton::clicked, this, [this] { action([&] { select_issued_page(); }); });
+    connect(clear_page_, &QPushButton::clicked, this, [this] { action([&] {
+        controller_.clear_issued_page();
+        page_scope_.clear();
+        refresh_views();
+    }); });
     connect(receive_, &QPushButton::clicked, this, [this] { action([&] {
         if (passphrase(this, QStringLiteral("Issue receiving address"), false, [&](auto secret) {
             receive_address_->setText(owner_address(controller_.receive(secret).owner));
@@ -488,7 +502,9 @@ void WalletWindow::action(const std::function<void()>& perform) {
 }
 
 void WalletWindow::clear_views() {
-    balance_->setText(QStringLiteral("Balance unavailable; connect a node and open a vault or watch set, then refresh."));
+    balance_->setText(controller_.has_subject() && !controller_.has_public_view()
+        ? QStringLiteral("Large vault: select an issued page. Whole-wallet balance, history and UTXO views are not available.")
+        : QStringLiteral("Balance unavailable; connect a node and open a vault or watch set, then refresh."));
     history_->setRowCount(0);
     pending_->setRowCount(0);
     utxos_->setRowCount(0);
@@ -502,7 +518,7 @@ void WalletWindow::clear_views() {
 void WalletWindow::update_controls() {
     const bool node = controller_.has_node(), vault = controller_.has_vault();
     const bool watch = controller_.has_watch_only(), subject = controller_.has_subject();
-    const bool ready = node && subject, review = controller_.has_review();
+    const bool ready = node && controller_.has_public_view(), review = controller_.has_review();
     const bool uncertain = controller_.submission_uncertain();
     node_path_->setReadOnly(node);
     node_browse_->setEnabled(!node);
@@ -519,11 +535,20 @@ void WalletWindow::update_controls() {
     watch_close_->setEnabled(watch);
     recovery_preview_->setEnabled(vault && !review);
     recovery_advance_->setEnabled(vault && !review);
+    recovery_scan_->setEnabled(vault && node && !controller_.uses_rpc() && !review);
+    issued_page_->setEnabled(vault && controller_.owner_count() != 0 && !review);
+    clear_page_->setEnabled(controller_.has_issued_page() && !review);
     backup_->setEnabled(vault);
-    receive_->setEnabled(vault && !review && controller_.owners().size() < MAX_WATCH_OWNERS);
+    receive_->setEnabled(vault && !review && controller_.state().receive_count < MAX_HD_WALLET_COUNT);
+    if (!controller_.has_issued_page()) page_scope_.clear();
     vault_state_->setText(vault
-        ? QStringLiteral("%1 receiving | %2 change addresses (public snapshot; reopen after external changes)")
-            .arg(number(controller_.state().receive_count), number(controller_.state().change_count))
+        ? QStringLiteral("%1 receiving | %2 change addresses. %3%4")
+            .arg(number(controller_.state().receive_count), number(controller_.state().change_count),
+                 controller_.has_issued_page() ? page_scope_ :
+                    (controller_.has_full_view() ? QStringLiteral("All issued owners in public view.") :
+                        QStringLiteral("Select an issued page for public views; no full-vault totals.")),
+                 controller_.uses_rpc() && controller_.owner_count() >= MAX_HD_SPEND_OWNERS ?
+                    QStringLiteral(" RPC payments need room for fresh change within 256 owners; use Direct mode.") : QString{})
         : (watch ? QStringLiteral("Watch-only: %1 explicit addresses; no signing keys.").arg(number(controller_.owner_count()))
                  : QStringLiteral("No vault open.")));
     if (!vault) receive_address_->clear();
@@ -532,9 +557,8 @@ void WalletWindow::update_controls() {
     utxo_next_->setEnabled(ready && utxo_cursor_.has_value());
     fee_observe_->setEnabled(node);
     for (auto* item : {recipient_, amount_, fee_}) item->setEnabled(vault && !review);
-    prepare_->setEnabled(node && vault && !review && !controller_.owners().empty() &&
-                         controller_.owners().size() < MAX_HD_SPEND_OWNERS);
-    offline_change_->setEnabled(!node && vault && !review && controller_.owner_count() < MAX_WATCH_OWNERS);
+    prepare_->setEnabled(controller_.can_prepare());
+    offline_change_->setEnabled(!node && vault && !review && controller_.state().change_count < MAX_HD_WALLET_COUNT);
     offline_sign_->setEnabled(!node && vault && !review && controller_.state().change_count != 0);
     export_->setEnabled(review);
     submit_->setEnabled(review && node && !uncertain && review_ && !review_->offline);
@@ -552,7 +576,7 @@ void WalletWindow::update_controls() {
 
 void WalletWindow::refresh_views() {
     clear_views();
-    if (!controller_.has_node() || !controller_.has_subject()) return;
+    if (!controller_.has_node() || !controller_.has_public_view()) return;
     const auto balance = controller_.balance();
     const auto history = controller_.history(balance.tip_height >= HISTORY_BLOCKS
         ? balance.tip_height - HISTORY_BLOCKS + 1 : 1, HISTORY_BLOCKS, balance.tip);
@@ -560,8 +584,10 @@ void WalletWindow::refresh_views() {
     const auto coins = controller_.utxos(UTXO_PAGE);
     if (history.tip != balance.tip || pending.tip != balance.tip || coins.tip != balance.tip)
         throw Error("Selected tip changed during refresh; refresh again");
-    balance_->setText(QStringLiteral("Confirmed: %1 coins\nMature next block: %2 coins\nSelected height: %3\nTip: %4")
-        .arg(money(balance.confirmed), money(balance.mature_next_block), number(balance.tip_height), digest(balance.tip)));
+    balance_->setText(QStringLiteral("%1\nConfirmed: %2 coins\nMature next block: %3 coins\nSelected height: %4\nTip: %5")
+        .arg(controller_.has_issued_page() ? page_scope_ :
+                (controller_.has_watch_only() ? QStringLiteral("Explicit watch-only set") : QStringLiteral("All issued owners")),
+             money(balance.confirmed), money(balance.mature_next_block), number(balance.tip_height), digest(balance.tip)));
     show_history(history);
     show_pending(pending);
     show_utxos(coins);
@@ -760,11 +786,11 @@ void WalletWindow::advance_recovery() {
     bool accepted = false;
     const auto receive = QInputDialog::getInt(this, QStringLiteral("Advance recovery counts"),
         QStringLiteral("Independently established next receive index"), static_cast<int>(current.receive_count),
-        static_cast<int>(current.receive_count), static_cast<int>(MAX_WATCH_OWNERS - current.change_count), 1, &accepted);
+        static_cast<int>(current.receive_count), static_cast<int>(MAX_HD_WALLET_COUNT), 1, &accepted);
     if (!accepted) return;
     const auto change = QInputDialog::getInt(this, QStringLiteral("Advance recovery counts"),
         QStringLiteral("Independently established next change index"), static_cast<int>(current.change_count),
-        static_cast<int>(current.change_count), static_cast<int>(MAX_WATCH_OWNERS) - receive, 1, &accepted);
+        static_cast<int>(current.change_count), static_cast<int>(MAX_HD_WALLET_COUNT), 1, &accepted);
     if (!accepted || !confirm(this, QStringLiteral("Persist recovery indices"),
         QStringLiteral("Advance to receive %1 and change %2? Counters cannot be decreased. "
                        "This does not prove recovery completeness.").arg(receive).arg(change))) return;
@@ -774,6 +800,104 @@ void WalletWindow::advance_recovery() {
         status(QStringLiteral("Recovery counters advanced. Back up the vault before issuing or spending."));
         refresh_views();
     }
+}
+
+void WalletWindow::select_issued_page() {
+    bool accepted = false;
+    QStringList purposes;
+    const auto state = controller_.state();
+    if (state.receive_count != 0) purposes.push_back(QStringLiteral("Receive"));
+    if (state.change_count != 0) purposes.push_back(QStringLiteral("Change"));
+    const auto purpose_text = QInputDialog::getItem(this, QStringLiteral("Inspect issued page"),
+        QStringLiteral("Branch"), purposes, 0, false, &accepted);
+    if (!accepted) return;
+    const auto purpose = purpose_text == QStringLiteral("Receive") ? WalletPurpose::receive : WalletPurpose::change;
+    const auto limit = purpose == WalletPurpose::receive ? state.receive_count : state.change_count;
+    const auto start = QInputDialog::getInt(this, QStringLiteral("Inspect issued page"),
+        QStringLiteral("First issued index"), 0, 0, static_cast<int>(limit - 1), 1, &accepted);
+    if (!accepted) return;
+    const auto maximum = std::min(static_cast<int>(MAX_HD_EXPORT_PAGE), static_cast<int>(limit) - start);
+    const auto count = QInputDialog::getInt(this, QStringLiteral("Inspect issued page"),
+        QStringLiteral("Number of issued addresses"), maximum, 1, maximum, 1, &accepted);
+    if (!accepted) return;
+    if (passphrase(this, QStringLiteral("Unlock issued owner page"), false, [&](auto secret) {
+        controller_.select_issued_page(purpose, static_cast<std::uint32_t>(start),
+            static_cast<std::uint32_t>(count), secret);
+    })) {
+        page_scope_ = QStringLiteral("PAGE ONLY: %1 indices %2–%3 (%4 owners); not a wallet total.")
+            .arg(purpose_text, number(static_cast<std::uint64_t>(start)),
+                 number(static_cast<std::uint64_t>(start + count - 1)), number(static_cast<std::uint64_t>(count)));
+        status(page_scope_);
+        refresh_views();
+    }
+}
+
+void WalletWindow::scan_recovery() {
+    // The backend supports larger explicit ranges. Bound each synchronous GUI
+    // scan and retain only a small sample of observed addresses for display.
+    constexpr int max_scan_owners = 4096;
+    constexpr std::size_t max_display = 128;
+    bool accepted = false;
+    const auto state = controller_.state();
+    const auto receive = QInputDialog::getInt(this, QStringLiteral("Confirmed recovery scan"),
+        QStringLiteral("Scan receive indices [0, bound)"), static_cast<int>(std::min<std::uint32_t>(
+            state.receive_count, max_scan_owners)), 0, max_scan_owners, 1, &accepted);
+    if (!accepted) return;
+    const auto change = QInputDialog::getInt(this, QStringLiteral("Confirmed recovery scan"),
+        QStringLiteral("Scan change indices [0, bound); at most 4096 combined"),
+        static_cast<int>(std::min<std::uint32_t>(state.change_count, static_cast<std::uint32_t>(max_scan_owners - receive))),
+        0, max_scan_owners - receive, 1, &accepted);
+    if (!accepted || (receive == 0 && change == 0)) return;
+    if (!confirm(this, QStringLiteral("Scan selected confirmed chain"),
+        QStringLiteral("Scan these explicit ranges against all selected blocks, including spent outputs. "
+                       "This may take considerable time. It cannot prove that never-funded addresses were unused "
+                       "and will not change the vault's issuance counters. Continue?"))) return;
+    HdRecoveryScan result{};
+    std::size_t observed = 0, spent_only = 0;
+    Amount confirmed = 0, mature = 0;
+    QStringList sample;
+    if (!passphrase(this, QStringLiteral("Unlock for confirmed recovery scan"), false, [&](auto secret) {
+        result = controller_.scan_recovery({static_cast<std::uint32_t>(receive), static_cast<std::uint32_t>(change)},
+            secret, [&](const HdRecoveryPage& page) {
+                for (const auto& entry : page.addresses) {
+                    if (!entry.first_received_height) continue;
+                    ++observed;
+                    if (entry.confirmed == 0) ++spent_only;
+                    if (entry.confirmed > MAX_MONEY - confirmed || entry.mature_next_block > MAX_MONEY - mature)
+                        throw Error("Recovery totals exceed money range");
+                    confirmed += entry.confirmed;
+                    mature += entry.mature_next_block;
+                    if (static_cast<std::size_t>(sample.size()) < max_display)
+                        sample.push_back(QStringLiteral("%1 %2 | first receipt %3 | confirmed %4 | mature %5\n%6")
+                            .arg(entry.address.purpose == WalletPurpose::receive ? QStringLiteral("Receive") : QStringLiteral("Change"),
+                                 number(entry.address.index), number(*entry.first_received_height), money(entry.confirmed),
+                                 money(entry.mature_next_block), owner_address(entry.address.owner)));
+                }
+            });
+    })) return;
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("Completed confirmed recovery scan"));
+    dialog.resize(850, 540);
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->addWidget(plain_label(QStringLiteral(
+        "Selected height %1 | tip %2\nScanned exclusive bounds: receive %3, change %4\n"
+        "Observed next indices: receive %5, change %6\nAuthenticated starting counters: receive %7, change %8")
+        .arg(number(result.tip_height), digest(result.tip), number(result.scanned.receive_count),
+             number(result.scanned.change_count), number(result.observed.receive_count), number(result.observed.change_count),
+             number(result.issued_at_start.receive_count), number(result.issued_at_start.change_count))));
+    layout->addWidget(plain_label(QStringLiteral(
+        "%1 historically funded addresses; %2 now have zero confirmed balance.\n"
+        "Scanned-range confirmed %3 | mature %4. Showing up to 128 historically funded addresses. "
+        "These are scanned-range results, not proof of complete recovery. Counters are unchanged.")
+        .arg(number(observed), number(spent_only), money(confirmed), money(mature))));
+    auto* text = new QPlainTextEdit;
+    text->setReadOnly(true);
+    text->setPlainText(sample.join(QStringLiteral("\n\n")));
+    layout->addWidget(text);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog.exec();
 }
 
 void WalletWindow::backup_vault() {

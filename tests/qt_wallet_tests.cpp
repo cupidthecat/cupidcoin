@@ -167,11 +167,11 @@ void check_controller(const std::filesystem::path& root) {
 
 class Service {
 public:
-    explicit Service(std::filesystem::path directory)
-        : thread_([this, directory = std::move(directory)](std::stop_token stop) {
+    explicit Service(std::filesystem::path directory, ConsensusParams consensus = params)
+        : thread_([this, directory = std::move(directory), consensus](std::stop_token stop) {
             server_thread = true;
             try {
-                LocalRpcServer server(directory, params);
+                LocalRpcServer server(directory, consensus);
                 ready_.set_value();
                 while (!stop.stop_requested()) server.serve_one(25ms);
             } catch (...) {
@@ -327,6 +327,130 @@ void check_offline_controller(const std::filesystem::path& root) {
     require(node.submit(signed_tx) == id, "independent node validates exact offline signed transaction");
 }
 
+void check_large_controller(const std::filesystem::path& root) {
+    const auto vault = root / "large.hd", stale = root / "large-stale.hd";
+    const auto directory = root / "large-node";
+    Controller controller;
+    controller.create_vault(vault, bytes(pass));
+    const auto low = controller.receive(bytes(pass));
+    controller.backup(stale, bytes(pass), bytes(pass));
+    controller.advance_recovery({300, 2}, bytes(pass));
+    require(controller.owner_count() == 302 && controller.owners().empty() &&
+            !controller.has_public_view(), "large vault retains counts without caching its full owner set");
+    const auto high = controller.recovery_owners(WalletPurpose::receive, 260, 1, bytes(pass)).front();
+    const auto old_change = controller.recovery_owners(WalletPurpose::change, 1, 1, bytes(pass)).front();
+    const auto recipient = KeyPair::generate().owner();
+    {
+        Node node(directory);
+        node.mine(low.owner, now);
+        node.mine(high.owner, now + 1);
+        node.mine(old_change.owner, now + 2);
+        for (std::uint64_t height = 4; height <= 102; ++height) node.mine(recipient, now + height);
+    }
+    controller.attach_node(directory);
+    require(controller.can_prepare(), "large direct wallet can prepare before selecting a public page");
+    rejects("large wallet never reports an implicit zero balance", [&] { controller.balance(); }, "select an issued");
+    controller.select_issued_page(WalletPurpose::receive, 256, 44, bytes(pass));
+    require(controller.view_owner_count() == 44 && controller.has_issued_page() &&
+            controller.balance().confirmed == 50 * COIN && controller.utxos(1).entries.size() == 1,
+            "selected page exposes only its actual funded owner");
+    constexpr Amount fee = 1000;
+    const auto review = controller.prepare(recipient, 110 * COIN, fee, bytes(pass));
+    require(review.input_count == 3 && review.change.index == 2 &&
+            review.change_amount == 40 * COIN - fee && controller.state() == HdWalletState{300, 3} &&
+            !controller.has_issued_page(), "direct preparation uses all issued pages, not just the displayed page");
+    auto wrong = review.txid;
+    wrong[0] ^= 1;
+    rejects("wrong large wallet review ID", [&] { controller.submit(wrong); }, "review");
+    require(controller.submit(review.txid) == review.txid && !controller.has_review(),
+            "large direct payment queues the exact reviewed transaction");
+    rejects("reserved inputs unavailable", [&] {
+        controller.prepare(recipient, 110 * COIN, fee, bytes(pass));
+    }, "insufficient");
+    require(controller.state() == HdWalletState{300, 4} &&
+            RegtestHdWallet::load(vault, bytes(pass)) == controller.state(),
+            "failed large-wallet preparation preserves consumed change index");
+    controller.detach_node();
+    {
+        Node node(directory);
+        require(node.pending().size() == 1 && transaction_id(node.pending().front()) == review.txid &&
+                node.pending().front().outputs[1].owner == review.change.owner,
+                "persisted multi-page payment matches the reviewed change");
+        node.mine(recipient, now + 103);
+    }
+    controller.close_vault();
+    controller.open_vault(stale, bytes(pass));
+    controller.attach_node(directory);
+    std::size_t scanned = 0, matches = 0, spent = 0;
+    bool saw_high = false, saw_change = false;
+    const auto recovered = controller.scan_recovery({300, 4}, bytes(pass), [&](const HdRecoveryPage& page) {
+        require(page.addresses.size() <= MAX_HD_EXPORT_PAGE, "controller recovery callback is page bounded");
+        for (const auto& item : page.addresses) {
+            ++scanned;
+            if (!item.first_received_height) continue;
+            ++matches;
+            if (item.confirmed == 0) ++spent;
+            if (item.address.owner == high.owner)
+                saw_high = item.first_received_height == 2 && item.confirmed == 0;
+            if (item.address.owner == review.change.owner)
+                saw_change = item.confirmed == review.change_amount && item.first_received_height == 103;
+        }
+    });
+    require(scanned == 304 && matches == 4 && spent == 3 && saw_high && saw_change &&
+            recovered.scanned == HdWalletState{300, 4} && recovered.observed == HdWalletState{261, 3} &&
+            recovered.issued_at_start == HdWalletState{1, 0} && controller.state() == HdWalletState{1, 0},
+            "recovery finds spent-only high-index addresses without advancing stale counters");
+    controller.advance_recovery({300, 4}, bytes(pass));
+    require(controller.owner_count() == 304 && !controller.has_public_view(),
+            "explicit recovery advancement accepts independently established large bounds");
+    controller.detach_node();
+    controller.close_vault();
+    controller.open_vault(vault, bytes(pass));
+    const auto offline_change = controller.reserve_change(bytes(pass));
+    require(offline_change.index == 4 && controller.owner_count() == 305, "large vault reserves fresh offline change");
+    PaymentRequest request;
+    {
+        Node node(directory);
+        request = node.prepare_payment(WatchOwners(std::array{review.change.owner, offline_change.owner}),
+            offline_change.owner, recipient, COIN, fee);
+    }
+    const auto id = inspect_payment_request(request).txid;
+    rejects("large offline signer rejects wrong issued change", [&] {
+        controller.prepare_offline(request, id, 3, recipient, COIN, fee, bytes(pass));
+    });
+    const auto offline = controller.prepare_offline(request, id, offline_change.index, recipient, COIN, fee, bytes(pass));
+    require(offline.offline && offline.change == offline_change &&
+            offline.change_amount == review.change_amount - COIN - fee &&
+            controller.state() == HdWalletState{300, 5}, "offline signing finds issued input beyond the finite owner cap");
+    const auto signed_file = root / "large-offline.tx";
+    controller.export_payment(id, signed_file);
+    {
+        Node node(directory);
+        require(node.submit(decode_transaction(read_file(signed_file, MAX_TX_BYTES))) == id,
+                "node independently accepts large-wallet offline signature");
+    }
+    require(::chmod(directory.c_str(), 0700) == 0, "private large RPC fixture directory");
+    {
+        Service server(directory, ConsensusParams{});
+        controller.attach_rpc(directory);
+        require(controller.uses_rpc() && !controller.can_prepare(), "large vault cannot prepare through finite RPC");
+        const auto prior = controller.state();
+        rejects("RPC rejects large payment before reserving change", [&] {
+            controller.prepare(recipient, COIN, fee, bytes(pass));
+        }, "256 owners");
+        require(controller.state() == prior && RegtestHdWallet::load(vault, bytes(pass)) == prior,
+                "RPC owner limit leaves vault counters unchanged");
+        controller.select_issued_page(WalletPurpose::change, 2, 1, bytes(pass));
+        require(controller.balance().confirmed == review.change_amount &&
+                controller.utxos(1).entries.front().reserved, "large vault can use finite RPC inspection pages");
+        rejects("RPC cannot claim full direct recovery scan", [&] {
+            controller.scan_recovery({300, 5}, bytes(pass));
+        }, "direct node");
+        controller.detach_node();
+        server.stop();
+    }
+}
+
 template<class Widget>
 Widget& widget(WalletWindow& window, const char* name) {
     auto* result = window.findChild<Widget*>(QString::fromLatin1(name));
@@ -414,6 +538,26 @@ void check_rpc_widgets(const std::filesystem::path& root) {
     require(!widget<QPushButton>(window, "paymentPrepare").isEnabled(), "RPC disconnect disables payment");
     server.stop();
 }
+
+void check_large_widgets(const std::filesystem::path& root) {
+    WalletWindow window;
+    window.show();
+    QApplication::processEvents();
+    widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString((root / "large.hd").string()));
+    password_click(window, widget<QPushButton>(window, "vaultOpen"));
+    require(widget<QPushButton>(window, "receiveNew").isEnabled() &&
+            widget<QPushButton>(window, "offlineSign").isEnabled() &&
+            widget<QPushButton>(window, "issuedPage").isEnabled(),
+            "large vault keeps local issuance, offline signing and page inspection available");
+    widget<QLineEdit>(window, "nodePath").setText(QString::fromStdString((root / "large-node").string()));
+    widget<QPushButton>(window, "nodeConnect").click();
+    require(widget<QPushButton>(window, "paymentPrepare").isEnabled() &&
+            widget<QPushButton>(window, "recoveryScan").isEnabled() &&
+            !widget<QPushButton>(window, "refreshViews").isEnabled() &&
+            widget<QLabel>(window, "balanceText").text().contains(QStringLiteral("Whole-wallet balance")),
+            "large direct GUI enables payments and recovery without implying a full balance");
+    widget<QPushButton>(window, "nodeDisconnect").click();
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -426,6 +570,8 @@ int main(int argc, char** argv) {
         check_rpc_controller(temporary.path);
         check_rpc_widgets(temporary.path);
         check_offline_controller(temporary.path);
+        check_large_controller(temporary.path);
+        check_large_widgets(temporary.path);
         std::cout << checks << " Qt wallet checks passed\n";
         return 0;
     } catch (const std::exception& error) {

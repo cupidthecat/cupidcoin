@@ -33,6 +33,8 @@ private:
     void backup_vault();
     void open_watch_only();
     void preview_recovery();
+    void scan_recovery();
+    void select_issued_page();
     void advance_recovery();
     void prepare_offline();
     void status(const QString& message);
@@ -50,7 +52,8 @@ private:
         *history_older_{}, *history_latest_{}, *utxo_next_{}, *utxo_first_{}, *fee_observe_{},
         *prepare_{}, *export_{}, *submit_{}, *discard_{}, *rpc_open_{}, *watch_open_{},
         *watch_close_{}, *recovery_preview_{}, *recovery_advance_{}, *check_submission_{},
-        *offline_change_{}, *offline_sign_{};
+        *offline_change_{}, *offline_sign_{}, *recovery_scan_{}, *issued_page_{}, *clear_page_{};
+    QString page_scope_;
     QPlainTextEdit* review_text_{};
     QTableWidget *history_{}, *pending_{}, *utxos_{};
 };
