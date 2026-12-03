@@ -164,7 +164,7 @@ public:
      * rereading all block bodies for each owner page. UTXO checks, explicit
      * ranges and issuance limitations are identical to scan_recovery. The
      * selected network must match the Node and authenticated vault profile.
-     * Suspended private-test wallets remain suspended. */
+     * Suspended wallets remain suspended. */
     static HdRecoveryScan scan_recovery_indexed(const std::filesystem::path& file,
         std::span<const Byte> passphrase, const WalletHistoryIndex& history, HdWalletState bounds,
         const std::function<void(const HdRecoveryPage&)>& visit = {},
@@ -175,7 +175,7 @@ public:
      */
     static void advance_recovery(const std::filesystem::path& file, std::span<const Byte> passphrase,
                                  HdWalletState state, std::uint32_t network = REGTEST_NETWORK);
-    /** Resume a suspended private-test vault only after the operator confirms
+    /** Resume a suspended vault only after the operator confirms
      * independent upper bounds for both purposes and retires other issuing copies.
      * These bounds cannot be authenticated by blockchain history alone.
      */

@@ -21,6 +21,8 @@ Hash transaction_id(const Transaction& tx);
 Hash witness_id(const Transaction& tx);
 Hash block_id(const BlockHeader& header);
 Hash merkle_root(const std::vector<Transaction>& transactions);
+/** The rules digest carried by the testnet-v1 genesis header. */
+Hash testnet_v1_rules_hash();
 /** One position in the ordered witness tree. Siblings run from the leaf up.
  * A promoted rightmost node has no sibling entry at that level.
  */

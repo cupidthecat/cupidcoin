@@ -197,7 +197,7 @@ Amount subsidy(std::uint64_t height, const ConsensusParams& params) {
     if (height == 0) return 0;
     const auto halvings = height / params.halving_interval;
     if (halvings >= 64) return 0;
-    const Amount reward = (50 * COIN) >> halvings;
+    const Amount reward = INITIAL_SUBSIDY >> halvings;
     if (reward > MAX_MONEY) throw Error("subsidy exceeds MAX_MONEY");
     return reward;
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare both test derivation profiles with RFC 5869 using Python HMAC."""
+"""Compare test derivation profiles with RFC 5869 using Python HMAC."""
 import hashlib
 import hmac
 import struct
@@ -11,7 +11,8 @@ def expected():
     # These are public disposable fixtures, never usable wallet recovery material.
     roots = (bytes(range(48)), bytes(255 - i for i in range(48)), bytes(48))
     for network, salt in ((0x43555052, b"CupidCoin/regtest-wallet-root/v1"),
-                          (0x43555049, b"CupidCoin/private-test-wallet-root/v1")):
+                          (0x43555049, b"CupidCoin/private-test-wallet-root/v1"),
+                          (0x43555054, b"CupidCoin/testnet-v1-wallet-root/v1")):
         for root in roots:
             prk = hmac.digest(salt, root, hashlib.sha384)
             for account in (0, 1, 255, 256, 0x12345678, 0xffffffff):

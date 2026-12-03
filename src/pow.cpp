@@ -269,7 +269,7 @@ std::uint32_t required_bits(const std::vector<BlockHeader>& ancestry,
 
 std::uint64_t median_time(const std::vector<BlockHeader>& ancestry) {
     if (ancestry.empty()) return 0;
-    const auto count = std::min<std::size_t>(11, ancestry.size());
+    const auto count = std::min(MEDIAN_TIME_WINDOW, ancestry.size());
     std::vector<std::uint64_t> times;
     times.reserve(count);
     for (std::size_t i = ancestry.size() - count; i < ancestry.size(); ++i) {
@@ -296,11 +296,22 @@ void mine_header(BlockHeader& header, const ConsensusParams& params,
 }
 
 Block genesis_block(const ConsensusParams& params) {
+    if (params.network == TESTNET_V1_NETWORK && params != testnet_v1_params())
+        throw Error("testnet-v1 consensus parameters are fixed");
     if (params.asert) (void)asert_anchor(params, target_from_bits(params.pow_limit_bits));
     Block genesis;
     genesis.header.network = params.network;
     genesis.header.timestamp = params.genesis_timestamp;
     genesis.header.bits = params.pow_limit_bits;
+    if (params.network == TESTNET_V1_NETWORK) {
+        genesis.header.merkle = testnet_v1_rules_hash();
+        genesis.header.nonce = 341;
+        static const auto expected = hash_from_hex(
+            "000bbe49ac64ac8d2bf7ed1b6bf4738ffd51969c060c2958528e7b5c13f0cec818e4b9561c077147527fe22feb93f3cf");
+        if (block_id(genesis.header) != expected || !valid_proof(genesis.header, params))
+            throw Error("testnet-v1 genesis commitment or proof changed");
+        return genesis;
+    }
     genesis.header.merkle = merkle_root(genesis.transactions);
     mine_header(genesis.header, params);
     return genesis;

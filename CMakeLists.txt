@@ -328,6 +328,9 @@ if(BUILD_TESTING)
         add_test(NAME private_wallet_cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/private_wallet_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(private_wallet_cli PROPERTIES TIMEOUT 240)
+        add_test(NAME testnet_v1_wallet_cli COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/private_wallet_cli_tests.py $<TARGET_FILE:cupidcoin> testnet-v1)
+        set_tests_properties(testnet_v1_wallet_cli PROPERTIES TIMEOUT 240)
         add_test(NAME hd_wallet_cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/hd_wallet_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(hd_wallet_cli PROPERTIES TIMEOUT 240)
         add_test(NAME hd_offline COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/hd_offline_tests.py $<TARGET_FILE:cupidcoin>)

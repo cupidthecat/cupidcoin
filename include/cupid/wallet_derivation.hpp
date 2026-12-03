@@ -6,7 +6,7 @@ namespace cupid {
 inline constexpr std::size_t REGTEST_WALLET_ROOT_BYTES = 48;
 enum class WalletPurpose : std::uint8_t { receive = 0, change = 1 };
 
-/** Experimental private derivation profiles for regtest and private-test, using ML-DSA-65.
+/** Experimental network-separated test derivation profiles using ML-DSA-65.
  * The root must be uniformly random. Import checks length, not entropy. The
  * caller must erase its input and retain its own protected recovery material.
  * This profile is not a wallet file format, mnemonic or public derivation scheme.

@@ -1125,6 +1125,25 @@ void shorter_active_index_test() {
     for (std::size_t height = 1; height < slow.size(); ++height)
         require(!chain.is_active(slow[height]), "shorter winning branch excludes every replaced block");
 }
+
+void testnet_v1_identity_test() {
+    const auto params = testnet_v1_params();
+    const auto genesis = genesis_block(params);
+    require(genesis.transactions.empty() && genesis.header.merkle == testnet_v1_rules_hash() &&
+            validate_block(genesis, {}, Ledger{}, params, params.genesis_timestamp) == Ledger{},
+            "testnet-v1 genesis commits its rules and has no spendable outputs");
+    auto altered = genesis;
+    altered.header.merkle = merkle_root(altered.transactions);
+    rejects("testnet-v1 genesis without rules commitment", [&] {
+        (void)validate_block(altered, {}, Ledger{}, params, params.genesis_timestamp);
+    }, "configured genesis");
+    auto changed = params;
+    changed.asert->half_life += 1;
+    rejects("testnet-v1 rejects changed half-life", [&] { (void)Chain(changed); }, "parameters are fixed");
+    changed = params;
+    changed.coinbase_maturity += 1;
+    rejects("testnet-v1 rejects changed maturity", [&] { (void)Chain(changed); }, "parameters are fixed");
+}
 } // namespace
 
 int main() {
@@ -1138,6 +1157,7 @@ int main() {
         active_tip_allocation_bound_test();
         active_index_tests();
         shorter_active_index_test();
+        testnet_v1_identity_test();
         std::cout << "consensus: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

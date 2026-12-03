@@ -21,12 +21,17 @@ using Work = std::array<Byte, 64>;
 using Amount = std::uint64_t;
 inline constexpr Amount COIN = 100'000'000;
 inline constexpr Amount MAX_MONEY = 21'000'000 * COIN;
+inline constexpr Amount INITIAL_SUBSIDY = 50 * COIN;
 inline constexpr std::uint32_t REGTEST_NETWORK = 0x43555052;
 /** Disposable private integration network; not public testnet or mainnet. */
 inline constexpr std::uint32_t PRIVATE_TEST_NETWORK = 0x43555049;
+inline constexpr std::uint32_t TESTNET_V1_NETWORK = 0x43555054;
 /** Only these disposable network identities have implemented wallet profiles. */
 constexpr bool supported_test_network(std::uint32_t network) noexcept {
-    return network == REGTEST_NETWORK || network == PRIVATE_TEST_NETWORK;
+    return network == REGTEST_NETWORK || network == PRIVATE_TEST_NETWORK || network == TESTNET_V1_NETWORK;
+}
+constexpr bool supports_wallet_issuance_suspension(std::uint32_t network) noexcept {
+    return supported_test_network(network) && network != REGTEST_NETWORK;
 }
 inline constexpr std::uint16_t ML_DSA_65 = 1;
 inline constexpr std::size_t PUBLIC_KEY_BYTES = 1952;
@@ -37,6 +42,7 @@ inline constexpr std::size_t MAX_INPUTS = 128;
 inline constexpr std::size_t MAX_OUTPUTS = 128;
 inline constexpr std::size_t MAX_BLOCK_TXS = 4096;
 inline constexpr std::size_t MAX_BLOCK_SIGNATURES = 512;
+inline constexpr std::size_t MEDIAN_TIME_WINDOW = 11;
 
 class Error : public std::runtime_error {
 public:
@@ -108,6 +114,7 @@ struct AsertSchedule {
     // Seconds of schedule error that double or halve the target.
     std::uint64_t half_life{};
     std::uint32_t initial_bits{};
+    bool operator==(const AsertSchedule&) const = default;
 };
 
 // Defaults are the existing regtest profile. Other parameter sets must be explicit.
@@ -123,6 +130,8 @@ struct ConsensusParams {
     bool no_retarget = true;
     std::optional<AsertSchedule> asert;
 
+    bool operator==(const ConsensusParams&) const = default;
+
     constexpr bool uses_interval_retarget() const noexcept {
         return !no_retarget && !asert;
     }
@@ -135,6 +144,22 @@ constexpr ConsensusParams private_test_params() noexcept {
     ConsensusParams params;
     params.network = PRIVATE_TEST_NETWORK;
     ++params.genesis_timestamp;
+    return params;
+}
+
+/** Versioned, valueless public testnet profile. */
+constexpr ConsensusParams testnet_v1_params() noexcept {
+    ConsensusParams params;
+    params.network = TESTNET_V1_NETWORK;
+    params.genesis_timestamp = 1'796'292'000;
+    params.pow_limit_bits = 0x2f100000U;
+    params.target_spacing = 60;
+    params.retarget_interval = 0;
+    params.no_retarget = false;
+    params.asert = AsertSchedule{3600, 0x2f010000U};
+    params.halving_interval = 21'000;
+    params.coinbase_maturity = 12;
+    params.max_future_seconds = 120;
     return params;
 }
 

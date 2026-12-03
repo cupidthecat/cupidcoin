@@ -516,8 +516,32 @@ namespace {
 std::string_view address_prefix(std::uint32_t network) {
     if (network == REGTEST_NETWORK) return "cprt";
     if (network == PRIVATE_TEST_NETWORK) return "cpvt";
+    if (network == TESTNET_V1_NETWORK) return "cpt";
     throw Error("unsupported payment address network");
 }
+}
+
+Hash testnet_v1_rules_hash() {
+    constexpr auto params = testnet_v1_params();
+    Writer fields(256);
+    fields.integer(params.network);
+    fields.integer(params.pow_limit_bits);
+    fields.integer(params.genesis_timestamp);
+    fields.integer(params.target_spacing);
+    fields.integer(params.asert->half_life);
+    fields.integer(params.asert->initial_bits);
+    fields.integer(params.halving_interval);
+    fields.integer(params.coinbase_maturity);
+    fields.integer(params.max_future_seconds);
+    fields.integer(INITIAL_SUBSIDY);
+    fields.integer(COIN);
+    fields.integer(MAX_MONEY);
+    fields.integer(ML_DSA_65);
+    for (const auto value : {PUBLIC_KEY_BYTES, SIGNATURE_BYTES, MAX_TX_BYTES, MAX_BLOCK_BYTES,
+                             MAX_INPUTS, MAX_OUTPUTS, MAX_BLOCK_TXS, MAX_BLOCK_SIGNATURES,
+                             MEDIAN_TIME_WINDOW})
+        fields.integer(static_cast<std::uint64_t>(value));
+    return tagged_hash("CupidCoin/testnet-v1/rules/v1", fields.finish());
 }
 
 std::string address(const Hash& owner, std::uint32_t network, AddressFormat format) {

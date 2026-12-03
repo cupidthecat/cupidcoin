@@ -2,7 +2,7 @@
 
 December 3, 2026
 
-The executable accepts two named, fixed test profiles. Regtest remains the default, preserving its existing genesis, test vectors and directories. The private-test profile is for separately running nodes and controlled partition, mining, payment and restart fixtures. It is not a public testnet specification or a candidate mainnet launch.
+Regtest remains the default, preserving its genesis, test vectors and directories. The private-test profile is for separately running nodes and controlled partition, mining, payment and restart fixtures. The separately versioned [testnet-v1 profile](testnet-v1.md) uses ASERT and its own network identity.
 
 | Field | Regtest | Private-test |
 | --- | --- | --- |

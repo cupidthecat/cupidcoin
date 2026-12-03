@@ -2,7 +2,7 @@
 
 CupidCoin is a C++20 proof-of-work cryptocurrency under development. It uses a UTXO ledger, ML-DSA-65 transaction signatures, SHA3-384 commitments and cumulative-work chain selection.
 
-The supported profiles are regtest and a private integration network. Both support deterministic test wallets, mining, persistent chainstate, and synchronization and payment relay over configured IPv4 and IPv6 connections. Regtest also supports local RPC and an optional Qt wallet. Use disposable test funds and keep private-test nodes on isolated infrastructure.
+Regtest, private-test, and [testnet-v1](docs/research/testnet-v1.md) support deterministic test wallets, mining, persistent chainstate, synchronization and payment relay over configured IPv4 and IPv6 connections. Regtest also supports local RPC and an optional Qt wallet. Testnet-v1 uses ASERT and valueless test coins. Public testnet operation is still being qualified.
 
 ## Build
 
