@@ -1,5 +1,7 @@
 # Validation record
 
+The [private wallet derivation experiment](research/private-wallet-derivation.md#validation) compares 252 disposable HKDF-SHA384 seed vectors with an independently encoded HMAC calculation and checks provider failure erasure. All 36 configured local suites passed under GCC Release and Clang ASan/UBSan; the separately built ML-DSA interoperability suite passed 1,087 checks under each compiler, including two derived-key imports. No wallet format or production recovery profile is assigned.
+
 The [shared download tests](research/shared-block-downloads.md#validation) cover concurrent request ownership, failover, exact allowances and waiting deadlines. All 35 local configured suites passed under GCC and Clang sanitizers across focused and remaining runs. That record includes the diagnosed fortified-poll test failure, its correction, the previous-runtime negative control and the scope of the internal reviews.
 
 The [peer cache tests](research/peer-cache.md#validation) cover bounded decoding, opt-in publication and reconnection after restart. The [frame checksum tests](research/frame-checksums.md#validation) cover the segmented hashing implementation and its old-code allocation control. The earlier integrated result covers [witness inclusion, fork recovery and mining studies](#witness-inclusion-fork-recovery-and-mining-studies). Earlier sections preserve the results at their named revisions.

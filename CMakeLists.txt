@@ -24,7 +24,8 @@ add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp
     src/chain.cpp src/branch_state.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
     src/node.cpp src/wallet_history.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
-    src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/peer_cache.cpp src/wallet_file.cpp)
+    src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp src/peer_cache.cpp
+    src/wallet_file.cpp src/wallet_derivation.cpp)
 target_include_directories(cupid_core PUBLIC include)
 target_link_libraries(cupid_core PUBLIC OpenSSL::Crypto SQLite::SQLite3 Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_options(cupid_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
@@ -88,6 +89,16 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME seed_recovery COMMAND seed_recovery_tests "${mldsa_fixture}")
     set_tests_properties(seed_recovery PROPERTIES TIMEOUT 120)
+    add_executable(wallet_derivation_tests tests/wallet_derivation_tests.cpp)
+    target_link_libraries(wallet_derivation_tests PRIVATE cupid_core)
+    target_compile_options(wallet_derivation_tests PRIVATE -Wall -Wextra -Wpedantic)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_compile_definitions(wallet_derivation_tests PRIVATE CUPID_KDF_FAILURE_TESTING)
+        target_link_options(wallet_derivation_tests PRIVATE -Wl,--wrap=EVP_KDF_derive -Wl,--wrap=OPENSSL_cleanse)
+    endif()
+    add_test(NAME wallet_derivation COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/wallet_derivation_vectors.py $<TARGET_FILE:wallet_derivation_tests>)
+    set_tests_properties(wallet_derivation PROPERTIES TIMEOUT 90)
     if(CUPID_CRYPTO_INTEROP)
         execute_process(COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/contrib/prepare-mldsa-test.py" --verify-only
