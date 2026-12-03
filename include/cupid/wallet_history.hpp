@@ -25,6 +25,21 @@ struct HistoryPage {
     std::vector<HistoryEntry> entries;
 };
 
+struct PendingHistoryEntry {
+    Hash txid;
+    Amount received;
+    Amount spent;
+};
+
+/** Local mempool activity observed at one selected tip. The entries are in
+ * mempool order, with gross receipts and spent confirmed outputs separated.
+ * A payment may disappear without confirmation. */
+struct PendingHistory {
+    Hash tip;
+    std::uint64_t tip_height;
+    std::vector<PendingHistoryEntry> entries;
+};
+
 /** Scan at most MAX_HISTORY_BLOCKS selected blocks, in height and transaction
  * order. Gross received and spent amounts include change and same-block spends.
  * Pending payments are excluded. Supply the returned tip on continuation; any

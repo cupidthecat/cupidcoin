@@ -71,4 +71,29 @@ HistoryPage confirmed_history(const Node& node, const Hash& owner,
     if (scanned < remaining) page.next_height = first_height + scanned;
     return page;
 }
+
+PendingHistory Node::pending_history(const Hash& owner) const {
+    if (is_zero(owner)) throw Error("history owner must be nonzero");
+    chainstate_.require_usable();
+    PendingHistory result{chain_.tip(), chain_.tip_header().height, {}};
+    chainstate_.with_coin_view(chain_, [&](const CoinView& view) {
+        for (const auto& tx : pending_.transactions) {
+            Amount received = 0;
+            Amount spent = 0;
+            for (const auto& output : tx.outputs)
+                if (output.owner == owner) accumulate(received, output.amount);
+            // Current mempool policy admits only confirmed inputs. A missing
+            // prevout therefore indicates inconsistent state, not zero activity.
+            for (const auto& input : tx.inputs) {
+                const auto previous = view.coin(input.previous);
+                if (!previous) throw CoinViewError("pending history input missing from selected state");
+                if (previous->output.owner == owner)
+                    accumulate(spent, previous->output.amount);
+            }
+            if (received != 0 || spent != 0)
+                result.entries.push_back({transaction_id(tx), received, spent});
+        }
+    });
+    return result;
+}
 } // namespace cupid
