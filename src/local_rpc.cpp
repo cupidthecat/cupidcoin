@@ -23,7 +23,8 @@ constexpr Byte legacy_version = 1, scoped_version = 2;
 enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history = 5,
                         submit = 6, prepare = 7, prepare_multi = 8, observe_fee = 9,
                         prepare_batches = 10, mining_header = 11, mining_proof = 12, transaction_status = 13,
-                        prepare_batches_rate = 14, estimate_fee = 15, mining_template = 16 };
+                        prepare_batches_rate = 14, estimate_fee = 15, mining_template = 16,
+                        prepare_batches_economical = 17 };
 constexpr Byte ok = 0, rejected = 1;
 constexpr auto max_history_entries = MAX_HISTORY_BLOCKS * (MAX_BLOCK_SIGNATURES + 1);
 constexpr auto max_mining_request = 2 + sizeof(std::uint32_t) + 2 * Hash{}.size() + sizeof(std::uint64_t);
@@ -601,7 +602,8 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         return;
     }
     case Operation::prepare_batches:
-    case Operation::prepare_batches_rate: {
+    case Operation::prepare_batches_rate:
+    case Operation::prepare_batches_economical: {
         const auto deadline = Clock::now() + LOCAL_RPC_PAYMENT_WORK_TIMEOUT;
         const auto owners = payment_manifest_read(reader);
         const auto expected_tip = reader.hash();
@@ -609,8 +611,15 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         const auto recipient = reader.hash();
         const auto amount = reader.amount();
         const auto fee_or_rate = reader.amount();
+        std::optional<EconomicalPaymentPolicy> policy;
+        if (operation == Operation::prepare_batches_economical) {
+            policy = EconomicalPaymentPolicy{fee_or_rate, reader.amount(), reader.amount(), reader.amount(),
+                reader.integer<std::uint32_t>(), reader.flag()};
+            const auto costs = wallet_fee_costs(*policy);
+            if (amount < costs.dust_threshold) throw Error("payment amount is dust at the specified policy");
+        }
         reader.finish();
-        const bool rate_based = operation == Operation::prepare_batches_rate;
+        const bool rate_based = operation != Operation::prepare_batches;
         const auto minimum_fee = rate_based ? quote_fee(1, 1, fee_or_rate).fee : fee_or_rate;
         validate_batch_intent(owners, expected_tip, change, recipient, amount, minimum_fee);
         if (node.chain().tip() != expected_tip) throw Error("Local RPC payment preparation tip changed");
@@ -624,7 +633,9 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
             offset += page.size();
             return WatchOwners(page);
         };
-        const auto request = rate_based
+        const auto request = policy
+            ? node.prepare_payment_batches_economical(next, change, recipient, amount, *policy, budget)
+            : rate_based
             ? node.prepare_payment_batches_at_rate(next, change, recipient, amount, fee_or_rate, budget)
             : node.prepare_payment_batches(next, change, recipient, amount, fee_or_rate, budget);
         const auto encoded = encode_payment_request(request, node.chain().params().network);
@@ -1169,9 +1180,15 @@ PaymentRequest LocalRpcClient::prepare_payment_batches_at_rate(std::span<const H
     return prepare_manifest(owners, expected_tip, change_owner, recipient, amount, rate_per_kb, true);
 }
 
+PaymentRequest LocalRpcClient::prepare_payment_batches_economical(std::span<const Hash> owners,
+        const Hash& expected_tip, const Hash& change_owner, const Hash& recipient,
+        Amount amount, const EconomicalPaymentPolicy& policy) const {
+    return prepare_manifest(owners, expected_tip, change_owner, recipient, amount, policy.rate_per_kb, true, &policy);
+}
+
 PaymentRequest LocalRpcClient::prepare_manifest(std::span<const Hash> owners,
         const Hash& expected_tip, const Hash& change_owner, const Hash& recipient,
-        Amount amount, Amount fee_or_rate, bool rate_based) const {
+        Amount amount, Amount fee_or_rate, bool rate_based, const EconomicalPaymentPolicy* policy) const {
     if (owners.empty() || owners.size() > MAX_LOCAL_RPC_PAYMENT_OWNERS)
         throw Error("Local RPC payment manifest owner count exceeds limit");
     std::vector<Hash> manifest(owners.begin(), owners.end());
@@ -1179,6 +1196,11 @@ PaymentRequest LocalRpcClient::prepare_manifest(std::span<const Hash> owners,
     validate_payment_manifest(manifest);
     const auto minimum_fee = rate_based ? quote_fee(1, 1, fee_or_rate).fee : fee_or_rate;
     validate_batch_intent(manifest, expected_tip, change_owner, recipient, amount, minimum_fee);
+    if (policy) {
+        const auto costs = wallet_fee_costs(*policy);
+        if (amount < costs.dust_threshold || minimum_fee > policy->max_fee)
+            throw Error("payment exceeds economical fee policy");
+    }
     Writer writer;
     writer.integer(static_cast<std::uint32_t>(manifest.size()));
     for (const auto& owner : manifest) writer.hash(owner);
@@ -1187,13 +1209,22 @@ PaymentRequest LocalRpcClient::prepare_manifest(std::span<const Hash> owners,
     writer.hash(recipient);
     writer.integer(amount);
     writer.integer(fee_or_rate);
-    const auto response = exchange(rate_based ? Operation::prepare_batches_rate : Operation::prepare_batches, writer.data);
+    if (policy) {
+        writer.integer(policy->future_rate_per_kb);
+        writer.integer(policy->max_fee);
+        writer.integer(policy->max_no_change_excess);
+        writer.integer(static_cast<std::uint32_t>(policy->max_inputs));
+        writer.flag(policy->consolidate);
+    }
+    const auto response = exchange(policy ? Operation::prepare_batches_economical :
+        rate_based ? Operation::prepare_batches_rate : Operation::prepare_batches, writer.data);
     Reader reader(response);
     if (reader.hash() != expected_tip || reader.hash() != payment_manifest_commitment(manifest))
         throw Error("Local RPC payment preparation snapshot mismatch");
     auto request = decode_payment_request(reader.rest(), network_);
     const auto checked = inspect_payment_request(request, network_);
-    const auto fee = rate_based ? quote_fee(request.transaction.inputs.size(),
+    const auto fee = policy ? inspect_economical_payment(request, *policy, network_).terms.fee :
+        rate_based ? quote_fee(request.transaction.inputs.size(),
         request.transaction.outputs.size(), fee_or_rate).fee : fee_or_rate;
     if (request.mode != PaymentRequestMode::multi_owner || checked.intent.recipient != recipient ||
         checked.intent.amount != amount || checked.intent.fee != fee ||

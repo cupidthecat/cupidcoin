@@ -7,6 +7,7 @@
 namespace cupid {
 class Node;
 class WalletHistoryIndex;
+struct EconomicalPaymentPolicy;
 inline constexpr std::uint32_t MAX_HD_WALLET_COUNT = 1'000'000;
 inline constexpr std::uint32_t MAX_HD_EXPORT_PAGE = 128;
 inline constexpr std::uint32_t MAX_HD_SPEND_OWNERS = 256;
@@ -133,6 +134,9 @@ public:
     static HdWalletPreparedPayment prepare_payment_at_rate(const std::filesystem::path& file,
         std::span<const Byte> passphrase, const Node& node, const Hash& recipient,
         Amount amount, Amount rate_per_kb, std::uint32_t network = REGTEST_NETWORK);
+    static HdWalletPreparedPayment prepare_payment_economical(const std::filesystem::path& file,
+        std::span<const Byte> passphrase, const Node& node, const Hash& recipient,
+        Amount amount, const EconomicalPaymentPolicy& policy, std::uint32_t network = REGTEST_NETWORK);
     /** Sign only the authenticated previous outputs and independently derived
      * change owner. Supplied input locators must cover exactly the distinct
      * input owners and match the issued keys. Without locators, find the
