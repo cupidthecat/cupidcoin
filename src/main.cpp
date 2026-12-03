@@ -122,6 +122,7 @@ void usage() {
     std::cout <<
         "CupidCoin Core 0.1.0 (experimental test networks)\n"
         "Usage: cupidcoin [--network regtest|private-test|testnet-v1] [--datadir DIRECTORY]\n"
+        "                 [--restart-anchor BLOCKS:DIGEST]\n"
         "                 [--passphrase-fd FD | --plaintext-regtest] COMMAND [ARGS]\n\n"
         "init                              Create or unlock an encrypted single-key wallet\n"
         "wallet-migrate                    Encrypt an existing wallet.pem without deleting it\n"
@@ -206,6 +207,7 @@ void usage() {
         "verify                            Fully validate stored blocks and compare chainstate\n"
         "reindex                           Rebuild chainstate by validating stored blocks\n"
         "enable-branch-state               Validate history and enable persistent branch roots\n"
+        "restart-anchor                    Print a local validated-prefix commitment\n"
         "--version                         Print the core and dependency versions\n\n"
         "ENDPOINT is PORT (127.0.0.1), IPv4:PORT, or [IPv6]:PORT. Ports are 1..65535.\n"
         "IPv6 listeners accept IPv6 only. Wildcard addresses are for listening only.\n"
@@ -906,6 +908,7 @@ int main(int argc, char** argv) {
         bool selected_network = false;
         bool plaintext = false;
         int passphrase_fd = -1;
+        std::optional<RestartAnchor> restart_anchor;
         while (index < argc) {
             const std::string_view option = argv[index];
             if (option == "--network") {
@@ -922,6 +925,16 @@ int main(int argc, char** argv) {
                 if (plaintext) throw Error("Duplicate --plaintext-regtest");
                 plaintext = true;
                 ++index;
+            } else if (option == "--restart-anchor") {
+                if (restart_anchor || ++index >= argc) throw Error("--restart-anchor needs BLOCKS:DIGEST");
+                const std::string_view token = argv[index++];
+                const auto colon = token.find(':');
+                if (colon == std::string_view::npos || colon == 0 || token.size() - colon - 1 != 96)
+                    throw Error("invalid local restart anchor; expected BLOCKS:DIGEST");
+                const auto blocks = integer(token.substr(0, colon));
+                if (blocks > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
+                    throw Error("restart anchor count exceeds arrival range");
+                restart_anchor = RestartAnchor{blocks, hash_from_hex(std::string(token.substr(colon + 1)))};
             } else if (option == "--passphrase-fd") {
                 if (passphrase_fd >= 0 || ++index >= argc) throw Error("--passphrase-fd needs one descriptor");
                 const auto fd = integer(argv[index++]);
@@ -935,6 +948,10 @@ int main(int argc, char** argv) {
             usage(); return 0;
         }
         const std::string command = argv[index++];
+        if (restart_anchor && command != "run" && command != "serve" && command != "sync" &&
+            command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
+            command != "balance" && command != "export-block" && command != "import-block")
+            throw Error("command does not support a local restart anchor");
         if (command == "--version") {
             std::cout << "CupidCoin Core 0.1.0\n" << crypto_version()
                       << "\nSQLite " << sqlite3_libversion() << '\n'; return 0;
@@ -982,6 +999,7 @@ int main(int argc, char** argv) {
             } else if (command != "owner-address" && command != "info" &&
                        command != "chain-anchors" &&
                        command != "verify" && command != "reindex" && command != "enable-branch-state" &&
+                       command != "restart-anchor" &&
                        command != "run" && command != "serve" && command != "sync" && command != "mine-worker" &&
                        command != "relay" && command != "submit" &&
                        command != "export-block" && command != "import-block" &&
@@ -1125,8 +1143,10 @@ int main(int argc, char** argv) {
             // Node is destroyed before signal restoration, and the wake pipe
             // outlives both. A stop during startup stays pending for run_peers.
             try {
+                if (restart_anchor && !std::filesystem::is_regular_file(directory / "chainstate.required"))
+                    throw Error("a local restart anchor requires an existing chainstate directory");
                 if (options.local_rpc || options.mining_owner) directory = prepare_local_rpc_directory(directory);
-                Node node(directory, params);
+                Node node(directory, params, ChainstateMode::normal, {}, unix_time, restart_anchor);
                 std::optional<PeerCache> cache;
                 if (remember_peers) {
                     cache.emplace(node.directory() / "peers.dat", node.chain().params().network,
@@ -1189,7 +1209,7 @@ int main(int argc, char** argv) {
             }
             // Validate all network arguments before Node can create or recover files.
             if (directory.empty()) directory = default_directory(params.network);
-            Node node(directory, params);
+            Node node(directory, params, ChainstateMode::normal, {}, unix_time, restart_anchor);
             if (syncing) {
                 const auto result = sync_peer(node, endpoint, limits);
                 std::cout << "{\"new_blocks\":" << result.new_blocks << ",\"height\":"
@@ -1533,8 +1553,10 @@ int main(int argc, char** argv) {
             } else throw Error("unknown deterministic wallet command; use --help");
             return 0;
         }
-        if (command == "reindex" || command == "enable-branch-state") need(0,0);
+        if (command == "reindex" || command == "enable-branch-state" || command == "restart-anchor") need(0,0);
         if (directory.empty()) directory = default_directory(params.network);
+        if (command == "restart-anchor" && !std::filesystem::is_regular_file(directory / "chainstate.required"))
+            throw Error("local restart anchors require an existing activated branch state");
         const auto legacy_path = directory / "wallet.pem";
         const auto wallet_path = directory / "wallet.cpw";
         // Call only while the wallet lock is held, including from node commands.
@@ -1664,12 +1686,15 @@ int main(int argc, char** argv) {
         }
         const auto mode = command == "reindex" ? ChainstateMode::reindex :
             command == "enable-branch-state" ? ChainstateMode::persistent_branches : ChainstateMode::normal;
-        Node node(directory, params, mode);
+        Node node(directory, params, mode, {}, unix_time, restart_anchor);
         const auto load_wallet = [&]() {
             const wallet_file::Lock lock(directory);
             return read_wallet();
         };
-        if (command == "info" || command == "verify" || command == "reindex" || command == "enable-branch-state") {
+        if (command == "restart-anchor") {
+            const auto anchor = node.restart_anchor();
+            std::cout << anchor.blocks << ':' << hex(anchor.digest) << '\n';
+        } else if (command == "info" || command == "verify" || command == "reindex" || command == "enable-branch-state") {
             need(0,0);
             if (command == "verify") node.verify();
             print_info(node);
