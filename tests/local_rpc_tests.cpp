@@ -1,0 +1,322 @@
+// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
+#include "branch_support.hpp"
+#include "cupid/local_rpc.hpp"
+#include <atomic>
+#include <chrono>
+#include <cerrno>
+#include <cstring>
+#include <future>
+#include <iostream>
+#include <thread>
+#include <utility>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+namespace {
+std::atomic<bool> reject_next_peer{false};
+}
+
+extern "C" int __real_getsockopt(int, int, int, void*, socklen_t*);
+extern "C" int __wrap_getsockopt(int fd, int level, int option, void* value, socklen_t* length) {
+    const auto result = __real_getsockopt(fd, level, option, value, length);
+    if (result == 0 && level == SOL_SOCKET && option == SO_PEERCRED &&
+        *length == sizeof(struct ucred) && reject_next_peer.exchange(false)) {
+        auto& cred = *static_cast<struct ucred*>(value);
+        cred.uid = cred.uid == 0 ? 1 : 0;
+    }
+    return result;
+}
+
+namespace {
+using namespace branch_test;
+using namespace std::chrono_literals;
+
+class Socket {
+public:
+    explicit Socket(int fd) : fd_(fd) { require(fd >= 0, "opened test socket"); }
+    ~Socket() { ::close(fd_); }
+    Socket(Socket&& other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
+    Socket(const Socket&) = delete;
+    Socket& operator=(const Socket&) = delete;
+    int fd() const { return fd_; }
+private:
+    int fd_;
+};
+
+sockaddr_un address_of(const std::filesystem::path& path) {
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    const auto name = path.string();
+    require(name.size() < sizeof(address.sun_path), "test socket path fits");
+    std::memcpy(address.sun_path, name.c_str(), name.size() + 1);
+    return address;
+}
+
+Socket raw_connect(const std::filesystem::path& directory) {
+    Socket socket(::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
+    const auto address = address_of(directory / LOCAL_RPC_SOCKET);
+    require(::connect(socket.fd(), reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0,
+            "connected actual Unix socket");
+    const timeval timeout{2, 0};
+    require(::setsockopt(socket.fd(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == 0,
+            "set test receive timeout");
+    return socket;
+}
+
+Socket raw_listener(const std::filesystem::path& directory, int type = SOCK_STREAM) {
+    Socket socket(::socket(AF_UNIX, type | SOCK_CLOEXEC, 0));
+    const auto path = directory / LOCAL_RPC_SOCKET;
+    const auto address = address_of(path);
+    require(::bind(socket.fd(), reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0,
+            "bound test socket");
+    require(::chmod(path.c_str(), 0600) == 0, "set test socket mode");
+    if (type == SOCK_STREAM) require(::listen(socket.fd(), 8) == 0, "listened on test socket");
+    return socket;
+}
+
+void send_bytes(int fd, std::span<const Byte> data) {
+    while (!data.empty()) {
+        const auto count = ::send(fd, data.data(), data.size(), MSG_NOSIGNAL);
+        if (count < 0 && errno == EINTR) continue;
+        require(count > 0, "sent test bytes");
+        data = data.subspan(static_cast<std::size_t>(count));
+    }
+}
+
+Bytes frame(std::span<const Byte> payload) {
+    Bytes result;
+    const auto length = static_cast<std::uint32_t>(payload.size());
+    for (unsigned i = 0; i < 4; ++i) result.push_back(static_cast<Byte>(length >> (8 * i)));
+    result.insert(result.end(), payload.begin(), payload.end());
+    return result;
+}
+
+Bytes read_response(int fd) {
+    Bytes result;
+    std::array<Byte, 4096> buffer{};
+    for (;;) {
+        const auto count = ::recv(fd, buffer.data(), buffer.size(), 0);
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0 && errno == ECONNRESET) return result;
+        require(count >= 0, "received response without timeout");
+        if (count == 0) return result;
+        result.insert(result.end(), buffer.begin(), buffer.begin() + count);
+    }
+}
+
+Bytes raw_request(const std::filesystem::path& directory, std::span<const Byte> wire) {
+    const auto socket = raw_connect(directory);
+    send_bytes(socket.fd(), wire);
+    (void)::shutdown(socket.fd(), SHUT_WR);
+    return read_response(socket.fd());
+}
+
+class Service {
+public:
+    explicit Service(std::filesystem::path directory)
+        : thread_([this, directory = std::move(directory)](std::stop_token stop) {
+            try {
+                LocalRpcServer server(directory, params, 300ms);
+                ready_.set_value();
+                while (!stop.stop_requested()) server.serve_one(25ms);
+            } catch (...) {
+                failure_ = std::current_exception();
+                try { ready_.set_exception(failure_); } catch (...) {}
+            }
+        }) {
+        ready_.get_future().get();
+    }
+    ~Service() { thread_.request_stop(); if (thread_.joinable()) thread_.join(); }
+    void stop() {
+        thread_.request_stop();
+        if (thread_.joinable()) thread_.join();
+        if (failure_) std::rethrow_exception(failure_);
+    }
+private:
+    std::promise<void> ready_;
+    std::exception_ptr failure_;
+    std::jthread thread_;
+};
+
+void check_rejected(const Bytes& response, Byte operation) {
+    require(response == frame(Bytes{1, operation, 1}), "malformed request returned only rejection");
+}
+
+void check_transport(const std::filesystem::path& directory) {
+    LocalRpcClient client(directory, 2s);
+    const auto socket = directory / LOCAL_RPC_SOCKET;
+    struct stat status{};
+    require(::lstat(socket.c_str(), &status) == 0 && S_ISSOCK(status.st_mode) &&
+            status.st_uid == ::geteuid() && (status.st_mode & 0777) == 0600,
+            "real socket is owner-only");
+    rejects("second node cannot start", [&] { LocalRpcServer duplicate(directory, params); });
+    require(std::filesystem::exists(socket), "second server preserved active socket");
+
+    require(raw_request(directory, frame(Bytes{2, 1})).empty(), "unknown protocol version closed");
+    check_rejected(raw_request(directory, frame(Bytes{1, 255})), 255);
+    check_rejected(raw_request(directory, frame(Bytes{1, 1, 42})), 1);
+    check_rejected(raw_request(directory, frame(Bytes{1, 2, 1, 0, 0, 0})), 2);
+    check_rejected(raw_request(directory, frame(Bytes{1, 2, 0xff, 0xff, 0xff, 0xff})), 2);
+    require(raw_request(directory, Bytes{0xff, 0xff, 0xff, 0x7f}).empty(), "oversize frame closed");
+    require(raw_request(directory, Bytes{4, 0, 0, 0, 1, 1}).empty(), "truncated frame closed");
+    auto trailing = frame(Bytes{1, 1});
+    trailing.push_back(0);
+    require(raw_request(directory, trailing).empty(), "trailing stream bytes closed");
+
+    reject_next_peer = true;
+    require(raw_request(directory, frame(Bytes{1, 1})).empty(), "server rejected mismatched peer UID");
+    require(!reject_next_peer, "server performed SO_PEERCRED check");
+    // The client must reject a wrong UID before sending requests. Use a
+    // raw listener without an accepting server to make the injected check
+    // unambiguous and to test timeouts separately below.
+    require(client.info().tip_height == 1, "healthy service survives malformed peers");
+
+    const auto slow = raw_connect(directory);
+    send_bytes(slow.fd(), Bytes{2, 0});
+    const auto start = std::chrono::steady_clock::now();
+    require(read_response(slow.fd()).empty(), "partial request timed out");
+    require(std::chrono::steady_clock::now() - start < 2s, "server timeout bounded");
+    require(client.info().tip_height == 1, "slow client did not wedge service");
+}
+
+void check_queries(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    const auto alice_owner = alice.owner(), bob_owner = bob.owner();
+    const WatchOwners both(std::array{alice_owner, bob_owner});
+    Transaction signed_tx;
+    {
+        Node node(directory, params);
+        const auto funding = candidate(node.chain().tip_header(), alice_owner, 1, {}, 0,
+                                       std::vector<Amount>{20 * COIN, 30 * COIN});
+        node.accept_block(funding, now);
+        signed_tx = spend(point(funding.transactions[0]), coin(funding.transactions[0], 1),
+                          alice, bob_owner, 1000);
+    }
+    {
+        Service service(directory);
+        LocalRpcClient client(directory, 2s);
+        const auto info = client.info();
+        require(info.tip_height == 1 && info.pending_count == 0, "info reports selected node");
+        const auto balance = client.watch_balance(both);
+        require(balance.tip == info.tip && balance.confirmed == 50 * COIN &&
+                balance.mature_next_block == 50 * COIN, "watch balance uses selected ledger");
+        const auto history = client.watch_history(both, 1, 1, info.tip);
+        require(history.history.entries.size() == 1 && history.history.entries.front().received == 50 * COIN,
+                "history reports reward");
+        rejects("stale history tip", [&] { client.watch_history(both, 1, 1, Hash{}); });
+        const auto page = client.watch_utxos(both, 1);
+        require(page.entries.size() == 1 && page.cursor, "UTXO page returns continuation");
+        const auto tail = client.watch_utxos(both, 1, page.cursor);
+        require(tail.entries.size() == 1 && !tail.cursor &&
+                page.entries.front().amount + tail.entries.front().amount == 50 * COIN,
+                "UTXO continuation returns remaining coin");
+        require(client.watch_pending(both).entries.empty(), "no pending activity");
+        const auto request = client.prepare_payment(alice_owner, bob_owner, COIN, 1000);
+        require(inspect_payment_request(request).intent.amount == COIN, "public payment preparation round trip");
+        check_transport(directory);
+
+        const auto txid = transaction_id(signed_tx);
+        rejects("client checks mandatory expected ID", [&] { client.submit(signed_tx, Hash{}); });
+        auto wrong = Bytes{1, 6};
+        wrong.resize(2 + Hash{}.size());
+        const auto encoded = encode_transaction(signed_tx);
+        wrong.insert(wrong.end(), encoded.begin(), encoded.end());
+        check_rejected(raw_request(directory, frame(wrong)), 6);
+        auto damaged = signed_tx;
+        damaged.inputs.front().signature.front() ^= 1;
+        rejects("node validates signature even with correct base ID", [&] { client.submit(damaged, txid); });
+        require(client.info().pending_count == 0, "rejected transactions did not enter mempool");
+        require(client.submit(signed_tx, txid) == txid, "valid signed submission acknowledged");
+        require(client.info().pending_count == 1 && client.watch_pending(both).entries.size() == 1,
+                "submission visible through node queries");
+        require(client.submit(signed_tx, txid) == txid, "existing validated submission is idempotent");
+        service.stop();
+    }
+    require(!std::filesystem::exists(directory / LOCAL_RPC_SOCKET), "graceful stop cleaned socket");
+    {
+        Service service(directory);
+        LocalRpcClient client(directory);
+        require(client.info().pending_count == 1, "restart reloads queued payment");
+        service.stop();
+    }
+}
+
+void check_filesystem(const std::filesystem::path& directory) {
+    create_directories_durable(directory);
+    const auto socket = directory / LOCAL_RPC_SOCKET;
+    const LocalRpcClient client(directory, 100ms);
+    require(::chmod(directory.c_str(), 0755) == 0, "made directory nonprivate");
+    rejects("server refuses nonprivate directory", [&] { LocalRpcServer server(directory, params); });
+    rejects("client refuses nonprivate directory", [&] { client.info(); });
+    require(::chmod(directory.c_str(), 0700) == 0, "restored directory mode");
+    write_file_new(socket, Bytes{1, 2, 3});
+    rejects("server refuses occupied regular file", [&] { LocalRpcServer server(directory, params); });
+    rejects("client refuses regular file", [&] { client.info(); });
+    require(read_file(socket, 3) == Bytes({1, 2, 3}), "occupied file preserved");
+    std::filesystem::remove(socket);
+    const auto target = directory / "target";
+    write_file_new(target, Bytes{4});
+    std::filesystem::create_symlink(target, socket);
+    rejects("server refuses symlink socket", [&] { LocalRpcServer server(directory, params); });
+    rejects("client refuses symlink socket", [&] { client.info(); });
+    require(std::filesystem::is_symlink(socket) && read_file(target, 1) == Bytes{4}, "symlink preserved");
+    std::filesystem::remove(socket);
+    const auto directory_link = directory.parent_path() / "directory-link";
+    std::filesystem::create_directory_symlink(directory, directory_link);
+    rejects("server refuses symlink directory", [&] { LocalRpcServer server(directory_link, params); });
+    rejects("client refuses symlink directory", [&] { LocalRpcClient(directory_link).info(); });
+    rejects("client refuses symlink with trailing slash", [&] {
+        LocalRpcClient(directory_link.string() + "/").info();
+    });
+    std::filesystem::remove(directory_link);
+    const auto unsafe = directory / "unsafe";
+    create_directories_durable(unsafe);
+    require(::chmod(unsafe.c_str(), 0777) == 0, "created unsafe ancestor");
+    rejects("server refuses writable nonsticky ancestor", [&] { LocalRpcServer server(unsafe / "node", params); });
+    require(!std::filesystem::exists(unsafe / "node"), "unsafe ancestor rejected before creation");
+    {
+        const auto stale = raw_listener(directory);
+    }
+    rejects("server refuses stale socket", [&] { LocalRpcServer server(directory, params); });
+    rejects("client cannot connect to stale socket", [&] { client.info(); });
+    require(std::filesystem::exists(socket), "stale socket preserved");
+    std::filesystem::remove(socket);
+    {
+        const auto wrong_type = raw_listener(directory, SOCK_DGRAM);
+        rejects("client refuses datagram socket", [&] { client.info(); });
+    }
+    std::filesystem::remove(socket);
+    {
+        const auto listener = raw_listener(directory);
+        require(::chmod(socket.c_str(), 0666) == 0, "changed socket mode for rejection");
+        rejects("unsafe socket mode", [&] { client.info(); });
+        require(::chmod(socket.c_str(), 0600) == 0, "restored socket mode");
+        reject_next_peer = true;
+        rejects("client refuses mismatched peer UID", [&] { client.info(); });
+        require(!reject_next_peer, "client performed SO_PEERCRED check");
+        rejects("unresponsive server times out", [&] { client.info(); }, "deadline");
+    }
+    std::filesystem::remove(socket);
+    {
+        LocalRpcServer server(directory, params);
+        std::filesystem::remove(socket);
+        write_file_new(socket, Bytes{9});
+        rejects("service detects replaced socket", [&] { server.serve_one(); });
+    }
+    require(read_file(socket, 1) == Bytes{9}, "cleanup did not unlink replacement");
+}
+} // namespace
+
+int main() {
+    try {
+        TemporaryDirectory temporary;
+        check_filesystem(temporary.path / "paths");
+        check_queries(temporary.path / "queries", KeyPair::generate(), KeyPair::generate());
+        std::cout << checks << " local RPC checks passed\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

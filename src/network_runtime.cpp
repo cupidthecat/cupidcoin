@@ -2,6 +2,7 @@
 #include "network_runtime.hpp"
 #include "network_sync.hpp"
 #include "network_endpoint.hpp"
+#include "local_rpc_runtime.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
@@ -128,7 +129,7 @@ public:
         const auto now = Clock::now();
         for (const auto& endpoint : options_.connect)
             peers_.push_back({endpoint, {}, now, retry_initial_, false});
-        events_.reserve(1 + options_.listen.size() + options_.service.max_peers + slots_);
+        events_.reserve(2 + options_.listen.size() + options_.service.max_peers + slots_);
         ready_.reserve(options_.service.max_peers + slots_);
     }
     void run() {
@@ -141,6 +142,8 @@ private:
             if (stopping()) return;
             listeners_.push_back({endpoint, listen_socket(endpoint)});
         }
+        if (stopping()) return;
+        if (options_.local_rpc) local_rpc_.emplace(node_.directory());
         if (stopping()) return;
         if (callbacks_.ready) callbacks_.ready();
         for (;;) {
@@ -174,6 +177,9 @@ private:
                     peer.outbound->service(event);
             }
             if (peers != 0) first_peer_ = (first_peer_ + 1) % peers;
+            if (stopping()) return;
+            if (local_rpc_ && rpc_event_)
+                local_rpc_->service(node_, events_[*rpc_event_].revents);
             if (stopping()) return;
             // Copy listener readiness only after every peer event was consumed.
             // Cleanup and new sockets below cannot redirect a stale peer event.
@@ -274,7 +280,12 @@ private:
         events_.clear();
         ready_.clear();
         listener_events_.fill({});
+        rpc_event_.reset();
         if (stop_) events_.push_back({stop_->fd(), POLLIN, 0});
+        if (local_rpc_) {
+            rpc_event_ = events_.size();
+            events_.push_back({local_rpc_->fd(), local_rpc_->events(), 0});
+        }
         if (can_accept()) for (std::size_t i = 0; i < listeners_.size(); ++i) {
             listener_events_[i] = events_.size();
             events_.push_back({listeners_[i].socket.get(), POLLIN, 0});
@@ -293,6 +304,7 @@ private:
     }
     int timeout() const {
         auto nearest = Clock::time_point::max();
+        if (local_rpc_) nearest = std::min(nearest, local_rpc_->deadline());
         for (const auto& peer : inbound_) nearest = std::min(nearest, peer->deadline());
         for (const auto& peer : outbound_) nearest = std::min(nearest, peer.session->deadline());
         if (outbound_.size() < slots_)
@@ -343,6 +355,8 @@ private:
     std::vector<pollfd> events_;
     std::vector<ReadyPeer> ready_;
     std::array<std::optional<std::size_t>, 2> listener_events_{};
+    std::optional<LocalRpcRuntime> local_rpc_;
+    std::optional<std::size_t> rpc_event_;
     std::size_t first_peer_ = 0;
     std::size_t first_listener_ = 0;
     std::size_t first_candidate_ = 0;

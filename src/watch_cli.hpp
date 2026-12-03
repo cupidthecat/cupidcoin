@@ -38,5 +38,5 @@ bool is_watch_command(std::string_view command) noexcept;
  * No wallet files or passphrase are needed.
  */
 void run_watch_command(const std::filesystem::path& directory, std::string_view command,
-                       std::span<const std::string_view> args, std::ostream& output);
+                       std::span<const std::string_view> args, std::ostream& output, bool rpc = false);
 } // namespace cupid
