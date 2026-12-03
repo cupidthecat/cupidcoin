@@ -615,6 +615,79 @@ void corrupt_reopen_and_rebuild(const std::filesystem::path& path, const Forks& 
     reopened.verify();
 }
 
+void reindex_rejects_mutations(const std::filesystem::path& path, const Forks& fixture) {
+    {
+        Node node(path, params, ChainstateMode::persistent_branches);
+        fixture.before_win(node);
+    }
+    Database db(path);
+    const auto first = id(fixture.funding);
+    const auto last = id(fixture.b4);
+    const auto first_hash = db.bytes("SELECT state_hash FROM blocks WHERE id=" + blob(first));
+    const auto root = root_of(db, last);
+    const auto nodes = db.scalar("SELECT count(*) FROM branch_nodes");
+    const auto unchanged = [&] {
+        require(db.scalar("PRAGMA user_version") == 3 &&
+                    db.scalar("SELECT count(*) FROM blocks") == 7 &&
+                    db.scalar("SELECT count(*) FROM branch_roots") == 7 &&
+                    db.scalar("SELECT count(*) FROM branch_nodes") == nodes &&
+                    db.bytes("SELECT state_hash FROM blocks WHERE id=" + blob(first)) == first_hash &&
+                    root_of(db, last) == root,
+                "failed reindex rolls back history and authenticated roots");
+        db.ledger(fixture.states.at(id(fixture.a4)));
+    };
+    db.execute("CREATE TRIGGER mutate_reindexed_undo AFTER UPDATE OF undo ON blocks WHEN NEW.id=" +
+               blob(last) + " BEGIN UPDATE blocks SET state_hash=zeroblob(48) WHERE id=" + blob(first) + "; END");
+    rejects("reindex rejects mutation of previously rewritten undo", [&] {
+        Node repaired(path, params, ChainstateMode::reindex);
+    }, "unexpected chainstate mutation");
+    unchanged();
+    db.execute("DROP TRIGGER mutate_reindexed_undo");
+
+    const auto coin = stored_point(point(fixture.a4.transactions.front()));
+    db.execute("CREATE TRIGGER mutate_reindexed_coin AFTER INSERT ON transaction_ids "
+               "BEGIN UPDATE coins SET checksum=zeroblob(48) WHERE outpoint=" + blob(coin) + "; END");
+    rejects("reindex rejects mutation of previously rewritten coins", [&] {
+        Node repaired(path, params, ChainstateMode::reindex);
+    }, "unexpected chainstate mutation");
+    unchanged();
+    db.execute("DROP TRIGGER mutate_reindexed_coin");
+    {
+        Node repaired(path, params, ChainstateMode::reindex);
+        schema_and_roots(db, repaired.chain());
+        repaired.verify();
+    }
+    unchanged();
+    Node reopened(path, params);
+    reopened.verify();
+}
+
+void empty_branch_schema(const std::filesystem::path& path) {
+    {
+        Node node(path, params, ChainstateMode::persistent_branches);
+        require(node.chain().arrival_order().empty(), "empty authenticated store");
+        Database db(path);
+        db.execute("DROP TABLE branch_nodes");
+        rejects("verification rejects missing node table even without blocks", [&] {
+            node.verify();
+        }, "branch table definition");
+    }
+    rejects("startup rejects missing node table even without blocks", [&] {
+        Node node(path, params);
+    }, "branch table definition");
+    { Node repaired(path, params, ChainstateMode::reindex); repaired.verify(); }
+    {
+        Database db(path);
+        db.execute("DROP TABLE branch_nodes; CREATE TABLE branch_nodes(hash BLOB PRIMARY KEY,node BLOB)");
+    }
+    rejects("startup rejects malformed empty node table", [&] {
+        Node node(path, params);
+    }, "branch table definition");
+    { Node repaired(path, params, ChainstateMode::reindex); repaired.verify(); }
+    Node reopened(path, params);
+    reopened.verify();
+}
+
 void migration_rejects_bad_undo(const std::filesystem::path& path, const Forks& fixture) {
     {
         Node node(path, params);
@@ -839,6 +912,8 @@ int main() {
         independent_undo_authority(temp.path / "independent-undo", fixture);
         corrupt_live(temp.path / "live-corrupt", fixture);
         corrupt_reopen_and_rebuild(temp.path / "rebuild", fixture);
+        reindex_rejects_mutations(temp.path / "reindex-mutations", fixture);
+        empty_branch_schema(temp.path / "empty-schema");
         migration_rejects_bad_undo(temp.path / "bad-undo", fixture);
         sql_failures(temp.path / "sql", fixture);
         allocation_rollback(temp.path / "allocation-rollback", fixture);

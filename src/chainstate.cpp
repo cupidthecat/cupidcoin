@@ -23,6 +23,13 @@ constexpr int BRANCH_SCHEMA_VERSION = 3;
 // A stored coin starts with its eight-byte amount and two-byte scheme.
 // SQLite numbers BLOB positions from one. Keep the query expression identical.
 constexpr char OWNER_INDEX[] = "CREATE INDEX coins_by_owner ON coins(substr(value,11,48))";
+constexpr char BRANCH_NODES_TABLE[] =
+    "CREATE TABLE branch_nodes(hash BLOB PRIMARY KEY NOT NULL CHECK(length(hash)=48),"
+    "node BLOB NOT NULL CHECK(length(node) IN (54,121,152))) WITHOUT ROWID";
+constexpr char BRANCH_ROOTS_TABLE[] =
+    "CREATE TABLE branch_roots(block_id BLOB PRIMARY KEY NOT NULL CHECK(length(block_id)=48),"
+    "root BLOB NOT NULL CHECK(length(root)=48),"
+    "FOREIGN KEY(block_id) REFERENCES blocks(id)) WITHOUT ROWID";
 constexpr int APPLICATION_ID = 0x43555043;
 constexpr std::size_t MAX_SQL_BLOB = MAX_BLOCK_BYTES + codec::MAX_DELTA_BYTES + 1024;
 constexpr std::size_t MARKER_PREFIX_BYTES = 8 + 2 * Hash{}.size();
@@ -826,12 +833,21 @@ struct Chainstate::Impl {
     }
 
     void create_branch_tables() {
-        execute(database,
-            "CREATE TABLE branch_nodes(hash BLOB PRIMARY KEY NOT NULL CHECK(length(hash)=48),"
-            "node BLOB NOT NULL CHECK(length(node) IN (54,121,152))) WITHOUT ROWID;"
-            "CREATE TABLE branch_roots(block_id BLOB PRIMARY KEY NOT NULL CHECK(length(block_id)=48),"
-            "root BLOB NOT NULL CHECK(length(root)=48),"
-            "FOREIGN KEY(block_id) REFERENCES blocks(id)) WITHOUT ROWID;");
+        execute(database, BRANCH_NODES_TABLE);
+        execute(database, BRANCH_ROOTS_TABLE);
+    }
+
+    void check_branch_tables() const {
+        if (scalar(database, "PRAGMA user_version") != BRANCH_SCHEMA_VERSION)
+            throw Error("authenticated branch schema version differs; reindex required");
+        const auto check = [&](const char* name, const char* expected) {
+            Statement definition(database, "SELECT sql FROM sqlite_schema WHERE type='table' AND name=?1");
+            definition.text(1, name);
+            if (!definition.row() || definition.text(0) != expected || definition.row())
+                throw Error("authenticated branch table definition is inconsistent; reindex required");
+        };
+        check("branch_nodes", BRANCH_NODES_TABLE);
+        check("branch_roots", BRANCH_ROOTS_TABLE);
     }
 
     Hash stored_root(const Hash& id) const {
@@ -942,6 +958,7 @@ struct Chainstate::Impl {
         create_branch_tables();
         auto verified = derive_roots(chain, true, true);
         execute(database, "PRAGMA user_version=3");
+        check_branch_tables();
         transaction.commit();
         roots.swap(verified);
         persistent = true;
@@ -1048,7 +1065,19 @@ struct Chainstate::Impl {
     }
     void rebuild(const Chain& chain, bool rebuild_branches) {
         TransactionScope transaction(database);
-        if (rebuild_branches) check_history(chain, false);
+        check_history(chain, false);
+        const auto before = sqlite3_total_changes64(database);
+        std::size_t expected_writes = 1; // selected tip metadata
+        const auto charge = [&](std::uint64_t count) {
+            if (count > std::numeric_limits<std::size_t>::max() - expected_writes)
+                throw Error("reindex row count overflow");
+            expected_writes += static_cast<std::size_t>(count);
+        };
+        charge(static_cast<std::uint64_t>(scalar(database, "SELECT count(*) FROM coins")));
+        charge(static_cast<std::uint64_t>(scalar(database, "SELECT count(*) FROM transaction_ids")));
+        charge(chain.arrival_order().size());
+        charge(chain.ledger().coins.size());
+        charge(chain.ledger().transaction_ids.size());
         execute(database, "DROP INDEX IF EXISTS coins_by_owner");
         execute(database, "DELETE FROM coins; DELETE FROM transaction_ids");
         for (const auto& id : chain.arrival_order()) {
@@ -1066,6 +1095,7 @@ struct Chainstate::Impl {
         for (const auto& id : chain.ledger().transaction_ids) transaction_id(id, true);
         install_owner_index();
         metadata("tip", chain.tip());
+        require_changes(before, expected_writes);
         // Reindex may repair values that violate derived-table CHECK constraints.
         // Check the repaired database before making any of those repairs durable.
         Roots verified;
@@ -1076,7 +1106,14 @@ struct Chainstate::Impl {
             create_branch_tables();
             verified = derive_roots(chain, true, false);
             execute(database, "PRAGMA user_version=3");
+            check_branch_tables();
         }
+        // Verify every repaired row against the independently replayed history
+        // within the write transaction. SQLite's integrity check cannot detect
+        // a well-formed but incorrect undo, coin, historical ID or selected tip.
+        check_history(chain, true);
+        check_ledger(chain.ledger());
+        require_tip(chain.tip());
         check_integrity();
         check_owner_index();
         transaction.commit();
@@ -1146,6 +1183,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
             SqliteBranchNodes nodes(state.database, false);
             Chain::CachedRecordVerifier verify;
             if (version == BRANCH_SCHEMA_VERSION) {
+                state.check_branch_tables();
                 verify = [&](const Hash& id, const CachedBlock& record,
                              const std::vector<BlockHeader>& headers) {
                     state.replay_root(verified, nodes, id, record.block, headers, record.delta, false);
@@ -1531,6 +1569,7 @@ void Chainstate::verify_branch_state(const Chain& verified) const {
     require_usable();
     if (!impl_->persistent) return;
     impl_->read_snapshot(verified.tip(), [&](const ReadTransactionScope&) {
+        impl_->check_branch_tables();
         impl_->check_ledger(verified.ledger());
         impl_->check_history(verified, true);
         if (impl_->derive_roots(verified, false, false) != impl_->roots)
