@@ -63,7 +63,7 @@ add_library(cupid_core
     src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp src/persistent_undo.cpp
     src/node.cpp src/wallet_history.cpp src/wallet_history_index.cpp
     src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/fee_estimate.cpp
-    src/confirmation_fee_estimator.cpp)
+    src/confirmation_fee_estimator.cpp src/wallet_economics.cpp src/wallet_selection.cpp)
 target_include_directories(cupid_core PUBLIC include)
 target_link_libraries(cupid_core PUBLIC OpenSSL::Crypto SQLite::SQLite3 Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_options(cupid_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
@@ -362,6 +362,11 @@ if(BUILD_TESTING)
         target_compile_options(fee_estimate_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
         add_test(NAME fee_estimate COMMAND fee_estimate_tests)
         set_tests_properties(fee_estimate PROPERTIES TIMEOUT 120)
+        add_executable(wallet_economics_tests tests/wallet_economics_tests.cpp)
+        target_link_libraries(wallet_economics_tests PRIVATE cupid_core)
+        target_compile_options(wallet_economics_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+        add_test(NAME wallet_economics COMMAND wallet_economics_tests)
+        set_tests_properties(wallet_economics PROPERTIES TIMEOUT 120)
         add_executable(confirmation_fee_tests tests/confirmation_fee_tests.cpp)
         target_link_libraries(confirmation_fee_tests PRIVATE cupid_core)
         target_compile_options(confirmation_fee_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)

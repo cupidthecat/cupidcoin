@@ -21,6 +21,9 @@ bool is_watch_command(std::string_view command) noexcept;
  * watch-history-indexed (same arguments, direct access only)
  * watch-utxos COUNT ADDRESS...
  * watch-utxos --cursor TOKEN COUNT ADDRESS...
+ * watch-utxos-economical RATE FUTURE_RATE [--cursor TOKEN] COUNT ADDRESS...
+ * Economics are calculated locally from the same public page using explicit
+ * signed framed-byte rates; no coin is reserved or selected for signing.
  *
  * Supply 1..256 distinct addresses on the selected network. FIRST is positive and COUNT is
  * 1..16 for history, 1..128 for UTXOs. Pass the returned non-null cursor to continue with the same owners
