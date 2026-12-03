@@ -23,18 +23,21 @@ jobs:
             c_compiler: gcc
             sanitizers: "OFF"
             fuzzing: "OFF"
+            qt_wallet: "ON"
           - name: Clang sanitizers
             arch: x64
             compiler: clang++
             c_compiler: clang
             sanitizers: "ON"
             fuzzing: "ON"
+            qt_wallet: "OFF"
           - name: GCC ARM64
             arch: arm64
             compiler: g++
             c_compiler: gcc
             sanitizers: "OFF"
             fuzzing: "OFF"
+            qt_wallet: "OFF"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,6 +69,9 @@ jobs:
           sh contrib/build-sqlite.sh
       - name: Verify independent ML-DSA test source
         run: python3 contrib/prepare-mldsa-test.py
+      - name: Install Qt wallet development files
+        if: matrix.qt_wallet == 'ON'
+        run: sudo apt-get update && sudo apt-get install -y qt6-base-dev
       - name: Configure
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
@@ -75,6 +81,7 @@ jobs:
           -DCUPID_FUZZING=${{ matrix.fuzzing }}
           -DCUPID_CRYPTO_INTEROP=ON
           -DCUPID_BENCHMARKS=ON
+          -DCUPID_QT_WALLET=${{ matrix.qt_wallet }}
           -DOPENSSL_ROOT_DIR="$GITHUB_WORKSPACE/.deps/openssl"
           -DOPENSSL_USE_STATIC_LIBS=TRUE
           -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/.deps/sqlite"

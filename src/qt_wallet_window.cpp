@@ -3,6 +3,7 @@
 #include "cupid/amount.hpp"
 #include <openssl/crypto.h>
 #include <QApplication>
+#include <QCloseEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
@@ -10,11 +11,13 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -160,7 +163,8 @@ QString review_description(const PaymentReview& review) {
                           "Transaction ID: %9\nSelected tip: %10")
         .arg(owner_address(review.recipient), money(review.amount), money(review.fee),
              money(review.amount + review.fee), money(review.change_amount), owner_address(review.change.owner))
-        .arg(number(review.input_count), number(review.bytes), digest(review.txid), digest(review.tip));
+        .arg(number(review.input_count), number(review.bytes), digest(review.txid),
+             review.offline ? QStringLiteral("Unavailable (offline; inputs not proven unspent)") : digest(review.tip));
 }
 } // namespace
 
@@ -177,18 +181,19 @@ WalletWindow::WalletWindow(QWidget* parent) : QMainWindow(parent) {
     title->setFont(font);
     layout->addWidget(title);
     layout->addWidget(plain_label(QStringLiteral(
-        "Stop the local node before connecting. This window owns the data-directory lock; it does not run a peer service or use RPC.")));
+        "RPC connects to an authenticated local service without owning its data directory. Direct mode requires the node to be stopped. Vault-only operations work offline.")));
 
     auto* connections = new QGroupBox(QStringLiteral("Local files"));
     auto* paths = new QFormLayout(connections);
     node_path_ = field("nodePath");
     node_path_->setPlaceholderText(QStringLiteral("Existing Linux regtest data directory"));
     node_browse_ = button(QStringLiteral("Browse…"), "nodeBrowse");
-    node_open_ = button(QStringLiteral("Connect"), "nodeConnect");
+    node_open_ = button(QStringLiteral("Direct"), "nodeConnect");
+    rpc_open_ = button(QStringLiteral("RPC"), "rpcConnect");
     node_close_ = button(QStringLiteral("Disconnect"), "nodeDisconnect");
     auto* node_row = new QHBoxLayout;
     node_row->addWidget(node_path_, 1);
-    for (auto* item : {node_browse_, node_open_, node_close_}) node_row->addWidget(item);
+    for (auto* item : {node_browse_, rpc_open_, node_open_, node_close_}) node_row->addWidget(item);
     paths->addRow(QStringLiteral("Node directory"), node_row);
     node_state_ = plain_label();
     paths->addRow(node_state_);
@@ -212,6 +217,15 @@ WalletWindow::WalletWindow(QWidget* parent) : QMainWindow(parent) {
     backup_row->addWidget(restore_);
     backup_row->addStretch();
     paths->addRow(backup_row);
+    auto* watch_row = new QHBoxLayout;
+    watch_open_ = button(QStringLiteral("Watch addresses…"), "watchOpen");
+    watch_close_ = button(QStringLiteral("Close watch set"), "watchClose");
+    recovery_preview_ = button(QStringLiteral("Preview recovery…"), "recoveryPreview");
+    recovery_advance_ = button(QStringLiteral("Advance recovery counts…"), "recoveryAdvance");
+    for (auto* item : {watch_open_, watch_close_, recovery_preview_, recovery_advance_})
+        watch_row->addWidget(item);
+    watch_row->addStretch();
+    paths->addRow(watch_row);
     layout->addWidget(connections);
 
     auto* tabs = new QTabWidget;
@@ -296,6 +310,13 @@ WalletWindow::WalletWindow(QWidget* parent) : QMainWindow(parent) {
     send_layout->addWidget(fee_state_);
     prepare_ = button(QStringLiteral("Prepare signed review…"), "paymentPrepare");
     send_layout->addWidget(prepare_, 0, Qt::AlignLeft);
+    auto* offline_row = new QHBoxLayout;
+    offline_change_ = button(QStringLiteral("Reserve offline change…"), "offlineChange");
+    offline_sign_ = button(QStringLiteral("Sign offline request…"), "offlineSign");
+    offline_row->addWidget(offline_change_);
+    offline_row->addWidget(offline_sign_);
+    offline_row->addStretch();
+    send_layout->addLayout(offline_row);
     review_text_ = new QPlainTextEdit;
     review_text_->setObjectName(QStringLiteral("paymentReview"));
     review_text_->setReadOnly(true);
@@ -303,13 +324,14 @@ WalletWindow::WalletWindow(QWidget* parent) : QMainWindow(parent) {
     send_layout->addWidget(review_text_, 1);
     auto* payment_actions = new QHBoxLayout;
     export_ = button(QStringLiteral("Export signed file…"), "paymentExport");
-    submit_ = button(QStringLiteral("Queue locally…"), "paymentSubmit");
+    submit_ = button(QStringLiteral("Submit to node…"), "paymentSubmit");
     discard_ = button(QStringLiteral("Discard review"), "paymentDiscard");
-    for (auto* item : {export_, submit_, discard_}) payment_actions->addWidget(item);
+    check_submission_ = button(QStringLiteral("Check submission"), "paymentCheck");
+    for (auto* item : {export_, submit_, check_submission_, discard_}) payment_actions->addWidget(item);
     payment_actions->addStretch();
     send_layout->addLayout(payment_actions);
     send_layout->addWidget(plain_label(QStringLiteral(
-        "Preparing a payment consumes a change index. Export does not reserve inputs. Local queueing does not broadcast until a peer service runs.")));
+        "Preparing a payment consumes a change index. Export does not reserve inputs. Submission acceptance is not confirmation. A lost acknowledgement requires checking the exact ID.")));
     tabs->addTab(send, QStringLiteral("Pay"));
     layout->addWidget(tabs, 1);
     status_ = plain_label(QStringLiteral("Choose a vault file and, for chain queries, a local data directory."));
@@ -322,13 +344,18 @@ WalletWindow::WalletWindow(QWidget* parent) : QMainWindow(parent) {
     });
     connect(node_open_, &QPushButton::clicked, this, [this] { action([&] {
         controller_.attach_node(native_path(node_path_->text()));
-        status(QStringLiteral("Local node connected."));
+        status(QStringLiteral("Direct node connected."));
+        refresh_views();
+    }); });
+    connect(rpc_open_, &QPushButton::clicked, this, [this] { action([&] {
+        controller_.attach_rpc(native_path(node_path_->text()));
+        status(QStringLiteral("Authenticated local RPC connected."));
         refresh_views();
     }); });
     connect(node_close_, &QPushButton::clicked, this, [this] { action([&] {
         controller_.detach_node();
         clear_views();
-        status(QStringLiteral("Local node disconnected; data-directory lock released."));
+        status(QStringLiteral("Node disconnected."));
     }); });
     connect(vault_browse_, &QPushButton::clicked, this, [this] {
         const auto path = QFileDialog::getOpenFileName(this, QStringLiteral("Choose encrypted HD vault"));
@@ -365,6 +392,14 @@ WalletWindow::WalletWindow(QWidget* parent) : QMainWindow(parent) {
     }); });
     connect(backup_, &QPushButton::clicked, this, [this] { action([&] { backup_vault(); }); });
     connect(restore_, &QPushButton::clicked, this, [this] { action([&] { restore_vault(); }); });
+    connect(watch_open_, &QPushButton::clicked, this, [this] { action([&] { open_watch_only(); }); });
+    connect(watch_close_, &QPushButton::clicked, this, [this] { action([&] {
+        controller_.close_watch_only();
+        clear_views();
+        status(QStringLiteral("Watch-only address set closed."));
+    }); });
+    connect(recovery_preview_, &QPushButton::clicked, this, [this] { action([&] { preview_recovery(); }); });
+    connect(recovery_advance_, &QPushButton::clicked, this, [this] { action([&] { advance_recovery(); }); });
     connect(receive_, &QPushButton::clicked, this, [this] { action([&] {
         if (passphrase(this, QStringLiteral("Issue receiving address"), false, [&](auto secret) {
             receive_address_->setText(owner_address(controller_.receive(secret).owner));
@@ -379,11 +414,12 @@ WalletWindow::WalletWindow(QWidget* parent) : QMainWindow(parent) {
     }); });
     connect(history_older_, &QPushButton::clicked, this, [this] { action([&] {
         const auto start = history_first_ > HISTORY_BLOCKS ? history_first_ - HISTORY_BLOCKS : 1;
-        show_history(controller_.history(start, history_first_ - start));
+        show_history(controller_.history(start, history_first_ - start, history_tip_));
     }); });
     connect(history_latest_, &QPushButton::clicked, this, [this] { action([&] {
-        const auto height = controller_.chain().tip_header().height;
-        show_history(controller_.history(height >= HISTORY_BLOCKS ? height - HISTORY_BLOCKS + 1 : 1, HISTORY_BLOCKS));
+        const auto selected = controller_.info();
+        show_history(controller_.history(selected.tip_height >= HISTORY_BLOCKS ?
+            selected.tip_height - HISTORY_BLOCKS + 1 : 1, HISTORY_BLOCKS, selected.tip));
     }); });
     connect(utxo_first_, &QPushButton::clicked, this, [this] { action([&] {
         show_utxos(controller_.utxos(UTXO_PAGE));
@@ -400,11 +436,41 @@ WalletWindow::WalletWindow(QWidget* parent) : QMainWindow(parent) {
             : QStringLiteral("No observed transaction fee data in recent selected blocks."));
     }); });
     connect(prepare_, &QPushButton::clicked, this, [this] { action([&] { prepare_payment(); }); });
+    connect(offline_change_, &QPushButton::clicked, this, [this] { action([&] {
+        if (!confirm(this, QStringLiteral("Reserve offline change"),
+            QStringLiteral("Reserve a fresh change index for one independently prepared offline request?"))) return;
+        if (passphrase(this, QStringLiteral("Reserve offline change"), false, [&](auto secret) {
+            const auto entry = controller_.reserve_change(secret);
+            status(QStringLiteral("Reserved change index %1: %2. Record both for offline signing.")
+                .arg(number(entry.index), owner_address(entry.owner)));
+        })) refresh_views();
+    }); });
+    connect(offline_sign_, &QPushButton::clicked, this, [this] { action([&] { prepare_offline(); }); });
     connect(export_, &QPushButton::clicked, this, [this] { action([&] { finish_payment(true); }); });
     connect(submit_, &QPushButton::clicked, this, [this] { action([&] { finish_payment(false); }); });
     connect(discard_, &QPushButton::clicked, this, [this] { action([&] {
-        controller_.discard();
-        status(QStringLiteral("Payment review discarded. Its change index remains issued."));
+        if (controller_.submission_uncertain()) {
+            if (!confirm(this, QStringLiteral("Abandon unresolved payment review"),
+                QStringLiteral("The transaction may already have been accepted. Abandoning this review does not "
+                    "cancel it. Save its exact ID and signed file first. Abandon tracking anyway?"))) return;
+            controller_.forget_uncertain();
+            status(QStringLiteral("Tracking abandoned; payment outcome remains unknown."));
+        } else {
+            controller_.discard();
+            status(QStringLiteral("Payment review discarded. Its change index remains issued."));
+        }
+    }); });
+    connect(check_submission_, &QPushButton::clicked, this, [this] { action([&] {
+        if (!review_) throw Error("No unresolved review");
+        const auto result = controller_.check_submission(review_->txid);
+        if (result == SubmissionStatus::unknown) {
+            status(QStringLiteral("Exact ID not found in local pending or last 16 blocks. Outcome remains unknown."));
+        } else {
+            status(QStringLiteral("Exact transaction %1 observed: %2").arg(
+                digest(review_->txid), result == SubmissionStatus::confirmed ?
+                QStringLiteral("confirmed") : QStringLiteral("pending")));
+            refresh_views();
+        }
     }); });
     clear_views();
     update_controls();
@@ -422,43 +488,62 @@ void WalletWindow::action(const std::function<void()>& perform) {
 }
 
 void WalletWindow::clear_views() {
-    balance_->setText(QStringLiteral("Balance unavailable; connect a node and open a vault, then refresh."));
+    balance_->setText(QStringLiteral("Balance unavailable; connect a node and open a vault or watch set, then refresh."));
     history_->setRowCount(0);
     pending_->setRowCount(0);
     utxos_->setRowCount(0);
     history_range_->setText(QStringLiteral("No confirmed history page"));
     history_first_ = 1;
+    history_tip_.reset();
     utxo_cursor_.reset();
     fee_state_->setText(QStringLiteral("Use an explicit fee. Historical observations do not predict confirmation."));
 }
 
 void WalletWindow::update_controls() {
     const bool node = controller_.has_node(), vault = controller_.has_vault();
-    const bool ready = node && vault, review = controller_.has_review();
+    const bool watch = controller_.has_watch_only(), subject = controller_.has_subject();
+    const bool ready = node && subject, review = controller_.has_review();
+    const bool uncertain = controller_.submission_uncertain();
     node_path_->setReadOnly(node);
     node_browse_->setEnabled(!node);
-    node_open_->setEnabled(!node);
-    node_close_->setEnabled(node);
-    node_state_->setText(node ? QStringLiteral("Connected exclusively to the local node directory.")
+    node_open_->setEnabled(!node && !review);
+    rpc_open_->setEnabled(!node && !review);
+    node_close_->setEnabled(node && !uncertain);
+    node_state_->setText(node ? (controller_.uses_rpc() ?
+        QStringLiteral("Connected through authenticated local RPC; no directory lock held by the wallet.") :
+        QStringLiteral("Connected exclusively to the local node directory."))
                               : QStringLiteral("Local node disconnected."));
-    vault_path_->setReadOnly(vault);
-    for (auto* item : {vault_browse_, vault_open_, vault_create_, restore_}) item->setEnabled(!vault);
-    vault_close_->setEnabled(vault);
+    vault_path_->setReadOnly(subject);
+    for (auto* item : {vault_browse_, vault_open_, vault_create_, restore_, watch_open_}) item->setEnabled(!subject);
+    vault_close_->setEnabled(vault && !uncertain);
+    watch_close_->setEnabled(watch);
+    recovery_preview_->setEnabled(vault && !review);
+    recovery_advance_->setEnabled(vault && !review);
     backup_->setEnabled(vault);
     receive_->setEnabled(vault && !review && controller_.owners().size() < MAX_WATCH_OWNERS);
     vault_state_->setText(vault
         ? QStringLiteral("%1 receiving | %2 change addresses (public snapshot; reopen after external changes)")
             .arg(number(controller_.state().receive_count), number(controller_.state().change_count))
-        : QStringLiteral("No vault open."));
+        : (watch ? QStringLiteral("Watch-only: %1 explicit addresses; no signing keys.").arg(number(controller_.owner_count()))
+                 : QStringLiteral("No vault open.")));
     if (!vault) receive_address_->clear();
     for (auto* item : {refresh_, history_latest_, utxo_first_}) item->setEnabled(ready);
     history_older_->setEnabled(ready && history_first_ > 1);
     utxo_next_->setEnabled(ready && utxo_cursor_.has_value());
     fee_observe_->setEnabled(node);
-    for (auto* item : {recipient_, amount_, fee_}) item->setEnabled(ready && !review);
-    prepare_->setEnabled(ready && !review && !controller_.owners().empty() &&
+    for (auto* item : {recipient_, amount_, fee_}) item->setEnabled(vault && !review);
+    prepare_->setEnabled(node && vault && !review && !controller_.owners().empty() &&
                          controller_.owners().size() < MAX_HD_SPEND_OWNERS);
-    for (auto* item : {export_, submit_, discard_}) item->setEnabled(review);
+    offline_change_->setEnabled(!node && vault && !review && controller_.owner_count() < MAX_WATCH_OWNERS);
+    offline_sign_->setEnabled(!node && vault && !review && controller_.state().change_count != 0);
+    export_->setEnabled(review);
+    submit_->setEnabled(review && node && !uncertain && review_ && !review_->offline);
+    discard_->setEnabled(review);
+    check_submission_->setEnabled(uncertain);
+    discard_->setText(uncertain ? QStringLiteral("Abandon tracking…") : QStringLiteral("Discard review"));
+    if (uncertain && review_)
+        review_text_->setPlainText(review_description(*review_) +
+            QStringLiteral("\n\nSUBMISSION OUTCOME UNKNOWN. Check the exact ID; do not create a replacement payment."));
     if (!review) {
         review_.reset();
         review_text_->clear();
@@ -467,12 +552,14 @@ void WalletWindow::update_controls() {
 
 void WalletWindow::refresh_views() {
     clear_views();
-    if (!controller_.has_node() || !controller_.has_vault()) return;
+    if (!controller_.has_node() || !controller_.has_subject()) return;
     const auto balance = controller_.balance();
     const auto history = controller_.history(balance.tip_height >= HISTORY_BLOCKS
-        ? balance.tip_height - HISTORY_BLOCKS + 1 : 1, HISTORY_BLOCKS);
+        ? balance.tip_height - HISTORY_BLOCKS + 1 : 1, HISTORY_BLOCKS, balance.tip);
     const auto pending = controller_.pending();
     const auto coins = controller_.utxos(UTXO_PAGE);
+    if (history.tip != balance.tip || pending.tip != balance.tip || coins.tip != balance.tip)
+        throw Error("Selected tip changed during refresh; refresh again");
     balance_->setText(QStringLiteral("Confirmed: %1 coins\nMature next block: %2 coins\nSelected height: %3\nTip: %4")
         .arg(money(balance.confirmed), money(balance.mature_next_block), number(balance.tip_height), digest(balance.tip)));
     show_history(history);
@@ -482,6 +569,7 @@ void WalletWindow::refresh_views() {
 
 void WalletWindow::show_history(const HistoryPage& page) {
     history_first_ = page.first_height;
+    history_tip_ = page.tip;
     const auto last = page.next_height ? *page.next_height - 1 : page.tip_height;
     history_range_->setText(page.first_height > page.tip_height ? QStringLiteral("No confirmed blocks")
         : QStringLiteral("Selected blocks %1–%2 of %3").arg(number(page.first_height), number(last), number(page.tip_height)));
@@ -539,19 +627,153 @@ void WalletWindow::finish_payment(bool export_file) {
         destination = QFileDialog::getSaveFileName(this, QStringLiteral("Export signed transaction to a new file"));
         if (destination.isEmpty()) return;
     }
-    if (!confirm(this, export_file ? QStringLiteral("Confirm signed file export") : QStringLiteral("Confirm local payment queue"),
+    const bool uncertain = controller_.submission_uncertain();
+    if (!confirm(this, export_file ? QStringLiteral("Confirm signed file export") : QStringLiteral("Confirm node submission"),
         review_description(*review_) + (export_file
-            ? QStringLiteral("\n\nExport this exact transaction? Inputs will not be reserved.")
-            : QStringLiteral("\n\nQueue this exact transaction in the local mempool?")))) return;
+            ? (uncertain ? QStringLiteral("\n\nSave these exact signed bytes for reconciliation? This does not establish whether the node accepted them.")
+                         : QStringLiteral("\n\nExport this exact transaction? Inputs will not be reserved."))
+            : QStringLiteral("\n\nSubmit this exact transaction to the connected node?")))) return;
     const auto id = review_->txid;
     if (export_file) {
         controller_.export_payment(id, native_path(destination));
-        status(QStringLiteral("Signed transaction exported: %1").arg(digest(id)));
+        status((uncertain ? QStringLiteral("Unresolved transaction copied: %1. Outcome remains unknown.")
+                          : QStringLiteral("Signed transaction exported: %1")).arg(digest(id)));
     } else {
         const auto submitted = controller_.submit(id);
-        status(QStringLiteral("Queued locally: %1").arg(digest(submitted)));
+        status(QStringLiteral("Accepted by connected node: %1. Not yet confirmed.").arg(digest(submitted)));
     }
     refresh_views();
+}
+
+void WalletWindow::prepare_offline() {
+    if (recipient_->text().size() > 112 || amount_->text().size() > 32 || fee_->text().size() > 32)
+        throw Error("Recipient or amount text exceeds the supported length");
+    const auto recipient = parse_address(recipient_->text().toStdString(), REGTEST_NETWORK);
+    const auto amount = parse_amount(amount_->text().toStdString());
+    const auto fee = parse_amount(fee_->text().toStdString());
+    if (amount == 0 || fee > MAX_MONEY - amount) throw Error("Invalid payment amount or fee");
+    const auto file = QFileDialog::getOpenFileName(this, QStringLiteral("Select unsigned multi-owner request"));
+    if (file.isEmpty()) return;
+    const auto request = decode_payment_request(read_file(native_path(file), MAX_PAYMENT_REQUEST_BYTES));
+    const auto checked = inspect_payment_request(request);
+    bool accepted = false;
+    const auto id_text = QInputDialog::getText(this, QStringLiteral("Independently reviewed transaction ID"),
+        QStringLiteral("Enter the exact reviewed transaction ID (96 hex characters). Do not copy it blindly from an untrusted request."),
+        QLineEdit::Normal, {}, &accepted);
+    if (!accepted) return;
+    const auto expected = hash_from_hex(id_text.toStdString());
+    if (expected != checked.txid) throw Error("Request transaction ID differs from the independently reviewed ID");
+    const auto index = QInputDialog::getInt(this, QStringLiteral("Reserved change index"),
+        QStringLiteral("Fresh change index recorded before request preparation"), 0, 0,
+        static_cast<int>(controller_.state().change_count - 1), 1, &accepted);
+    if (!accepted) return;
+    if (!confirm(this, QStringLiteral("Authorize offline signature"),
+        QStringLiteral("Recipient: %1\nAmount: %2\nFee: %3\nChange: %4\nTransaction ID: %5\n"
+                       "The parent contents authenticate amounts, but do not establish unspent status. Sign only this intent with the reserved change index?")
+            .arg(owner_address(recipient), money(amount), money(fee), money(checked.change), digest(expected)))) return;
+    if (passphrase(this, QStringLiteral("Sign offline request"), false, [&](auto secret) {
+        review_ = controller_.prepare_offline(request, expected, static_cast<std::uint32_t>(index),
+                                              recipient, amount, fee, secret);
+        review_text_->setPlainText(review_description(*review_));
+    })) status(QStringLiteral("Offline signed review ready. Export the exact transaction for independent node validation."));
+}
+
+void WalletWindow::closeEvent(QCloseEvent* event) {
+    if (controller_.submission_uncertain() && !confirm(this, QStringLiteral("Unresolved submission"),
+        QStringLiteral("The exact signed transaction may already have been accepted. Closing loses the in-memory review. "
+            "Save a signed copy and record its transaction ID before closing. Exit anyway?"))) {
+        event->ignore();
+        return;
+    }
+    QMainWindow::closeEvent(event);
+}
+
+void WalletWindow::open_watch_only() {
+    bool accepted = false;
+    const auto input = QInputDialog::getMultiLineText(this, QStringLiteral("Explicit watch-only addresses"),
+        QStringLiteral("Enter 1 to 256 distinct regtest addresses, separated by whitespace. No vault or keys are needed."),
+        {}, &accepted);
+    if (!accepted) return;
+    if (input.size() > 32768) throw Error("Watch address list exceeds size limit");
+    const auto tokens = input.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    if (tokens.empty() || tokens.size() > static_cast<qsizetype>(MAX_WATCH_OWNERS))
+        throw Error("Watch-only set requires 1..256 addresses");
+    std::vector<Hash> hashes;
+    hashes.reserve(static_cast<std::size_t>(tokens.size()));
+    for (const auto& token : tokens) {
+        if (token.size() > 112) throw Error("Invalid watch-only address length");
+        hashes.push_back(parse_address(token.toStdString(), REGTEST_NETWORK));
+    }
+    controller_.open_watch_only(WatchOwners(hashes));
+    status(QStringLiteral("Watch-only address set opened. No private keys are available."));
+    refresh_views();
+}
+
+void WalletWindow::preview_recovery() {
+    bool accepted = false;
+    const auto purpose = QInputDialog::getItem(this, QStringLiteral("Recovery preview"),
+        QStringLiteral("Derivation purpose"), {QStringLiteral("Receive"), QStringLiteral("Change")}, 0, false, &accepted);
+    if (!accepted) return;
+    const auto start = QInputDialog::getInt(this, QStringLiteral("Recovery preview"),
+        QStringLiteral("First index"), 0, 0, static_cast<int>(MAX_HD_WALLET_COUNT - 1), 1, &accepted);
+    if (!accepted) return;
+    const auto count = QInputDialog::getInt(this, QStringLiteral("Recovery preview"),
+        QStringLiteral("Number of addresses"), 16, 1,
+        std::min(static_cast<int>(MAX_HD_EXPORT_PAGE), static_cast<int>(MAX_HD_WALLET_COUNT) - start), 1, &accepted);
+    if (!accepted) return;
+    std::vector<HdWalletAddress> entries;
+    if (!passphrase(this, QStringLiteral("Unlock for recovery preview"), false, [&](auto secret) {
+        entries = controller_.recovery_owners(purpose == QStringLiteral("Receive") ?
+            WalletPurpose::receive : WalletPurpose::change, static_cast<std::uint32_t>(start),
+            static_cast<std::uint32_t>(count), secret);
+    })) return;
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("Recovery preview — not issued addresses"));
+    dialog.resize(850, 480);
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->addWidget(plain_label(QStringLiteral(
+        "These are public candidate addresses. A balance of zero cannot show whether an address was issued or spent. "
+        "Establish safe next indices independently before advancing counters.")));
+    auto* text = new QPlainTextEdit;
+    text->setReadOnly(true);
+    QStringList lines;
+    std::vector<Hash> hashes;
+    for (const auto& entry : entries) {
+        lines.push_back(QStringLiteral("%1  %2").arg(number(entry.index), owner_address(entry.owner)));
+        hashes.push_back(entry.owner);
+    }
+    text->setPlainText(lines.join(QChar('\n')));
+    layout->addWidget(text);
+    if (controller_.has_node()) {
+        const auto balance = controller_.inspect_owners(WatchOwners(hashes));
+        layout->addWidget(plain_label(QStringLiteral("Candidate-set confirmed balance: %1 at selected height %2")
+            .arg(money(balance.confirmed), number(balance.tip_height))));
+    }
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog.exec();
+}
+
+void WalletWindow::advance_recovery() {
+    const auto current = controller_.state();
+    bool accepted = false;
+    const auto receive = QInputDialog::getInt(this, QStringLiteral("Advance recovery counts"),
+        QStringLiteral("Independently established next receive index"), static_cast<int>(current.receive_count),
+        static_cast<int>(current.receive_count), static_cast<int>(MAX_WATCH_OWNERS - current.change_count), 1, &accepted);
+    if (!accepted) return;
+    const auto change = QInputDialog::getInt(this, QStringLiteral("Advance recovery counts"),
+        QStringLiteral("Independently established next change index"), static_cast<int>(current.change_count),
+        static_cast<int>(current.change_count), static_cast<int>(MAX_WATCH_OWNERS) - receive, 1, &accepted);
+    if (!accepted || !confirm(this, QStringLiteral("Persist recovery indices"),
+        QStringLiteral("Advance to receive %1 and change %2? Counters cannot be decreased. "
+                       "This does not prove recovery completeness.").arg(receive).arg(change))) return;
+    if (passphrase(this, QStringLiteral("Unlock to advance indices"), false, [&](auto secret) {
+        controller_.advance_recovery({static_cast<std::uint32_t>(receive), static_cast<std::uint32_t>(change)}, secret);
+    })) {
+        status(QStringLiteral("Recovery counters advanced. Back up the vault before issuing or spending."));
+        refresh_views();
+    }
 }
 
 void WalletWindow::backup_vault() {

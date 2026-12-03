@@ -11,11 +11,36 @@
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTimer>
+#include <atomic>
+#include <cerrno>
+#include <future>
 #include <iostream>
+#include <thread>
+#include <sys/socket.h>
+#include <sys/stat.h>
+
+namespace {
+std::atomic<bool> drop_submit_ack{false};
+thread_local bool server_thread = false;
+}
+
+extern "C" ssize_t __real_send(int, const void*, size_t, int);
+extern "C" ssize_t __wrap_send(int fd, const void* data, size_t size, int flags) {
+    const auto* bytes = static_cast<const unsigned char*>(data);
+    // The real service has already dispatched the submit before writing the
+    // success payload. Drop just that payload, leaving its frame prefix intact.
+    if (server_thread && size == 3 + cupid::Hash{}.size() &&
+        bytes[0] == 1 && bytes[1] == 6 && bytes[2] == 0 && drop_submit_ack.exchange(false)) {
+        errno = EPIPE;
+        return -1;
+    }
+    return __real_send(fd, data, size, flags);
+}
 
 namespace {
 using namespace branch_test;
 using namespace cupid::qt_wallet;
+using namespace std::chrono_literals;
 
 std::span<const Byte> bytes(std::string_view value) {
     return {reinterpret_cast<const Byte*>(value.data()), value.size()};
@@ -140,6 +165,168 @@ void check_controller(const std::filesystem::path& root) {
     }
 }
 
+class Service {
+public:
+    explicit Service(std::filesystem::path directory)
+        : thread_([this, directory = std::move(directory)](std::stop_token stop) {
+            server_thread = true;
+            try {
+                LocalRpcServer server(directory, params);
+                ready_.set_value();
+                while (!stop.stop_requested()) server.serve_one(25ms);
+            } catch (...) {
+                failure_ = std::current_exception();
+                try { ready_.set_exception(failure_); } catch (...) {}
+            }
+        }) {
+        ready_.get_future().get();
+    }
+    ~Service() { thread_.request_stop(); if (thread_.joinable()) thread_.join(); }
+    void stop() {
+        thread_.request_stop();
+        thread_.join();
+        if (failure_) std::rethrow_exception(failure_);
+    }
+private:
+    std::promise<void> ready_;
+    std::exception_ptr failure_;
+    std::jthread thread_;
+};
+
+void check_rpc_controller(const std::filesystem::path& root) {
+    const auto vault = root / "rpc.hd";
+    const auto directory = root / "rpc-node";
+    const auto recipient = KeyPair::generate().owner();
+    Controller controller;
+    controller.create_vault(vault, bytes(pass));
+    const auto alice = controller.receive(bytes(pass));
+    const auto bob = controller.receive(bytes(pass));
+    const auto third = controller.receive(bytes(pass));
+    const auto preview = controller.recovery_owners(WalletPurpose::receive, 3, 2, bytes(pass));
+    require(preview.size() == 2 && preview[0].index == 3 && controller.state().receive_count == 3,
+            "recovery preview does not issue candidates");
+    controller.advance_recovery({4, 0}, bytes(pass));
+    require(controller.owners().back() == preview.front(), "advancing counters preserves derived owner identity");
+    rejects("recovery count rollback", [&] { controller.advance_recovery({3, 0}, bytes(pass)); });
+    {
+        Node node(directory, params);
+        node.mine(alice.owner, now);
+        node.mine(bob.owner, now + 1);
+        node.mine(third.owner, now + 2);
+    }
+    require(::chmod(directory.c_str(), 0700) == 0, "private RPC fixture directory");
+    rejects("RPC connect without service", [&] { controller.attach_rpc(directory); });
+    require(!controller.has_node(), "failed RPC connect does not fall back to direct mode");
+    Hash accepted{};
+    Transaction copy;
+    {
+        Service server(directory);
+        rejects("direct mode conflicts with running service", [&] { controller.attach_node(directory); }, "already open");
+        controller.attach_rpc(directory);
+        require(controller.uses_rpc() && controller.info().tip_height == 3 &&
+                controller.balance().confirmed == 150 * COIN, "RPC queries use the separately owned node");
+        require(controller.history(1, 3).entries.size() == 3 && controller.utxos(2).cursor &&
+                controller.pending().entries.empty() && !controller.observe_fees().rate_per_kb,
+                "RPC history, UTXOs, pending and fee observation");
+        const auto review = controller.prepare(recipient, 60 * COIN, 1000, bytes(pass));
+        accepted = review.txid;
+        require(review.change_amount == 40 * COIN - 1000 && review.input_count == 2 &&
+                controller.pending().entries.empty(), "RPC unsigned request authenticated and signed locally");
+        drop_submit_ack = true;
+        rejects("lost real submit acknowledgement", [&] { controller.submit(accepted); }, "not acknowledged");
+        require(!drop_submit_ack && controller.has_review() && controller.submission_uncertain(),
+                "successful server dispatch without reply retains exact uncertain draft");
+        rejects("no automatic resubmission", [&] { controller.submit(accepted); }, "unresolved");
+        rejects("no replacement preparation", [&] { controller.prepare(recipient, COIN, 1000, bytes(pass)); });
+        rejects("cannot silently detach unresolved review", [&] { controller.detach_node(); }, "unresolved");
+        controller.export_payment(accepted, root / "unresolved.tx");
+        copy = decode_transaction(read_file(root / "unresolved.tx", MAX_TX_BYTES));
+        require(transaction_id(copy) == accepted && copy.outputs[1].owner == review.change.owner &&
+                controller.submission_uncertain(), "exact signed copy preserves tracking");
+        require(controller.check_submission(accepted) == SubmissionStatus::pending &&
+                !controller.has_review(), "exact pending ID reconciles lost acknowledgement");
+
+        const auto second = controller.prepare(recipient, 10 * COIN, 3000, bytes(pass));
+        require(controller.submit(second.txid) == second.txid && !controller.has_review(),
+                "explicit RPC submission acknowledges exact second transaction");
+        controller.close_vault();
+        controller.open_watch_only(WatchOwners(std::array{alice.owner, bob.owner, third.owner}));
+        require(controller.has_watch_only() && !controller.has_vault() &&
+                controller.balance().confirmed == 150 * COIN &&
+                controller.pending().entries.size() == 2,
+                "watch-only queries require no private vault");
+        rejects("watch-only cannot sign", [&] { controller.prepare(recipient, COIN, 1000, bytes(pass)); });
+        controller.close_watch_only();
+        controller.detach_node();
+        server.stop();
+    }
+    {
+        Node node(directory, params);
+        require(node.pending().size() == 2 && std::any_of(node.pending().begin(), node.pending().end(),
+            [&](const auto& tx) { return encode_transaction(tx) == encode_transaction(copy); }),
+            "real server persisted exact signed bytes despite lost acknowledgement");
+        node.mine(recipient, now + 3);
+    }
+    {
+        Service server(directory);
+        controller.attach_rpc(directory);
+        controller.open_vault(vault, bytes(pass));
+        require(controller.observe_fees().transactions == 2 &&
+                controller.history(4, 1).entries.size() == 2, "RPC sees mined payments and historical fees");
+        controller.close_vault();
+        controller.detach_node();
+        server.stop();
+    }
+}
+
+void check_offline_controller(const std::filesystem::path& root) {
+    const auto vault = root / "offline.hd";
+    const auto directory = root / "offline-node";
+    Controller controller;
+    controller.create_vault(vault, bytes(pass));
+    const auto alice = controller.receive(bytes(pass));
+    const auto bob = controller.receive(bytes(pass));
+    const auto change = controller.reserve_change(bytes(pass));
+    const auto recipient = KeyPair::generate().owner();
+    PaymentRequest request;
+    {
+        Node node(directory, params);
+        node.mine(alice.owner, now);
+        node.mine(bob.owner, now + 1);
+        request = node.prepare_payment(WatchOwners(std::array{alice.owner, bob.owner, change.owner}),
+            change.owner, recipient, 60 * COIN, 1000);
+    }
+    const auto id = inspect_payment_request(request).txid;
+    auto wrong = id;
+    wrong[0] ^= 1;
+    rejects("offline ID substitution", [&] {
+        controller.prepare_offline(request, wrong, change.index, recipient, 60 * COIN, 1000, bytes(pass));
+    });
+    auto forged = request;
+    forged.parents[0].outputs[0].amount++;
+    rejects("offline forged previous amount", [&] {
+        controller.prepare_offline(forged, id, change.index, recipient, 60 * COIN, 1000, bytes(pass));
+    });
+    auto redirect = request;
+    redirect.transaction.outputs[1].owner = recipient;
+    const auto redirected_id = transaction_id(redirect.transaction);
+    rejects("offline wrong change owner", [&] {
+        controller.prepare_offline(redirect, redirected_id, change.index, recipient, 60 * COIN, 1000, bytes(pass));
+    });
+    const auto review = controller.prepare_offline(request, id, change.index, recipient, 60 * COIN, 1000, bytes(pass));
+    require(review.offline && is_zero(review.tip) && review.change.owner == change.owner &&
+            review.txid == id && controller.state().change_count == 1 && !controller.has_node(),
+            "offline signing authenticates request and uses already issued change without opening Node");
+    rejects("offline review cannot submit", [&] { controller.submit(id); }, "only be exported");
+    rejects("offline review cannot switch to online", [&] { controller.attach_node(directory); });
+    const auto file = root / "offline-signed.tx";
+    controller.export_payment(id, file);
+    require(!controller.has_review(), "export finishes offline review");
+    Node node(directory, params);
+    const auto signed_tx = decode_transaction(read_file(file, MAX_TX_BYTES));
+    require(node.submit(signed_tx) == id, "independent node validates exact offline signed transaction");
+}
+
 template<class Widget>
 Widget& widget(WalletWindow& window, const char* name) {
     auto* result = window.findChild<Widget*>(QString::fromLatin1(name));
@@ -207,6 +394,26 @@ void check_widgets(const std::filesystem::path& root) {
     Node reopened(root / "node");
     require(reopened.pending().size() == 2, "GUI disconnect releases exclusive lock without changing pending state");
 }
+
+void check_rpc_widgets(const std::filesystem::path& root) {
+    Service server(root / "rpc-node");
+    WalletWindow window;
+    window.show();
+    QApplication::processEvents();
+    widget<QLineEdit>(window, "nodePath").setText(QString::fromStdString((root / "rpc-node").string()));
+    widget<QPushButton>(window, "rpcConnect").click();
+    require(!widget<QPushButton>(window, "nodeConnect").isEnabled() &&
+            widget<QPushButton>(window, "nodeDisconnect").isEnabled(),
+            "RPC widget connects without direct node access");
+    widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString((root / "rpc.hd").string()));
+    password_click(window, widget<QPushButton>(window, "vaultOpen"));
+    require(widget<QLabel>(window, "balanceText").text().contains(QStringLiteral("Selected height: 4")) &&
+            widget<QPushButton>(window, "paymentPrepare").isEnabled(),
+            "RPC GUI shows real selected chain and enables authorized payment preparation");
+    widget<QPushButton>(window, "nodeDisconnect").click();
+    require(!widget<QPushButton>(window, "paymentPrepare").isEnabled(), "RPC disconnect disables payment");
+    server.stop();
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -216,6 +423,9 @@ int main(int argc, char** argv) {
         check_amounts();
         check_controller(temporary.path);
         check_widgets(temporary.path);
+        check_rpc_controller(temporary.path);
+        check_rpc_widgets(temporary.path);
+        check_offline_controller(temporary.path);
         std::cout << checks << " Qt wallet checks passed\n";
         return 0;
     } catch (const std::exception& error) {

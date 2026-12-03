@@ -12,4 +12,4 @@ The current C++ backend can construct a signed transaction from several derived 
 
 Keep secret material out of command arguments, logs, public RPC and view models. A payment confirmation must present recipient, exact amount, fee, change and the identity of the reviewed transaction before authorization. Recovery and issuance errors after publication must preserve the existing distinction between failed operations and uncertain durability. Independent node validation remains mandatory after signing. The equivalent Windows named-pipe and macOS local-socket permission and credential rules require platform tests before support is claimed.
 
-The RPC discussion is a candidate design; the optional graphical wallet currently uses exclusive direct node access. Public deployment and all mainnet decisions remain outside this work.
+The implemented [local RPC service](local-rpc.md) supports the optional graphical wallet alongside its explicit direct and offline workflows. It uses authenticated same-UID Unix connections, and the GUI signs locally. The original security guidance above remains relevant; public deployment and all mainnet decisions remain outside this work.
