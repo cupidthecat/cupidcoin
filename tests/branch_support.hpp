@@ -97,7 +97,13 @@ inline void chain_is(const Chain& actual, const Chain& expected, const Hash& abs
     for (const auto& block : expected.arrival_order()) {
         const auto& left = actual.entry(block);
         const auto& right = expected.entry(block);
-        require(left.body_hash == right.body_hash && left.work == right.work && left.delta == right.delta,
+        // A failed commit can deliberately latch the store unavailable.
+        // Compare the immutable retained metadata without reusing that store.
+        const bool same_undo = left.undo_hash() && right.undo_hash()
+            ? left.undo_hash() == right.undo_hash() && left.undo_items() == right.undo_items() &&
+                !left.has_resident_delta() && !right.has_resident_delta()
+            : *actual.delta(block) == *expected.delta(block);
+        require(left.body_hash == right.body_hash && left.work == right.work && same_undo,
                 "failure preserves every previously retained body digest and undo delta");
     }
 }

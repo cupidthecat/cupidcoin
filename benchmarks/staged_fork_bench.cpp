@@ -9,7 +9,7 @@ using namespace branch_test;
 using Clock = std::chrono::steady_clock;
 
 struct Reads {
-    std::uint64_t coins = 0, history = 0, commits = 0, inserts = 0;
+    std::uint64_t coins = 0, history = 0, commits = 0, inserts = 0, undo = 0;
     static int trace(unsigned, void* context, void* statement, void*) noexcept {
         auto& self = *static_cast<Reads*>(context);
         const auto* sql = sqlite3_sql(static_cast<sqlite3_stmt*>(statement));
@@ -17,6 +17,7 @@ struct Reads {
         const std::string_view query(sql);
         if (query == "SELECT outpoint,value,checksum FROM coins WHERE outpoint=?1") ++self.coins;
         if (query == "SELECT id FROM transaction_ids WHERE id=?1") ++self.history;
+        if (query == "SELECT work,undo,state_hash FROM blocks WHERE id=?1") ++self.undo;
         if (query == "COMMIT") ++self.commits;
         if (query.starts_with("INSERT INTO blocks(")) ++self.inserts;
         return 0;
@@ -103,14 +104,15 @@ void run(const std::filesystem::path& directory, const Workload& load,
             stored.chain.arrival_order() == reference.arrival_order() &&
             reads.inserts == candidates.size(), "benchmark preserves ordinary selected ledger and every arrival");
     for (const auto& block : candidates)
-        require(stored.chain.entry(id(block)).delta == reference.entry(id(block)).delta,
+        require(*stored.chain.delta(id(block)) == *reference.delta(id(block)),
                 "benchmark preserves ordinary undo");
     std::cout << load.name << ',' << (staged ? "staged" : "single") << ',' << candidates.size() << ','
               << calls << ',' << accepted_batches << ',' << declined_batches << ',' << reads.coins << ','
               << reads.history << ',' << reads.commits << ',' << max_reads << ','
               << (after.allocation_calls - baseline.allocation_calls) << ','
               << static_cast<std::int64_t>(after.live_bytes) - static_cast<std::int64_t>(baseline.live_bytes) << ','
-              << peak_increment << ',' << peak_transient << ',' << elapsed << ',' << max_us << '\n';
+              << peak_increment << ',' << peak_transient << ',' << elapsed << ',' << max_us << ','
+              << reads.undo << '\n';
     if (load.side_depth == load.depth) {
         const auto winner = candidate(parents.front(), owner, 2, {}, 0, amounts);
         require(stored.add(winner).tip_changed && reference.add(winner, now).tip_changed &&
@@ -133,7 +135,7 @@ int main() {
         };
         std::cout << "workload,mode,blocks,calls,accepted_batches,declined_batches,coin_reads,history_reads,"
                      "commits,max_reads_per_call,allocation_calls,retained_bytes,max_increment_bytes,"
-                     "max_transient_bytes,elapsed_us,max_call_us\n";
+                     "max_transient_bytes,elapsed_us,max_call_us,undo_reads\n";
         for (const auto& load : workloads)
             for (const auto staged : {false, true})
                 run(temporary.path / (std::string(load.name) + (staged ? "-staged" : "-single")),

@@ -9,7 +9,7 @@ using namespace branch_test;
 using Clock = std::chrono::steady_clock;
 
 struct Reads {
-    std::uint64_t selected = 0, nodes = 0, roots = 0, node_inserts = 0;
+    std::uint64_t selected = 0, nodes = 0, roots = 0, undo = 0, node_inserts = 0;
     static int trace(unsigned, void* opaque, void* statement, void*) noexcept {
         auto& self = *static_cast<Reads*>(opaque);
         const auto* text = sqlite3_sql(static_cast<sqlite3_stmt*>(statement));
@@ -19,10 +19,11 @@ struct Reads {
             sql == "SELECT id FROM transaction_ids WHERE id=?1") ++self.selected;
         else if (sql == "SELECT node FROM branch_nodes WHERE hash=?1") ++self.nodes;
         else if (sql == "SELECT root FROM branch_roots WHERE block_id=?1") ++self.roots;
+        else if (sql == "SELECT work,undo,state_hash FROM blocks WHERE id=?1") ++self.undo;
         else if (sql.starts_with("INSERT INTO branch_nodes(")) ++self.node_inserts;
         return 0;
     }
-    std::uint64_t total() const { return selected + nodes + roots; }
+    std::uint64_t total() const { return selected + nodes + roots + undo; }
 };
 
 struct Fixture {
@@ -64,9 +65,12 @@ void run(const std::filesystem::path& path, const Fixture& fixture, bool persist
                 peak_transient = std::max(peak_transient, after.peak_bytes - after.live_bytes);
                 allocation_calls += after.allocation_calls - before.allocation_calls;
                 max_reads = std::max(max_reads, reads.total() - previous_reads);
+                const auto import_reads = reads;
                 require(change.added && !change.tip_changed && chain.tip() == selected &&
-                        chain.entry(id(block)).delta == delta,
+                        *chain.delta(id(block)) == delta,
                         "competing import retains exact independently specified delta and selected tip");
+                // The independent post-import check is not part of acceptance.
+                reads = import_reads;
                 require_closed(capture.get());
                 apply_expected(expected[branch], delta);
                 parents[branch] = block.header;
@@ -100,7 +104,7 @@ void run(const std::filesystem::path& path, const Fixture& fixture, bool persist
     }
     std::cout << fixture.depth << ',' << fixture.branches << ',' << fixture.outputs << ','
               << (persistent ? "tree" : "reference") << ',' << reads.selected << ',' << reads.nodes << ','
-              << reads.roots << ',' << reads.node_inserts << ',' << max_reads << ',' << node_rows << ','
+              << reads.roots << ',' << reads.undo << ',' << reads.node_inserts << ',' << max_reads << ',' << node_rows << ','
               << node_bytes << ',' << db_bytes << ',' << peak_transient << ',' << allocation_calls << ','
               << import_us << ',' << restart_us << '\n';
 }
@@ -115,7 +119,7 @@ int main() {
             Fixture{32, 1, 8}, Fixture{128, 1, 8}, Fixture{512, 1, 8},
             Fixture{128, 2, 8}, Fixture{512, 2, 8}, Fixture{128, 2, 128}
         };
-        std::cout << "depth,competing_branches,outputs,mode,selected_reads,node_reads,root_reads,node_insert_attempts,"
+        std::cout << "depth,competing_branches,outputs,mode,selected_reads,node_reads,root_reads,undo_reads,node_insert_attempts,"
                      "max_reads_per_import,node_rows,node_payload_bytes,database_bytes,peak_transient_cpp_bytes,"
                      "allocation_calls,import_us,reopen_us\n";
         for (const auto& fixture : fixtures)

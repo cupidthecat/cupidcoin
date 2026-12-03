@@ -253,7 +253,7 @@ Hash derived_state_digest(const Chain& chain) {
     auto digest = tagged_hash("CupidCoin/history-derived-header/v1", header_bytes(describe(chain)));
     for (const auto& id : chain.arrival_order()) {
         const auto& entry = chain.entry(id);
-        const auto undo = chainstate_codec::delta(entry.delta);
+        const auto undo = chainstate_codec::delta(*chain.delta(id));
         digest = tagged_hash_parts("CupidCoin/history-derived-block/v1",
                                    {digest, id, entry.work, entry.body_hash, undo});
     }
@@ -390,7 +390,7 @@ HistoryArchiveReport export_chain(const Chain& source, ReadBlock&& read, const f
         const auto& original = source.entry(id);
         const auto& verified = replay.entry(id);
         if (original.body_hash != verified.body_hash || original.work != verified.work ||
-            original.delta != verified.delta || encode_header(original.header) != encode_header(verified.header))
+            *source.delta(id) != *replay.delta(id) || encode_header(original.header) != encode_header(verified.header))
             throw Error("history archive replay disagrees with source block index");
     }, written.commitment);
     check_selected(replay, checked);

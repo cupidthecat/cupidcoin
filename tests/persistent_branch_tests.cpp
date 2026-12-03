@@ -165,6 +165,11 @@ void schema_and_roots(Database& db, const Chain& chain) {
                 static_cast<sqlite3_int64>(chain.arrival_order().size()),
             "persistent schema stores exactly one root per non-genesis block");
     db.ledger(chain.ledger());
+    for (const auto& id : chain.arrival_order()) {
+        const auto& entry = chain.entry(id);
+        require(!entry.has_resident_delta() && entry.undo_hash().has_value(),
+                "authenticated branch entries retain checked undo metadata, not decoded deltas");
+    }
 }
 
 void migration_and_policy(const std::filesystem::path& path, const Forks& fixture) {
@@ -205,6 +210,11 @@ void migration_and_policy(const std::filesystem::path& path, const Forks& fixtur
         require(!node.accept_block(fixture.a5, now).tip_changed &&
                 node.accept_block(fixture.a6, now).tip_changed, "a previously disconnected root can win again");
         require(node.chain().ledger() == fixture.states.at(id(fixture.a6)), "return reorganization is exact");
+        Database db(path);
+        schema_and_roots(db, node.chain());
+        for (const auto& id : node.chain().arrival_order())
+            require(*node.chain().delta(id) == fixture.deltas.at(id),
+                    "every retained branch undo is independently available after both reorganizations");
         node.verify();
     }
     Node reopened(path, params);
@@ -221,7 +231,48 @@ void staged_roots(const std::filesystem::path& path, const Forks& fixture) {
     Database db(path);
     schema_and_roots(db, node.chain());
     require(node.accept_block(fixture.b5, now).tip_changed, "ordinary winner extends staged persistent roots");
+    schema_and_roots(db, node.chain());
     pending_is(node.pending(), {transaction_id(fixture.t), transaction_id(fixture.s)});
+    node.verify();
+}
+
+void independent_undo_authority(const std::filesystem::path& path, const Forks& fixture) {
+    ConnectionCapture capture;
+    Node node(path, params, ChainstateMode::persistent_branches);
+    selected(node, fixture);
+    node.accept_block(fixture.b2, now);
+    const auto deny = [](void* opaque, int operation, const char* table, const char* column,
+                         const char*, const char*) -> int {
+        auto& reads = *static_cast<unsigned*>(opaque);
+        if (operation == SQLITE_READ && table && column &&
+            std::string_view(table) == "blocks" && std::string_view(column) == "undo") {
+            ++reads;
+            return SQLITE_DENY;
+        }
+        return SQLITE_OK;
+    };
+    unsigned denied = 0;
+    require(sqlite3_set_authorizer(capture.get(), deny, &denied) == SQLITE_OK,
+            "deny historical undo queries without blocking authenticated tree reads");
+    require(node.accept_block(fixture.b3, now).added &&
+            node.accept_block(fixture.b4, now).added && denied == 0,
+            "ordinary authenticated losers and ties do not read historical undo");
+    const Snapshot before(node);
+    operational_rejection("winner still requires independently checked historical undo", [&] {
+        node.accept_block(fixture.b5, now);
+    });
+    require(denied > 0, "winning reorganization reaches the undo provider");
+    require(sqlite3_set_authorizer(capture.get(), nullptr, nullptr) == SQLITE_OK,
+            "remove undo read fault");
+    require_closed(capture.get());
+    before.unchanged(node.chain(), node.pending(), path, id(fixture.b5));
+    Database db(path);
+    schema_and_roots(db, node.chain());
+    require(db.scalar("SELECT count(*) FROM branch_roots WHERE block_id=" + blob(id(fixture.b5))) == 0,
+            "failed winner has no speculative root");
+    require(node.accept_block(fixture.b5, now).tip_changed,
+            "repair permits exact reorganization with cold undo");
+    schema_and_roots(db, node.chain());
     node.verify();
 }
 
@@ -286,6 +337,7 @@ void corrupt_reopen_and_rebuild(const std::filesystem::path& path, const Forks& 
         Database db(path);
         require(node.persistent_branches() && root_of(db, id(fixture.b3)) == expected,
                 "reindex deterministically rebuilds derived tree and preserves v3 format");
+        schema_and_roots(db, node.chain());
         node.verify();
         require(node.accept_block(fixture.b5, now).tip_changed, "repaired history can win");
     }
@@ -511,6 +563,7 @@ int main() {
         tree_oracle(alice.owner());
         migration_and_policy(temp.path / "migration", fixture);
         staged_roots(temp.path / "staged", fixture);
+        independent_undo_authority(temp.path / "independent-undo", fixture);
         corrupt_live(temp.path / "live-corrupt", fixture);
         corrupt_reopen_and_rebuild(temp.path / "rebuild", fixture);
         migration_rejects_bad_undo(temp.path / "bad-undo", fixture);

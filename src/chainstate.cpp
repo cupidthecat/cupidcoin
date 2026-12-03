@@ -4,6 +4,7 @@
 #include "branch_state.hpp"
 #include "chainstate_codec.hpp"
 #include "persistent_branch_tree.hpp"
+#include "persistent_undo.hpp"
 #include <sqlite3.h>
 #include <algorithm>
 #include <cerrno>
@@ -555,6 +556,7 @@ struct Chainstate::Impl {
     using Roots = std::map<Hash, Hash>;
     Roots roots;
     bool persistent = false;
+    std::shared_ptr<const detail::UndoSource> undo_source;
 
     Impl(const std::filesystem::path& directory, const ConsensusParams& parameters)
         : params(parameters), genesis(block_id(genesis_block(params).header)),
@@ -625,13 +627,17 @@ struct Chainstate::Impl {
             if (sqlite3_wal_autocheckpoint(database, 1000) != SQLITE_OK)
                 database_error(database, "configure chainstate checkpointing");
             if (initialize_database) initialize();
+            undo_source = detail::make_undo_source(database, loaded, operation_active, failed);
         } catch (...) {
             sqlite3_close(database);
             database = nullptr;
             throw;
         }
     }
-    ~Impl() { if (database) sqlite3_close(database); }
+    ~Impl() {
+        undo_source.reset();
+        if (database) sqlite3_close(database);
+    }
 
     void check_integrity() const {
         Statement integrity(database, "PRAGMA quick_check(1)");
@@ -760,7 +766,10 @@ struct Chainstate::Impl {
             throw Error("prepared block body exceeds byte bounds");
         if (block_body_checksum(body) != entry.body_hash)
             throw Error("prepared block body checksum differs from its index entry");
-        const auto undo = codec::delta(entry.delta);
+        const auto undo = codec::delta(entry.resident_delta());
+        const auto state_hash = codec::state_hash(id, entry.work, undo);
+        if (entry.undo_hash() && *entry.undo_hash() != state_hash)
+            throw Error("prepared undo commitment differs from its index entry");
         Statement query(database, "INSERT INTO blocks(arrival,id,body,body_hash,work,undo,state_hash) VALUES(?1,?2,?3,?4,?5,?6,?7)");
         query.number(1, static_cast<sqlite3_int64>(arrival));
         query.bytes(2, id);
@@ -768,7 +777,7 @@ struct Chainstate::Impl {
         query.bytes(4, entry.body_hash);
         query.bytes(5, entry.work);
         query.bytes(6, undo);
-        query.bytes(7, codec::state_hash(id, entry.work, undo));
+        query.bytes(7, state_hash);
         query.done();
     }
     void insert_coin(const OutPoint& point, const Coin& value) {
@@ -809,9 +818,9 @@ struct Chainstate::Impl {
             throw Error("persistent tip differs from the validated chain");
         insert_entry(change.id, change.entry, change.body, chain.arrival_order().size() + 1);
         if (change.tip_changed) {
-            for (const auto& id : change.disconnect) apply_delta(chain.entry(id).delta, false);
-            for (const auto& id : change.connect) apply_delta(chain.entry(id).delta, true);
-            apply_delta(change.entry.delta, true);
+            for (const auto& id : change.disconnect) apply_delta(*chain.delta(id), false);
+            for (const auto& id : change.connect) apply_delta(*chain.delta(id), true);
+            apply_delta(change.entry.resident_delta(), true);
             metadata("tip", change.id);
         }
     }
@@ -865,16 +874,17 @@ struct Chainstate::Impl {
         SqliteBranchNodes nodes(database, writing);
         for (const auto& id : chain.arrival_order()) {
             const auto& entry = chain.entry(id);
+            const auto delta = chain.delta(id);
             const auto parent = require_root(verified, entry.header.previous);
             if (replay) {
                 const auto block = read_block(id, entry.body_hash);
                 const auto headers = chain.validation_ancestry(entry.header.previous);
                 const detail::PersistentBranchView view(nodes, parent);
                 if (validate_block_delta(block, headers, view, params,
-                        std::max(unix_time(), block.header.timestamp)) != entry.delta)
+                        std::max(unix_time(), block.header.timestamp)) != *delta)
                     throw CoinViewError("authenticated replay disagrees with cached ledger delta");
             }
-            const auto root = detail::apply_branch_delta(nodes, parent, entry.delta);
+            const auto root = detail::apply_branch_delta(nodes, parent, *delta);
             if (writing) insert_root(id, root);
             else if (stored_root(id) != root)
                 throw CoinViewError("stored branch root differs from canonical replay");
@@ -901,7 +911,7 @@ struct Chainstate::Impl {
             const auto& expected = chain.entry(id);
             if (block_id(record.block.header) != id ||
                 block_body_checksum(encode_block(record.block)) != expected.body_hash ||
-                (include_state && (record.work != expected.work || record.delta != expected.delta)))
+                (include_state && (record.work != expected.work || record.delta != *chain.delta(id))))
                 throw Error("stored history differs from validated block or delta");
         });
         if (seen != chain.arrival_order().size())
@@ -943,9 +953,9 @@ struct Chainstate::Impl {
             charge(value.transaction_ids.size());
         };
         if (change.tip_changed) {
-            for (const auto& id : change.disconnect) delta(chain.entry(id).delta);
-            for (const auto& id : change.connect) delta(chain.entry(id).delta);
-            delta(change.entry.delta);
+            for (const auto& id : change.disconnect) charge(chain.entry(id).undo_items());
+            for (const auto& id : change.connect) charge(chain.entry(id).undo_items());
+            delta(change.entry.resident_delta());
             charge(1); // selected tip
         }
         return count;
@@ -980,7 +990,8 @@ struct Chainstate::Impl {
             if (include_state) {
                 value.work = fixed<64>(query.bytes(4, 64));
                 const auto undo = query.bytes(5, codec::MAX_DELTA_BYTES);
-                if (codec::state_hash(id, value.work, undo) != fixed<48>(query.bytes(6, 48)))
+                value.state_hash = fixed<48>(query.bytes(6, 48));
+                if (codec::state_hash(id, value.work, undo) != value.state_hash)
                     throw Error("chainstate undo checksum failed");
                 value.delta = codec::delta(undo);
                 if (report) {
@@ -1026,7 +1037,7 @@ struct Chainstate::Impl {
         execute(database, "DELETE FROM coins; DELETE FROM transaction_ids");
         for (const auto& id : chain.arrival_order()) {
             const auto& entry = chain.entry(id);
-            const auto undo = codec::delta(entry.delta);
+            const auto undo = codec::delta(*chain.delta(id));
             Statement query(database, "UPDATE blocks SET work=?1,undo=?2,state_hash=?3 WHERE id=?4");
             query.bytes(1, entry.work);
             query.bytes(2, undo);
@@ -1079,6 +1090,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
             throw Error("legacy journal changed after migration; an older binary cannot share this data directory");
     }
     std::optional<Chain> restored;
+    bool restored_cache = false;
     StartupStorageReport report;
     const auto version = scalar(state.database, "PRAGMA user_version");
     const auto ready = state.metadata("ready", 1);
@@ -1087,16 +1099,18 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
     if (ready == Bytes{0}) {
         state.check_integrity();
         state.require_empty_import();
+        restored.emplace(chain.params());
         TransactionScope transaction(state.database);
         legacy.replay([&](const Block& block) {
-            chain.add_persistent(block, std::max(unix_time(), block.header.timestamp),
-                [&](const ChainUpdate& change) { state.update(chain, change); });
+            restored->add_persistent(block, std::max(unix_time(), block.header.timestamp),
+                [&](const ChainUpdate& change) { state.update(*restored, change); });
             ++state.replayed;
         });
         state.metadata("legacy_size", encode_size(legacy.size()));
         state.metadata("ready", Bytes{1});
         if (scalar(state.database, "PRAGMA user_version") == 1) state.install_owner_index();
         state.check_owner_index();
+        restored->adopt_persistent_undo(state.undo_source);
         transaction.commit();
     } else if (ready != Bytes{1}) {
         throw Error("chainstate import marker is invalid");
@@ -1107,13 +1121,14 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
             ++state.replayed;
         });
         state.rebuild(rebuilt, version == BRANCH_SCHEMA_VERSION);
-        chain = std::move(rebuilt);
+        rebuilt.adopt_persistent_undo(state.undo_source);
+        restored.emplace(std::move(rebuilt));
     } else {
         const auto restore = [&](const Hash& tip) {
             state.check_integrity();
             restored.emplace(chain.reconstruct_cached([&](const CachedBlockConsumer& consume) {
                 state.entries(true, consume, &report);
-            }, tip));
+            }, tip, state.undo_source));
             state.check_ledger(restored->ledger());
             if (version == BRANCH_SCHEMA_VERSION) {
                 state.roots = state.derive_roots(*restored, false, true);
@@ -1122,6 +1137,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
             report.tip = tip;
             report.selected_coins = restored->ledger().coins.size();
             report.selected_transaction_ids = restored->ledger().transaction_ids.size();
+            restored_cache = true;
         };
         if (version == 1) {
             TransactionScope upgrade(state.database);
@@ -1153,9 +1169,11 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode) {
     }
     if (restored) {
         chain = std::move(*restored);
-        state.cached = true;
-        if (state.persistent) report.branch_roots_verified = chain.arrival_order().size();
-        state.startup_report = report;
+        if (restored_cache) {
+            state.cached = true;
+            if (state.persistent) report.branch_roots_verified = chain.arrival_order().size();
+            state.startup_report = report;
+        }
     }
     state.loaded = true;
 }
@@ -1168,6 +1186,8 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
     require_usable();
     if (codec::parameters(chain.params()) != codec::parameters(state.params))
         throw Error("chain consensus parameters differ from the persistent store");
+    if (chain.undo_source_.lock() != state.undo_source)
+        throw CoinViewError("chain does not belong to this persistent undo store");
 
     const auto id = block_id(block.header);
     if (chain.contains(id)) return chain.add(block, now);
@@ -1200,7 +1220,7 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                     state.failed = true;
                     throw CoinViewError("persistent chain update is inconsistent; reopen the node");
                 }
-                if (direct) check_mirror_delta(chain.ledger(), update.entry.delta, state.failed);
+                if (direct) check_mirror_delta(chain.ledger(), update.entry.resident_delta(), state.failed);
                 // Parent statements belong to the validation phase only. Close
                 // them before changing selected rows or acknowledging COMMIT.
                 stored_parent.release_statements();
@@ -1211,7 +1231,7 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                 if (state.persistent) {
                     const WriteViewScope applying_scope(transaction, WritePhase::applying);
                     SqliteBranchNodes nodes(state.database, true, &applying_scope);
-                    const auto root = detail::apply_branch_delta(nodes, parent_root, update.entry.delta);
+                    const auto root = detail::apply_branch_delta(nodes, parent_root, update.entry.resident_delta());
                     prepared_roots.emplace(update.id, root);
                     expected_writes = nodes.inserted();
                     const auto rows = Impl::update_writes(chain, update);
@@ -1281,6 +1301,8 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
     require_usable();
     if (codec::parameters(chain.params()) != codec::parameters(state.params))
         throw Error("chain consensus parameters differ from the persistent store");
+    if (chain.undo_source_.lock() != state.undo_source)
+        throw CoinViewError("chain does not belong to this persistent undo store");
     if (blocks.size() < 2 || blocks.size() > MAX_STAGED_FORK_BLOCKS) return 0;
 
     const auto expected_tip = chain.tip();
@@ -1314,7 +1336,7 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
                             const auto& source = prepared_roots.contains(entry.header.previous)
                                 ? prepared_roots : state.roots;
                             const auto parent_root = state.require_root(source, entry.header.previous);
-                            const auto root = detail::apply_branch_delta(nodes, parent_root, entry.delta);
+                            const auto root = detail::apply_branch_delta(nodes, parent_root, entry.resident_delta());
                             prepared_roots.emplace(record.id, root);
                             state.insert_root(record.id, root);
                         }

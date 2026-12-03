@@ -150,6 +150,9 @@ void check_state(const Node& node, const Fixture& expected) {
     require(chain.ledger().transaction_ids.size() == expected.history_count &&
             history_digest(chain) == expected.history_hash && body_digest(chain) == expected.bodies_hash,
             "fixture history or stored-body commitments changed");
+    for (const auto& id : chain.arrival_order())
+        require(!chain.entry(id).has_resident_delta() && chain.entry(id).undo_hash().has_value(),
+                "persistent entry retains decoded undo or lacks its commitment");
 }
 
 std::string manifest_text(const Fixture& fixture) {
@@ -273,7 +276,8 @@ Fixture prepare(const Options& config) {
             }
             require(encode_block(block).size() == fixture.body_bytes, "normal fixture block shape changed");
             accept(node, block);
-            const auto& delta = node.chain().entry(node.chain().tip()).delta;
+            const auto undo = node.chain().delta(node.chain().tip());
+            const auto& delta = *undo;
             require(delta.spent.size() == 1 && delta.created.size() == 1 &&
                     delta.transaction_ids.size() == fixture.spends + 1,
                     "fixture did not produce the expected sparse delta");
@@ -544,8 +548,8 @@ void report(const Options& config, const Fixture& fixture, std::span<const Phase
               << "\"The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.\","
               << "\"SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.\","
               << "\"Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.\","
-              << "\"Metadata, undo records and transaction history still grow with this chain; its live UTXO count is fixed at one. Verify temporarily constructs another metadata and ledger state.\","
-              << "\"Cached startup still scans historical bodies. OS caches are uncontrolled. This is neither a total-memory bound, node throughput result nor a historical before/after speedup measurement.\","
+              << "\"Persistent block entries retain undo commitments and item counts, not decoded undo. The header index and transaction history still grow with this chain; its live UTXO count is fixed at one. Full replay temporarily constructs resident validation state.\","
+              << "\"Cached startup scans historical bodies and rereads selected undo. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.\","
               << "\"Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload.\"]\n}\n";
 }
 } // namespace

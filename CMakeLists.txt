@@ -59,7 +59,8 @@ endif()
 
 add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp src/amount.cpp
-    src/chain.cpp src/branch_state.cpp src/persistent_branch_tree.cpp src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp
+    src/chain.cpp src/branch_state.cpp src/persistent_branch_tree.cpp
+    src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp src/persistent_undo.cpp
     src/node.cpp src/wallet_history.cpp src/wallet_history_index.cpp
     src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/fee_estimate.cpp
     src/confirmation_fee_estimator.cpp)
@@ -144,6 +145,11 @@ if(BUILD_TESTING)
     target_compile_options(history_archive_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
     add_test(NAME history_archive COMMAND history_archive_tests)
     set_tests_properties(history_archive PROPERTIES TIMEOUT 120)
+    add_executable(lazy_undo_tests tests/lazy_undo_tests.cpp)
+    target_link_libraries(lazy_undo_tests PRIVATE cupid_core)
+    target_compile_options(lazy_undo_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+    add_test(NAME lazy_undo COMMAND lazy_undo_tests)
+    set_tests_properties(lazy_undo PROPERTIES TIMEOUT 120)
     add_test(NAME history_archive_cli COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/history_archive_cli_tests.py
         $<TARGET_FILE:cupidcoin> $<TARGET_FILE:cupidcoin-history>)

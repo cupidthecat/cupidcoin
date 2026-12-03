@@ -192,7 +192,7 @@ void independent_delta_and_ownership(const std::filesystem::path& directory,
                         audit.validation_coin_reads > 0 && audit.validation_history_reads > 0 && audit.exact_write,
                     "parent lookups and policy preparation share one writer acquired before validation");
             require(fixture.chain.tip() == old_tip && fixture.chain.ledger() == old_ledger &&
-                        update.entry.delta == delta && update.previous_tip == old_tip && update.tip_changed &&
+                        update.entry.resident_delta() == delta && update.previous_tip == old_tip && update.tip_changed &&
                         update.disconnect.empty() && update.connect.empty() && update.selected_height == 2,
                     "callback borrows an exact prepared delta before any live publication");
             Database owned(capture.get());
@@ -216,7 +216,7 @@ void independent_delta_and_ownership(const std::filesystem::path& directory,
                     audit.selected_reads > 0 && audit.exact_write,
                 "one accepted extension validates and commits in one owned write scope");
         require_closed(capture.get());
-        require(fixture.chain.ledger() == expected && fixture.chain.entry(accepted).delta == delta &&
+        require(fixture.chain.ledger() == expected && *fixture.chain.delta(accepted) == delta &&
                     retained == final && !delta.spent.contains(intermediate) && !delta.created.contains(intermediate),
                 "published ledger and net undo match the independent chained-spend expectation");
         writer.ledger(expected);
@@ -229,7 +229,7 @@ void independent_delta_and_ownership(const std::filesystem::path& directory,
     }
     Node reopened(directory, params);
     require(reopened.chain().tip() == accepted && reopened.chain().ledger() == expected &&
-                reopened.chain().entry(accepted).delta == delta && retained.has_value(),
+                *reopened.chain().delta(accepted) == delta && retained.has_value(),
             "reopen recovers the exact ledger, undo and owned result after the write scope ends");
     reopened.verify();
 }

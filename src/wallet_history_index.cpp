@@ -213,7 +213,7 @@ std::vector<Event> source_events(const Node& node, std::uint64_t height, const H
     const auto block = node.block(id);
     if (block.header.height != height) throw Error("wallet history source height mismatch");
     std::vector<Event> events;
-    history_detail::scan_transactions(block, node.chain().entry(id).delta,
+    history_detail::scan_transactions(block, *node.chain().delta(id),
         [&](std::uint32_t position, const Hash& txid, const Transaction& tx,
             const std::vector<const TxOutput*>& previous) {
             std::map<Hash, std::pair<Amount, Amount>> sums;

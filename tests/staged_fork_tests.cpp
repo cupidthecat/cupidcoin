@@ -46,7 +46,7 @@ void same_chain(const Chain& actual, const Chain& expected) {
         const auto& a = actual.entry(block);
         const auto& b = expected.entry(block);
         require(encode_header(a.header) == encode_header(b.header) && a.body_hash == b.body_hash && a.work == b.work &&
-                a.delta == b.delta, "retained entries are identical");
+                *actual.delta(block) == *expected.delta(block), "retained entries are identical");
     }
     for (std::uint64_t height = 0; height <= expected.tip_header().height; ++height)
         require(actual.active_id(height) == expected.active_id(height), "active index is identical");

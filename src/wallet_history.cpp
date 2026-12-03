@@ -73,7 +73,7 @@ HistoryPage scan_history(const Node& node, const WatchOwners& owners,
         const auto height = first_height + offset;
         const auto block_hash = chain.active_id(height);
         const auto body = node.block(block_hash);
-        scan_block(body, chain.entry(block_hash).delta, owners, block_hash,
+        scan_block(body, *chain.delta(block_hash), owners, block_hash,
                    page.tip_height - height + 1, page.entries);
     }
     if (scanned < remaining) page.next_height = first_height + scanned;

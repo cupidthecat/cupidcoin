@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/chain.hpp"
 #include "branch_state.hpp"
+#include "persistent_undo.hpp"
 #include <algorithm>
 #include <limits>
 #include <optional>
@@ -136,18 +137,66 @@ std::optional<std::vector<BlockHeader>> validation_headers(const ConsensusParams
     return result;
 }
 
-bool charge_delta(std::size_t& remaining, const LedgerDelta& delta) noexcept {
-    return charge(remaining, delta.spent.size()) && charge(remaining, delta.created.size()) &&
-           charge(remaining, delta.transaction_ids.size());
+std::size_t undo_items(const LedgerDelta& delta) noexcept {
+    return delta.spent.size() + delta.created.size() + delta.transaction_ids.size();
 }
 } // namespace
+
+ChainEntry::ChainEntry(BlockHeader header_value, const Hash& body, const Work& cumulative,
+                       LedgerDelta delta)
+    : header(header_value), body_hash(body), work(cumulative),
+      undo_items_(cupid::undo_items(delta)),
+      resident_(std::make_shared<const LedgerDelta>(std::move(delta))) {}
+
+ChainEntry::ChainEntry(BlockHeader header_value, const Hash& body, const Work& cumulative,
+                       const Hash& undo_hash, std::size_t items)
+    : header(header_value), body_hash(body), work(cumulative), undo_hash_(undo_hash), undo_items_(items) {}
+
+const LedgerDelta& ChainEntry::resident_delta() const {
+    if (!resident_) throw Error("historical undo must be acquired through Chain::delta");
+    return *resident_;
+}
 
 Chain::Chain(ConsensusParams params) : params_(params) {
     const auto genesis = genesis_block(params_);
     tip_ = block_id(genesis.header);
     entries_.emplace(tip_, ChainEntry{genesis.header, block_body_checksum(encode_block(genesis)),
-                                     block_work(genesis.header.bits), {}});
+                                     block_work(genesis.header.bits), LedgerDelta{}});
     active_.push_back(tip_);
+}
+
+std::shared_ptr<const LedgerDelta> Chain::delta(const Hash& id) const {
+    const auto& record = entry(id);
+    if (record.resident_) return record.resident_;
+    const auto undo = undo_source_.lock();
+    if (!undo || !record.undo_hash_)
+        throw CoinViewError("persistent undo store is closed; reopen the node");
+    const auto result = undo->read(id, record.work, *record.undo_hash_);
+    if (undo_items(*result) != record.undo_items_)
+        throw CoinViewError("persistent undo item count differs from the loaded chain index");
+    return result;
+}
+
+void Chain::adopt_persistent_undo(const std::shared_ptr<const detail::UndoSource>& undo) {
+    if (!undo || persistent_undo_) throw Error("invalid persistent undo adoption");
+    // All potentially throwing work precedes release of the resident values.
+    for (const auto& id : arrival_order_) {
+        auto& record = entries_.at(id);
+        record.undo_hash_ = detail::undo_commitment(id, record.work, record.resident_delta());
+    }
+    undo_source_ = undo;
+    persistent_undo_ = true;
+    for (const auto& id : arrival_order_) entries_.at(id).resident_.reset();
+}
+
+ChainEntry Chain::prepare_entry(const Hash& id, const BlockHeader& header_value,
+                                const Hash& body, const Work& work_value, LedgerDelta value) const {
+    ChainEntry prepared{header_value, body, work_value, std::move(value)};
+    if (persistent_undo_) {
+        if (undo_source_.expired()) throw CoinViewError("persistent undo store is closed; reopen the node");
+        prepared.undo_hash_ = detail::undo_commitment(id, work_value, prepared.resident_delta());
+    }
+    return prepared;
 }
 
 Hash Chain::active_id(std::uint64_t height) const {
@@ -290,17 +339,19 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
         if (staged.empty()) {
             const auto paths = branch_paths(tip_, previous, remaining);
             if (!paths) return 0;
+            // Counts were obtained from validated canonical deltas. Charge
+            // the entire prefix before materializing any touched keys.
             for (const auto& key : paths->disconnect)
-                if (!charge_delta(remaining, entries_.at(key).delta)) return 0;
+                if (!charge(remaining, entries_.at(key).undo_items())) return 0;
             for (const auto& key : paths->connect)
-                if (!charge_delta(remaining, entries_.at(key).delta)) return 0;
-            for (const auto& key : paths->disconnect) overlay.disconnect(entries_.at(key).delta);
-            for (const auto& key : paths->connect) overlay.connect(entries_.at(key).delta);
+                if (!charge(remaining, entries_.at(key).undo_items())) return 0;
+            for (const auto& key : paths->disconnect) overlay.disconnect(*delta(key));
+            for (const auto& key : paths->connect) overlay.connect(*delta(key));
         }
         auto delta = validate_block_delta(block, *headers, overlay, params_, now);
         overlay.connect(delta);
         const auto body_hash = block_body_checksum(body);
-        staged.emplace(id, ChainEntry{block.header, body_hash, work, std::move(delta)});
+        staged.emplace(id, prepare_entry(id, block.header, body_hash, work, std::move(delta)));
         bodies.push_back({id, std::move(body)});
         previous = id;
     }
@@ -309,6 +360,11 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
     // The map nodes use the same allocator, and the arrival vector is reserved.
     reserve_arrivals(bodies.size());
     persist(staged, bodies, overlay);
+    if (persistent_undo_)
+        for (auto& [id, entry] : staged) {
+            (void)id;
+            entry.resident_.reset();
+        }
     entries_.merge(staged);
     for (const auto& record : bodies) arrival_order_.push_back(record.id);
     return bodies.size();
@@ -324,6 +380,8 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
             throw Error("known block header has a different body");
         return {};
     }
+    if (persistent_undo_ && !selected_base)
+        throw Error("persistent chain requires store-owned block acceptance");
     const auto parent = entries_.find(b.header.previous);
     if (parent == entries_.end()) throw Error("unknown parent block");
     const auto headers = validation_ancestry(b.header.previous);
@@ -349,8 +407,8 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     const CoinView* parent_view = selected_base ? selected_base : &resident_parent;
     if (!extends_tip && reconstruct) {
         fork_state.emplace(ledger_, *parent_view);
-        for (const auto& old : paths.disconnect) fork_state->disconnect(entries_.at(old).delta);
-        for (const auto& next : paths.connect) fork_state->connect(entries_.at(next).delta);
+        for (const auto& old : paths.disconnect) fork_state->disconnect(*delta(old));
+        for (const auto& next : paths.connect) fork_state->connect(*delta(next));
         parent_view = &*fork_state;
     }
     if (authenticated_parent) {
@@ -375,7 +433,7 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     const auto body = encode_block(b);
     const auto body_hash = block_body_checksum(body);
     std::map<Hash, ChainEntry> prepared;
-    prepared.emplace(id, ChainEntry{b.header, body_hash, work, std::move(delta)});
+    prepared.emplace(id, prepare_entry(id, b.header, body_hash, work, std::move(delta)));
     auto entry = prepared.extract(id);
     reserve_arrivals(1);
     std::size_t active_size = 0;
@@ -397,7 +455,7 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     }
     // Complete all consensus checks before any durable or visible state change.
     if (persist) {
-        const auto* selected_delta = change.tip_changed && extends_tip ? &entry.mapped().delta : nullptr;
+        const auto* selected_delta = change.tip_changed && extends_tip ? &entry.mapped().resident_delta() : nullptr;
         const SelectedCoinView resident_selected(ledger_, selected_delta);
         const CoinView* selected = &resident_selected;
         if (change.tip_changed && fork_state) selected = &*fork_state;
@@ -415,9 +473,10 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
                   active_.begin() + static_cast<std::ptrdiff_t>(shared_size));
         active_.back() = id;
         tip_ = id;
-        if (extends_tip) publish_delta(ledger_, installed.position->second.delta, additions);
+        if (extends_tip) publish_delta(ledger_, installed.position->second.resident_delta(), additions);
         else fork_state->publish();
     }
+    if (persistent_undo_) installed.position->second.resident_.reset();
     return change;
 }
 
@@ -427,8 +486,13 @@ void Chain::restore_cached(const CachedBlockSource& source, const Hash& tip, Led
     *this = std::move(restored);
 }
 
-Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip) const {
+Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip,
+                                const std::shared_ptr<const detail::UndoSource>& undo) const {
     Chain restored(params_);
+    if (undo) {
+        restored.undo_source_ = undo;
+        restored.persistent_undo_ = true;
+    }
     source([&](CachedBlock value) {
         const auto& block = value.block;
         const auto id = block_id(block.header);
@@ -477,14 +541,21 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
         }
         if (value.work > restored.work()) restored.tip_ = id;
         const auto body_hash = block_body_checksum(encode_block(block));
-        restored.entries_.emplace(id, ChainEntry{block.header, body_hash, value.work, std::move(value.delta)});
+        if (undo) {
+            // The storage source verified the encoded row and its checksum
+            // before yielding it. Retain only that independently checked hash.
+            restored.entries_.emplace(id, ChainEntry{block.header, body_hash, value.work,
+                                                       value.state_hash, undo_items(value.delta)});
+        } else {
+            restored.entries_.emplace(id, ChainEntry{block.header, body_hash, value.work, std::move(value.delta)});
+        }
         restored.arrival_order_.push_back(id);
     });
     if (restored.tip_ != tip) throw Error("cached selected tip disagrees with cumulative work");
     restored.active_ = restored.path(tip);
     for (const auto& id : restored.active_) {
         if (restored.entry(id).header.height != 0)
-            connect(restored.ledger_, restored.entry(id).delta);
+            connect(restored.ledger_, *restored.delta(id));
     }
     return restored;
 }
