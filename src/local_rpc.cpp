@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/local_rpc.hpp"
+#include "local_rpc_runtime.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
@@ -19,7 +20,8 @@ using Clock = std::chrono::steady_clock;
 using Deadline = Clock::time_point;
 using Milliseconds = std::chrono::milliseconds;
 constexpr Byte version = 1;
-enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history = 5, submit = 6, prepare = 7 };
+enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history = 5,
+                        submit = 6, prepare = 7, prepare_multi = 8, observe_fee = 9 };
 constexpr Byte ok = 0, rejected = 1;
 constexpr auto max_history_entries = MAX_HISTORY_BLOCKS * (MAX_BLOCK_SIGNATURES + 1);
 
@@ -494,9 +496,50 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         reply.append(encode_payment_request(node.prepare_payment(owner, recipient, amount, fee)));
         return;
     }
+    case Operation::prepare_multi: {
+        const auto owners = owners_read(reader);
+        const auto change = reader.hash();
+        const auto recipient = reader.hash();
+        const auto amount = reader.amount();
+        const auto fee = reader.amount();
+        reader.finish();
+        if (!owners.contains(change)) throw Error("Local RPC change owner not in requested set");
+        reply.append(encode_payment_request(node.prepare_payment(owners, change, recipient, amount, fee)));
+        return;
+    }
+    case Operation::observe_fee: {
+        const auto blocks = reader.integer<std::uint64_t>();
+        const auto expected = reader.flag() ? std::optional<Hash>(reader.hash()) : std::nullopt;
+        reader.finish();
+        const auto result = observe_fee_rate(node, blocks, expected);
+        tip_write(reply, result.tip, result.tip_height);
+        reply.integer(result.scanned_blocks);
+        reply.integer(result.sample_blocks);
+        reply.integer(result.transactions);
+        reply.integer(result.total_fee);
+        reply.integer(result.total_bytes);
+        reply.flag(result.rate_per_kb.has_value());
+        if (result.rate_per_kb) reply.integer(*result.rate_per_kb);
+        reply.integer(static_cast<Byte>(result.status));
+        return;
+    }
     default:
         throw Error("Unknown local RPC operation");
     }
+}
+Bytes dispatch_request(Node& node, std::span<const Byte> request) {
+    Reader reader(request);
+    if (reader.integer<Byte>() != version) throw Error("Unsupported local RPC version");
+    const auto operation = reader.integer<Byte>();
+    Writer reply;
+    reply.data = {version, operation, ok};
+    try {
+        dispatch(node, operation, reader, reply);
+    } catch (const Error&) {
+        reply.data = {version, operation, rejected};
+    }
+    // Poisoned storage is an owner failure, including when the peer disappears.
+    return std::move(reply.data);
 }
 } // namespace
 
@@ -522,6 +565,138 @@ LocalRpcServer::LocalRpcServer(const std::filesystem::path& directory, Consensus
 
 LocalRpcServer::~LocalRpcServer() = default;
 
+std::filesystem::path prepare_local_rpc_directory(const std::filesystem::path& path) {
+    const Directory directory(path, true);
+    directory.require_empty();
+    return directory.node_path();
+}
+
+struct LocalRpcRuntime::Impl {
+    explicit Impl(const std::filesystem::path& path)
+        : directory(path, false), listener(directory) {}
+
+    struct Peer {
+        explicit Peer(Fd socket) : fd(std::move(socket)), expires(Clock::now() + LOCAL_RPC_TIMEOUT) {}
+        Fd fd;
+        Deadline expires;
+        enum class Phase { prefix, body, eof, reply };
+        Phase phase = Phase::prefix;
+        std::array<Byte, 4> prefix{};
+        Bytes body;
+        std::size_t offset = 0;
+    };
+    Directory directory;
+    Listener listener;
+    std::optional<Peer> peer;
+
+    void accept_one() {
+        listener.check();
+        Fd fd(::accept4(listener.fd(), nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC));
+        if (fd.get() < 0) {
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK || errno == ECONNABORTED) return;
+            throw Error("Local RPC runtime accept failed");
+        }
+        try {
+            authenticate(fd.get());
+            peer.emplace(std::move(fd));
+        } catch (const Error&) {
+            // An unauthenticated peer gets no data and owns no request slot.
+        }
+    }
+
+    void advance(Node& node, short events) {
+        auto& p = *peer;
+        if (Clock::now() >= p.expires || (events & (POLLERR | POLLNVAL)) != 0) {
+            peer.reset();
+            return;
+        }
+        // A complete request may invoke one synchronous Node operation. All
+        // transport work is nonblocking and has a fixed quantum independent
+        // of TCP frame credits.
+        std::size_t budget = 65'536;
+        for (unsigned attempt = 0; attempt < 16 && budget != 0; ++attempt) {
+            if (Clock::now() >= p.expires) { peer.reset(); return; }
+            if (p.phase == Peer::Phase::eof) {
+                Byte extra{};
+                const auto count = ::recv(p.fd.get(), &extra, 1, 0);
+                if (count < 0 && errno == EINTR) continue;
+                if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
+                if (count != 0) { peer.reset(); return; }
+                listener.check();
+                // The complete frame and EOF have been verified before any
+                // state change. The caller is the sole Node owner.
+                auto reply = dispatch_request(node, p.body);
+                if (reply.empty() || reply.size() > MAX_LOCAL_RPC_REPLY)
+                    throw Error("Local RPC reply exceeds limit");
+                Writer length;
+                length.integer(static_cast<std::uint32_t>(reply.size()));
+                length.append(reply);
+                p.body = std::move(length.data);
+                p.phase = Peer::Phase::reply;
+                p.offset = 0;
+                // Give TCP peers another turn before starting the response.
+                return;
+            }
+            const bool sending = p.phase == Peer::Phase::reply;
+            auto buffer = p.phase == Peer::Phase::prefix ? std::span<Byte>(p.prefix) : std::span<Byte>(p.body);
+            auto remaining = buffer.subspan(p.offset);
+            const auto size = std::min(budget, remaining.size());
+            const auto count = sending
+                ? ::send(p.fd.get(), remaining.data(), size, MSG_NOSIGNAL)
+                : ::recv(p.fd.get(), remaining.data(), size, 0);
+            if (count < 0 && errno == EINTR) continue;
+            if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
+            if (count <= 0) { peer.reset(); return; }
+            const auto used = static_cast<std::size_t>(count);
+            p.offset += used;
+            budget -= used;
+            if (p.offset != buffer.size()) continue;
+            if (sending) { peer.reset(); return; }
+            if (p.phase == Peer::Phase::prefix) {
+                Reader prefix(p.prefix);
+                const auto length = prefix.integer<std::uint32_t>();
+                if (length == 0 || length > MAX_LOCAL_RPC_REQUEST) { peer.reset(); return; }
+                p.body.resize(length);
+                p.offset = 0;
+                p.phase = Peer::Phase::body;
+            } else {
+                p.phase = Peer::Phase::eof;
+            }
+        }
+    }
+};
+
+LocalRpcRuntime::LocalRpcRuntime(const std::filesystem::path& directory)
+    : impl_(std::make_unique<Impl>(directory)) {}
+LocalRpcRuntime::~LocalRpcRuntime() = default;
+int LocalRpcRuntime::fd() const {
+    return impl_->peer ? impl_->peer->fd.get() : impl_->listener.fd();
+}
+short LocalRpcRuntime::events() const {
+    return impl_->peer && impl_->peer->phase == Impl::Peer::Phase::reply ? POLLOUT : POLLIN;
+}
+Deadline LocalRpcRuntime::deadline() const {
+    return impl_->peer ? impl_->peer->expires : Deadline::max();
+}
+void LocalRpcRuntime::service(Node& node, short events) {
+    if (!impl_->peer) {
+        if (events & (POLLERR | POLLHUP | POLLNVAL)) throw Error("Local RPC runtime listener failed");
+        if (events & POLLIN) impl_->accept_one();
+        return;
+    }
+    if (Clock::now() >= deadline()) { impl_->peer.reset(); return; }
+    if (events == 0) return;
+    // A changed socket/directory is a service failure, not a malformed peer.
+    impl_->listener.check();
+    try {
+        impl_->advance(node, events);
+    } catch (const Error&) {
+        impl_->peer.reset();
+    }
+    // Never suppress poisoned Node state, even on a transport failure.
+    (void)node.chain();
+}
+
 bool LocalRpcServer::serve_one(Milliseconds wait) {
     if (wait.count() <= 0 || wait > Milliseconds{1000}) throw Error("Invalid local RPC accept wait");
     auto& impl = *impl_;
@@ -537,20 +712,8 @@ bool LocalRpcServer::serve_one(Milliseconds wait) {
         authenticate(peer.get());
         impl.listener.check();
         const auto request = read_frame(peer.get(), MAX_LOCAL_RPC_REQUEST, deadline);
-        Reader reader(request);
-        if (reader.integer<Byte>() != version) throw Error("Unsupported local RPC version");
-        const auto operation = reader.integer<Byte>();
-        Writer reply;
-        reply.integer(version);
-        reply.integer(operation);
-        reply.integer(ok);
-        try {
-            dispatch(impl.node, operation, reader, reply);
-        } catch (const Error&) {
-            // Do not return paths, provider details or other internal state.
-            reply.data = {version, operation, rejected};
-        }
-        send_frame(peer.get(), reply.data, MAX_LOCAL_RPC_REPLY, deadline);
+        const auto reply = dispatch_request(impl.node, request);
+        send_frame(peer.get(), reply, MAX_LOCAL_RPC_REPLY, deadline);
     } catch (const Error&) {
         // Authentication, framing and transport errors affect this peer only.
     }
@@ -696,9 +859,80 @@ PaymentRequest LocalRpcClient::prepare_payment(const Hash& owner, const Hash& re
     const auto response = exchange(Operation::prepare, writer.data);
     auto request = decode_payment_request(response);
     const auto intent = inspect_payment_request(request).intent;
-    if (intent.owner != owner || intent.recipient != recipient || intent.amount != amount || intent.fee != fee)
+    if (request.mode != PaymentRequestMode::single_owner || intent.owner != owner ||
+        intent.recipient != recipient || intent.amount != amount || intent.fee != fee)
         throw Error("Local RPC payment preparation intent mismatch");
     return request;
+}
+
+PaymentRequest LocalRpcClient::prepare_payment(const WatchOwners& owners, const Hash& change_owner,
+                                                const Hash& recipient, Amount amount, Amount fee) const {
+    if (!owners.contains(change_owner)) throw Error("Local RPC change owner not in requested set");
+    Writer writer;
+    owners_write(writer, owners);
+    writer.hash(change_owner);
+    writer.hash(recipient);
+    writer.integer(amount);
+    writer.integer(fee);
+    auto request = decode_payment_request(exchange(Operation::prepare_multi, writer.data));
+    const auto checked = inspect_payment_request(request);
+    if (request.mode != PaymentRequestMode::multi_owner || checked.intent.recipient != recipient ||
+        checked.intent.amount != amount || checked.intent.fee != fee ||
+        (request.transaction.outputs.size() == 2 && request.transaction.outputs[1].owner != change_owner) ||
+        !std::all_of(checked.prevouts.begin(), checked.prevouts.end(),
+                     [&](const auto& output) { return owners.contains(output.owner); }))
+        throw Error("Local RPC multi-owner payment preparation intent mismatch");
+    return request;
+}
+
+FeeObservation LocalRpcClient::fee_observe(std::uint64_t blocks, std::optional<Hash> expected_tip) const {
+    if (blocks == 0 || blocks > MAX_FEE_OBSERVATION_BLOCKS) throw Error("Invalid local RPC fee window");
+    Writer writer;
+    writer.integer(blocks);
+    writer.flag(expected_tip.has_value());
+    if (expected_tip) writer.hash(*expected_tip);
+    const auto response = exchange(Operation::observe_fee, writer.data);
+    Reader reader(response);
+    FeeObservation result;
+    result.tip = reader.hash();
+    result.tip_height = reader.integer<std::uint64_t>();
+    result.scanned_blocks = reader.integer<std::uint64_t>();
+    result.sample_blocks = reader.integer<std::uint64_t>();
+    result.transactions = reader.integer<std::uint64_t>();
+    result.total_fee = reader.integer<std::uint64_t>();
+    result.total_bytes = reader.integer<std::uint64_t>();
+    if (reader.flag()) result.rate_per_kb = reader.integer<Amount>();
+    const auto status = reader.integer<Byte>();
+    reader.finish();
+    if (status > static_cast<Byte>(FeeObservationStatus::observed) ||
+        (expected_tip && result.tip != *expected_tip) || is_zero(result.tip) ||
+        result.scanned_blocks != std::min(blocks, result.tip_height) ||
+        result.sample_blocks > result.scanned_blocks || result.sample_blocks > result.transactions ||
+        result.transactions > result.sample_blocks * MAX_BLOCK_SIGNATURES ||
+        result.total_fee > result.sample_blocks * MAX_MONEY ||
+        result.total_bytes > result.sample_blocks * MAX_BLOCK_BYTES)
+        throw Error("Invalid local RPC fee observation bounds");
+    result.status = static_cast<FeeObservationStatus>(status);
+    if (result.transactions == 0) {
+        if (result.rate_per_kb || result.total_fee != 0 || result.total_bytes != 0 ||
+            result.status != FeeObservationStatus::no_data)
+            throw Error("Invalid empty local RPC fee observation");
+        return result;
+    }
+    const auto expected_status = result.transactions < MIN_FEE_OBSERVATION_TRANSACTIONS ||
+        result.sample_blocks < MIN_FEE_OBSERVATION_SAMPLE_BLOCKS
+        ? FeeObservationStatus::low_sample : FeeObservationStatus::observed;
+    const auto minimum_bytes = quote_fee(1, 1, 0).bytes;
+    if (!result.rate_per_kb || result.total_bytes < result.transactions * minimum_bytes ||
+        result.status != expected_status)
+        throw Error("Invalid local RPC fee observation sample");
+    // The validated byte and fee bounds keep both products representable.
+    const auto quotient = result.total_fee / result.total_bytes;
+    const auto remainder = (result.total_fee % result.total_bytes) * 1000;
+    const auto rate = quotient * 1000 + remainder / result.total_bytes +
+        (remainder % result.total_bytes != 0 ? 1 : 0);
+    if (*result.rate_per_kb != rate) throw Error("Invalid local RPC fee observation rate");
+    return result;
 }
 
 Hash LocalRpcClient::submit(const Transaction& tx, const Hash& expected_txid) const {
