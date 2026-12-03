@@ -47,4 +47,27 @@ struct FeeQuote {
  * counts, oversized transactions and fees beyond MAX_MONEY.
  */
 FeeQuote quote_fee(std::size_t inputs, std::size_t outputs, Amount rate_per_kb);
+
+inline constexpr std::uint64_t MAX_CONFIRMATION_FEE_TARGET = 24;
+inline constexpr std::uint64_t CONFIRMATION_FEE_WINDOW = 144;
+inline constexpr std::size_t MAX_CONFIRMATION_FEE_RECORDS = 4096;
+inline constexpr std::uint64_t MIN_CONFIRMATION_FEE_SAMPLES = 24;
+inline constexpr std::uint64_t MIN_CONFIRMATION_FEE_BLOCKS = 4;
+inline constexpr std::uint64_t CONFIRMATION_FEE_SUCCESS_PERCENT = 90;
+
+enum class ConfirmationFeeStatus : Byte { insufficient_samples, unknown_pending, unavailable, estimated };
+
+/** Empirical local admission-to-selected-block delays at the exact target.
+ * A rate is present only when the bounded recent cohorts pass the declared
+ * sample criteria. It is a candidate rate, not a confirmation guarantee. */
+struct ConfirmationFeeEstimate {
+    Hash tip{};
+    std::uint64_t tip_height{}, target{}, history_start_height{};
+    std::uint64_t observations{}, successes{}, removed{}, immature{}, unknown_pending{};
+    std::uint64_t sample_count{}, sample_successes{}, sample_admission_blocks{}, sample_confirmation_blocks{};
+    std::uint64_t tail_count{}, tail_successes{};
+    std::optional<Amount> rate_per_kb;
+    ConfirmationFeeStatus status = ConfirmationFeeStatus::insufficient_samples;
+    bool operator==(const ConfirmationFeeEstimate&) const = default;
+};
 } // namespace cupid

@@ -23,7 +23,7 @@ constexpr Byte legacy_version = 1, scoped_version = 2;
 enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history = 5,
                         submit = 6, prepare = 7, prepare_multi = 8, observe_fee = 9,
                         prepare_batches = 10, mining_header = 11, mining_proof = 12, transaction_status = 13,
-                        prepare_batches_rate = 14 };
+                        prepare_batches_rate = 14, estimate_fee = 15 };
 constexpr Byte ok = 0, rejected = 1;
 constexpr auto max_history_entries = MAX_HISTORY_BLOCKS * (MAX_BLOCK_SIGNATURES + 1);
 constexpr auto max_mining_request = 2 + sizeof(std::uint32_t) + 2 * Hash{}.size() + sizeof(std::uint64_t);
@@ -575,6 +575,22 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         reply.integer(result.transactions);
         reply.integer(result.total_fee);
         reply.integer(result.total_bytes);
+        reply.flag(result.rate_per_kb.has_value());
+        if (result.rate_per_kb) reply.integer(*result.rate_per_kb);
+        reply.integer(static_cast<Byte>(result.status));
+        return;
+    }
+    case Operation::estimate_fee: {
+        const auto target = reader.integer<std::uint64_t>();
+        const auto expected = reader.flag() ? std::optional<Hash>(reader.hash()) : std::nullopt;
+        reader.finish();
+        const auto result = node.estimate_confirmation_fee(target, expected);
+        tip_write(reply, result.tip, result.tip_height);
+        for (const auto value : {result.target, result.history_start_height, result.observations,
+                result.successes, result.removed, result.immature, result.unknown_pending,
+                result.sample_count, result.sample_successes, result.sample_admission_blocks,
+                result.sample_confirmation_blocks, result.tail_count, result.tail_successes})
+            reply.integer(value);
         reply.flag(result.rate_per_kb.has_value());
         if (result.rate_per_kb) reply.integer(*result.rate_per_kb);
         reply.integer(static_cast<Byte>(result.status));
@@ -1217,6 +1233,67 @@ FeeObservation LocalRpcClient::fee_observe(std::uint64_t blocks, std::optional<H
     const auto rate = quotient * 1000 + remainder / result.total_bytes +
         (remainder % result.total_bytes != 0 ? 1 : 0);
     if (*result.rate_per_kb != rate) throw Error("Invalid local RPC fee observation rate");
+    return result;
+}
+
+ConfirmationFeeEstimate LocalRpcClient::fee_estimate(std::uint64_t target, std::optional<Hash> expected_tip) const {
+    if (target == 0 || target > MAX_CONFIRMATION_FEE_TARGET)
+        throw Error("Invalid local RPC confirmation fee target");
+    Writer writer;
+    writer.integer(target);
+    writer.flag(expected_tip.has_value());
+    if (expected_tip) writer.hash(*expected_tip);
+    const auto response = exchange(Operation::estimate_fee, writer.data);
+    Reader reader(response);
+    ConfirmationFeeEstimate result;
+    result.tip = reader.hash();
+    result.tip_height = reader.integer<std::uint64_t>();
+    for (auto* value : {&result.target, &result.history_start_height, &result.observations,
+            &result.successes, &result.removed, &result.immature, &result.unknown_pending,
+            &result.sample_count, &result.sample_successes, &result.sample_admission_blocks,
+            &result.sample_confirmation_blocks, &result.tail_count, &result.tail_successes})
+        *value = reader.integer<std::uint64_t>();
+    if (reader.flag()) result.rate_per_kb = reader.amount();
+    const auto status = reader.integer<Byte>();
+    reader.finish();
+    if (status > static_cast<Byte>(ConfirmationFeeStatus::estimated) ||
+        is_zero(result.tip) || (expected_tip && *expected_tip != result.tip) ||
+        result.target != target || result.history_start_height > result.tip_height ||
+        result.observations > MAX_CONFIRMATION_FEE_RECORDS ||
+        result.immature > MAX_CONFIRMATION_FEE_RECORDS - result.observations ||
+        result.successes > result.observations || result.removed > result.observations - result.successes ||
+        result.unknown_pending > MAX_MEMPOOL_TXS ||
+        (result.tip_height - result.history_start_height < target && result.observations != 0))
+        throw Error("Invalid local RPC confirmation fee estimate bounds");
+    result.status = static_cast<ConfirmationFeeStatus>(status);
+    if (result.status != ConfirmationFeeStatus::estimated) {
+        if (result.rate_per_kb || result.sample_count || result.sample_successes ||
+            result.sample_admission_blocks || result.sample_confirmation_blocks ||
+            result.tail_count || result.tail_successes ||
+            (result.status == ConfirmationFeeStatus::unknown_pending && result.unknown_pending == 0) ||
+            (result.status == ConfirmationFeeStatus::insufficient_samples && result.unknown_pending != 0) ||
+            (result.status == ConfirmationFeeStatus::unavailable &&
+                (result.observations || result.immature || result.successes || result.removed)))
+            throw Error("Invalid unavailable local RPC confirmation fee estimate");
+        return result;
+    }
+    if (!result.rate_per_kb || result.unknown_pending != 0 ||
+        (*result.rate_per_kb != 0 && (*result.rate_per_kb & (*result.rate_per_kb - 1)) != 0) ||
+        *result.rate_per_kb > MAX_MONEY * 1000 / quote_fee(1, 1, 0).bytes ||
+        result.sample_count < MIN_CONFIRMATION_FEE_SAMPLES || result.sample_count > result.observations ||
+        result.sample_successes > result.sample_count || result.sample_successes > result.successes ||
+        result.sample_admission_blocks < MIN_CONFIRMATION_FEE_BLOCKS ||
+        result.sample_admission_blocks > std::min(result.sample_count, CONFIRMATION_FEE_WINDOW) ||
+        result.sample_confirmation_blocks < MIN_CONFIRMATION_FEE_BLOCKS ||
+        result.sample_confirmation_blocks > std::min(result.sample_successes, CONFIRMATION_FEE_WINDOW) ||
+        result.tail_count < result.sample_count || result.tail_count > result.observations ||
+        result.tail_successes < result.sample_successes || result.tail_successes > result.successes ||
+        result.tail_successes > result.tail_count ||
+        result.tail_count - result.tail_successes < result.sample_count - result.sample_successes ||
+        result.observations - result.successes < result.tail_count - result.tail_successes ||
+        result.sample_successes * 100 < result.sample_count * CONFIRMATION_FEE_SUCCESS_PERCENT ||
+        result.tail_successes * 100 < result.tail_count * CONFIRMATION_FEE_SUCCESS_PERCENT)
+        throw Error("Invalid local RPC confirmation fee estimate evidence");
     return result;
 }
 

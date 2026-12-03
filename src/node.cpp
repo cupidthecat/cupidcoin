@@ -141,13 +141,34 @@ Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMo
            MempoolLimits limits, MempoolClock clock)
     : directory_(std::move(directory)), chain_(params),
       log_(directory_, chain_.tip(), params.network), chainstate_(directory_, params), limits_(limits),
-      clock_(std::move(clock)) {
+      clock_(std::move(clock)), fee_estimator_(directory_ / "fee-estimator.dat") {
     if (limits_.max_transactions == 0 || limits_.max_transactions > MAX_MEMPOOL_TXS ||
         limits_.max_bytes < 4 || limits_.max_bytes > MAX_MEMPOOL_BYTES ||
         limits_.max_age_seconds == 0 || !clock_)
         throw Error("invalid mempool policy limits");
     chainstate_.load(chain_, log_, mode);
     load_pending();
+    // Bind observations to the exact consensus configuration and local policy,
+    // including custom regtest parameters that may share a genesis hash.
+    Bytes policy;
+    put32(policy, params.network);
+    put32(policy, params.pow_limit_bits);
+    put64(policy, params.target_spacing);
+    put64(policy, params.retarget_interval);
+    put64(policy, params.halving_interval);
+    put64(policy, params.coinbase_maturity);
+    put64(policy, params.genesis_timestamp);
+    put64(policy, params.max_future_seconds);
+    policy.push_back(params.no_retarget ? 1 : 0);
+    policy.push_back(params.asert ? 1 : 0);
+    if (params.asert) {
+        put64(policy, params.asert->half_life);
+        put32(policy, params.asert->initial_bits);
+    }
+    put64(policy, limits_.max_transactions);
+    put64(policy, limits_.max_bytes);
+    put64(policy, limits_.max_age_seconds);
+    fee_estimator_.load(chain_, pending_.scores, tagged_hash("CupidCoin/confirmation-fee-policy/v1", policy));
 }
 
 Block Node::block(const Hash& id) const {
@@ -361,14 +382,28 @@ void Node::load_pending() {
     pending_ = std::move(restored);
 }
 
+void Node::publish_pending(PendingState candidate, std::uint64_t now, std::optional<Hash> newly_admitted) {
+    try {
+        fee_estimator_.before_pool_change();
+        save_pending(candidate, now);
+    } catch (...) {
+        fee_estimator_.unavailable(chain_.tip_header().height);
+        throw;
+    }
+    pending_ = std::move(candidate);
+    fee_estimator_.published(chain_, pending_.scores, newly_admitted);
+}
+
 ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
     chainstate_.require_usable();
     static_assert(std::is_nothrow_move_assignable_v<PendingState>);
     PendingState prepared_pending;
     std::uint64_t observed_at = 0;
+    bool reorganization = false;
     auto change = chainstate_.accept_block(chain_, block, now,
-        [this, &prepared_pending, &observed_at](const ChainUpdate& update) {
+        [this, &prepared_pending, &observed_at, &reorganization](const ChainUpdate& update) {
             if (update.tip_changed) {
+                reorganization = !update.disconnect.empty();
                 observed_at = clock_();
                 for (std::size_t i = 0; i < pending_.transactions.size(); ++i)
                     reconsider_pending(prepared_pending, pending_.transactions[i],
@@ -390,8 +425,14 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
         pending_ = std::move(prepared_pending);
         try { save_pending(pending_, observed_at); }
         catch (const Error& e) {
+            fee_estimator_.unavailable(chain_.tip_header().height);
             throw Error(std::string("block was saved, but mempool persistence failed: ") + e.what());
         }
+        catch (...) {
+            fee_estimator_.unavailable(chain_.tip_header().height);
+            throw;
+        }
+        fee_estimator_.published(chain_, pending_.scores, std::nullopt, !reorganization, reorganization);
     }
     return change;
 }
@@ -410,6 +451,11 @@ TransactionObservation Node::transaction_status(const Hash& id) const {
     if (chain_.ledger().transaction_ids.contains(id)) status = TransactionStatus::confirmed;
     else if (pending_transaction(id)) status = TransactionStatus::pending;
     return {chain_.tip(), chain_.tip_header().height, status};
+}
+
+ConfirmationFeeEstimate Node::estimate_confirmation_fee(std::uint64_t target, std::optional<Hash> expected_tip) const {
+    chainstate_.require_usable();
+    return fee_estimator_.estimate(chain_, pending_.scores, target, expected_tip);
 }
 
 Hash Node::submit(const Transaction& tx) {
@@ -432,8 +478,7 @@ Hash Node::submit(const Transaction& tx) {
     prune_pending(candidate, now);
     for (const auto& score : candidate.scores) {
         if (score.id != id) continue;
-        save_pending(candidate, now);
-        pending_ = std::move(candidate);
+        publish_pending(std::move(candidate), now);
         return id;
     }
     if (maintenance) {
@@ -442,8 +487,7 @@ Hash Node::submit(const Transaction& tx) {
                 throw Error("input already reserved by a pending transaction");
     }
     if (!admit_pending(candidate, tx, id, fee, now)) throw Error("mempool limit or insufficient fee rate");
-    save_pending(candidate, now);
-    pending_ = std::move(candidate);
+    publish_pending(std::move(candidate), now, id);
     return id;
 }
 
@@ -454,8 +498,7 @@ std::size_t Node::expire_pending() {
     auto candidate = pending_;
     prune_pending(candidate, now);
     const auto removed = pending_.transactions.size() - candidate.transactions.size();
-    save_pending(candidate, now);
-    pending_ = std::move(candidate);
+    publish_pending(std::move(candidate), now);
     return removed;
 }
 

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #pragma once
 #include "cupid/chainstate.hpp"
+#include "cupid/confirmation_fee_estimator.hpp"
 #include "cupid/crypto.hpp"
 #include "cupid/wallet_history.hpp"
 #include "cupid/wallet_payment.hpp"
@@ -70,6 +71,9 @@ public:
     const Transaction* pending_transaction(const Hash& id) const;
     /** Query the selected chain and local pending pool by exact base transaction ID. */
     TransactionObservation transaction_status(const Hash& id) const;
+    /** Estimate a rate from locally observed mature admission cohorts. */
+    ConfirmationFeeEstimate estimate_confirmation_fee(std::uint64_t target,
+        std::optional<Hash> expected_tip = std::nullopt) const;
     const std::filesystem::path& directory() const { return directory_; }
     bool recovered_tail() const { return log_.recovered_tail(); }
     bool loaded_chainstate() const { return chainstate_.loaded_cache(); }
@@ -147,12 +151,7 @@ public:
      * summed across the owners. Resolve every input in one checked snapshot. */
     PendingHistory pending_history(const WatchOwners& owners) const;
 private:
-    struct PendingScore {
-        Hash id;
-        Amount fee;
-        std::size_t bytes;
-        std::uint64_t admitted_at{};
-    };
+    using PendingScore = FeePoolEntry;
     struct PendingState {
         std::vector<Transaction> transactions;
         std::vector<PendingScore> scores;
@@ -168,6 +167,8 @@ private:
     bool admit_pending(PendingState& state, const Transaction& tx, const Hash& id, Amount fee,
                        std::uint64_t admitted_at) const;
     void save_pending(const PendingState& state, std::uint64_t now);
+    /** Common same-tip pool publication path for admission and expiry. */
+    void publish_pending(PendingState candidate, std::uint64_t now, std::optional<Hash> newly_admitted = std::nullopt);
     void load_pending();
     /** Prepare policy state against the prospective selected ledger. At the final
      * representable height no next-block payment is eligible.
@@ -196,5 +197,6 @@ private:
     MempoolClock clock_;
     PendingState pending_;
     bool pending_directory_synced_ = false;
+    ConfirmationFeeEstimator fee_estimator_;
 };
 } // namespace cupid

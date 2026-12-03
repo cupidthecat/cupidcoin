@@ -161,6 +161,7 @@ void usage() {
         "watch-utxos COUNT ADDRESS...      List up to 128 selected coins for those owners\n"
         "watch-utxos --cursor TOKEN COUNT ADDRESS...  Continue at the same selected tip\n"
         "fee-observe [BLOCKS] [TIP]        Observe fees in up to 16 selected blocks\n"
+        "fee-estimate TARGET [TIP]         Estimate a local confirmation rate for 1..24 blocks\n"
         "fee-quote INPUTS OUTPUTS RATE     Quote fee at RATE atomic units per 1000 bytes\n"
         "mine COUNT [ADDRESS]              Mine local blocks (1..10000)\n"
         "mine-worker COUNT                 Mine on a running node (0 until stopped)\n"
@@ -189,6 +190,7 @@ void usage() {
         "rpc-hd-prepare-batches TIP CHANGE RECIPIENT AMOUNT FEE REQUEST --owners-file FILE\n"
         "rpc-hd-prepare-batches-rate TIP CHANGE RECIPIENT AMOUNT RATE REQUEST OWNER...  Review a payment at atomic units per framed kB\n"
         "rpc-fee-observe [BLOCKS] [TIP]    Observe recent selected-chain fees over local RPC\n"
+        "rpc-fee-estimate TARGET [TIP]     Query local confirmation evidence over RPC\n"
         "rpc-submit FILE TXID              Submit signed transaction with mandatory reviewed ID\n"
         "verify                            Fully validate stored blocks and compare chainstate\n"
         "reindex                           Rebuild chainstate by validating stored blocks\n"
@@ -828,6 +830,24 @@ void print_fee_observation(const FeeObservation& sample) {
     std::cout << "}\n";
 }
 
+void print_confirmation_fee_estimate(const ConfirmationFeeEstimate& sample) {
+    constexpr std::array status{"insufficient_samples", "unknown_pending", "unavailable", "estimated"};
+    std::cout << "{\"tip\":\"" << hex(sample.tip) << "\",\"tip_height\":" << sample.tip_height
+              << ",\"target\":" << sample.target << ",\"history_start_height\":" << sample.history_start_height
+              << ",\"observations\":" << sample.observations << ",\"successes\":" << sample.successes
+              << ",\"removed\":" << sample.removed << ",\"immature\":" << sample.immature
+              << ",\"unknown_pending\":" << sample.unknown_pending
+              << ",\"sample_count\":" << sample.sample_count << ",\"sample_successes\":" << sample.sample_successes
+              << ",\"sample_admission_blocks\":" << sample.sample_admission_blocks
+              << ",\"sample_confirmation_blocks\":" << sample.sample_confirmation_blocks
+              << ",\"tail_count\":" << sample.tail_count << ",\"tail_successes\":" << sample.tail_successes
+              << ",\"status\":\"" << status.at(static_cast<std::size_t>(sample.status))
+              << "\",\"rate_per_kb\":";
+    if (sample.rate_per_kb) std::cout << *sample.rate_per_kb;
+    else std::cout << "null";
+    std::cout << "}\n";
+}
+
 volatile sig_atomic_t rpc_stop = 0;
 void rpc_stop_handler(int) { rpc_stop = 1; }
 
@@ -928,7 +948,7 @@ int main(int argc, char** argv) {
                        command != "export-block" && command != "import-block" &&
                        command != "history" && command != "history-indexed" && command != "pending-history" &&
                        command != "transaction-status" &&
-                       command != "fee-observe" && command != "fee-quote" &&
+                       command != "fee-observe" && command != "fee-quote" && command != "fee-estimate" &&
                        command != "hd-prepare-payment" && command != "hd-prepare-payment-rate" && command != "inspect-payment" &&
                        !deterministic_wallet && !is_watch_command(command) && !command.starts_with("rpc-")) {
                 throw Error("command is not supported on " + std::string(test_network_name(params.network)));
@@ -1021,6 +1041,11 @@ int main(int argc, char** argv) {
                 const auto count = argc-index >= 1 ? integer(argv[index]) : MAX_FEE_OBSERVATION_BLOCKS;
                 const auto tip = argc-index == 2 ? std::optional<Hash>(hash_from_hex(argv[index+1])) : std::nullopt;
                 print_fee_observation(client.fee_observe(count, tip));
+            } else if (command == "rpc-fee-estimate") {
+                need(1,2);
+                const auto target = integer(argv[index]);
+                const auto tip = argc-index == 2 ? std::optional<Hash>(hash_from_hex(argv[index+1])) : std::nullopt;
+                print_confirmation_fee_estimate(client.fee_estimate(target, tip));
             } else if (is_watch_command(std::string_view(command).substr(4))) {
                 if (static_cast<std::size_t>(argc-index) > MAX_WATCH_OWNERS + 3)
                     throw Error("too many watch command arguments");
@@ -1279,6 +1304,17 @@ int main(int argc, char** argv) {
             if (directory.empty()) directory = default_directory(params.network);
             const Node node(directory, params);
             print_fee_observation(observe_fee_rate(node, count, tip));
+            return 0;
+        }
+        if (command == "fee-estimate") {
+            need(1,2);
+            const auto target = integer(argv[index]);
+            if (target == 0 || target > MAX_CONFIRMATION_FEE_TARGET)
+                throw Error("confirmation fee target requires 1..24 blocks");
+            const auto tip = argc-index == 2 ? std::optional<Hash>(hash_from_hex(argv[index+1])) : std::nullopt;
+            if (directory.empty()) directory = default_directory(params.network);
+            const Node node(directory, params);
+            print_confirmation_fee_estimate(node.estimate_confirmation_fee(target, tip));
             return 0;
         }
         if (is_watch_command(command)) {
