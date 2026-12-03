@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/network.hpp"
 #include "peer_cache.hpp"
+#include "dns_bootstrap.hpp"
 #include "wallet_file.hpp"
 #include "cupid/wallet_history.hpp"
 #include "cupid/wallet_history_index.hpp"
@@ -173,6 +174,7 @@ void usage() {
         "serve ENDPOINT                    Serve blocks and transactions at a numeric address\n"
         "run [--listen ENDPOINT]... [--connect ENDPOINT]... [--remember-peers] [--local-rpc]\n"
         "                                  Serve and repeatedly sync until SIGINT or SIGTERM\n"
+        "resolve-seed HOSTNAME:PORT        List numeric testnet-v1 bootstrap candidates\n"
         "sync ENDPOINT [--max-blocks N] [--max-bytes N] [--max-time-ms N]\n"
         "                                  Fetch a bounded batch from a peer; repeat to resume\n"
         "relay ENDPOINT FILE [TXID]        Send a transaction to a numeric peer\n"
@@ -192,7 +194,8 @@ void usage() {
         "--version                         Print the core and dependency versions\n\n"
         "ENDPOINT is PORT (127.0.0.1), IPv4:PORT, or [IPv6]:PORT. Ports are 1..65535.\n"
         "IPv6 listeners accept IPv6 only. Wildcard addresses are for listening only.\n"
-        "Hostnames and scoped/link-local IPv6 addresses are unsupported.\n"
+        "Peer endpoints are numeric; scoped/link-local IPv6 addresses are unsupported.\n"
+        "Resolve an explicit DNS seed separately on testnet-v1; no seeds are built in.\n"
         "Run accepts one listener per family and up to 64 distinct peers. Its options are:\n"
         "  --remember-peers (restore previously completed peers from the data directory)\n"
         "  --discover-port PORT [--advertise ENDPOINT]... (solicited public-address exchange)\n"
@@ -892,6 +895,13 @@ int main(int argc, char** argv) {
             if (argc-index < minimum || argc-index > maximum)
                 throw Error("wrong argument count; use --help");
         };
+        if (command == "resolve-seed") {
+            need(1,1);
+            if (plaintext || passphrase_fd >= 0) throw Error("DNS bootstrap does not accept wallet options");
+            for (const auto& endpoint : transport::resolve_dns_seed(params.network, argv[index]))
+                std::cout << endpoint.to_string() << '\n';
+            return 0;
+        }
         // The legacy single-key wallet stays confined to regtest.
         if (params.network != REGTEST_NETWORK) {
             const bool deterministic_wallet = command == "hd-init" || command == "hd-state" ||
