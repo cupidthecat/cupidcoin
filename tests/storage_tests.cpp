@@ -537,6 +537,14 @@ void restart_and_reorg(const std::filesystem::path& directory, const KeyPair& al
         legacy = read_file(directory / "blocks.log", 1024);
         require(!node.loaded_chainstate() && node.replayed_blocks() == 0,
                 "new database imports empty legacy source");
+        require(!node.startup_storage_report(), "initial import has no cached scan report");
+    }
+    {
+        Node node(directory, params);
+        StartupStorageReport empty_report;
+        empty_report.tip = node.chain().genesis_id();
+        require(node.loaded_chainstate() && node.startup_storage_report() == empty_report,
+                "genesis-only cached startup reports zero stored payloads and rows");
         for (std::uint64_t height = 0; height < 8; ++height) node.mine(alice.owner(), now + height);
         const auto fork = node.chain().tip();
         node.submit(node.payment(alice, bob.owner(), COIN, 1000));
@@ -560,12 +568,33 @@ void restart_and_reorg(const std::filesystem::path& directory, const KeyPair& al
         require(node.chain().tip() == expected_tip && node.chain().ledger() == expected &&
                 node.chain().work() == expected_work && node.chain().contains(side_tip),
                 "startup restores active state and a side branch");
+        const auto report = node.startup_storage_report();
+        require(report && report->tip == expected_tip && report->block_records == stored &&
+                report->block_records > node.chain().tip_header().height,
+                "startup scan counts active and inactive blocks without genesis");
+        {
+            Database database(directory);
+            require(report->body_bytes == static_cast<std::uint64_t>(
+                        database.scalar("SELECT sum(length(body)) FROM blocks")) &&
+                    report->undo_bytes == static_cast<std::uint64_t>(
+                        database.scalar("SELECT sum(length(undo)) FROM blocks")) &&
+                    report->largest_record_payload_bytes == static_cast<std::uint64_t>(
+                        database.scalar("SELECT max(length(body)+length(undo)) FROM blocks")),
+                    "startup report agrees with independently queried stored payload lengths");
+            require(report->selected_coins == static_cast<std::uint64_t>(
+                        database.scalar("SELECT count(*) FROM coins")) &&
+                    report->selected_transaction_ids == static_cast<std::uint64_t>(
+                        database.scalar("SELECT count(*) FROM transaction_ids")),
+                    "startup report counts verified selected rows");
+        }
         auto next = candidate(node.chain(), side_tip, bob.owner(), 101);
         node.accept_block(next, now);
         next = candidate(node.chain(), block_id(next.header), bob.owner(), 102);
         require(node.accept_block(next, now).tip_changed,
                 "persisted side branch can reorganize after restart");
         require(node.pending().size() == 1, "reorg restores a disconnected signed payment");
+        require(node.startup_storage_report() == report,
+                "report remains bound to the original startup after a reorganization");
         node.verify();
         expected_tip = node.chain().tip();
         expected = node.chain().ledger();
@@ -576,6 +605,7 @@ void restart_and_reorg(const std::filesystem::path& directory, const KeyPair& al
         Node node(directory, params, ChainstateMode::reindex);
         require(!node.loaded_chainstate() && node.replayed_blocks() == stored,
                 "explicit reindex fully validates every stored branch");
+        require(!node.startup_storage_report(), "reindex has no cached scan report");
         require(node.chain().tip() == expected_tip && node.chain().ledger() == expected &&
                 node.chain().work() == expected_work && node.pending().size() == 1,
                 "reindex reproduces tip, work, ledger and pending payment");
@@ -586,6 +616,10 @@ void restart_and_reorg(const std::filesystem::path& directory, const KeyPair& al
         require(node.loaded_chainstate() && node.replayed_blocks() == 0 &&
                 node.chain().tip() == expected_tip && node.chain().ledger() == expected,
                 "reindexed state survives another cached restart");
+        require(node.startup_storage_report() &&
+                node.startup_storage_report()->tip == expected_tip &&
+                node.startup_storage_report()->block_records == stored,
+                "subsequent cached startup reports the new selected tip and stored history");
     }
     auto wrong = params;
     ++wrong.coinbase_maturity;
