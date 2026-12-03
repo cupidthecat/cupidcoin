@@ -81,6 +81,10 @@ public:
      * rounded quote at the requested atomic-unit rate per framed kB. */
     PaymentRequest prepare_payment_batches_at_rate(std::span<const Hash> owners, const Hash& expected_tip,
         const Hash& change_owner, const Hash& recipient, Amount amount, Amount rate_per_kb) const;
+    /** Recompute the complete economical policy from authenticated parents
+     * before exposing an unsigned request to the wallet. */
+    PaymentRequest prepare_payment_batches_economical(std::span<const Hash> owners, const Hash& expected_tip,
+        const Hash& change_owner, const Hash& recipient, Amount amount, const EconomicalPaymentPolicy& policy) const;
     /** Historical fee observation at the selected tip, not a confirmation forecast. */
     FeeObservation fee_observe(std::uint64_t blocks = MAX_FEE_OBSERVATION_BLOCKS,
                                std::optional<Hash> expected_tip = std::nullopt) const;
@@ -99,7 +103,7 @@ public:
 private:
     PaymentRequest prepare_manifest(std::span<const Hash> owners, const Hash& expected_tip,
         const Hash& change_owner, const Hash& recipient, Amount amount, Amount fee_or_rate,
-        bool rate_based) const;
+        bool rate_based, const EconomicalPaymentPolicy* policy = nullptr) const;
     Bytes exchange(Byte operation, std::span<const Byte> body) const;
     std::filesystem::path directory_;
     std::chrono::milliseconds timeout_;

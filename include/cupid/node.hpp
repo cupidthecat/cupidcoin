@@ -5,6 +5,7 @@
 #include "cupid/crypto.hpp"
 #include "cupid/wallet_history.hpp"
 #include "cupid/wallet_payment.hpp"
+#include "cupid/wallet_economics.hpp"
 #include <chrono>
 #include <limits>
 
@@ -132,6 +133,11 @@ public:
      * shape; excess input value is never silently donated as a fee. */
     PaymentRequest prepare_payment_batches_at_rate(const PaymentOwnerPages& next, const Hash& change_owner,
         const Hash& recipient, Amount amount, Amount rate_per_kb,
+        const PaymentPreparationLimits& budget = {}) const;
+    /** Opt-in wallet selection policy with bounded subset search and exact
+     * independently reviewable fee and change. No input is reserved. */
+    PaymentRequest prepare_payment_batches_economical(const PaymentOwnerPages& next, const Hash& change_owner,
+        const Hash& recipient, Amount amount, const EconomicalPaymentPolicy& policy,
         const PaymentPreparationLimits& budget = {}) const;
     /** Check a signed payment against the selected coin snapshot for next-block
      * consensus validity. Does not reserve inputs or apply mempool policy. */

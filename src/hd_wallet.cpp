@@ -343,7 +343,8 @@ HdWalletSpendSession TestHdWallet::resume_spend(const std::filesystem::path& fil
 namespace {
 HdWalletPreparedPayment prepare_hd_payment(const std::filesystem::path& file,
     std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount,
-    Amount fee_or_rate, bool rate_based, std::uint32_t network) {
+    Amount fee_or_rate, bool rate_based, std::uint32_t network,
+    const EconomicalPaymentPolicy* policy = nullptr) {
     if (node.chain().params().network != network)
         throw Error("deterministic wallet and node networks differ");
     Payload payload(network);
@@ -366,7 +367,9 @@ HdWalletPreparedPayment prepare_hd_payment(const std::filesystem::path& file,
         if (page.empty()) return std::nullopt;
         return watch_owners(page);
     };
-    auto request = rate_based
+    auto request = policy
+        ? node.prepare_payment_batches_economical(next, change.owner, recipient, amount, *policy)
+        : rate_based
         ? node.prepare_payment_batches_at_rate(next, change.owner, recipient, amount, fee_or_rate)
         : node.prepare_payment_batches(next, change.owner, recipient, amount, fee_or_rate);
     auto locators = locate_owners(root, state, selected_owners(inspect_payment_request(request, network)));
@@ -387,6 +390,16 @@ HdWalletPreparedPayment TestHdWallet::prepare_payment_at_rate(const std::filesys
         quote_fee(1, 1, rate_per_kb).fee > MAX_MONEY - amount)
         throw Error("invalid payment amount, recipient or fee rate");
     return prepare_hd_payment(file, passphrase, node, recipient, amount, rate_per_kb, true, network);
+}
+
+HdWalletPreparedPayment TestHdWallet::prepare_payment_economical(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount,
+    const EconomicalPaymentPolicy& policy, std::uint32_t network) {
+    const auto costs = wallet_fee_costs(policy);
+    if (amount == 0 || amount > MAX_MONEY || amount < costs.dust_threshold || is_zero(recipient) ||
+        quote_fee(1, 1, policy.rate_per_kb).fee > std::min(policy.max_fee, MAX_MONEY - amount))
+        throw Error("invalid economical payment amount, recipient or fee policy");
+    return prepare_hd_payment(file, passphrase, node, recipient, amount, policy.rate_per_kb, true, network, &policy);
 }
 #endif
 

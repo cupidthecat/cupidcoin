@@ -276,6 +276,14 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
               rate_review["network"] == "testnet-v1" and rate_review["fee"] == "0.00005486" and
               data(online, "rpc-info")["pending_count"] == 0,
               "Scoped rate preparation disagreed with independent offline review")
+        policy_request = root / "scoped-policy.pay"
+        policy = (1000, 2000, "0.001", "0", 2, "spend")
+        economical = data(online, "rpc-hd-prepare-batches-policy", info["tip"], change, recipient,
+                          "1.25", *policy, policy_request, owner, change)
+        check(economical == data(offline, "inspect-payment-policy", policy_request, *policy) and
+              economical["network"] == "testnet-v1" and economical["fee"] == "0.00005486" and
+              economical["excess_fee"] == "0.00000000" and data(online, "rpc-info")["pending_count"] == 0,
+              "Scoped economical request preserves network, exact fee and no reservations")
         run(offline, "hd-sign-payment", wallet, 0, payment_request, txid, recipient, "1.25", "0.001",
             signed, password_input=password)
         check(not offline.exists(), "offline signer created chainstate")
