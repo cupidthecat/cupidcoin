@@ -10,10 +10,11 @@ Activation checks the canonical history, previous cached deltas, and selected ma
 
 `verify` independently replays the reference chain and checks the selected materialized state, stored history, and tree. Startup and verification require both authenticated table definitions even when the store has no accepted blocks. `reindex` on an activated directory rebuilds derived state and the tree in a transaction, from independently replayed canonical history. It counts the expected row mutations and compares the rewritten history, selected ledger, and tip with the independent replay before commit. A failed check rolls back the repair; explicit reindex can also restore a missing or malformed authenticated table. Neither migration nor reindex deletes accepted blocks.
 
-`collect-branch-garbage` independently validates every accepted root, walks all
-reachable authenticated nodes and atomically removes only unreachable rows.
-It reports root and node counts and requires schema v3. Run it with the node
-stopped. See [collection and its limits](research/verified-branch-gc.md).
+`collect-branch-garbage` checks every accepted root and reachable node before
+atomically removing unreachable rows. It replays the complete history by
+default. A stopped pruned node can supply its independently retained local
+restart anchor to authenticate the prefix and replay the suffix. See
+[collection and its limits](research/verified-branch-gc.md).
 
 The optional [disk-selected state mode](research/disk-selected-state.md) streams
 the selected coin and historical-ID sets instead of retaining those maps.

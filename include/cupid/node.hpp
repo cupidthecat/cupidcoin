@@ -105,7 +105,9 @@ public:
         const std::function<void(const Hash&)>& history) const {
         return chainstate_.visit_selected_state(chain_, coins, history);
     }
-    BranchGcReport collect_branch_garbage() { return chainstate_.collect_branch_garbage(chain_); }
+    BranchGcReport collect_branch_garbage(std::optional<RestartAnchor> anchor = std::nullopt) {
+        return chainstate_.collect_branch_garbage(chain_, anchor);
+    }
     /** Explicit maintenance for enabled private indexes on the serialized owner. */
     PrivateIndexCollectionReport collect_private_indexes() {
         return chainstate_.collect_private_indexes(chain_);

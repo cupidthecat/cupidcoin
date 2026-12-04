@@ -1199,8 +1199,8 @@ struct Chainstate::Impl {
     }
     /** Read the bounded metadata fields of the prefix. Its roots cannot be used
      * until the complete commitment matches the independently retained anchor. */
-    void anchored_entries(const RestartAnchor& anchor, OmittedBodyPolicy body_policy, detail::RootAuthority& verified,
-                          const std::function<void(const AnchoredIndexRecord&)>& consume) const {
+    void anchored_entries(const RestartAnchor& anchor, OmittedBodyPolicy body_policy,
+                          const std::function<void(const AnchoredIndexRecord&, const Hash&)>& consume) const {
         if (anchor.blocks > static_cast<std::uint64_t>(std::numeric_limits<sqlite3_int64>::max()))
             throw Error("anchored prefix count exceeds arrival range");
         RestartCommitment commitment(params);
@@ -1249,10 +1249,9 @@ struct Chainstate::Impl {
             undo.close();
             const AnchoredIndexRecord record{id, header, checksum,
                 fixed<64>(query.bytes(3, 64)), state_hash, items};
-            consume(record);
             const auto root = stored_root(id);
             commitment.add(record, root);
-            verified.insert(id, root);
+            consume(record, root);
         }
         if (commitment.finish() != anchor)
             throw CoinViewError("local restart anchor does not match the stored history prefix");
@@ -1531,7 +1530,10 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                 };
                 if (anchor) {
                     prefix = [&](const auto& consume) {
-                        state.anchored_entries(*anchor, body_policy, *verified, consume);
+                        state.anchored_entries(*anchor, body_policy, [&](const AnchoredIndexRecord& record, const Hash& root) {
+                            consume(record);
+                            verified->insert(record.id, root);
+                        });
                     };
                     report.anchored_blocks = anchor->blocks;
                 }
@@ -2427,7 +2429,7 @@ void Chainstate::verify_branch_state(const Chain& verified) const {
         });
     });
 }
-BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
+BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain, std::optional<RestartAnchor> anchor) {
     auto& state = *impl_;
     require_usable();
     if (state.operation_active || chain.undo_source_.lock() != state.undo_source)
@@ -2476,12 +2478,40 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
                 if (changed != 0 && changed != 1) throw Error("unexpected branch mark count");
                 return changed == 1;
             };
+            const auto remember_root = [&](const Hash& id, const Hash& value) {
+                root.bytes(1, id);
+                root.bytes(2, value);
+                root.done();
+                root.reset();
+            };
             std::size_t seen = 0;
-            state.entries(true, [&](CachedBlock record) {
-                const auto id = block_id(record.block.header);
+            const auto checked_entry = [&](const Hash& id) {
                 if (seen >= chain.arrival_count() || chain.arrival_id(seen++) != id)
                     throw CoinViewError("branch collection history differs from loaded arrival order");
-                const auto& entry = chain.entry(id);
+                return chain.entry(id);
+            };
+            if (anchor) {
+                if (!state.roots) throw CoinViewError("branch collection requires loaded root authority");
+                const auto body_policy = state.allow_anchored_omissions
+                    ? OmittedBodyPolicy::allow_anchored : OmittedBodyPolicy::require_all;
+                state.anchored_entries(*anchor, body_policy, [&](const AnchoredIndexRecord& record, const Hash& value) {
+                    const auto entry = checked_entry(record.id);
+                    if (encode_header(entry.header) != encode_header(record.header) ||
+                        entry.body_hash != record.body_hash ||
+                        entry.work != record.work || entry.undo_hash() != record.undo_hash ||
+                        entry.undo_items() != record.undo_items || state.roots->require(record.id) != value)
+                        throw CoinViewError("branch collection prefix differs from loaded authority");
+                    remember_root(record.id, value);
+                });
+                report.roots_anchored = seen;
+                // Prefix roots are tentative until the external commitment matches.
+                Statement prefix(state.database, "SELECT root FROM temp.gc_roots");
+                while (prefix.row())
+                    detail::mark_branch_tree(nodes, fixed<48>(prefix.bytes(0, 48)), visit);
+            }
+            state.entries(true, [&](CachedBlock record) {
+                const auto id = block_id(record.block.header);
+                const auto entry = checked_entry(id);
                 if (block_body_checksum(encode_block(record.block)) != entry.body_hash ||
                     record.work != entry.work || !entry.undo_hash() || record.state_hash != *entry.undo_hash())
                     throw CoinViewError("branch collection history differs from loaded index");
@@ -2505,11 +2535,8 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
                 if (state.stored_root(id) != derived)
                     throw CoinViewError("branch collection root differs from independent replay");
                 detail::mark_branch_tree(nodes, derived, visit);
-                root.bytes(1, id);
-                root.bytes(2, derived);
-                root.done();
-                root.reset();
-            });
+                remember_root(id, derived);
+            }, nullptr, report.roots_anchored);
             if (seen != chain.arrival_count() ||
                 scalar(state.database, "SELECT count(*) FROM branch_roots") != static_cast<sqlite3_int64>(seen))
                 throw CoinViewError("branch collection root set differs from accepted history");

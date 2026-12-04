@@ -465,6 +465,9 @@ retention still needs a policy for durable availability, recovery after
 discarding authenticated parent state, and wallet and history coverage. The restart
 anchor authenticates the local prefix. Full verification replays complete
 canonical history, including bodies restored from an archive or a peer.
+The stopped node can reclaim unreachable branch nodes before restore by
+supplying its independent anchor to [branch collection](verified-branch-gc.md).
+Collection retains each accepted root and every node it can reach.
 Recovery still needs a source that can supply the exact bytes. A limited
 history advertisement, like Bitcoin's BIP 159 service bit, could help choose
 peers for historical downloads. [BIP 159](https://bips.dev/159/)

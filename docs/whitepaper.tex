@@ -927,6 +927,10 @@ anchor and a retained height window. On each accepted branch, it replays
 blocks at or below the cutoff from a bound archive and commits their body
 and undo omissions together. It retains the authenticated parent trees,
 so a recovered body can still be used to check undo on an older fork.
+Offline branch collection accepts the same local anchor on a pruned node.
+It checks the prefix commitment again inside the sweep transaction, replays
+the suffix and authenticates every reachable node on all accepted branches.
+It keeps every accepted root and removes only unreachable nodes.
 
 See
 \path{docs/research/durable-block-metadata.md}.
