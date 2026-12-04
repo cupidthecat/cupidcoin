@@ -24,7 +24,7 @@ def invoke(directory, *args, success=True):
 def schema(directory):
     with closing(sqlite3.connect(directory / "chainstate.sqlite")) as db:
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        roots = db.execute("SELECT count(*) FROM branch_roots").fetchone()[0] if version == 3 else 0
+        roots = db.execute("SELECT count(*) FROM branch_roots").fetchone()[0] if version in (3, 4) else 0
         return version, roots
 
 
@@ -35,10 +35,14 @@ with tempfile.TemporaryDirectory(prefix="cupid-persistent-branch-cli-") as tempo
     invoke(missing, "collect-branch-garbage", "unexpected", success=False)
     invoke(missing, "collect-branch-garbage", success=False)
     invoke(missing, "--disk-selected-state", "info", success=False)
+    invoke(missing, "enable-block-metadata", success=False)
+    invoke(missing, "enable-block-metadata", "unexpected", success=False)
     assert not missing.exists(), "collection must not initialize a directory"
     directory = Path(temporary) / "node"
     owner = invoke(directory, "owner-address", "a5" * 48)
     initial = json.loads(invoke(directory, "mine", 3, owner))
+    assert schema(directory) == (2, 0)
+    invoke(directory, "enable-block-metadata", success=False)
     assert schema(directory) == (2, 0)
     invoke(directory, "--disk-selected-state", "info", success=False)
     assert schema(directory) == (2, 0), "experimental mode must not activate branch state"
@@ -73,4 +77,17 @@ with tempfile.TemporaryDirectory(prefix="cupid-persistent-branch-cli-") as tempo
     assert json.loads(invoke(directory, "reindex")) == extended
     assert schema(directory) == (3, 5)
     assert json.loads(invoke(directory, "verify")) == extended
-print("persistent branch CLI activation, reopen, import, verification, collection and reindex passed")
+    invoke(directory, "enable-block-metadata", "unexpected", success=False)
+    invoke(directory, "--disk-selected-state", "enable-block-metadata", success=False)
+    assert schema(directory) == (3, 5)
+    assert json.loads(invoke(directory, "enable-block-metadata")) == extended
+    assert schema(directory) == (4, 5)
+    assert json.loads(invoke(directory, "enable-block-metadata")) == extended
+    assert json.loads(invoke(directory, "--disk-selected-state", "verify")) == extended
+    upgraded = json.loads(invoke(directory, "mine", 1, owner))
+    assert schema(directory) == (4, 6)
+    assert json.loads(invoke(directory, "reindex")) == upgraded
+    with closing(sqlite3.connect(directory / "chainstate.sqlite")) as db:
+        assert db.execute("SELECT count(*) FROM block_metadata").fetchone() == (6,)
+    assert json.loads(invoke(directory, "verify")) == upgraded
+print("persistent branch and durable block metadata CLI activation, reopen, verification, collection and reindex passed")

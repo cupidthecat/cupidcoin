@@ -19,7 +19,9 @@ struct MetadataShadowBinding;
  * It uses authenticated temporary entry, arrival and active-height indexes.
  * The selected ledger can use the independent disk_selected option on the same open.
  */
-enum class ChainstateMode { normal, reindex, persistent_branches, indexed_metadata };
+/** block_metadata explicitly upgrades an activated v3 database to v4 after
+ * full validation, retaining all canonical bodies and undo. */
+enum class ChainstateMode { normal, reindex, persistent_branches, indexed_metadata, block_metadata };
 
 /** The operator must retain this commitment independently of the database.
  * It identifies a previously validated prefix of local block arrival order,
@@ -152,7 +154,7 @@ public:
     /** Compare the persistent roots and reachable nodes with independently
      * replayed canonical history. No writes or repair are performed. */
     void verify_branch_state(const Chain& verified) const;
-    /** Offline maintenance for schema v3. Revalidate all accepted histories,
+    /** Offline maintenance for activated branch-state schemas. Revalidate all accepted histories,
      * authenticate every reachable node, then atomically remove unreachable
      * nodes. No accepted root or block is removed. */
     BranchGcReport collect_branch_garbage(const Chain& chain);

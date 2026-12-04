@@ -902,12 +902,13 @@ Mining assembly reads persistent coins without making that copy.
 
 \subsection*{Authenticated competing-branch state}
 
-Schema version 3 is an opt-in local storage format. It derives a root for each
-accepted block, beginning with the empty genesis state. The root is a local
-commitment to validated state, not a consensus field or a value supplied by a peer.
-New directories default to version 2. Activation validates the entire history
-and publishes the new tables and version in one transaction. Older binaries
-that support only version 2 cannot open the activated store.
+New stores default to schema version 2. Opt-in version 3 derives a local
+root from validated state for every accepted block, beginning with the empty
+genesis state. Activation checks the entire history and commits in one
+transaction. An explicit upgrade to version 4 adds a checked header and body
+checksum per arrival. Version 4 still requires all canonical bodies and
+preserves the restart commitment. See
+\path{docs/research/durable-block-metadata.md}.
 
 The state tree is a compressed binary radix tree. Its two key domains are
 \[

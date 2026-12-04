@@ -148,7 +148,8 @@ void check_preparation_deadline(const PaymentPreparationLimits& budget) {
 Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMode mode,
            MempoolLimits limits, MempoolClock clock, std::optional<RestartAnchor> anchor, bool disk_selected)
     : directory_(checked_node_directory(std::move(directory), anchor,
-                                        disk_selected || mode == ChainstateMode::indexed_metadata)), chain_(params),
+                                        disk_selected || mode == ChainstateMode::indexed_metadata ||
+                                        mode == ChainstateMode::block_metadata)), chain_(params),
       log_(directory_, chain_.tip(), params.network), chainstate_(directory_, params), limits_(limits),
       clock_(std::move(clock)), fee_estimator_(directory_ / "fee-estimator.dat") {
     if (limits_.max_transactions == 0 || limits_.max_transactions > MAX_MEMPOOL_TXS ||

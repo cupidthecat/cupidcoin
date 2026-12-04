@@ -229,6 +229,7 @@ void usage() {
         "verify                            Fully validate stored blocks and compare chainstate\n"
         "reindex                           Rebuild chainstate by validating stored blocks\n"
         "enable-branch-state               Validate history and enable persistent branch roots\n"
+        "enable-block-metadata             Validate history and persist independent block metadata\n"
         "restart-anchor                    Print a local validated-prefix commitment\n"
         "collect-branch-garbage            Verify all branch roots and remove unreachable nodes\n"
         "--version                         Print the core and dependency versions\n\n"
@@ -1094,6 +1095,7 @@ int main(int argc, char** argv) {
             } else if (command != "owner-address" && command != "info" &&
                        command != "chain-anchors" &&
                        command != "verify" && command != "reindex" && command != "enable-branch-state" &&
+                       command != "enable-block-metadata" &&
                        command != "restart-anchor" && command != "collect-branch-garbage" &&
                        command != "run" && command != "serve" && command != "sync" && command != "mine-worker" &&
                        command != "relay" && command != "submit" &&
@@ -1751,7 +1753,7 @@ int main(int argc, char** argv) {
             } else throw Error("unknown deterministic wallet command; use --help");
             return 0;
         }
-        if (command == "reindex" || command == "enable-branch-state" || command == "restart-anchor" ||
+        if (command == "reindex" || command == "enable-branch-state" || command == "enable-block-metadata" || command == "restart-anchor" ||
             command == "collect-branch-garbage") need(0,0);
         if (directory.empty()) directory = default_directory(params.network);
         if (command == "restart-anchor" && !std::filesystem::is_regular_file(directory / "chainstate.required"))
@@ -1886,7 +1888,8 @@ int main(int argc, char** argv) {
             return 0;
         }
         const auto mode = command == "reindex" ? ChainstateMode::reindex :
-            command == "enable-branch-state" ? ChainstateMode::persistent_branches : startup_mode;
+            command == "enable-branch-state" ? ChainstateMode::persistent_branches :
+            command == "enable-block-metadata" ? ChainstateMode::block_metadata : startup_mode;
         Node node(directory, params, mode, {}, unix_time, restart_anchor, disk_selected);
         const auto load_wallet = [&]() {
             const wallet_file::Lock lock(directory);
@@ -1895,7 +1898,8 @@ int main(int argc, char** argv) {
         if (command == "restart-anchor") {
             const auto anchor = node.restart_anchor();
             std::cout << anchor.blocks << ':' << hex(anchor.digest) << '\n';
-        } else if (command == "info" || command == "verify" || command == "reindex" || command == "enable-branch-state") {
+        } else if (command == "info" || command == "verify" || command == "reindex" || command == "enable-branch-state" ||
+                   command == "enable-block-metadata") {
             need(0,0);
             if (command == "verify") node.verify();
             print_info(node);
