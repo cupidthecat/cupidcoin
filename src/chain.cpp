@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/chain.hpp"
 #include "branch_state.hpp"
+#include "chain_metadata_index.hpp"
 #include "persistent_undo.hpp"
 #include <algorithm>
 #include <limits>
@@ -165,6 +166,51 @@ Chain::Chain(ConsensusParams params) : params_(params) {
     active_.push_back(tip_);
 }
 
+std::optional<ChainEntry> Chain::find_entry(const Hash& id) const {
+    if (metadata_index_) metadata_index_->require_usable();
+    const auto resident = entries_.find(id);
+    if (resident != entries_.end()) return resident->second;
+    if (metadata_index_) {
+        if (const auto record = metadata_index_->find(metadata_root_, id))
+            return ChainEntry{record->header, record->body_hash, record->work, record->undo_hash, record->undo_items};
+    }
+    return std::nullopt;
+}
+bool Chain::contains(const Hash& id) const {
+    return metadata_index_ ? find_entry(id).has_value() : entries_.contains(id);
+}
+ChainEntry Chain::entry(const Hash& id) const {
+    if (auto record = find_entry(id)) return std::move(*record);
+    throw std::out_of_range("unknown block index entry");
+}
+void Chain::require_current_metadata() const {
+    if (metadata_index_) {
+        metadata_index_->require_usable();
+        if (metadata_root_ != metadata_index_->published_root())
+            throw CoinViewError("cannot update a superseded chain metadata snapshot");
+    }
+}
+namespace {
+AnchoredIndexRecord indexed_record(const Hash& id, const ChainEntry& entry) {
+    const auto undo = entry.undo_hash();
+    if (!undo) throw CoinViewError("indexed entry lacks an undo commitment");
+    return {id, entry.header, entry.body_hash, entry.work, *undo, entry.undo_items()};
+}
+} // namespace
+void Chain::append_restored(const Hash& id, ChainEntry entry) {
+    if (metadata_index_) {
+        metadata_root_ = metadata_index_->insert(metadata_root_, indexed_record(id, entry), true);
+        // The workspace is private until reconstruction succeeds. Bound
+        // scratch transaction duration and rollback-journal work by committing
+        // chunks without publishing an intermediate root.
+        if ((arrival_order_.size() + 1) % detail::METADATA_INDEX_BUILD_BATCH == 0) {
+            metadata_index_->commit();
+            metadata_index_->begin();
+        }
+    } else entries_.emplace(id, std::move(entry));
+    arrival_order_.push_back(id);
+}
+
 std::shared_ptr<const LedgerDelta> Chain::delta(const Hash& id) const {
     const auto& record = entry(id);
     if (record.resident_) return record.resident_;
@@ -205,9 +251,9 @@ Hash Chain::active_id(std::uint64_t height) const {
 }
 
 bool Chain::is_active(const Hash& id) const {
-    const auto entry = entries_.find(id);
-    if (entry == entries_.end()) return false;
-    const auto height = entry->second.header.height;
+    const auto record = find_entry(id);
+    if (!record) return false;
+    const auto height = record->header.height;
     return height < active_.size() && active_[static_cast<std::size_t>(height)] == id;
 }
 
@@ -215,12 +261,12 @@ std::vector<Hash> Chain::path(const Hash& tip) const {
     std::vector<Hash> result;
     auto current = tip;
     for (;;) {
-        const auto it = entries_.find(current);
-        if (it == entries_.end()) throw Error("unknown block ancestry");
+        const auto record = find_entry(current);
+        if (!record) throw Error("unknown block ancestry");
         result.push_back(current);
-        if (it->second.header.height == 0) break;
-        current = it->second.header.previous;
-        if (result.size() > entries_.size()) throw Error("cyclic block ancestry");
+        if (record->header.height == 0) break;
+        current = record->header.previous;
+        if (result.size() > arrival_order_.size()) throw Error("cyclic block ancestry");
     }
     std::reverse(result.begin(), result.end());
     return result;
@@ -228,14 +274,14 @@ std::vector<Hash> Chain::path(const Hash& tip) const {
 
 std::vector<BlockHeader> Chain::ancestry(const Hash& tip) const {
     std::vector<BlockHeader> result;
-    for (const auto& id : path(tip)) result.push_back(entries_.at(id).header);
+    for (const auto& id : path(tip)) result.push_back(header(id));
     return result;
 }
 
 std::vector<BlockHeader> Chain::validation_ancestry(const Hash& tip) const {
     auto remaining = std::numeric_limits<std::size_t>::max();
     return validation_headers(params_, tip, remaining,
-        [this](const Hash& id) -> const BlockHeader& { return entries_.at(id).header; }).value();
+        [this](const Hash& id) { return header(id); }).value();
 }
 
 std::optional<Chain::BranchPaths> Chain::branch_paths(const Hash& from, const Hash& to,
@@ -244,8 +290,8 @@ std::optional<Chain::BranchPaths> Chain::branch_paths(const Hash& from, const Ha
     auto left = from;
     auto right = to;
     while (left != right) {
-        const auto& a = entries_.at(left).header;
-        const auto& b = entries_.at(right).header;
+        const auto a = header(left);
+        const auto b = header(right);
         if (a.height >= b.height) {
             if (!charge(remaining, 1)) return std::nullopt;
             result.disconnect.push_back(left);
@@ -301,18 +347,19 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
     const CoinView* authenticated_parent) {
     if (expected_tip != tip_) throw CoinViewError("persistent parent does not match the selected tip");
     if (!persist) throw Error("persistent batch validation requires a persistence callback");
+    require_current_metadata();
     if (blocks.size() < 2 || blocks.size() > MAX_STAGED_FORK_BLOCKS) return 0;
     auto previous = blocks.front().header.previous;
-    if (previous == tip_ || !entries_.contains(previous)) return 0;
+    if (previous == tip_ || !contains(previous)) return 0;
 
     std::size_t remaining = MAX_STAGED_FORK_ITEMS;
     std::size_t bytes_left = MAX_STAGED_FORK_BYTES;
     StagedForkEntries staged;
     std::vector<StagedForkBody> bodies;
     bodies.reserve(blocks.size());
-    const auto entry_for = [&](const Hash& id) -> const ChainEntry& {
+    const auto entry_for = [&](const Hash& id) -> ChainEntry {
         const auto found = staged.find(id);
-        return found == staged.end() ? entries_.at(id) : found->second;
+        return found == staged.end() ? entry(id) : found->second;
     };
     std::optional<detail::BranchState> branch;
     if (authenticated_parent) branch.emplace(*authenticated_parent);
@@ -320,16 +367,16 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
     auto& overlay = *branch;
     for (const auto& block : blocks) {
         const auto id = block_id(block.header);
-        if (block.header.previous != previous || entries_.contains(id) || staged.contains(id))
+        if (block.header.previous != previous || contains(id) || staged.contains(id))
             return 0;
         const auto headers = validation_headers(params_, previous, remaining,
-            [&](const Hash& key) -> const BlockHeader& { return entry_for(key).header; });
+            [&](const Hash& key) { return entry_for(key).header; });
         if (!headers) return 0;
         validate_header(block.header, *headers, params_, now);
         const auto work = add_work(entry_for(previous).work, block_work(block.header.bits));
         // Selection and mempool preparation for a winner remain on the
         // ordinary single-block path, including its complete reconstruction.
-        if (work > entries_.at(tip_).work) return 0;
+        if (work > this->work()) return 0;
 
         // These counts bound the candidate's possible net delta before
         // validation allocates it, and also charge ephemeral inputs/outputs.
@@ -346,9 +393,9 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
             // Counts were obtained from validated canonical deltas. Charge
             // the entire prefix before materializing any touched keys.
             for (const auto& key : paths->disconnect)
-                if (!charge(remaining, entries_.at(key).undo_items())) return 0;
+                if (!charge(remaining, entry(key).undo_items())) return 0;
             for (const auto& key : paths->connect)
-                if (!charge(remaining, entries_.at(key).undo_items())) return 0;
+                if (!charge(remaining, entry(key).undo_items())) return 0;
             for (const auto& key : paths->disconnect) overlay.disconnect(*delta(key));
             for (const auto& key : paths->connect) overlay.connect(*delta(key));
         }
@@ -363,13 +410,26 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
     // Publication has no allocation boundary after the durable callback.
     // The map nodes use the same allocator, and the arrival vector is reserved.
     reserve_arrivals(bodies.size());
+    auto prepared_root = metadata_root_;
+    if (metadata_index_) {
+        std::array<AnchoredIndexRecord, MAX_STAGED_FORK_BLOCKS> records{};
+        for (std::size_t i = 0; i < bodies.size(); ++i)
+            records[i] = indexed_record(bodies[i].id, staged.at(bodies[i].id));
+        metadata_index_->begin();
+        for (std::size_t i = 0; i < bodies.size(); ++i)
+            prepared_root = metadata_index_->insert(prepared_root, records[i]);
+        metadata_index_->commit();
+    }
     persist(staged, bodies, overlay);
     if (persistent_undo_)
         for (auto& [id, entry] : staged) {
             (void)id;
             entry.resident_.reset();
         }
-    entries_.merge(staged);
+    if (metadata_index_) {
+        metadata_root_ = prepared_root;
+        metadata_index_->publish(prepared_root);
+    } else entries_.merge(staged);
     for (const auto& record : bodies) arrival_order_.push_back(record.id);
     return bodies.size();
 }
@@ -379,22 +439,23 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
                             const CoinView* selected_base, const CoinView* authenticated_parent,
                             bool* disagreement) {
     const auto id = block_id(b.header);
-    if (const auto known = entries_.find(id); known != entries_.end()) {
-        if (known->second.body_hash != block_body_checksum(encode_block(b)))
+    require_current_metadata();
+    if (const auto known = find_entry(id)) {
+        if (known->body_hash != block_body_checksum(encode_block(b)))
             throw Error("known block header has a different body");
         return {};
     }
     if (persistent_undo_ && !selected_base)
         throw Error("persistent chain requires store-owned block acceptance");
-    const auto parent = entries_.find(b.header.previous);
-    if (parent == entries_.end()) throw Error("unknown parent block");
+    const auto parent = find_entry(b.header.previous);
+    if (!parent) throw Error("unknown parent block");
     const auto headers = validation_ancestry(b.header.previous);
     // Reject invalid candidate headers before reconstructing side-chain state.
     validate_header(b.header, headers, params_, now);
-    const auto work = add_work(parent->second.work, block_work(b.header.bits));
+    const auto work = add_work(parent->work, block_work(b.header.bits));
     ChainChange change;
     change.added = true;
-    change.tip_changed = work > entries_.at(tip_).work;
+    change.tip_changed = work > this->work();
     const bool extends_tip = b.header.previous == tip_;
     // A losing persistent import needs only its authenticated parent. The
     // selected tables and resident ledger do not change. Reconstruct the paths
@@ -457,6 +518,15 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
             active_.reserve(std::max(active_size, grown));
         }
     }
+    // Prepare the immutable metadata path before the main commit. A failed
+    // callback leaves the old root visible; any scratch orphans are harmless.
+    auto prepared_root = metadata_root_;
+    if (metadata_index_) {
+        const auto record = indexed_record(id, entry.mapped());
+        metadata_index_->begin();
+        prepared_root = metadata_index_->insert(prepared_root, record);
+        metadata_index_->commit();
+    }
     // Complete all consensus checks before any durable or visible state change.
     if (persist) {
         const auto* selected_delta = change.tip_changed && extends_tip ? &entry.mapped().resident_delta() : nullptr;
@@ -467,7 +537,11 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
         persist(ChainUpdate{id, entry.mapped(), body, tip_, change.tip_changed,
                             paths.disconnect, paths.connect, *selected, selected_height});
     }
-    const auto installed = entries_.insert(std::move(entry));
+    auto* installed = &entry.mapped();
+    if (metadata_index_) {
+        metadata_root_ = prepared_root;
+        metadata_index_->publish(prepared_root);
+    } else installed = &entries_.insert(std::move(entry)).position->second;
     arrival_order_.push_back(id);
     if (change.tip_changed) {
         // Capacity was reserved before persistence. Only the changed suffix is
@@ -477,10 +551,10 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
                   active_.begin() + static_cast<std::ptrdiff_t>(shared_size));
         active_.back() = id;
         tip_ = id;
-        if (extends_tip) publish_delta(ledger_, installed.position->second.resident_delta(), additions);
+        if (extends_tip) publish_delta(ledger_, installed->resident_delta(), additions);
         else fork_state->publish();
     }
-    if (persistent_undo_) installed.position->second.resident_.reset();
+    if (persistent_undo_) installed->resident_.reset();
     return change;
 }
 
@@ -494,13 +568,19 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
                                 const std::shared_ptr<const detail::UndoSource>& undo,
                                 const CachedRecordVerifier& verify,
                                 const AnchoredIndexSource& prefix,
-                                const std::function<Ledger(const Hash&)>& selected) const {
+                                const std::function<Ledger(const Hash&)>& selected,
+                                bool indexed_metadata) const {
     Chain restored(params_);
     if (static_cast<bool>(prefix) != static_cast<bool>(selected) || (prefix && (!undo || !verify)))
         throw Error("authenticated index restoration requires verified prefix, suffix and selected state");
     if (undo) {
         restored.undo_source_ = undo;
         restored.persistent_undo_ = true;
+    }
+    if (indexed_metadata) {
+        if (!undo || !verify) throw Error("indexed metadata requires authenticated restoration");
+        restored.metadata_index_ = std::make_shared<detail::ChainMetadataIndex>();
+        restored.metadata_index_->begin();
     }
     // The source must authenticate the entire prefix before returning. This
     // tentative index is not published and cannot be used to validate a suffix
@@ -515,9 +595,8 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
         if (value.work != add_work(restored.entry(header.previous).work, block_work(header.bits)))
             throw Error("anchored cumulative work is inconsistent");
         if (value.work > restored.work()) restored.tip_ = value.id;
-        restored.entries_.emplace(value.id, ChainEntry{header, value.body_hash, value.work,
-                                                       value.undo_hash, value.undo_items});
-        restored.arrival_order_.push_back(value.id);
+        restored.append_restored(value.id, ChainEntry{header, value.body_hash, value.work,
+                                                     value.undo_hash, value.undo_items});
     });
     source([&](CachedBlock value) {
         const auto& block = value.block;
@@ -571,12 +650,11 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
         if (undo) {
             // The storage source verified the encoded row and its checksum
             // before yielding it. Retain only that independently checked hash.
-            restored.entries_.emplace(id, ChainEntry{block.header, body_hash, value.work,
-                                                       value.state_hash, undo_items(value.delta)});
+            restored.append_restored(id, ChainEntry{block.header, body_hash, value.work,
+                                                    value.state_hash, undo_items(value.delta)});
         } else {
-            restored.entries_.emplace(id, ChainEntry{block.header, body_hash, value.work, std::move(value.delta)});
+            restored.append_restored(id, ChainEntry{block.header, body_hash, value.work, std::move(value.delta)});
         }
-        restored.arrival_order_.push_back(id);
     });
     if (restored.tip_ != tip) throw Error("cached selected tip disagrees with cumulative work");
     restored.active_ = restored.path(tip);
@@ -586,6 +664,10 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
             if (restored.entry(id).header.height != 0)
                 connect(restored.ledger_, *restored.delta(id));
         }
+    }
+    if (restored.metadata_index_) {
+        restored.metadata_index_->commit();
+        restored.metadata_index_->publish(restored.metadata_root_);
     }
     return restored;
 }

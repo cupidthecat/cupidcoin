@@ -9,7 +9,11 @@ namespace cupid {
 /** Explicit persistent_branches activation upgrades the database once, after
  * validating all canonical history. Subsequent normal opens use the new format.
  */
-enum class ChainstateMode { normal, reindex, persistent_branches };
+/** indexed_metadata is an opt-in open of an existing activated v3 store.
+ * It uses an authenticated temporary entry index; arrival and active-height
+ * vectors and the selected ledger retain their ordinary representation.
+ */
+enum class ChainstateMode { normal, reindex, persistent_branches, indexed_metadata };
 
 /** The operator must retain this commitment independently of the database.
  * It identifies a previously validated prefix of local block arrival order,
