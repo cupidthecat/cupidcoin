@@ -27,8 +27,8 @@ void usage() {
         "establish completeness relative to a source. Locate verifies the full archive.\n"
         "Disk variants replay into a disposable store inside an owner-controlled parent.\n"
         "Recover-body checks one record against an independently retained ID and checksum.\n"
-        "Repair-body checks those same values and validates the full v4 or v5 history.\n"
-        "Restore-omissions fills omissions in a v5 store from a bound archive.\n"
+        "Repair-body checks those same values and validates the full v4, v5 or v6 history.\n"
+        "Restore-omissions fills body omissions in a v5 or v6 store from a bound archive.\n"
         "Restore-peer uses explicit numeric endpoints and shares its limits across all requests.\n"
         "With --reindex, either omission restore command rebuilds derived state in the same transaction.\n"
         "No operation prunes history.\n";

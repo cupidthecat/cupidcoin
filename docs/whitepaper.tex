@@ -902,17 +902,16 @@ Mining assembly reads persistent coins without making that copy.
 
 \subsection*{Authenticated competing-branch state}
 
-New stores default to schema version 2. Opt-in version 3 derives a local
-root from validated state for every accepted block, beginning with the empty
-genesis state. Activation checks the entire history and commits in one
-transaction. An explicit upgrade to version 4 adds a checked header and body
-checksum per arrival. Opt-in version 5 moves each body to a separate row in
-the same database and preserves the restart commitment. Each row can encode
-an explicit omission using a checksum bound to the arrival, block identifier
-and body digest. A valid omission reports unavailability. A missing row or
-inconsistent identity is a storage error. Ordinary startup requires complete
-history. An explicit anchored mode permits checked omissions within an
-independently retained prefix. Full verification still requires every body. See
+New stores default to schema version 2. Opt-in version 3 derives a local root
+for each accepted block from the empty genesis state. Activation fully validates
+the history and commits in one transaction. Version 4 stores checked headers
+and body digests by arrival. Version 5 separates bodies from metadata and binds
+body omissions to the arrival, block ID and body digest. Version 6 marks absent
+undo. With an independently retained prefix anchor, normal consensus validation
+can reconstruct the delta from the exact accepted body and authenticated parent
+state. Its checksum and item count must match the anchored record. The node
+can fetch a missing body by ID before retrying a fork.
+Ordinary startup requires complete history. Full verification needs every body. See
 \path{docs/research/durable-block-metadata.md}.
 
 The state tree is a compressed binary radix tree. Its two key domains are

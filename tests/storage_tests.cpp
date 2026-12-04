@@ -2066,7 +2066,7 @@ void separate_block_bodies(const std::filesystem::path& directory, const KeyPair
     }
     rejects("body separation requires v4 metadata", [&] {
         Node node(directory, params, ChainstateMode::separate_bodies);
-    }, "existing v4 or v5");
+    }, "existing v4 or later");
     RestartAnchor prefix, latest;
     {
         Node node(directory, params, ChainstateMode::block_metadata);

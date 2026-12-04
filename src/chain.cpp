@@ -292,7 +292,7 @@ std::shared_ptr<const LedgerDelta> Chain::delta(const Hash& id) const {
     const auto undo = undo_source_.lock();
     if (!undo || !record.undo_hash_)
         throw CoinViewError("persistent undo store is closed; reopen the node");
-    const auto result = undo->read(id, record.work, *record.undo_hash_);
+    const auto result = undo->read(*this, id, record.work, *record.undo_hash_);
     if (undo_items(*result) != record.undo_items_)
         throw CoinViewError("persistent undo item count differs from the loaded chain index");
     return result;

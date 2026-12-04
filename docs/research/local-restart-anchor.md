@@ -27,7 +27,7 @@ Unread historical payloads can contain damage that is detected only when accesse
 
 ## Running with omitted bodies
 
-Schema v5 can open with checked omissions inside an independently retained
+Schema v5 and v6 can open with checked body omissions inside an independently retained
 local restart anchor. Supply both startup options on the same command.
 
 ```sh
@@ -36,7 +36,7 @@ cupidcoin --network regtest --datadir ./node-copy --restart-anchor "$ANCHOR" \
 ```
 
 The node checks the omission's arrival, block ID, and body digest and reads
-the corresponding header from the schema v5 metadata table. The complete
+the corresponding header from the retained metadata table. The complete
 prefix must match the supplied anchor before any stored root is used.
 Selected-tree and SQL checks still run. Each suffix record still requires its
 body for full consensus replay.
@@ -67,6 +67,15 @@ On a disposable public testnet copy, the startup option opened a verified
 and explicit full verification detected the omissions. The Ohio IPv4 peer
 supplied both bodies in 6,516 charged bytes, after which ordinary verification
 reproduced the same tip and anchor.
+
+## Running with omitted undo
+
+In schema v6, `--restart-anchor` also admits checked undo omissions within
+its prefix. Use `--allow-omitted-bodies` as well when the prefix has missing
+bodies. Reads derive missing deltas from the authenticated parent and the
+exact accepted body. A node can verify the full history and retry a winning
+fork once it has all required bodies. `reindex` restores materialized undo
+for an ordinary open. See the [schema v6 format](durable-block-metadata.md#checked-undo-omissions-in-schema-v6).
 
 ## Signed-history measurement
 
