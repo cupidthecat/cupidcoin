@@ -13,7 +13,7 @@ namespace cupid {
 inline constexpr std::size_t MAX_MEMPOOL_BYTES = 8'388'608;
 inline constexpr std::size_t MAX_MEMPOOL_TXS = 256;
 inline constexpr std::uint64_t DEFAULT_MEMPOOL_AGE_SECONDS = 14 * 24 * 60 * 60;
-// Experimental full-tree owner scans must have a finite per-request cost.
+// Authenticated owner queries have a shared finite cost per request.
 inline constexpr std::size_t MAX_DISK_OWNER_SCAN_NODES = 8192;
 inline constexpr auto DISK_OWNER_SCAN_TIME = std::chrono::milliseconds{500};
 
@@ -47,7 +47,7 @@ inline constexpr std::size_t MAX_PAYMENT_OWNER_STREAM = 2'000'000;
 
 /** Optional resource budget for bounded synchronous payment preparation.
  * Coin-row work counts indexed rows in the reference format and authenticated
- * tree nodes in experimental disk-selected mode, including unrelated nodes.
+ * owner-index nodes in disk-selected mode: the prefix path and matching subtree.
  * Exhaustion rejects the whole request; it never returns a partial selection.
  * The deadline is cooperative: one storage read cannot be preempted. */
 struct PaymentPreparationLimits {

@@ -251,17 +251,19 @@ void scratch_corruption() {
             "well-formed unreferenced scratch leaf cannot add an authenticated coin");
 }
 
-Node open_disk(const std::filesystem::path& path) { return Node(path, params, ChainstateMode::normal, {}, unix_time, {}, true); }
+Node open_disk(const std::filesystem::path& path, ChainstateMode mode) {
+    return Node(path, params, mode, {}, unix_time, {}, true);
+}
 void seed(const std::filesystem::path& path, const Forks& fixture) {
     Node node(path, params, ChainstateMode::persistent_branches);
     node.accept_block(fixture.funding, now);
 }
 void live_scratch_failure(const std::filesystem::path& path, const Forks& fixture, const Hash& recipient,
-                          bool commit) {
+                          bool commit, ChainstateMode mode) {
     seed(path, fixture);
     {
         Capture capture;
-        auto node = open_disk(path);
+        auto node = open_disk(path, mode);
         const auto& held = node.chain();
         const auto before = held.selected_counts();
         const auto& pending = node.pending();
@@ -293,32 +295,34 @@ void live_scratch_failure(const std::filesystem::path& path, const Forks& fixtur
         require(db.scalar("SELECT count(*) FROM blocks") == 1 && db.scalar("SELECT count(*) FROM branch_roots") == 1,
                 "scratch failure leaves exact durable prefix");
     }
-    auto reopened = open_disk(path);
+    auto reopened = open_disk(path, mode);
     require(reopened.balance(recipient) == 50 * COIN && reopened.accept_block(fixture.a2, now).tip_changed,
             "reopen rebuilds owner state from primary and permits retry");
     reopened.verify();
 }
 
-void live_damage(const std::filesystem::path& path, const Forks& fixture, const Hash& recipient) {
+void live_damage(const std::filesystem::path& path, const Forks& fixture, const Hash& recipient,
+                 ChainstateMode mode) {
     seed(path, fixture);
     {
         Capture capture;
-        auto node = open_disk(path);
+        auto node = open_disk(path, mode);
         sql(capture.get(), "DELETE FROM owner_nodes");
         rejects("live missing scratch tree cannot omit owner funds", [&] { (void)node.balance(recipient); });
         rejects("detected scratch damage invalidates all node operations", [&] { (void)node.chain(); }, "reopen");
     }
-    auto reopened = open_disk(path);
+    auto reopened = open_disk(path, mode);
     require(reopened.balance(recipient) == 50 * COIN, "reopen independently restores complete owner funds");
     reopened.verify();
 }
 
-void policy_failure(const std::filesystem::path& path, const Forks& fixture, const Hash& recipient) {
+void policy_failure(const std::filesystem::path& path, const Forks& fixture, const Hash& recipient,
+                    ChainstateMode mode) {
     seed(path, fixture);
     Chain chain(params);
     BlockLog legacy(path, chain.tip(), params.network);
     Chainstate storage(path, params);
-    storage.load(chain, legacy, ChainstateMode::normal, {}, true);
+    storage.load(chain, legacy, mode, {}, true);
     Amount balance = 0;
     const auto read = [&] {
         balance = 0;
@@ -334,14 +338,15 @@ void policy_failure(const std::filesystem::path& path, const Forks& fixture, con
             storage.accept_block(chain, fixture.a2, now).tip_changed,
             "ordinary policy failure permits query and immediate retry without reopen");
 }
-void preflight_retry(const std::filesystem::path& path, const Forks& fixture, const Hash& recipient) {
+void preflight_retry(const std::filesystem::path& path, const Forks& fixture, const Hash& recipient,
+                     ChainstateMode mode) {
     seed(path, fixture);
     ConnectionCapture primary_capture;
     Capture owner_capture;
     Chain chain(params);
     BlockLog legacy(path, chain.tip(), params.network);
     Chainstate storage(path, params);
-    storage.load(chain, legacy, ChainstateMode::normal, {}, true);
+    storage.load(chain, legacy, mode, {}, true);
     auto* primary_db = primary_capture.get();
     CommitHook owner_commit(owner_capture.get(), false);
     bool denied = false;
@@ -369,11 +374,11 @@ void preflight_retry(const std::filesystem::path& path, const Forks& fixture, co
     require(balance == 50 * COIN && storage.accept_block(chain, fixture.a2, now).tip_changed &&
             owner_commit.calls == 1, "a fully rolled-back preflight failure permits immediate query and retry");
 }
-void prepared_boundary(const std::filesystem::path& path, const Forks& fixture) {
+void prepared_boundary(const std::filesystem::path& path, const Forks& fixture, ChainstateMode mode) {
     seed(path, fixture);
     ConnectionCapture primary_capture;
     Capture owner_capture;
-    auto node = open_disk(path);
+    auto node = open_disk(path, mode);
     struct Guard {
         sqlite3* primary;
         sqlite3* owner;
@@ -406,13 +411,14 @@ void prepared_boundary(const std::filesystem::path& path, const Forks& fixture) 
     require(guard.owner_commits == 1 && guard.late_reads == 0 && change.tip_changed,
             "owner preparation is followed only by guarded publication and primary commit");
 }
-void allocation_after_ack(const std::filesystem::path& path, const Forks& fixture, const Hash& recipient) {
+void allocation_after_ack(const std::filesystem::path& path, const Forks& fixture, const Hash& recipient,
+                          ChainstateMode mode) {
     seed(path, fixture);
     ConnectionCapture capture;
     Chain chain(params);
     BlockLog legacy(path, chain.tip(), params.network);
     Chainstate storage(path, params);
-    storage.load(chain, legacy, ChainstateMode::normal, {}, true);
+    storage.load(chain, legacy, mode, {}, true);
     ChainChange change;
     {
         WalHook hook(capture.get(), WalAction::deny_allocation);
@@ -442,13 +448,17 @@ int main() {
         TemporaryDirectory temp;
         const auto alice = KeyPair::generate(), bob = KeyPair::generate();
         const Forks fixture(alice, bob);
-        live_scratch_failure(temp.path / "prepare", fixture, alice.owner(), false);
-        live_scratch_failure(temp.path / "commit", fixture, alice.owner(), true);
-        live_damage(temp.path / "damage", fixture, alice.owner());
-        policy_failure(temp.path / "policy", fixture, alice.owner());
-        preflight_retry(temp.path / "preflight-retry", fixture, alice.owner());
-        prepared_boundary(temp.path / "prepared-boundary", fixture);
-        allocation_after_ack(temp.path / "ack", fixture, alice.owner());
+        for (const auto mode : {ChainstateMode::normal, ChainstateMode::indexed_metadata}) {
+            const auto base = temp.path / (mode == ChainstateMode::normal ? "resident-metadata" : "indexed-metadata");
+            std::filesystem::create_directory(base);
+            live_scratch_failure(base / "prepare", fixture, alice.owner(), false, mode);
+            live_scratch_failure(base / "commit", fixture, alice.owner(), true, mode);
+            live_damage(base / "damage", fixture, alice.owner(), mode);
+            policy_failure(base / "policy", fixture, alice.owner(), mode);
+            preflight_retry(base / "preflight-retry", fixture, alice.owner(), mode);
+            prepared_boundary(base / "prepared-boundary", fixture, mode);
+            allocation_after_ack(base / "ack", fixture, alice.owner(), mode);
+        }
         std::cout << "owner index: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {
