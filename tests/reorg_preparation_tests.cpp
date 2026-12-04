@@ -94,8 +94,8 @@ private:
 
 class Combined {
 public:
-    explicit Combined(const std::filesystem::path& path)
-        : chain(params), legacy(path, chain.tip(), params.network), storage(path, params) {
+    explicit Combined(const std::filesystem::path& path, const ConsensusParams& rules = params)
+        : chain(rules), legacy(path, chain.tip(), rules.network), storage(path, rules) {
         storage.load(chain, legacy, ChainstateMode::indexed_metadata, {}, true);
         require(chain.disk_selected() && chain.indexed_metadata(), "fixture uses both optional storage modes");
     }
@@ -427,6 +427,97 @@ void pending_order(const std::filesystem::path& path, const Forks& fixture) {
     database.ledger(fixture.states.at(id(fixture.a6)));
     node.verify();
 }
+
+void shorter_reorganization(const std::filesystem::path& path) {
+    auto rules = params;
+    rules.no_retarget = false;
+    rules.retarget_interval = 2;
+    rules.target_spacing = 10;
+    Hash slow_owner{}, fast_owner{};
+    slow_owner.back() = 2;
+    fast_owner.back() = 3;
+    Chain expected(rules);
+    const auto dated = [&](const Hash& parent, std::uint64_t timestamp, const Hash& owner) {
+        auto block = candidate(expected.header(parent), owner, timestamp);
+        block.header.timestamp = timestamp;
+        block.header.bits = required_bits(expected.validation_ancestry(parent), rules);
+        block.header.nonce = 0;
+        mine_header(block.header, rules);
+        return block;
+    };
+    const auto compare = [&](Combined& stored) {
+        const auto& actual = stored.chain;
+        require(actual.tip() == expected.tip() && actual.work() == expected.work() &&
+                actual.genesis_id() == expected.genesis_id() && actual.same_arrivals(expected) &&
+                actual.tip_header().height == expected.tip_header().height,
+                "shorter combined fork has exact reference tip, work, genesis, height and arrival order");
+        for (std::uint64_t height = 0; height <= expected.tip_header().height; ++height)
+            require(actual.active_id(height) == expected.active_id(height), "shorter fork has every exact active binding");
+        expected.visit_arrivals([&](const Hash& id) {
+            const auto left = actual.entry(id), right = expected.entry(id);
+            require(encode_header(left.header) == encode_header(right.header) &&
+                    left.body_hash == right.body_hash && left.work == right.work &&
+                    actual.is_active(id) == expected.is_active(id),
+                    "shorter fork retains exact accepted metadata and active membership");
+        });
+        Ledger observed;
+        const auto counts = stored.storage.visit_selected_state(actual,
+            [&](const OutPoint& point, const Coin& value) {
+                require(observed.coins.emplace(point, value).second, "shorter fork streams each selected coin once");
+            }, [&](const Hash& id) {
+                require(observed.transaction_ids.insert(id).second, "shorter fork streams each selected history ID once");
+            });
+        require(observed == expected.ledger() && counts == expected.selected_counts() &&
+                counts == actual.selected_counts(), "shorter fork has the complete reference ledger and cardinalities");
+        for (const auto& owner : {slow_owner, fast_owner}) {
+            Utxos observed_owner, expected_owner;
+            for (const auto& [point, value] : expected.ledger().coins)
+                if (value.output.owner == owner) expected_owner.emplace(point, value);
+            stored.storage.for_owner_coins(actual, owner, [&](const OutPoint& point, const Coin& value) {
+                require(observed_owner.emplace(point, value).second, "shorter fork owner range has no duplicates");
+            });
+            require(observed_owner == expected_owner, "shorter fork publishes complete owner ranges including absence");
+        }
+    };
+    std::array<Hash, 4> slow{expected.genesis_id()};
+    {
+        Node initial(path, rules, ChainstateMode::persistent_branches);
+        for (std::uint64_t height = 1; height <= 3; ++height) {
+            const auto block = dated(slow[height - 1], rules.genesis_timestamp + height * 80, slow_owner);
+            initial.accept_block(block, now);
+            expected.add(block, now);
+            slow[height] = id(block);
+        }
+    }
+    {
+        Capture capture;
+        Combined stored(path, rules);
+        const auto old = stored.chain;
+        const auto first = dated(slow.front(), rules.genesis_timestamp + 1, fast_owner);
+        require(!stored.add(first).tip_changed && !expected.add(first, now).tip_changed,
+                "genesis-adjacent shorter prefix remains a losing import");
+        compare(stored);
+        require(!capture.table("reorg_nodes"), "losing prefix does not create reorganization state");
+        const auto second = dated(id(first), rules.genesis_timestamp + 2, fast_owner);
+        require(stored.add(second).tip_changed && expected.add(second, now).tip_changed &&
+                expected.tip_header().height == 2 && expected.work() > old.work() && capture.table("reorg_nodes"),
+                "shorter higher-work winner reconstructs through the combined scratch path");
+        compare(stored);
+        rejects("shorter combined winner removes the former highest binding", [&] {
+            (void)stored.chain.active_id(3);
+        }, "outside");
+        require(old.tip() == slow[3] && old.arrival_count() == 3 && old.active_id(3) == slow[3] &&
+                !old.contains(id(first)) && !old.contains(id(second)),
+                "copied snapshot retains its removed height and original arrival generation");
+        for (std::size_t height = 0; height < slow.size(); ++height)
+            require(old.active_id(height) == slow[height], "shorter replacement preserves all copied active heights");
+        require_closed(capture.primary());
+    }
+    Combined reopened(path, rules);
+    compare(reopened);
+    rejects("durable shorter fork has no stale height after reopen", [&] { (void)reopened.chain.active_id(3); }, "outside");
+    reopened.storage.verify_branch_state(expected);
+}
 } // namespace
 
 int main() {
@@ -445,6 +536,7 @@ int main() {
         commit_outcomes(temporary.path / "veto", fixture, winner, false);
         commit_outcomes(temporary.path / "lost-ack", fixture, winner, true);
         pending_order(temporary.path / "pending", fixture);
+        shorter_reorganization(temporary.path / "shorter");
         std::cout << "reorg preparation: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {
