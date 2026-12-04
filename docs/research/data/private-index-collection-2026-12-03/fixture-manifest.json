@@ -1,0 +1,26 @@
+{
+  "benchmark_revision": "40916c19b984c8654da11f1278bba14a51fc35f1",
+  "fixtures": [
+    {
+      "blocks": 256,
+      "gzip_bytes": 1758002,
+      "gzip_embedded_filename": "",
+      "gzip_mtime": 0,
+      "gzip_sha256": "35e699592a20883ec101096c757d97d28f1e4bd8cc4299dd9245b639391807fd",
+      "name": "256.bin",
+      "sha256": "c150d889a14aec36d8f9b7799d70081bc9724721ace9ab36978e188a8dc7286a",
+      "uncompressed_bytes": 2799082
+    },
+    {
+      "blocks": 1024,
+      "gzip_bytes": 7050474,
+      "gzip_embedded_filename": "",
+      "gzip_mtime": 0,
+      "gzip_sha256": "a2672e7a4e119c8eca4b23495210e59603245f3658857124caf571239aa933d9",
+      "name": "1024.bin",
+      "sha256": "346fa27b05e4421aa97fb37143298a6639b58db3318cfcc440745b364c683e27",
+      "uncompressed_bytes": 11244010
+    }
+  ],
+  "schema": "cupid.private-index-collection.fixtures.v1"
+}

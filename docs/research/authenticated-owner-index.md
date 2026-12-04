@@ -2,6 +2,8 @@
 
 Disk-selected operation derives a private owner index while checking the selected primary tree at startup. Wallet queries then visit the requested owner's authenticated range and compare it with the existing SQL owner index. They do not enumerate unrelated UTXOs. This changes a local derived representation, not the persistent schema or any consensus, network, economic, or RPC parameter.
 
+**Subsequent implementation — issue #151.** Commit `1faee1546e511a0e518fd0f0726521a15dfeac64` adds explicit idle collection of obsolete owner and metadata paths. Owner collection preserves the complete current selected tree; metadata collection also preserves every live snapshot lease. [Private index collection](private-index-collection.md) describes that operation and tracks its separate qualification. The check counts and measurements below remain evidence for the earlier owner-index implementation.
+
 ## Authority and encoding
 
 The index is a compressed binary radix tree with content-addressed nodes. Each leaf key is the 48-byte owner commitment followed by the canonical 52-byte outpoint. The leaf contains the canonical 67-byte coin value. A decoder checks that the value's owner matches the key, the outpoint is valid, and the coin encoding is canonical. Output indices fit in one byte under the existing `MAX_OUTPUTS <= 256` invariant, so the little-endian index encoding preserves `OutPoint` order.
@@ -26,7 +28,7 @@ The workspace is a private file-backed SQLite database with a 1 MiB page-cache t
 
 For an owner with `M > 0` coins, traversal reads at most 384 owner-prefix ancestors plus its `2M - 1` subtree nodes. An absent owner needs at most 385 authenticated node reads; an empty global tree needs none. The bounds are independent of unrelated UTXO count. A caller may stop earlier. Each read is charged before it begins, and existing payment/watch budgets still apply. Charge and consumer exceptions propagate without invalidating the index or changing its publication.
 
-Live updates retain obsolete immutable path nodes until reopen. Their disk use grows with updates during that process lifetime. Reopen discards the workspace and builds a compact selected tree again. This slice therefore bounds the owner page cache and query work; it does not provide historical pruning, long-running scratch reclamation, or bounded reorganization path vectors. Those remain separate work. Temporary storage carries no cross-restart authority and requires no migration procedure.
+Live updates retain obsolete immutable path nodes until explicit idle collection or reopen. Collection removes only nodes outside the authenticated current tree; freed pages can be reused without guaranteeing physical file shrink. Reopen still discards the workspace and builds a compact selected tree. Collection is not automatic and cannot reclaim paths during a single active deep reorganization. The page-cache target and owner-range query bounds do not establish a total node-memory bound or provide historical pruning. The [combined reorganization path](bounded-reorganization-preparation.md) addresses suffix vectors separately. Temporary storage carries no cross-restart authority and requires no migration procedure.
 
 ## Validation
 

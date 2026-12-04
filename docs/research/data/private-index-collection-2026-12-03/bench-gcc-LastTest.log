@@ -1,0 +1,19 @@
+Start testing: Dec 03 22:16 EST
+----------------------------------------------------------
+86/86 Testing: private_index_collection_observer
+86/86 Test: private_index_collection_observer
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench" "vfs-self-check"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc
+"private_index_collection_observer" start time: Dec 03 22:16 EST
+Output:
+----------------------------------------------------------
+{"schema":"cupid.private-index-collection.v1","kind":"vfs-self-check","overlap_peak_bytes":300,"closed_journal_bytes":200,"reset_baseline_bytes":240,"separate_maxima_sum_bytes":800,"simultaneous_peak_bytes":500,"unlink_recreate_peak_bytes":96,"size_hint_extent_bytes":16384,"chunk_rounded_extent_bytes":4096,"sql_persist_journal_bytes_after_close":12824,"cpp_allocations_in_observed_raw_operations":0,"observation_failures_rejected_with_original_return_codes":7,"sqlite_heap_probe":{"before_bytes":0,"allocated_bytes":4096,"after_free_bytes":0,"allocation_size_bytes":4096}}
+<end of output>
+Test time =   0.03 sec
+----------------------------------------------------------
+Test Passed.
+"private_index_collection_observer" end time: Dec 03 22:16 EST
+"private_index_collection_observer" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 03 22:16 EST

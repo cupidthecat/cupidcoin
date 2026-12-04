@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="Linux-clang++"
+	tests="1"
+	failures="0"
+	disabled="0"
+	skipped="0"
+	hostname="FRANKS"
+	time="0"
+	timestamp="2026-12-03T22:19:23"
+	>
+	<testcase name="private_index_collection_observer" classname="private_index_collection_observer" time="0.044488" status="run">
+		<properties/>
+		<system-out>{"schema":"cupid.private-index-collection.v1","kind":"vfs-self-check","overlap_peak_bytes":300,"closed_journal_bytes":200,"reset_baseline_bytes":240,"separate_maxima_sum_bytes":800,"simultaneous_peak_bytes":500,"unlink_recreate_peak_bytes":96,"size_hint_extent_bytes":16384,"chunk_rounded_extent_bytes":4096,"sql_persist_journal_bytes_after_close":12824,"cpp_allocations_in_observed_raw_operations":0,"observation_failures_rejected_with_original_return_codes":7,"sqlite_heap_probe":{"before_bytes":0,"allocated_bytes":4096,"after_free_bytes":0,"allocation_size_bytes":4096}}
+</system-out>
+	</testcase>
+</testsuite>

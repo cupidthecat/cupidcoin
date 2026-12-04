@@ -1,0 +1,25 @@
+VFS self-check: completed overlap, extent, allocation and reached-failure controls.
+256 blocks: identical signed input; 5 shared checkpoint identities; exact collection accounting; verified reopen.
+1024 blocks: identical signed input; 17 shared checkpoint identities; exact collection accounting; verified reopen.
+SHA256SUMS: verified 146 file hashes
+bench-clang-binary-sha256.txt: verified 2 file hashes
+bench-clang-dependency-sha256.txt: verified 2 file hashes
+bench-clang-source-archive-sha256.txt: verified 1 file hashes
+bench-clang-source-sha256.txt: verified 252 file hashes
+bench-gcc-binary-sha256.txt: verified 2 file hashes
+bench-gcc-dependency-sha256.txt: verified 2 file hashes
+bench-gcc-source-archive-sha256.txt: verified 1 file hashes
+bench-gcc-source-sha256.txt: verified 252 file hashes
+core-clang-binary-sha256.txt: verified 7 file hashes
+core-clang-dependency-sha256.txt: verified 2 file hashes
+core-clang-source-archive-sha256.txt: verified 1 file hashes
+core-clang-source-sha256.txt: verified 251 file hashes
+core-gcc-binary-sha256.txt: verified 7 file hashes
+core-gcc-dependency-sha256.txt: verified 2 file hashes
+core-gcc-source-archive-sha256.txt: verified 1 file hashes
+core-gcc-source-sha256.txt: verified 251 file hashes
+fixtures.sha256: verified 2 file hashes
+measurement-binary-sha256.txt: verified 1 file hashes
+paper-binary-sha256.txt: verified 3 file hashes
+paper-source-sha256.txt: verified 1 file hashes
+Archive verification passed. This checks retained evidence, not consensus or signature validity independently.

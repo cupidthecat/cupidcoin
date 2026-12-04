@@ -1,0 +1,302 @@
++ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-04T03:04:41Z
++ clang++ --version
+Ubuntu clang version 18.1.3 (1ubuntu1)
+Target: x86_64-pc-linux-gnu
+Thread model: posix
+InstalledDir: /usr/bin
++ cmake --version
+cmake version 3.28.3
+
+CMake suite maintained and supported by Kitware (kitware.com/cmake).
++ uname -a
+Linux FRANKS 5.15.153.1-microsoft-standard-WSL2 #1 SMP Fri Mar 29 23:14:13 UTC 2024 x86_64 x86_64 x86_64 GNU/Linux
++ lscpu
++ test '!' -e /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/src
++ sha256sum /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/private-core-1faee15.tar
++ cd /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/src
++ rg --files src include tests benchmarks contrib -g '*.cpp' -g '*.hpp' -g '*.h' -g '*.c' -g '*.py'
++ sort
++ xargs sha256sum
++ printf '%s\n' CMakeLists.txt
++ printf '%s\n' 1faee1546e511a0e518fd0f0726521a15dfeac64
++ sha256sum /mnt/c/Users/imike/cupidcoin/.deps/openssl/lib/libcrypto.a /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/lib/libsqlite3.a
++ cmake -S /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/src -B /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++ -DCUPID_SANITIZERS=ON -DBUILD_TESTING=ON -DCUPID_QT_WALLET=OFF -DCUPID_BENCHMARKS=ON -DCUPID_CRYPTO_INTEROP=OFF -DCUPID_FUZZING=OFF -DOPENSSL_ROOT_DIR=/mnt/c/Users/imike/cupidcoin/.deps/openssl -DOPENSSL_USE_STATIC_LIBS=TRUE -DCMAKE_PREFIX_PATH=/mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite
+-- The CXX compiler identification is Clang 18.1.3
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/clang++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE  
+-- Found OpenSSL: /mnt/c/Users/imike/cupidcoin/.deps/openssl/lib/libcrypto.a (found suitable version "3.5.10", minimum required is "3.5") found components: Crypto 
+-- Found SQLite3: /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include (found suitable version "3.54.1", minimum required is "3.51.3") 
+-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter 
+-- Configuring done (3.4s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang
++ cmake --build /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang -j2 --target cupidcoin cupidcoin-history hd_submission_interrupt_cli block_body_bench consensus_tests node_tests network_tests network_server_tests network_runtime_tests network_relay_tests network_download_tests storage_tests history_archive_tests lazy_undo_tests branch_tests staged_fork_tests persistent_branch_tests persistent_tip_tests root_authority_tests restart_anchor_tests chain_metadata_index_tests owner_coin_index_tests disk_selected_tests staged_sync_tests owner_balance_tests watch_cli_tests wallet_history_tests wallet_history_index_tests local_rpc_tests fee_estimate_tests wallet_economics_tests confirmation_fee_tests mining_tests pending_recovery_tests reorg_tree_tests reorg_workspace_tests reorg_preparation_tests reorg_memory_tests owner_collection_tests metadata_collection_tests private_index_collection_tests local_rpc_collection_tests private_index_collection_bench
+[1/134] Building CXX object CMakeFiles/cupid_core.dir/src/bech32m.cpp.o
+[2/134] Building CXX object CMakeFiles/cupid_core.dir/src/codec.cpp.o
+[3/134] Building CXX object CMakeFiles/cupid_core.dir/src/crypto.cpp.o
+[4/134] Building CXX object CMakeFiles/cupid_core.dir/src/pow.cpp.o
+[5/134] Building CXX object CMakeFiles/cupid_core.dir/src/amount.cpp.o
+[6/134] Building CXX object CMakeFiles/cupid_core.dir/src/consensus.cpp.o
+[7/134] Building CXX object CMakeFiles/cupid_core.dir/src/branch_state.cpp.o
+[8/134] Building CXX object CMakeFiles/cupid_core.dir/src/chain.cpp.o
+[9/134] Building CXX object CMakeFiles/cupid_core.dir/src/persistent_branch_tree.cpp.o
+[10/134] Building CXX object CMakeFiles/cupid_core.dir/src/root_authority.cpp.o
+[11/134] Building CXX object CMakeFiles/cupid_core.dir/src/chain_metadata_index.cpp.o
+[12/134] Building CXX object CMakeFiles/cupid_core.dir/src/owner_coin_index.cpp.o
+[13/134] Building CXX object CMakeFiles/cupid_core.dir/src/reorg_workspace.cpp.o
+[14/134] Building CXX object CMakeFiles/cupid_core.dir/src/storage.cpp.o
+[15/134] Building CXX object CMakeFiles/cupid_core.dir/src/chainstate_codec.cpp.o
+[16/134] Building CXX object CMakeFiles/cupid_core.dir/src/persistent_undo.cpp.o
+[17/134] Building CXX object CMakeFiles/cupid_core.dir/src/chainstate.cpp.o
+[18/134] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_history.cpp.o
+[19/134] Building CXX object CMakeFiles/cupid_core.dir/src/node.cpp.o
+[20/134] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_history_index.cpp.o
+[21/134] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_file.cpp.o
+[22/134] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_derivation.cpp.o
+[23/134] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_payment.cpp.o
+[24/134] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_submission.cpp.o
+[25/134] Building CXX object CMakeFiles/cupid_core.dir/src/hd_wallet.cpp.o
+[26/134] Building CXX object CMakeFiles/cupid_core.dir/src/fee_estimate.cpp.o
+[27/134] Building CXX object CMakeFiles/cupid_core.dir/src/confirmation_fee_estimator.cpp.o
+[28/134] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_economics.cpp.o
+[29/134] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_selection.cpp.o
+[30/134] Building CXX object CMakeFiles/cupid_core.dir/src/history_archive.cpp.o
+[31/134] Building CXX object CMakeFiles/cupid_core.dir/src/endpoint.cpp.o
+[32/134] Building CXX object CMakeFiles/cupid_core.dir/src/watch_cli.cpp.o
+[33/134] Building CXX object CMakeFiles/cupid_core.dir/src/network_wire.cpp.o
+[34/134] Building CXX object CMakeFiles/cupid_core.dir/src/network.cpp.o
+[35/134] Building CXX object CMakeFiles/cupid_core.dir/src/network_io.cpp.o
+[36/134] Building CXX object CMakeFiles/cupid_core.dir/src/network_sync.cpp.o
+[37/134] Building CXX object CMakeFiles/cupid_core.dir/src/network_server.cpp.o
+[38/134] Building CXX object CMakeFiles/cupid_core.dir/src/network_exchange.cpp.o
+[39/134] Building CXX object CMakeFiles/cupid_core.dir/src/network_runtime.cpp.o
+[40/134] Building CXX object CMakeFiles/cupid_core.dir/src/peer_discovery.cpp.o
+[41/134] Building CXX object CMakeFiles/cupid_core.dir/src/dns_bootstrap.cpp.o
+[42/134] Building CXX object CMakeFiles/cupid_core.dir/src/peer_cache.cpp.o
+[43/134] Building CXX object CMakeFiles/cupid_core.dir/src/local_rpc.cpp.o
+[44/134] Linking CXX static library libcupid_core.a
+[45/134] Building CXX object CMakeFiles/cupidcoin.dir/src/main.cpp.o
+[46/134] Building CXX object CMakeFiles/cupidcoin.dir/src/mining_work_cli.cpp.o
+[47/134] Building CXX object CMakeFiles/cupidcoin-history.dir/src/history_archive_main.cpp.o
+[48/134] Linking CXX executable cupidcoin
+[49/134] Linking CXX executable cupidcoin-history
+[50/134] Building CXX object CMakeFiles/consensus_tests.dir/tests/consensus_tests.cpp.o
+[51/134] Building CXX object CMakeFiles/node_tests.dir/tests/node_tests.cpp.o
+[52/134] Linking CXX executable consensus_tests
+[53/134] Linking CXX executable node_tests
+[54/134] Building CXX object CMakeFiles/network_tests.dir/tests/network_tests.cpp.o
+[55/134] Building CXX object CMakeFiles/storage_tests.dir/tests/storage_tests.cpp.o
+[56/134] Linking CXX executable network_tests
+[57/134] Linking CXX executable storage_tests
+[58/134] Building CXX object CMakeFiles/history_archive_tests.dir/src/history_archive.cpp.o
+[59/134] Building CXX object CMakeFiles/history_archive_tests.dir/tests/history_archive_tests.cpp.o
+[60/134] Linking CXX executable history_archive_tests
+[61/134] Building CXX object CMakeFiles/lazy_undo_tests.dir/tests/lazy_undo_tests.cpp.o
+[62/134] Building CXX object CMakeFiles/network_server_tests.dir/tests/network_server_tests.cpp.o
+[63/134] Linking CXX executable lazy_undo_tests
+[64/134] Linking CXX executable network_server_tests
+[65/134] Building CXX object CMakeFiles/network_relay_tests.dir/tests/network_relay_tests.cpp.o
+[66/134] Linking CXX executable network_relay_tests
+[67/134] Building CXX object CMakeFiles/network_runtime_tests.dir/tests/network_runtime_tests.cpp.o
+[68/134] Linking CXX executable network_runtime_tests
+[69/134] Building CXX object CMakeFiles/network_download_tests.dir/tests/network_download_tests.cpp.o
+[70/134] Linking CXX executable network_download_tests
+[71/134] Building CXX object CMakeFiles/persistent_tip_tests.dir/tests/persistent_tip_tests.cpp.o
+[72/134] Linking CXX executable persistent_tip_tests
+[73/134] Building CXX object CMakeFiles/owner_balance_tests.dir/tests/owner_balance_tests.cpp.o
+[74/134] Linking CXX executable owner_balance_tests
+[75/134] Building CXX object CMakeFiles/wallet_history_tests.dir/tests/wallet_history_tests.cpp.o
+[76/134] Linking CXX executable wallet_history_tests
+[77/134] Building CXX object CMakeFiles/wallet_history_index_tests.dir/tests/wallet_history_index_tests.cpp.o
+[78/134] Linking CXX executable wallet_history_index_tests
+[79/134] Building CXX object CMakeFiles/local_rpc_tests.dir/tests/local_rpc_tests.cpp.o
+[80/134] Linking CXX executable local_rpc_tests
+[81/134] Building CXX object CMakeFiles/local_rpc_collection_tests.dir/tests/local_rpc_collection_tests.cpp.o
+[82/134] Building CXX object CMakeFiles/watch_cli_tests.dir/tests/watch_cli_tests.cpp.o
+[83/134] Linking CXX executable local_rpc_collection_tests
+[84/134] Linking CXX executable watch_cli_tests
+[85/134] Building CXX object CMakeFiles/fee_estimate_tests.dir/tests/fee_estimate_tests.cpp.o
+[86/134] Building CXX object CMakeFiles/wallet_economics_tests.dir/tests/wallet_economics_tests.cpp.o
+[87/134] Linking CXX executable fee_estimate_tests
+[88/134] Linking CXX executable wallet_economics_tests
+[89/134] Building CXX object CMakeFiles/confirmation_fee_tests.dir/tests/confirmation_fee_tests.cpp.o
+[90/134] Linking CXX executable confirmation_fee_tests
+[91/134] Building CXX object CMakeFiles/branch_tests.dir/tests/branch_tests.cpp.o
+[92/134] Linking CXX executable branch_tests
+[93/134] Building CXX object CMakeFiles/staged_fork_tests.dir/tests/staged_fork_tests.cpp.o
+[94/134] Linking CXX executable staged_fork_tests
+[95/134] Building CXX object CMakeFiles/persistent_branch_tests.dir/tests/persistent_branch_tests.cpp.o
+[96/134] Building CXX object CMakeFiles/restart_anchor_tests.dir/tests/restart_anchor_tests.cpp.o
+[97/134] Linking CXX executable persistent_branch_tests
+[98/134] Linking CXX executable restart_anchor_tests
+[99/134] Building CXX object CMakeFiles/disk_selected_tests.dir/tests/disk_selected_tests.cpp.o
+[100/134] Building CXX object CMakeFiles/root_authority_tests.dir/tests/root_authority_tests.cpp.o
+[101/134] Linking CXX executable disk_selected_tests
+[102/134] Linking CXX executable root_authority_tests
+[103/134] Building CXX object CMakeFiles/chain_metadata_index_tests.dir/tests/chain_metadata_index_tests.cpp.o
+[104/134] Building CXX object CMakeFiles/owner_coin_index_tests.dir/tests/owner_coin_index_tests.cpp.o
+[105/134] Linking CXX executable chain_metadata_index_tests
+[106/134] Linking CXX executable owner_coin_index_tests
+[107/134] Building CXX object CMakeFiles/owner_collection_tests.dir/tests/owner_collection_tests.cpp.o
+[108/134] Linking CXX executable owner_collection_tests
+[109/134] Building CXX object CMakeFiles/metadata_collection_tests.dir/tests/metadata_collection_tests.cpp.o
+[110/134] Linking CXX executable metadata_collection_tests
+[111/134] Building CXX object CMakeFiles/reorg_tree_tests.dir/tests/reorg_tree_tests.cpp.o
+[112/134] Building CXX object CMakeFiles/private_index_collection_tests.dir/tests/private_index_collection_tests.cpp.o
+[113/134] Linking CXX executable reorg_tree_tests
+[114/134] Linking CXX executable private_index_collection_tests
+[115/134] Building CXX object CMakeFiles/reorg_workspace_tests.dir/tests/reorg_workspace_tests.cpp.o
+[116/134] Linking CXX executable reorg_workspace_tests
+[117/134] Building CXX object CMakeFiles/reorg_preparation_tests.dir/tests/reorg_preparation_tests.cpp.o
+[118/134] Linking CXX executable reorg_preparation_tests
+[119/134] Building CXX object CMakeFiles/reorg_memory_tests.dir/tests/reorg_memory_tests.cpp.o
+[120/134] Linking CXX executable reorg_memory_tests
+[121/134] Building CXX object CMakeFiles/staged_sync_tests.dir/tests/staged_sync_tests.cpp.o
+[122/134] Building CXX object CMakeFiles/mining_tests.dir/tests/mining_tests.cpp.o
+[123/134] Linking CXX executable staged_sync_tests
+[124/134] Linking CXX executable mining_tests
+[125/134] Building CXX object CMakeFiles/pending_recovery_tests.dir/tests/pending_recovery_tests.cpp.o
+[126/134] Building CXX object CMakeFiles/hd_submission_interrupt_cli.dir/src/main.cpp.o
+[127/134] Linking CXX executable pending_recovery_tests
+[128/134] Building CXX object CMakeFiles/hd_submission_interrupt_cli.dir/tests/hd_submission_interrupt_cli.cpp.o
+[129/134] Building CXX object CMakeFiles/hd_submission_interrupt_cli.dir/src/mining_work_cli.cpp.o
+[130/134] Building CXX object CMakeFiles/private_index_collection_bench.dir/benchmarks/private_index_collection_bench.cpp.o
+[131/134] Linking CXX executable hd_submission_interrupt_cli
+[132/134] Linking CXX executable private_index_collection_bench
+[133/134] Building CXX object CMakeFiles/block_body_bench.dir/benchmarks/block_body_bench.cpp.o
+[134/134] Linking CXX executable block_body_bench
++ cd /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang
++ sha256sum cupidcoin libcupid_core.a owner_collection_tests metadata_collection_tests private_index_collection_tests local_rpc_collection_tests private_index_collection_bench
++ test clang = clang
++ export ASAN_OPTIONS=detect_leaks=1:halt_on_error=1
++ ASAN_OPTIONS=detect_leaks=1:halt_on_error=1
++ export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
++ UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
++ ctest --test-dir /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang --parallel 2 --output-on-failure --output-junit /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/final-validation/1faee1546e511a0e518fd0f0726521a15dfeac64/clang-01/ctest.xml -R '^(consensus|node|network|network_server|network_runtime|network_relay|network_download|storage|history_archive|history_archive_cli|lazy_undo|branch|staged_fork|persistent_branch|persistent_branch_cli|persistent_tip|root_authority|restart_anchor|restart_anchor_cli|chain_metadata_index|owner_coin_index|disk_selected|indexed_metadata_cli|staged_sync|cli|endpoint_cli|owner_balance|watch_cli|wallet_history|wallet_history_index|local_rpc|local_rpc_cli|local_rpc_runtime|fee_estimate|wallet_economics|confirmation_fee|mining|mining_work_cli|pending_recovery|hd_submission_cli|reorg_tree|reorg_workspace|reorg_preparation|reorg_memory|owner_collection|metadata_collection|private_index_collection|local_rpc_collection|private_index_collection_cli)$'
+Internal ctest changing into directory: /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang
+Test project /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang
+      Start  7: consensus
+      Start  8: node
+ 1/49 Test  #7: consensus ........................   Passed    0.93 sec
+      Start  9: network
+ 2/49 Test  #8: node .............................   Passed    1.08 sec
+      Start 10: storage
+ 3/49 Test #10: storage ..........................   Passed    1.80 sec
+      Start 11: history_archive
+ 4/49 Test #11: history_archive ..................   Passed    1.30 sec
+      Start 12: lazy_undo
+ 5/49 Test #12: lazy_undo ........................   Passed    0.40 sec
+      Start 13: history_archive_cli
+ 6/49 Test #13: history_archive_cli ..............   Passed    0.53 sec
+      Start 37: persistent_tip
+ 7/49 Test #37: persistent_tip ...................   Passed    1.95 sec
+      Start 38: owner_balance
+ 8/49 Test #38: owner_balance ....................   Passed    3.13 sec
+      Start 39: wallet_history
+ 9/49 Test #39: wallet_history ...................   Passed    0.48 sec
+      Start 40: wallet_history_index
+10/49 Test #40: wallet_history_index .............   Passed    3.16 sec
+      Start 41: local_rpc
+11/49 Test #41: local_rpc ........................   Passed    4.24 sec
+      Start 42: local_rpc_collection
+12/49 Test #42: local_rpc_collection .............   Passed    5.58 sec
+      Start 43: local_rpc_cli
+13/49 Test #43: local_rpc_cli ....................   Passed    2.19 sec
+      Start 46: watch_cli
+14/49 Test  #9: network ..........................   Passed   25.23 sec
+      Start 22: cli
+15/49 Test #46: watch_cli ........................   Passed    0.96 sec
+      Start 47: fee_estimate
+16/49 Test #47: fee_estimate .....................   Passed    0.33 sec
+      Start 48: wallet_economics
+17/49 Test #48: wallet_economics .................   Passed    0.26 sec
+      Start 49: confirmation_fee
+18/49 Test #49: confirmation_fee .................   Passed    4.60 sec
+      Start 50: branch
+19/49 Test #22: cli ..............................   Passed    8.54 sec
+      Start 23: network_server
+20/49 Test #23: network_server ...................   Passed    4.84 sec
+      Start 25: endpoint_cli
+21/49 Test #25: endpoint_cli .....................   Passed    3.34 sec
+      Start 29: network_runtime
+22/49 Test #29: network_runtime ..................   Passed   10.46 sec
+      Start 30: network_relay
+23/49 Test #50: branch ...........................   Passed   24.64 sec
+      Start 51: staged_fork
+24/49 Test #30: network_relay ....................   Passed    8.82 sec
+      Start 31: network_download
+25/49 Test #31: network_download .................   Passed    3.25 sec
+      Start 44: local_rpc_runtime
+26/49 Test #51: staged_fork ......................   Passed   17.89 sec
+      Start 52: persistent_branch
+27/49 Test #52: persistent_branch ................   Passed    4.08 sec
+      Start 53: persistent_branch_cli
+28/49 Test #53: persistent_branch_cli ............   Passed    0.60 sec
+      Start 54: restart_anchor
+29/49 Test #54: restart_anchor ...................   Passed    0.38 sec
+      Start 55: restart_anchor_cli
+30/49 Test #55: restart_anchor_cli ...............   Passed    0.58 sec
+      Start 57: disk_selected
+31/49 Test #57: disk_selected ....................   Passed    2.31 sec
+      Start 58: root_authority
+32/49 Test #58: root_authority ...................   Passed    2.22 sec
+      Start 59: chain_metadata_index
+33/49 Test #44: local_rpc_runtime ................   Passed   29.04 sec
+      Start 45: private_index_collection_cli
+34/49 Test #45: private_index_collection_cli .....   Passed   17.91 sec
+      Start 56: indexed_metadata_cli
+35/49 Test #56: indexed_metadata_cli .............   Passed    2.47 sec
+      Start 60: owner_coin_index
+36/49 Test #60: owner_coin_index .................   Passed    5.73 sec
+      Start 61: owner_collection
+37/49 Test #61: owner_collection .................   Passed    6.19 sec
+      Start 62: metadata_collection
+38/49 Test #62: metadata_collection ..............   Passed    0.39 sec
+      Start 63: private_index_collection
+39/49 Test #63: private_index_collection .........   Passed    1.92 sec
+      Start 64: reorg_tree
+40/49 Test #64: reorg_tree .......................   Passed    0.38 sec
+      Start 65: reorg_workspace
+41/49 Test #65: reorg_workspace ..................   Passed    0.70 sec
+      Start 66: reorg_preparation
+42/49 Test #66: reorg_preparation ................   Passed    1.33 sec
+      Start 67: reorg_memory
+43/49 Test #59: chain_metadata_index .............   Passed   47.80 sec
+      Start 68: staged_sync
+44/49 Test #68: staged_sync ......................   Passed   11.24 sec
+      Start 69: mining
+45/49 Test #69: mining ...........................   Passed    8.96 sec
+      Start 71: mining_work_cli
+46/49 Test #71: mining_work_cli ..................   Passed    3.13 sec
+      Start 73: pending_recovery
+47/49 Test #73: pending_recovery .................   Passed    0.10 sec
+      Start 80: hd_submission_cli
+48/49 Test #80: hd_submission_cli ................   Passed   11.86 sec
+49/49 Test #67: reorg_memory .....................   Passed   73.51 sec
+
+100% tests passed, 0 tests failed out of 49
+
+Total Test time (real) = 204.99 sec
++ sha256sum -c /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/final-validation/1faee1546e511a0e518fd0f0726521a15dfeac64/clang-01/source-sha256.txt
++ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-04T03:10:37Z
++ preserve_results
++ local result=0
++ for log in LastTest.log LastTestsFailed.log CTestCostData.txt
++ test -f /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang/Testing/Temporary/LastTest.log
++ cp /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang/Testing/Temporary/LastTest.log /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/final-validation/1faee1546e511a0e518fd0f0726521a15dfeac64/clang-01/LastTest.log
++ for log in LastTest.log LastTestsFailed.log CTestCostData.txt
++ test -f /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang/Testing/Temporary/LastTestsFailed.log
++ for log in LastTest.log LastTestsFailed.log CTestCostData.txt
++ test -f /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang/Testing/Temporary/CTestCostData.txt
++ cp /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang/Testing/Temporary/CTestCostData.txt /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/final-validation/1faee1546e511a0e518fd0f0726521a15dfeac64/clang-01/CTestCostData.txt
++ test -f /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang/CMakeCache.txt
++ cp /home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang/CMakeCache.txt /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/final-validation/1faee1546e511a0e518fd0f0726521a15dfeac64/clang-01/
++ printf '%s\n' 0

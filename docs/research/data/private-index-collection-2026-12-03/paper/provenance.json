@@ -1,0 +1,211 @@
+{
+  "archive_contents": "Compile logs, TeX logs, pdfinfo output, render report, version, hash catalogs and exact scripts. No duplicate PDFs or PNG pages.",
+  "builds": {
+    "final-a": {
+      "auxiliary_rerun_notes": [
+        "note: Rerunning TeX because \"whitepaper.aux\" changed ..."
+      ],
+      "diagnostics": {
+        "compile_output": {
+          "errors": [],
+          "missing_glyphs": [],
+          "overfull_boxes": [],
+          "undefined_references_or_citations": [],
+          "underfull_boxes": [],
+          "warnings": []
+        },
+        "tex_log": {
+          "errors": [],
+          "missing_glyphs": [],
+          "overfull_boxes": [],
+          "undefined_references_or_citations": [],
+          "underfull_boxes": [],
+          "warnings": []
+        }
+      },
+      "pages": 47,
+      "pdf_bytes": 295562,
+      "pdf_sha256": "46cd0f3f672ddab3423891a454daa065976d8cf67a572657a9e09983706e82de"
+    },
+    "final-b": {
+      "auxiliary_rerun_notes": [
+        "note: Rerunning TeX because \"whitepaper.out\" changed ..."
+      ],
+      "diagnostics": {
+        "compile_output": {
+          "errors": [],
+          "missing_glyphs": [],
+          "overfull_boxes": [],
+          "undefined_references_or_citations": [],
+          "underfull_boxes": [],
+          "warnings": []
+        },
+        "tex_log": {
+          "errors": [],
+          "missing_glyphs": [],
+          "overfull_boxes": [],
+          "undefined_references_or_citations": [],
+          "underfull_boxes": [],
+          "warnings": []
+        }
+      },
+      "pages": 47,
+      "pdf_bytes": 295562,
+      "pdf_sha256": "46cd0f3f672ddab3423891a454daa065976d8cf67a572657a9e09983706e82de"
+    }
+  },
+  "builds_byte_identical": true,
+  "fixed_metadata_time_utc": "2026-12-03T00:00:00+00:00",
+  "informational_messages": [
+    "Tectonic used cached resources and reran TeX after an auxiliary file changed.",
+    "The final TeX logs report unchanged bookmark data.",
+    "Microtype used generic protrusion settings for the lmtt and cmtt font families; these are informational messages."
+  ],
+  "metadata_time_is_not_build_time": true,
+  "only_cached_resources": true,
+  "pages": 47,
+  "pdf_sha256": "46cd0f3f672ddab3423891a454daa065976d8cf67a572657a9e09983706e82de",
+  "published_pdf_matches_final_a": true,
+  "reproduction_limit": "Identical output was demonstrated twice with the same cached Tectonic environment and fixed epoch; cross-platform byte reproducibility was not established.",
+  "schema": "cupid.private-index-collection.whitepaper.v1",
+  "source_date_epoch": 1796256000,
+  "source_unchanged_across_builds": true,
+  "tectonic_version": "Tectonic 0.17.0",
+  "tex_sha256": "b9f9761a77785d6008a7d1aa7f187a482965b1aecbbfde85ddf71964a768e3fb",
+  "visual_review": {
+    "all_changed_pages_reviewed": true,
+    "basis": "Review reports from the root and named agents in the development session.",
+    "changed_page_count": 37,
+    "changed_pages": [
+      6,
+      8,
+      10,
+      11,
+      13,
+      14,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47
+    ],
+    "limits": "This was an internal visual and evidence-consistency review, not independent professional security review. Review images were not duplicated in this archive.",
+    "result": "No blocking defect; no source or PDF change requested.",
+    "reviews": [
+      {
+        "contact_pages": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34
+        ],
+        "contact_sheets": [
+          "contact-3.png",
+          "contact-4.png"
+        ],
+        "full_page_images": [],
+        "result": "No blocking visual defect; no changes requested.",
+        "reviewer": "root"
+      },
+      {
+        "contact_pages": [
+          6,
+          8,
+          10,
+          11,
+          13,
+          14,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22
+        ],
+        "contact_sheets": [
+          "contact-1.png",
+          "contact-2.png"
+        ],
+        "full_page_images": [
+          6,
+          17,
+          18,
+          19,
+          20,
+          22
+        ],
+        "nonblocking_observations": [
+          "A one-line paragraph opening at the bottom of page 19 continues onto page 20."
+        ],
+        "result": "No blocking visual defect; no changes requested.",
+        "review_scope": "Supplied final-a raster images; no new rendering or independent compilation.",
+        "reviewer": "storage_review"
+      },
+      {
+        "contact_pages": [
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47
+        ],
+        "contact_sheets": [
+          "contact-5.png",
+          "contact-6.png",
+          "contact-7.png"
+        ],
+        "full_page_images": [
+          35,
+          37,
+          38,
+          43,
+          46
+        ],
+        "result": "No visual or semantic change requested; measurement prose and qualification paragraph matched the reviewed evidence.",
+        "reviewer": "ordered_metadata"
+      }
+    ]
+  }
+}

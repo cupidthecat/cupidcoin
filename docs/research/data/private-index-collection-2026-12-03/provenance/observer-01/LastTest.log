@@ -1,0 +1,19 @@
+Start testing: Dec 03 22:12 EST
+----------------------------------------------------------
+86/86 Testing: private_index_collection_observer
+86/86 Test: private_index_collection_observer
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/gcc/private_index_collection_bench" "vfs-self-check"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/gcc
+"private_index_collection_observer" start time: Dec 03 22:12 EST
+Output:
+----------------------------------------------------------
+private index collection benchmark: cannot open VFS self-check handle
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Failed.
+"private_index_collection_observer" end time: Dec 03 22:12 EST
+"private_index_collection_observer" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 03 22:12 EST

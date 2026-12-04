@@ -1,0 +1,2 @@
+b6288265707441109095238d9d610b23c082f52bfa572ecc5b48c87e6c72e2ee  /mnt/c/Users/imike/cupidcoin/.deps/openssl/lib/libcrypto.a
+231a901ebb8d1005a4ea582fbf19cf77e6416ea2c60d9dbc58f2ce099fa48b43  /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/lib/libsqlite3.a

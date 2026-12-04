@@ -1059,9 +1059,10 @@ whichever primary state actually became durable.
 
 The owner workspace has a separate requested 1 MiB page cache, dirty-page
 spilling and disabled memory mapping. Live immutable updates retain obsolete
-paths until reopen, when a compact selected tree is rebuilt. The owner index
-alone does not bound reorganization preparation or independent resident
-reference replay, and it does not reclaim live-process scratch history. See
+paths until explicit idle collection or reopen. Collection authenticates the
+complete current tree before removing unreachable paths; reopening rebuilds
+that tree. The owner index alone does not bound reorganization preparation
+or independent resident reference replay. See
 \path{docs/research/authenticated-owner-index.md}.
 
 The separate \texttt{--indexed-chain-metadata} option replaces the resident
@@ -1070,7 +1071,7 @@ require an existing activated version-3 store; neither initializes a directory
 or activates a format. They can be combined with an independently retained
 local restart anchor. An ordinary open still uses the default resident
 representation after an indexed process has added blocks. The CLI exposes
-the choice through its information response without changing RPC operation
+the choice through its information response without changing existing RPC operation
 identifiers, consensus rules or durable schema. See
 \path{docs/research/indexed-chain-metadata-cli.md}.
 
@@ -1093,7 +1094,9 @@ the snapshot
  M=(r_E,r_L,r_A,N,H),
 \]
 where $r_E$, $r_L$ and $r_A$ authenticate entries, arrival order and active
-heights. A copy retains that entire snapshot. Before an update, the writer
+heights. An immutable shared lease retains that entire snapshot, its expected
+genesis and its originating index identity. Copies share the lease; moves
+transfer it. Before an update, the writer
 must match the complete published $M$; comparing only the selected tip would
 miss a later losing-branch import. Startup inserts entries and arrival
 bindings in batches of 256. It walks the checked selected ancestry backward
@@ -1112,12 +1115,13 @@ transaction closes before reconstruction; final metadata preparation closes
 before policy callbacks can fail.
 Scratch preparation commits before the main durable callback; the
 old $M$ remains visible if that callback fails. After main acknowledgement,
-publication assigns the already prepared fixed-size snapshot, with no metadata
-SQL read or C++ allocation. A scratch write or authentication failure requires
+publication moves the prepared lease and assigns fixed-size state, with no
+metadata SQL read or C++ allocation. Releasing an old lease also performs
+neither operation. A scratch write or authentication failure requires
 reopen. An uncertain durable commit also requires reopen to recover the actual
-committed history. Immutable old nodes remain available to copied snapshots
-and failed-callback retries. This safety property retains disk space until a
-future reclamation mechanism or workspace closure.
+committed history. Immutable old nodes remain available to every leased
+snapshot. A failed callback can leave unreferenced prepared paths; explicit
+collection can reclaim them and a later retry reconstructs what it needs.
 
 The metadata workspace requests a 1 MiB page cache, enables dirty-page
 spilling and disables memory mapping. An empty SQLite filename creates a
@@ -1129,6 +1133,70 @@ checked ordinal lookups or a synchronous stream. The resident-vector accessor
 rejects indexed mode, so callers cannot silently materialize complete history.
 Metadata, owner and verified-root workspaces are rebuilt after every reopen.
 See \path{docs/research/indexed-chain-metadata.md}.
+
+\subsection*{Collection of obsolete private paths}
+
+Private-index maintenance runs synchronously on the serialized node owner.
+Both enabled indexes must be idle before either is collected. Preparation,
+read visitors, borrowed paths and collection reentry refuse maintenance
+before SQL. An exclusive preparation guard protects raw startup and
+intermediate roots; parent-active and final prepared versions receive
+leases before leaving that guard. Collection checks the owning store and
+complete metadata generation, then holds a primary read transaction.
+It pins the selected tip and, when owner collection is enabled, verifies
+that index's primary-root binding inside the snapshot. The two private
+files commit independently.
+An owner commit can therefore precede a metadata failure.
+
+Let \(D\) contain the trusted published descriptors and all live metadata
+lease descriptors. A descriptor specifies a tree domain, root and exact leaf
+count; active trees also bind genesis. For a fully authenticated traversal
+\(\operatorname{Reach}(d)\), the required retained set is
+\[
+ M_D=\bigcup_{d\in D}\operatorname{Reach}(d).
+\]
+Only rows outside \(M_D\) may be deleted. Root capture does not trust a
+mutable database row to choose \(D\). The owner collector checks its one
+published root directly. Metadata captures distinct descriptors in scratch
+SQL and binds their exact ordinal sequence to an in-memory SHA3-384
+transcript. Identical Chain copies need no duplicate registration.
+
+Both collectors authenticate every complete tree before and after the sweep.
+They check node hashes, canonical encodings, prefixes and cardinalities;
+ordered metadata additionally checks every ordinal and the active genesis.
+Shared hashes deduplicate mark rows without skipping validation under another
+descriptor. Exact mutation counts, independent retained-node counts and
+complete second walks detect missing, extra or unreachable marks. These
+checks preserve already validated paths under the hash and trusted-root
+assumptions; they do not establish consensus validity independently.
+
+Traversal uses fixed-depth workspaces: 801 frames for owner keys and 385
+for metadata keys. Owner marks use a file-backed TEMP table with a separate
+1 MiB cache request. Metadata roots and marks share its existing private
+database cache. The metadata traversal buffer is allocated before collection
+SQL, so failure of that allocation permits retry without mutation.
+An owner-node byte-copy allocation failure during marking is retryable only after
+successful rollback, statement cleanup, idle transaction state and unchanged
+authority. An allocation failure after the sweep begins requires reopen.
+Storage, authentication, commit and cleanup failures also require
+reopen. No automatic scheduling or physical compaction is introduced.
+
+Weak metadata registrations are retired at preparation or collection
+boundaries. Their vector retains its maximum simultaneous-registration
+capacity. Live versions, live history and a single deep preparation still
+need storage. With auto-vacuum disabled, freed SQLite pages become reusable
+without shrinking the file~\cite{sqlitepragma}. Reported page extents and
+freelist bytes are not physical device allocation or total temporary space.
+Temporary tables may remain in their page cache until spill
+~\cite{sqlitetempfiles}.
+
+The same-user local command \texttt{rpc-collect-private-indexes} requests
+explicit maintenance from the running node. Its optional client wait is
+1--300 seconds, defaulting to 300. Request framing keeps the ordinary short
+deadline; the bounded response receives a fresh I/O deadline after
+maintenance. A client timeout does not cancel collection or undo either
+private commit. The report contains independently committed owner and
+metadata results. See \path{docs/research/private-index-collection.md}.
 
 \subsection*{Bounded preparation of winning reorganizations}
 
@@ -1145,7 +1213,7 @@ Two header cursors find the common ancestor, checking each height decrement
 and the genesis boundary. An unpublished active-height root represents the
 candidate parent's path. Removing the old suffix requires each exact block ID
 from the captured old root; both ancestry walks must end at the same common
-ancestor. Each \texttt{BlockPath} then retains a root, starting height, count
+ancestor. Each \texttt{BlockPath} then retains a leased snapshot, starting height, count
 and direction. Its ordinal accessor returns one owned block ID. Disconnects
 run from old tip toward the ancestor; connects run from the ancestor toward
 the candidate parent. Reversing the disconnect traversal gives the existing
@@ -1207,7 +1275,8 @@ rows before new work; publication does not perform that cleanup. The workspace
 requests a 1 MiB page cache with spilling and disabled mapping. This setting
 does not bound total resident memory~\cite{sqlitetemporary,sqlitepragma}.
 Private file allocation can retain its previous high-water size, and shared
-metadata and owner indexes still retain immutable paths. Time and I/O grow
+metadata and owner indexes retain obsolete paths until explicit idle
+collection. Live leased paths remain protected. Time and I/O grow
 with the histories and keys traversed, including repeated comparison passes.
 See \path{docs/research/bounded-reorganization-preparation.md} for the
 implementation boundaries and qualification record.
@@ -1243,11 +1312,12 @@ the physical database or run automatically. See
 temporary disk space proportional to retained roots. Default metadata and
 selected-state containers still grow with history or state. Optional metadata
 and owner indexes retain immutable path copies on disk, including unreferenced
-nodes from prepared updates whose durable callback failed. Winning
+nodes from prepared updates whose durable callback failed, until explicit
+idle collection. Every live version remains reachable after collection. Winning
 reorganizations outside the combined mode still retain suffix vectors and
 distinct touched records. The combined mode removes that history-proportional
 C++ state, while retaining traversal work, private scratch disk and shared
-immutable-path retention. It does not add cancellation or a total-work budget
+paths during the preparation itself. It does not add cancellation or a total-work budget
 for deep forks. Full verification, reindex and archive export still construct
 an independent resident reference replay.
 Even anchored startup scans retained metadata and SQLite checks database rows~\cite{sqlitepragma}.
@@ -2297,6 +2367,95 @@ is \path{comparison.json}; \path{fixture-manifest.json} binds the retained
 \path{fixtures/*.blocks.gz} files. The method and source attribution are in
 \path{docs/research/bounded-reorganization-preparation.md}.
 
+\subsection*{Private index reclamation}
+
+Implementation \path{1faee1546e511a0e518fd0f0726521a15dfeac64} adds the
+private collectors and metadata leases described above. Benchmark revision
+\path{40916c19b984c8654da11f1278bba14a51fc35f1} changes only measurement
+code and its optional test registration. GCC 13.3.0 Release measurements
+used OpenSSL 3.5.10 and SQLite 3.54.1 on the same x86-64 WSL host.
+
+Two recorded regtest fixtures contain 256 and 1,024 signed blocks.
+Consolidating payments leave two selected UTXOs after height two while
+accepted metadata and transaction history grow. Each off/collect pair
+replays the exact same signed bytes. The two sizes were recorded separately;
+they do not share an identical signed prefix. The normal regtest halving
+schedule remains active. At height one and every 64 blocks, complete state
+and metadata comparisons precede observation. Collection runs twice per
+checkpoint. Every immediate repeat removes zero nodes, and reopening
+reproduces each mode's complete final state.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Owner nodes} & \multicolumn{2}{c}{Metadata nodes}\\
+Blocks & Off & Collected & Off & Collected\\
+\midrule
+256 & 766 & 3 & 4,568 & 1,535\\
+1,024 & 3,070 & 3 & 22,407 & 6,143\\
+\bottomrule
+\end{tabular}
+\caption{Final private node counts in fresh-process controls with identical
+signed inputs within each row. Collection runs at 64-block intervals.}
+\label{tab:private-collection-nodes}
+\end{table}
+
+The owner count is \(2\cdot2-1=3\). With \(N\) accepted blocks and selected
+height \(N\), the metadata count is
+\[
+ (2N-1)+(2N-1)+(2(N+1)-1)=6N-1.
+\]
+Live history therefore still consumes growing storage. Both indexes show
+freelist decreases during three later acceptance intervals at 256 blocks
+and fifteen at 1,024 blocks. These observations establish page reuse in the
+fixture; they do not identify distinct physical pages.
+
+The final collected owner page range is 61,440 bytes in both cases, with
+53,248 reusable bytes. At 1,024 blocks, the uncollected and collected metadata
+page ranges are 5,378,048 and 2,240,512 bytes. These are separate processes,
+not an immediate shrink of one file. The last collection actually increases
+metadata allocation from 512 to 547 pages while removing nodes and preparing
+scratch marks. Each page is 4,096 bytes, and auto-vacuum is disabled.
+Freelist space can serve later writes without truncation~\cite{sqlitepragma}.
+
+All 44 collection calls have a 40,392-byte peak of simultaneously live
+requested C++ allocation and return those scoped allocations to zero.
+There are 23--27 allocation calls and 41,846--42,580 requested bytes per
+operation. This counter includes ordinary and aligned C++ allocation forms,
+but excludes earlier buffers, allocation headers, padding, stack and
+SQLite/OpenSSL C allocators.
+
+SQLite's process-global heap peaks reach 6,294,768 and 10,716,232 bytes.
+The increase above collection entry ranges from 232,496 to 331,864 bytes
+in both cases. Its page-cache heap overflow peaks reach 5,381,720 and
+9,741,256 bytes; configured external cache pages remain zero. The heap and
+cache counters overlap and must not be added. They cover every SQLite
+connection, including memory present before collection~\cite{sqlitestatus}.
+Whole-process RSS also includes the resident reference Chain, validation,
+input, allocator retention, reopening and the fixed VFS observer.
+
+A forwarding VFS measures underlying logical file lengths and simultaneous
+peaks, retaining closed PERSIST journals and unlinked files until their
+documented lifetime ends~\cite{sqlitevfs,sqlitetempfiles}. The 256-block
+collected metadata page range is 716,800 bytes while its observed temporary
+file length is zero: those pages remain cache resident. Journal peak length
+still reaches 562,760 bytes. At 1,024 blocks, the simultaneous peak for
+temporary databases and journals reaches 4,005,744 bytes. Endpoint journal lengths are zero
+throughout, so endpoint samples alone would miss that cost. RAM journals,
+shared-memory regions and allocated filesystem blocks are outside this
+file-length measurement.
+
+Maximum first/repeat pauses are 7.672537/6.708128 ms at 256 blocks and
+36.794599/34.349027 ms in the larger run; the latter maxima occur at height
+960. Reconciliation warms the indexes, instrumentation contributes to pauses,
+and host load and OS caches are uncontrolled. One fixture and one replay
+per mode and size do not establish a statistical speed result, a latency
+bound or constant total node memory. Raw inputs, hashes, complete outputs,
+validation logs and the evidence verifier are retained under
+\path{docs/research/data/private-index-collection-2026-12-03}.
+
 \section{Validation status and reproducibility}
 
 The repository contains tests for encoding, monetary and target boundaries,
@@ -2594,6 +2753,28 @@ cryptographic interoperability and fuzz targets. The GCC allocation
 comparison remains attributed to \path{36f7fc9}; the later commit changes
 neither its production implementation nor its memory fixture.
 
+At \path{1faee1546e511a0e518fd0f0726521a15dfeac64}, fresh GCC 13.3.0
+Release and Clang 18.1.3 Debug builds passed all 49 selected suites in
+99.70 and 204.99 seconds respectively. Clang enabled address and
+undefined-behavior sanitizers, leak detection and errors that halt execution.
+All 251 captured source hashes matched after each run. The gates include
+owner and metadata collection, version lifetime, partial private commits,
+allocation retry, corrupt marks, policy retry, durable acknowledgement
+failures, socket deadlines and malformed CLI replies. A temporary parent
+lease owns nodes absent from every other retained tree, and releasing only
+that lease makes exactly those nodes collectible.
+
+The benchmark follow-up changes no production or existing test source.
+Fresh GCC and Clang builds each pass its separate observer self-check and
+signed 16-block record/off/collect smoke. The observer checks actual file
+overlap, reset baselines, PERSIST journals, unlink/recreate identity, rounded
+truncation, size hints and seven failure or unsupported cases. The initial
+self-check failed because its raw journal probe lacked the parent database
+required by Unix; the corrected fixture supplies that prerequisite. The
+selected local builds exclude Qt, independent cryptographic interoperability
+and fuzzing. Internal review and finite regression checks do not substitute
+for independent security review.
+
 The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
 these checks. Public deployment additionally needs independent review,
@@ -2782,6 +2963,20 @@ checks. \url{https://www.sqlite.org/pragma.html}
 SQLite developers. \emph{In-Memory Databases}, temporary-database filenames,
 lifetime and spill behavior.
 \url{https://www.sqlite.org/inmemorydb.html}
+
+\bibitem{sqlitetempfiles}
+SQLite developers. \emph{Temporary Files Used By SQLite}.
+\url{https://www.sqlite.org/tempfiles.html}
+
+\bibitem{sqlitestatus}
+SQLite developers. \emph{Status Parameters}, global heap and page-cache
+counter meanings.
+\url{https://www.sqlite.org/c3ref/c_status_malloc_count.html}
+
+\bibitem{sqlitevfs}
+SQLite developers. \emph{OS Interface Object} and file-method contracts.
+\url{https://www.sqlite.org/c3ref/vfs.html}
+\url{https://www.sqlite.org/c3ref/io_methods.html}
 
 \bibitem{sqliteisolation}
 SQLite developers. \emph{Isolation in SQLite}.

@@ -1,0 +1,28 @@
++ cp /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/CMakeLists.txt /home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/src/CMakeLists.txt
++ cp /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/benchmarks/private_index_collection_bench.cpp /home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/src/benchmarks/
++ cp /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/benchmarks/private_index_collection_vfs.hpp /home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/src/benchmarks/
++ cd /home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/src
++ sha256sum CMakeLists.txt benchmarks/private_index_collection_alloc.hpp benchmarks/private_index_collection_bench.cpp benchmarks/private_index_collection_vfs.hpp
++ cmake --build /home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/gcc -j2 --target private_index_collection_bench
+[0/1] Re-running CMake...
+-- Configuring done (0.7s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/gcc
+[1/2] Building CXX object CMakeFiles/private_index_collection_bench.dir/benchmarks/private_index_collection_bench.cpp.o
+[2/2] Linking CXX executable private_index_collection_bench
++ ctest --test-dir /home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/gcc --no-tests=error --output-on-failure --output-junit /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/validation/observer-02/ctest.xml -R '^private_index_collection_observer$'
+Internal ctest changing into directory: /home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/gcc
+Test project /home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/gcc
+    Start 86: private_index_collection_observer
+1/1 Test #86: private_index_collection_observer ...   Passed    0.03 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.03 sec
++ /home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/gcc/private_index_collection_bench vfs-self-check
++ /home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/gcc/private_index_collection_bench record /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/validation/observer-02/smoke/input-16.bin 16
++ /home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/gcc/private_index_collection_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/validation/observer-02/smoke/input-16.bin off 4
++ /home/imike/.local/state/cupidcoin-validation/private-index-reclamation-development/gcc/private_index_collection_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/validation/observer-02/smoke/input-16.bin collect 4
++ cd /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation
++ sha256sum -c /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/validation/observer-02/source-sha256.txt
++ printf '0\n'

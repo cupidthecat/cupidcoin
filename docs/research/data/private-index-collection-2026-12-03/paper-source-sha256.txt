@@ -1,0 +1,1 @@
+b9f9761a77785d6008a7d1aa7f187a482965b1aecbbfde85ddf71964a768e3fb  docs/whitepaper.tex
