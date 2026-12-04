@@ -59,7 +59,7 @@ endif()
 
 add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp src/amount.cpp
-    src/chain.cpp src/branch_state.cpp src/persistent_branch_tree.cpp
+    src/chain.cpp src/branch_state.cpp src/persistent_branch_tree.cpp src/root_authority.cpp
     src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp src/persistent_undo.cpp
     src/node.cpp src/wallet_history.cpp src/wallet_history_index.cpp
     src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/wallet_submission.cpp src/fee_estimate.cpp
@@ -343,7 +343,7 @@ if(BUILD_TESTING)
         add_executable(local_rpc_tests tests/local_rpc_tests.cpp)
         target_link_libraries(local_rpc_tests PRIVATE cupid_core)
         target_compile_options(local_rpc_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
-        target_link_options(local_rpc_tests PRIVATE -Wl,--wrap=getsockopt)
+        target_link_options(local_rpc_tests PRIVATE -Wl,--wrap=getsockopt -Wl,--wrap=fsync)
         add_test(NAME local_rpc COMMAND local_rpc_tests)
         set_tests_properties(local_rpc PROPERTIES TIMEOUT 90)
         add_test(NAME local_rpc_cli COMMAND ${Python3_EXECUTABLE}
@@ -401,6 +401,11 @@ if(BUILD_TESTING)
         add_test(NAME restart_anchor_cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/restart_anchor_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(restart_anchor_cli PROPERTIES TIMEOUT 180)
+        add_executable(root_authority_tests tests/root_authority_tests.cpp)
+        target_link_libraries(root_authority_tests PRIVATE cupid_core)
+        target_compile_options(root_authority_tests PRIVATE -Wall -Wextra -Wpedantic)
+        add_test(NAME root_authority COMMAND root_authority_tests)
+        set_tests_properties(root_authority PROPERTIES TIMEOUT 180)
         add_executable(staged_sync_tests tests/staged_sync_tests.cpp)
         target_link_libraries(staged_sync_tests PRIVATE cupid_core)
         target_compile_options(staged_sync_tests PRIVATE -Wall -Wextra -Wpedantic)
