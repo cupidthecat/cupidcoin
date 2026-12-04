@@ -4,7 +4,7 @@ On December 4, 2026, a second `testnet-v1` peer joined the existing
 public seed from an Ubuntu 24.04 x86-64 instance on AWS in Ohio. One operator
 administered both hosts. The test checks public reachability and independent
 block validation on each host. Independent administration, sustained uptime
-and fork recovery under a WAN partition remain open in
+and recovery from a sustained public network partition remain open in
 [issue #7](https://github.com/cupidthecat/cupidcoin/issues/7).
 
 ## Packages and configuration
@@ -54,9 +54,9 @@ The AWS service then restarted with its configured upstream disabled. Its
 local RPC reported the retained height-14 tip. Fresh IPv4 and IPv6 clients
 again fetched and verified all 14 blocks from the AWS service. The normal
 seed connection was restored afterward. The original seed stayed online
-throughout. This run exercises serving retained history after restart.
-Continued block production and reconciliation after a partition require a
-separate exercise.
+throughout. This run exercises serving retained history after restart. A
+[separate fork recovery exercise](testnet-wan-fork-recovery-2026-12-04.md)
+uses disposable nodes on the same two hosts.
 
 - [AWS to the seed](data/public-testnet-two-hosts-2026-12-04/aws-to-seed.json)
 - [Seed host to AWS](data/public-testnet-two-hosts-2026-12-04/seed-to-aws.json)

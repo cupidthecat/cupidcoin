@@ -1962,16 +1962,16 @@ address records~\cite{peerbips}. BIP 324's
 specified ephemeral secp256k1 ECDH handshake is not a post-quantum transport
 ~\cite{bip324}. Eclipse research shows why simultaneous sockets and independent
 consensus checks alone do not ensure honest information sources~\cite{eclipse}.
-The peer probe fully verifies the history from each selected endpoint in a
-fresh directory. It reports locally computed work and tip. A verified
-chain below the optional minimum height fails the probe. A peer can still
-withhold blocks above that height. On December 4, 2026, two hosts
-on separate providers each served the 14-block public testnet history to the
-other over both IPv4 and IPv6. The second node restarted without a configured
-upstream and served the same history over both routes. One operator controlled
-both hosts. Sustained operation by independent participants remains untested.
-See \path{docs/research/testnet-peer-probe.md} and
-\path{docs/research/public-testnet-two-hosts-2026-12-04.md}.
+The peer probe verifies each endpoint's history in a fresh directory and
+reports locally computed work and tip. It fails below the optional height
+floor. A peer can withhold blocks above that floor. On December 4, 2026,
+two providers served the same 14-block testnet history over IPv4 and IPv6,
+including after one node restarted without an upstream. In a separate SSH
+tunnel experiment on disposable nodes, both chainstate modes selected the
+higher-work fork after three one-block downloads and retained both branches
+after reindexing. One operator ran both hosts. See
+\path{docs/research/public-testnet-two-hosts-2026-12-04.md} and
+\path{docs/research/testnet-wan-fork-recovery-2026-12-04.md}.
 Public bootstrap, inventory negotiation, encrypted
 transport and compact-block relay remain open. Per-pass and frame limits do
 not bound repeated bandwidth or total accepted history. Sustained work policy,
