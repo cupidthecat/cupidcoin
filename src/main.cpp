@@ -142,6 +142,9 @@ void usage() {
         "wallet-passphrase-change          Re-encrypt the wallet with a confirmed new passphrase\n"
         "hd-init FILE                      Create a separate encrypted deterministic wallet\n"
         "hd-state FILE                     Show authenticated receiving and change counts\n"
+        "hd-submission FILE                Inspect unresolved signed submission and issuance bounds\n"
+        "hd-export-submission FILE TXID TXFILE  Export the exact saved signed transaction\n"
+        "hd-abandon-submission FILE TXID   Explicitly remove tracking after recording issuance bounds\n"
         "hd-address FILE receive|change    Issue a new address and persist its index\n"
         "hd-owners FILE PURPOSE START COUNT   Export issued owner addresses\n"
         "hd-recovery-owners FILE PURPOSE START COUNT   Preview owners for recovery scans\n"
@@ -1037,6 +1040,7 @@ int main(int argc, char** argv) {
         // The legacy single-key wallet stays confined to regtest.
         if (params.network != REGTEST_NETWORK) {
             const bool deterministic_wallet = command == "hd-init" || command == "hd-state" ||
+                command == "hd-submission" || command == "hd-export-submission" || command == "hd-abandon-submission" ||
                 command == "hd-address" || command == "hd-owners" || command == "hd-recovery-owners" ||
                 command == "hd-recovery-scan" || command == "hd-recovery-scan-indexed" ||
                 command == "hd-advance-recovery" ||
@@ -1482,6 +1486,41 @@ int main(int argc, char** argv) {
                 read_passphrase(passphrase_fd, passphrase, command == "hd-init");
                 if (command == "hd-init") TestHdWallet::create(file, passphrase.value(), params.network);
                 print_hd_state(TestHdWallet::load(file, passphrase.value(), params.network), params.network);
+            } else if (command == "hd-submission" || command == "hd-export-submission" ||
+                       command == "hd-abandon-submission") {
+                const bool inspect = command == "hd-submission";
+                const bool export_file = command == "hd-export-submission";
+                const int args = inspect ? 1 : export_file ? 3 : 2;
+                need(args, args);
+                const auto file = hd_path(argv[index]);
+                const auto expected = inspect ? Hash{} : hash_from_hex(argv[index+1]);
+                Passphrase passphrase;
+                read_passphrase(passphrase_fd, passphrase, false);
+                if (command == "hd-abandon-submission") {
+                    TestHdWallet::abandon_submission(file, passphrase.value(), expected, params.network);
+                    std::cout << hex(expected) << '\n';
+                } else {
+                    const auto saved = TestHdWallet::submission_recovery(file, passphrase.value(), params.network);
+                    if (!saved) {
+                        if (!inspect) throw Error("No saved submission matching the exact transaction ID");
+                        std::cout << "{\"status\":\"none\"}\n";
+                    } else {
+                        const auto txid = transaction_id(saved->transaction);
+                        if (export_file) {
+                            if (txid != expected) throw Error("No saved submission matching the exact transaction ID");
+                            write_file_new(hd_path(argv[index+2]), encode_transaction(saved->transaction));
+                            std::cout << hex(txid) << '\n';
+                        } else {
+                            std::cout << "{\"status\":\"unresolved\",\"txid\":\"" << hex(txid)
+                                      << "\",\"current\":";
+                            print_hd_counts(saved->current);
+                            std::cout << ",\"minimum\":";
+                            print_hd_counts(saved->minimum_counts());
+                            std::cout << ",\"issuance_suspended\":"
+                                      << (saved->current.issuance_suspended ? "true" : "false") << "}\n";
+                        }
+                    }
+                }
             } else if (command == "hd-address") {
                 need(2,2);
                 const auto file = hd_path(argv[index]);

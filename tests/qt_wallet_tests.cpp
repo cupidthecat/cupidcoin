@@ -6,6 +6,8 @@
 #include <QApplication>
 #include <QDialog>
 #include <QInputDialog>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -797,6 +799,25 @@ void submission_child(const std::filesystem::path& root) {
     throw Error("submitter survived the test interruption");
 }
 
+QByteArray recovery_cli(const std::filesystem::path& directory, const QStringList& args,
+        bool success = true, std::string_view secret = pass, const QString& network = QStringLiteral("regtest")) {
+    QProcess child;
+    const auto executable = std::filesystem::path(QApplication::applicationFilePath().toStdString())
+                                .parent_path() / "cupidcoin";
+    QStringList command{QStringLiteral("--network"), network, QStringLiteral("--datadir"),
+                        QString::fromStdString(directory.string()), QStringLiteral("--passphrase-fd"), QStringLiteral("0")};
+    command.append(args);
+    child.start(QString::fromStdString(executable.string()), command);
+    require(child.waitForStarted(5000), "started wallet CLI");
+    const auto input = QByteArray(secret.data(), static_cast<qsizetype>(secret.size())) + '\n';
+    require(child.write(input) == input.size(), "supplied disposable CLI passphrase");
+    child.closeWriteChannel();
+    require(child.waitForFinished(30000) && child.exitStatus() == QProcess::NormalExit &&
+            (child.exitCode() == 0) == success,
+            "wallet CLI returned unexpected status: " + child.readAllStandardError().toStdString());
+    return child.readAllStandardOutput().trimmed();
+}
+
 void check_killed_submitter(const std::filesystem::path& root) {
     const auto vault = root / "crash.hd";
     const auto backup = root / "crash-backup.hd";
@@ -833,6 +854,9 @@ void check_killed_submitter(const std::filesystem::path& root) {
         WalletPurpose::receive, 0, 1).front().owner;
     const auto record_path = root / (".cupid-submission-" + hex(anchor));
     const auto record = read_file(record_path, MAX_TX_BYTES + 1024);
+    const auto cli_directory = root / "offline-recovery-cli-node";
+    const auto qvault = QString::fromStdString(vault.string());
+    const auto qstale = QString::fromStdString(stale.string());
     auto damaged = record;
     damaged.back() ^= 1;
     write_file_atomic(record_path, damaged);
@@ -841,6 +865,9 @@ void check_killed_submitter(const std::filesystem::path& root) {
             "checksum mismatch");
     require(!recovered.has_vault() && read_file(record_path, damaged.size()) == damaged,
             "failed recovery preserves the record bytes");
+    (void)recovery_cli(cli_directory, {"hd-address", qvault, "receive"}, false);
+    require(read_file(record_path, damaged.size()) == damaged,
+            "CLI issuance fails closed on a corrupt graphical recovery record");
     constexpr auto counts_offset = 8 + 4 * Hash{}.size() + sizeof(std::uint32_t) + sizeof(Amount);
     for (const auto offset : {counts_offset, counts_offset + sizeof(std::uint32_t)}) {
         auto invalid = record;
@@ -877,6 +904,11 @@ void check_killed_submitter(const std::filesystem::path& root) {
                 "Advance recovery counts");
         older.export_payment(older.review()->txid, root / "legacy-crash-copy.tx");
     }
+    const auto legacy_inspected = QJsonDocument::fromJson(
+        recovery_cli(cli_directory, {"hd-submission", qstale})).object();
+    require(legacy_inspected.value("minimum").toObject().value("receive_count").toInt() == 1 &&
+            legacy_inspected.value("minimum").toObject().value("change_count").toInt() == 2,
+            "CLI shares the legacy record's change-only recovery floor");
     write_file_atomic(record_path, record);
     {
         Controller older;
@@ -899,8 +931,33 @@ void check_killed_submitter(const std::filesystem::path& root) {
     require(recovered.submission_uncertain() && !recovered.has_node() && recovered.review()->amount == COIN,
             "a new offline wallet recovers the saved payment after process loss");
     const auto id = recovered.review()->txid;
+    const auto qid = QString::fromStdString(hex(id));
     const auto saved = root / "crash-copy.tx";
     recovered.export_payment(id, saved);
+    const auto inspected = QJsonDocument::fromJson(recovery_cli(cli_directory, {"hd-submission", qstale})).object();
+    require(inspected.value("status").toString() == "unresolved" && inspected.value("txid").toString() == qid &&
+            inspected.value("current").toObject().value("receive_count").toInt() == 1 &&
+            inspected.value("minimum").toObject().value("receive_count").toInt() == 2 &&
+            inspected.value("minimum").toObject().value("change_count").toInt() == 2,
+            "CLI shows the exact graphical submission and both stale-backup recovery floors");
+    const auto qexport = QString::fromStdString((root / "cli-crash-copy.tx").string());
+    (void)recovery_cli(cli_directory, {"hd-export-submission", qstale, qid, qexport});
+    require(read_file(root / "cli-crash-copy.tx", MAX_TX_BYTES) == read_file(saved, MAX_TX_BYTES),
+            "CLI and Qt export identical signed bytes");
+    (void)recovery_cli(cli_directory, {"hd-export-submission", qstale, qid, qexport}, false);
+    const auto before = read_file(stale, 4096);
+    (void)recovery_cli(cli_directory, {"hd-address", qstale, "receive"}, false);
+    (void)recovery_cli(cli_directory, {"hd-address", qstale, "change"}, false);
+    (void)recovery_cli(cli_directory, {"hd-advance-recovery", qstale, "1", "2"}, false);
+    (void)recovery_cli(cli_directory, {"hd-abandon-submission", qstale, qid}, false);
+    require(read_file(stale, 4096) == before && read_file(record_path, record.size()) == record &&
+            !std::filesystem::exists(cli_directory), "failed offline CLI operations preserve both records without opening chainstate");
+    const auto elsewhere = root / "elsewhere";
+    std::filesystem::create_directory(elsewhere);
+    rejects("cannot silently copy unresolved vault away from its record", [&] {
+        TestHdWallet::backup(stale, bytes(pass), elsewhere / "stale.hd", bytes(pass));
+    });
+    require(!std::filesystem::exists(elsewhere / "stale.hd"), "cross-directory backup did not publish");
     require(read_file(saved, MAX_TX_BYTES) == read_file(root / "legacy-crash-copy.tx", MAX_TX_BYTES),
             "both submission record versions export identical signed bytes");
     const auto empty_node = root / "empty-crash-observer";
@@ -915,6 +972,27 @@ void check_killed_submitter(const std::filesystem::path& root) {
         require(node.pending().size() == 1 &&
                 read_file(saved, MAX_TX_BYTES) == encode_transaction(node.pending().front()),
                 "recovered signed bytes exactly match the durable node submission");
+        PaymentRequest unsigned_request{node.pending().front(),
+            {node.block(node.chain().active_id(1)).transactions.front()}, PaymentRequestMode::multi_owner};
+        for (auto& input : unsigned_request.transaction.inputs) {
+            input.public_key.clear();
+            input.signature.clear();
+        }
+        const auto intent = inspect_payment_request(unsigned_request);
+        require(intent.txid == id, "unsigned request reproduces the saved payment ID");
+        rejects("shared signing refuses unresolved submission even on current vault", [&] {
+            (void)TestHdWallet::sign_payment(vault, bytes(pass), unsigned_request, 1, id,
+                intent.intent.recipient, intent.intent.amount, intent.intent.fee);
+        }, "unresolved submission");
+        rejects("shared preparation refuses unresolved submission", [&] {
+            (void)TestHdWallet::prepare_payment(vault, bytes(pass), node, Hash{0xa8}, COIN, 1000);
+        }, "unresolved submission");
+        rejects("legacy spend session refuses unresolved submission", [&] {
+            (void)TestHdWallet::begin_spend(vault, bytes(pass));
+        }, "unresolved submission");
+        rejects("offline spend session refuses unresolved submission", [&] {
+            (void)TestHdWallet::resume_spend(vault, bytes(pass), 1);
+        }, "unresolved submission");
         node.mine(Hash{0xa6}, now + 1);
         for (std::uint64_t i = 0; i < MAX_HISTORY_BLOCKS; ++i) node.mine(Hash{0xa6}, now + 2 + i);
         require(node.transaction_status(id).status == TransactionStatus::confirmed &&
@@ -986,6 +1064,8 @@ void check_killed_submitter(const std::filesystem::path& root) {
     require(!recovered.has_review() && recovered.reserve_change(bytes(pass)).index == 2 &&
             recovered.receive(bytes(pass)).index == 2,
             "reconciled stale backup cannot reissue either branch's saved indices");
+    require(QJsonDocument::fromJson(recovery_cli(cli_directory, {"hd-submission", qstale})).object()
+                .value("status").toString() == "none", "CLI observes record removal by Qt");
 }
 
 void check_suspended_submission_recovery(const std::filesystem::path& root) {
@@ -1025,7 +1105,15 @@ void check_suspended_submission_recovery(const std::filesystem::path& root) {
     recovered.advance_recovery({2, 1}, bytes(pass));
     require(recovered.state() == HdWalletState{2, 1, true} && recovered.submission_uncertain(),
             "recording recovered issuance bounds does not resume testnet issuance");
-    recovered.forget_uncertain();
+    const auto qrestored = QString::fromStdString(restored.string());
+    const auto qid = QString::fromStdString(hex(payment.txid));
+    const auto qnetwork = QStringLiteral("testnet-v1");
+    (void)recovery_cli(root / "offline-testnet-cli", {"hd-advance-recovery", qrestored, "2", "1"}, true, pass, qnetwork);
+    (void)recovery_cli(root / "offline-testnet-cli", {"hd-resume-issuance", qrestored, "2", "1"}, false, pass, qnetwork);
+    (void)recovery_cli(root / "offline-testnet-cli", {"hd-abandon-submission", qrestored,
+        QString::fromStdString(hex(Hash{0xff}))}, false, pass, qnetwork);
+    (void)recovery_cli(root / "offline-testnet-cli", {"hd-abandon-submission", qrestored, qid}, false, replacement, qnetwork);
+    (void)recovery_cli(root / "offline-testnet-cli", {"hd-abandon-submission", qrestored, qid}, true, pass, qnetwork);
     recovered.close_vault();
     recovered.open_vault(restored, bytes(pass));
     require(!recovered.has_review() && recovered.state() == HdWalletState{2, 1, true} &&

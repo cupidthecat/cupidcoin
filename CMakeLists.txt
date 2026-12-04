@@ -17,7 +17,7 @@ if(WIN32)
     endif()
     add_library(cupid_windows_wallet STATIC
         src/crypto.cpp src/codec.cpp src/bech32m.cpp src/wallet_payment.cpp src/wallet_file_windows.cpp
-        src/hd_wallet.cpp src/wallet_derivation.cpp)
+        src/hd_wallet.cpp src/wallet_derivation.cpp src/wallet_submission.cpp src/pow.cpp)
     target_include_directories(cupid_windows_wallet PUBLIC include)
     target_compile_definitions(cupid_windows_wallet PRIVATE CUPID_OFFLINE_WALLET)
     target_link_libraries(cupid_windows_wallet PUBLIC OpenSSL::Crypto advapi32 bcrypt crypt32 ws2_32 user32)
@@ -62,7 +62,7 @@ add_library(cupid_core
     src/chain.cpp src/branch_state.cpp src/persistent_branch_tree.cpp src/root_authority.cpp
     src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp src/persistent_undo.cpp
     src/node.cpp src/wallet_history.cpp src/wallet_history_index.cpp
-    src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/fee_estimate.cpp
+    src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/wallet_submission.cpp src/fee_estimate.cpp
     src/confirmation_fee_estimator.cpp src/wallet_economics.cpp src/wallet_selection.cpp)
 target_include_directories(cupid_core PUBLIC include)
 target_link_libraries(cupid_core PUBLIC OpenSSL::Crypto SQLite::SQLite3 Threads::Threads ${CMAKE_DL_LIBS})
@@ -122,6 +122,7 @@ endif()
 if(BUILD_TESTING)
     if(CUPID_QT_WALLET)
         add_executable(qt_wallet_tests tests/qt_wallet_tests.cpp)
+        add_dependencies(qt_wallet_tests cupidcoin)
         target_link_libraries(qt_wallet_tests PRIVATE cupid_qt_wallet)
         target_compile_options(qt_wallet_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_link_options(qt_wallet_tests PRIVATE -Wl,--wrap=send)
