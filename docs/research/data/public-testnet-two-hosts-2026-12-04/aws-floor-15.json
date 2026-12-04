@@ -1,0 +1,69 @@
+{
+  "network": "testnet-v1",
+  "status": "incomplete",
+  "distinct_verified_tips": 1,
+  "limits": {
+    "max_passes": 8,
+    "max_blocks": 64,
+    "max_bytes": 16777216,
+    "max_time_ms": 10000,
+    "min_height": 15
+  },
+  "peers": [
+    {
+      "endpoint": "45.56.117.237:39454",
+      "status": "incomplete",
+      "passes": [
+        {
+          "new_blocks": 14,
+          "height": 14,
+          "stop": "complete",
+          "charged_bytes": 12526
+        }
+      ],
+      "verified": {
+        "height": 14,
+        "tip": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+        "chainwork": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000329dd"
+      },
+      "started_at": "2026-12-04T16:25:49+00:00",
+      "reason": "below_minimum_height",
+      "elapsed_seconds": 2.602,
+      "finished_at": "2026-12-04T16:25:52+00:00"
+    },
+    {
+      "endpoint": "[2600:3c02::f03c:93ff:fe00:1fbf]:39454",
+      "status": "incomplete",
+      "passes": [
+        {
+          "new_blocks": 14,
+          "height": 14,
+          "stop": "complete",
+          "charged_bytes": 12526
+        }
+      ],
+      "verified": {
+        "height": 14,
+        "tip": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+        "chainwork": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000329dd"
+      },
+      "started_at": "2026-12-04T16:25:52+00:00",
+      "reason": "below_minimum_height",
+      "elapsed_seconds": 2.596,
+      "finished_at": "2026-12-04T16:25:55+00:00"
+    }
+  ],
+  "ancestry": {
+    "status": "agreement",
+    "pairs": [
+      {
+        "left": "45.56.117.237:39454",
+        "right": "[2600:3c02::f03c:93ff:fe00:1fbf]:39454",
+        "comparison_height": 14,
+        "left_hash": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+        "right_hash": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+        "relation": "identical"
+      }
+    ]
+  }
+}

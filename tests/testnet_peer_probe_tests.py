@@ -81,9 +81,16 @@ with tempfile.TemporaryDirectory(prefix="cupid-probe-test-") as scratch:
                 assert peer["verified"]["chainwork"] == first_info["chainwork"]
             single = probe(a)
             assert single["status"] == "single_peer" and single["distinct_verified_tips"] == 1
+            assert "min_height" not in single["limits"]
             assert "ancestry" not in single
             assert probe(a, "--compare-ancestry")["ancestry"] == {"status": "single_peer", "pairs": []}
             assert probe(a, b, "--compare-ancestry")["ancestry"]["status"] == "agreement"
+            assert probe(a, b, "--min-height", "3")["status"] == "agreement"
+            below = probe(a, b, "--min-height", "4", "--compare-ancestry", expected=2)
+            assert below["status"] == "incomplete" and below["distinct_verified_tips"] == 1
+            assert below["limits"]["min_height"] == 4 and below["ancestry"]["status"] == "agreement"
+            assert all(p["reason"] == "below_minimum_height" and p["verified"]["height"] == 3
+                       for p in below["peers"])
             report = probe(a, c, expected=3)
             assert report["status"] == "divergent" and report["distinct_verified_tips"] == 2
             assert report["peers"][1]["verified"]["tip"] == different_info["tip"]
@@ -94,6 +101,10 @@ with tempfile.TemporaryDirectory(prefix="cupid-probe-test-") as scratch:
                     {"left": a, "right": d, "comparison_height": 2,
                      "left_hash": behind_info["tip"], "right_hash": behind_info["tip"],
                      "relation": "prefix", "shorter": d}]
+                behind_floor = probe(a, d, "--min-height", "3", "--compare-ancestry", expected=2)
+                assert behind_floor["peers"][0]["status"] == "complete"
+                assert behind_floor["peers"][1]["reason"] == "below_minimum_height"
+                assert behind_floor["ancestry"] == prefix["ancestry"]
                 fork = probe(a, c, d, "--compare-ancestry", expected=3)
                 assert fork["ancestry"]["status"] == "conflicting_forks"
                 assert [p["relation"] for p in fork["ancestry"]["pairs"]] == ["fork", "prefix", "fork"]
@@ -118,7 +129,8 @@ with tempfile.TemporaryDirectory(prefix="cupid-probe-test-") as scratch:
                 assert mixed["status"] == "incomplete" and mixed["distinct_verified_tips"] == 1
                 assert mixed["peers"][1]["status"] == "error"
             mapped = "[::ffff:127.0.0.1]:" + a.rsplit(":", 1)[1]
-            for args in ((a, mapped), ("localhost:1234",), ("0.0.0.0:1234",), ("[fe80::1]:1234",)):
+            for args in ((a, mapped), ("localhost:1234",), ("0.0.0.0:1234",), ("[fe80::1]:1234",),
+                         (a, "--min-height", "-1"), (a, "--min-height", str(2**64))):
                 bad = subprocess.run([sys.executable, str(PROBE), NODE, *args], capture_output=True, text=True,
                                      timeout=5)
                 assert bad.returncode == 2 and not bad.stdout, bad

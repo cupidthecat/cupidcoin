@@ -12,11 +12,12 @@ the local Linux filesystem. The probe contacts only that endpoint, preserves
 the directory across its bounded synchronization passes, and invokes a fresh
 process for each pass and for verification. IPv4-mapped IPv6 endpoints are
 normalized before duplicate detection. The probe neither discovers other
-peers nor accepts a mainnet profile. If a peer's view is incomplete, the
-report contains progress and the reason for stopping, without a verified-tip
-entry. A completed view requires a successful full verification and matching
-height. The reported chainwork is the local node's accumulated work, not an
-advertised work value.
+peers nor accepts a mainnet profile. If synchronization or verification
+fails, the report contains progress and the reason for stopping. Completed
+verification records the selected height, tip and locally accumulated work.
+An optional `--min-height` makes a below-floor result incomplete while
+retaining the verified view for comparison. The floor belongs to the
+operator's probe and has no effect on peer or consensus rules.
 
 Two addresses can belong to the same operator, and matching views do not
 prove that a more-work chain is absent. [Heilman et al., Eclipse Attacks on
@@ -50,9 +51,10 @@ at most 28 pairs and seven additional local node invocations. No new peer
 messages are needed.
 
 The optional ancestry report distinguishes `agreement`, `compatible_prefixes`,
-`conflicting_forks`, `single_peer` and `incomplete`. It retains exit code 3
-for differing tips, even when they share a prefix. A failed lookup gives
-exit code 2 and no partial ancestry conclusions. Without the option the
+`conflicting_forks`, `single_peer` and `incomplete`. Differing tips give exit
+code 3 when every requested view passes the probe. A failed lookup or a view
+below the height floor gives exit code 2. Fully verified below-floor views
+still take part in the comparison. Without the option the
 original report format and sequential scratch cleanup are unchanged.
 The option requires a node executable that supports `chain-anchors`.
 Its peak scratch storage may be the sum of all eight peer databases.
@@ -71,7 +73,8 @@ The regression fixture uses separate real regtest services, including an
 IPv6 listener. It checks identical fully verified views, a shared prefix,
 conflicting branches at equal and unequal heights, rejected anchor queries,
 limits, unreachable peers, wrong-network peers and duplicate numeric aliases.
-The test does not depend on public infrastructure.
+The fixture also checks exact-height success, below-floor agreement and a
+below-floor compatible prefix. The test uses local infrastructure.
 
 ## Public observation, December 3, 2026
 
