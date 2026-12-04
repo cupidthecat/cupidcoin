@@ -1034,6 +1034,43 @@ struct Chainstate::Impl {
         require_changes(before, 1);
     }
 
+    std::uint64_t restore_omissions(const BodySource& read) {
+        if (!separate_bodies) throw Error("restoring omitted bodies requires schema v5");
+        Statement lookup(database, "SELECT b.arrival,b.body_hash,p.omitted FROM blocks b "
+                                   "JOIN block_bodies p ON p.arrival=b.arrival "
+                                   "WHERE b.id=?1 AND p.body IS NULL");
+        Statement update(database, "UPDATE block_bodies SET body=?1,omitted=NULL WHERE arrival=?2");
+        std::uint64_t restored = 0;
+        read([&](const Block& block, const Hash& checksum) {
+            if (failed || sqlite3_txn_state(database, "main") != SQLITE_TXN_WRITE)
+                throw CoinViewError("body recovery lost its write transaction");
+            const auto id = block_id(block.header);
+            lookup.bytes(1, id);
+            if (!lookup.row()) {
+                lookup.reset();
+                return;
+            }
+            const auto arrival = lookup.number(0);
+            if (fixed<48>(lookup.bytes(1, 48)) != checksum)
+                throw Error("candidate body differs from the stored block commitment");
+            (void)block_bodies::check_presence(lookup, false, 2, arrival, id, checksum);
+            if (lookup.row()) throw Error("omitted block body is duplicated");
+            lookup.reset();
+            block_metadata::check_record(database, arrival, id, encode_header(block.header), checksum);
+            const auto canonical = encode_block(block);
+            if (canonical.size() > MAX_BLOCK_BYTES || block_body_checksum(canonical) != checksum)
+                throw Error("candidate bytes differ from the stored block commitment");
+            const auto before = sqlite3_total_changes64(database);
+            update.bytes(1, canonical);
+            update.number(2, arrival);
+            update.done();
+            update.reset();
+            require_changes(before, 1);
+            ++restored;
+        });
+        return restored;
+    }
+
     /** Consume one owned record at a time. The query is finalized on return,
      * before a reindex can begin writing repaired derived state.
      */
@@ -1262,26 +1299,38 @@ Chainstate::~Chainstate() = default;
 
 void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                       std::optional<RestartAnchor> anchor, bool disk_selected) {
-    load_impl(chain, legacy, mode, anchor, disk_selected, nullptr);
+    load_impl(chain, legacy, mode, anchor, disk_selected, {});
 }
 
 void Chainstate::repair_block_body(const std::filesystem::path& directory, const ConsensusParams& params,
                                   const Hash& id, const Hash& expected_body_hash, const Bytes& canonical) {
     if (canonical.size() < BLOCK_HEADER_BYTES + 4 || canonical.size() > MAX_BLOCK_BYTES)
         throw Error("body repair requires a body within the canonical size limits");
-    Chain chain(params);
-    if (id == chain.genesis_id()) throw Error("genesis has no stored body to repair");
+    if (id == block_id(genesis_block(params).header)) throw Error("genesis has no stored body to repair");
     const BodyRepair repair{id, expected_body_hash, canonical,
         encode_header(checked_block(id, canonical, expected_body_hash).header)};
+    repair_history(directory, params, [&](Impl& state) { state.replace_body(repair); });
+}
+
+std::uint64_t Chainstate::restore_omitted_bodies(const std::filesystem::path& directory,
+                                              const ConsensusParams& params, const BodySource& read) {
+    std::uint64_t restored = 0;
+    repair_history(directory, params, [&](Impl& state) { restored = state.restore_omissions(read); });
+    return restored;
+}
+
+void Chainstate::repair_history(const std::filesystem::path& directory, const ConsensusParams& params,
+                               const RepairStage& repair) {
     for (const auto* name : {"blocks.log", "chainstate.required", "chainstate.sqlite"})
         check_regular(directory / name, false);
+    Chain chain(params);
     BlockLog legacy(directory, chain.genesis_id(), params.network);
     Chainstate store(directory, params);
-    store.load_impl(chain, legacy, ChainstateMode::normal, std::nullopt, false, &repair);
+    store.load_impl(chain, legacy, ChainstateMode::normal, std::nullopt, false, repair);
 }
 
 void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
-                          std::optional<RestartAnchor> anchor, bool disk_selected, const BodyRepair* repair) {
+                          std::optional<RestartAnchor> anchor, bool disk_selected, const RepairStage& repair) {
     auto& state = *impl_;
     if (state.operation_active) throw CoinViewError("cannot load chainstate while an operation is active");
     if (state.failed) throw CoinViewError("chainstate is unavailable; reopen the node");
@@ -1400,8 +1449,10 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
             restored_cache = true;
         };
         if (repair) {
-            TransactionScope transaction(state.database);
-            state.replace_body(*repair);
+            WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
+            transaction.begin_apply();
+            repair(state);
+            transaction.begin_selected();
             // Validate the staged view of all accepted history before committing.
             restore(fixed<48>(state.metadata("tip", 48)));
             state.check_owner_index();

@@ -2038,6 +2038,16 @@ void block_body_repair_faults(const std::filesystem::path& directory, const KeyP
     }
 }
 
+std::string omit_body_sql(std::uint64_t arrival, const Hash& id, const Hash& checksum) {
+    Bytes binding;
+    append_integer(binding, arrival, 8);
+    binding.insert(binding.end(), id.begin(), id.end());
+    binding.insert(binding.end(), checksum.begin(), checksum.end());
+    const auto omission = tagged_hash("CupidCoin/chainstate-body-omission/v1", binding);
+    return "UPDATE block_bodies SET body=NULL,omitted=X'" + hex(omission) +
+        "' WHERE arrival=" + std::to_string(arrival);
+}
+
 void separate_block_bodies(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
     ConsensusParams params;
     params.coinbase_maturity = 1;
@@ -2106,14 +2116,9 @@ void separate_block_bodies(const std::filesystem::path& directory, const KeyPair
                     static_cast<sqlite3_int64>(latest.blocks),
                 "schema v5 stores exactly one physical row per body");
     }
-    Bytes binding;
-    append_integer(binding, 2, 8);
-    binding.insert(binding.end(), id.begin(), id.end());
-    binding.insert(binding.end(), checksum.begin(), checksum.end());
-    const auto omission = tagged_hash("CupidCoin/chainstate-body-omission/v1", binding);
     const auto mark_omitted = [&] {
         Database db(directory);
-        db.execute(("UPDATE block_bodies SET body=NULL,omitted=X'" + hex(omission) + "' WHERE arrival=2").c_str());
+        db.execute(omit_body_sql(2, id, checksum).c_str());
     };
     const auto repair = [&] { Chainstate::repair_block_body(directory, params, id, checksum, canonical); };
     {
@@ -2220,6 +2225,66 @@ void block_body_separation_faults(const std::filesystem::path& base, const KeyPa
         { Node node(directory, params); require(node.restart_anchor() == anchor, "migration retry retains the same history"); node.verify(); }
     }
 }
+
+void bulk_body_recovery_faults(const std::filesystem::path& directory, const KeyPair& owner) {
+    const ConsensusParams params;
+    std::array<Block, 2> blocks;
+    RestartAnchor anchor;
+    {
+        Node node(directory, params, ChainstateMode::persistent_branches);
+        blocks[0] = node.mine(owner.owner(), params.genesis_timestamp + 1);
+        blocks[1] = node.mine(owner.owner(), params.genesis_timestamp + 2);
+        anchor = node.restart_anchor();
+    }
+    { Node node(directory, params, ChainstateMode::block_metadata); }
+    { Node node(directory, params, ChainstateMode::separate_bodies); }
+    const auto recover = [&] {
+        return Chainstate::restore_omitted_bodies(directory, params, [&](const Chainstate::BodyConsumer& consume) {
+            for (const auto& block : blocks) consume(block, block_body_checksum(encode_block(block)));
+        });
+    };
+    for (const auto kind : {Fault::disk_full, Fault::sync_error, Fault::crash_sync}) {
+        {
+            Database db(directory);
+            std::uint64_t arrival = 0;
+            for (const auto& block : blocks)
+                db.execute(omit_body_sql(++arrival, block_id(block.header),
+                                         block_body_checksum(encode_block(block))).c_str());
+        }
+        if (kind == Fault::crash_sync) {
+            const auto child = ::fork();
+            if (child < 0) throw Error("cannot fork bulk recovery test");
+            if (child == 0) {
+                try {
+                    FaultVfs vfs;
+                    injection = {kind, 1, 0, true, false};
+                    (void)recover();
+                } catch (...) { ::_exit(90); }
+                ::_exit(89);
+            }
+            int status = 0;
+            require(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 88,
+                    "bulk recovery interruption reaches a WAL sync");
+        } else {
+            FaultVfs vfs;
+            injection = {kind, 1, 0, true, false};
+            rejects("bulk recovery WAL failure", [&] { (void)recover(); });
+            require(injection.fired, "bulk recovery reaches the injected WAL fault");
+        }
+        sqlite3_int64 absent = 0;
+        {
+            Database db(directory);
+            absent = db.scalar("SELECT count(*) FROM block_bodies WHERE body IS NULL AND omitted IS NOT NULL");
+        }
+        require(absent == 2 || (kind != Fault::disk_full && absent == 0),
+                "WAL recovery publishes both replacements or keeps both omissions");
+        require(recover() == static_cast<std::uint64_t>(absent) && recover() == 0,
+                "bulk recovery can retry either durable outcome");
+        Node node(directory, params);
+        require(node.restart_anchor() == anchor, "bulk recovery preserves the complete accepted history");
+        node.verify();
+    }
+}
 }
 
 int main() {
@@ -2257,6 +2322,7 @@ int main() {
         block_body_repair_faults(temporary.path / "body-repair-faults", alice);
         separate_block_bodies(temporary.path / "separate-bodies", alice, bob);
         block_body_separation_faults(temporary.path, alice);
+        bulk_body_recovery_faults(temporary.path / "bulk-body-recovery", alice);
         std::cout << "storage: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

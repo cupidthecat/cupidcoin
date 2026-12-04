@@ -63,8 +63,10 @@ The [schema v5 layout](durable-block-metadata.md#separate-storage-in-schema-v5)
 distinguishes a checked omission from a missing or damaged record. Startup
 still requires the complete body set. A stopped node can use
 [offline repair](verified-history-archive.md#repair-one-stored-body) when
-the record and its metadata are intact. The repair validates the exact
-replacement and all retained history before committing.
+the record and its metadata are intact. A commitment-bound archive can
+[restore several omissions together](verified-history-archive.md#restore-all-omitted-bodies).
+Both operations validate the replacements and the complete local history
+before committing.
 
 The one-shot request returns candidate bytes to its caller. Runtime recovery
 still needs the shared block-download lease and outbound slot accounting used

@@ -18,12 +18,14 @@ void usage() {
         "  cupidcoin-history locate-disk PROFILE ARCHIVE SCRATCH-PARENT EXPECTED-COMMITMENT BLOCK-ID\n"
         "  cupidcoin-history recover-body PROFILE ARCHIVE OFFSET BLOCK-ID BODY-HASH NEW-FILE\n"
         "  cupidcoin-history repair-body PROFILE STOPPED-DIRECTORY BLOCK-ID BODY-HASH BODY-FILE\n"
+        "  cupidcoin-history restore-omissions PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT\n"
         "Profiles: regtest, private-test, testnet-v1\n"
         "Keep the exported commitment independently. Verification without it does not\n"
         "establish completeness relative to a source. Locate verifies the full archive.\n"
         "Disk variants replay into a disposable store inside an owner-controlled parent.\n"
         "Recover-body checks one record against an independently retained ID and checksum.\n"
         "Repair-body checks those same values and validates the full v4 or v5 history.\n"
+        "Restore-omissions fills omissions in a v5 store from a bound archive.\n"
         "No operation prunes history.\n";
 }
 std::uint64_t parse_offset(std::string_view value) {
@@ -97,6 +99,11 @@ int main(int argc, char** argv) {
             Chainstate::repair_block_body(argv[3], *profile, id, hash, body);
             std::cout << "{\"id\":\"" << hex(id) << "\",\"body_hash\":\"" << hex(hash)
                       << "\",\"body_bytes\":" << body.size() << "}\n";
+        } else if (command == "restore-omissions" && argc == 6) {
+            const auto expected = hash_from_hex(argv[5]);
+            const auto restored = restore_history_archive_omissions(argv[3], argv[4], *profile, expected);
+            std::cout << "{\"restored_bodies\":" << restored << ",\"archive_commitment\":\""
+                      << hex(expected) << "\"}\n";
         } else throw Error("unknown operation or wrong argument count; use --help");
         return 0;
     } catch (const std::exception& error) {

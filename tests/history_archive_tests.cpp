@@ -358,22 +358,22 @@ void deep_disk_replay(const fs::path& root, const KeyPair& owner) {
     Node source(root / "deep-source", params);
     const auto funding = candidate(genesis_block(params).header, owner.owner(), 1);
     source.accept_block(funding, now);
-    const auto extend = [&](BlockHeader parent, Transaction previous, std::uint64_t salt,
+    const auto extend = [&](Node& node, BlockHeader parent, Transaction previous, std::uint64_t salt,
                             std::uint64_t count) {
         for (std::uint64_t i = 0; i < count; ++i) {
             const auto tx = spend(point(previous), coin(previous, parent.height), owner, owner.owner(), 1000);
             const auto block = candidate(parent, owner.owner(), salt + i, {tx}, 1000);
-            require(source.accept_block(block, now).added, "signed fork extension is accepted");
+            require(node.accept_block(block, now).added, "signed fork extension is accepted");
             parent = block.header;
             previous = tx;
         }
         return std::pair{parent, previous};
     };
-    const auto a = extend(funding.header, funding.transactions.front(), 100, depth);
+    const auto a = extend(source, funding.header, funding.transactions.front(), 100, depth);
     require(source.chain().tip() == block_id(a.first), "first deep branch is selected");
-    const auto b = extend(funding.header, funding.transactions.front(), 200, depth + 1);
+    const auto b = extend(source, funding.header, funding.transactions.front(), 200, depth + 1);
     require(source.chain().tip() == block_id(b.first), "longer deep fork wins");
-    const auto winner = extend(a.first, a.second, 300, 2);
+    const auto winner = extend(source, a.first, a.second, 300, 2);
     require(source.chain().tip() == block_id(winner.first), "original deep branch wins again");
     const auto report = export_history_archive(source, archive);
     require(report.block_records == 2 * depth + 4 && report.tip == block_id(winner.first),
@@ -386,6 +386,50 @@ void deep_disk_replay(const fs::path& root, const KeyPair& owner) {
                             "deep disk replay identifies every active and inactive record");
                 }) == report && index == report.block_records && fs::is_empty(scratch),
             "disk replay agrees with the independently checked resident export across deep forks");
+
+    const auto target = root / "deep-omission-recovery";
+    require(restore_history_archive(archive, target, params, report.commitment) == report,
+            "deep omission fixture starts with the exact exported arrival order");
+    { Node node(target, params, ChainstateMode::persistent_branches); }
+    { Node node(target, params, ChainstateMode::block_metadata); }
+    RestartAnchor anchor;
+    {
+        Node node(target, params, ChainstateMode::separate_bodies);
+        anchor = node.restart_anchor();
+    }
+    const auto omitted_active = source.chain().arrival_id(1);
+    const auto omitted_inactive = source.chain().arrival_id(depth + 1);
+    require(source.chain().is_active(omitted_active) && !source.chain().is_active(omitted_inactive),
+            "recovery fixture omits a signed body from each branch");
+    {
+        Database db(target);
+        for (const auto ordinal : {std::uint64_t{1}, depth + 1}) {
+            const auto arrival = ordinal + 1;
+            const auto id = source.chain().arrival_id(static_cast<std::size_t>(ordinal));
+            const auto checksum = source.chain().entry(id).body_hash;
+            std::array<Byte, 8> encoded_arrival{};
+            for (std::size_t i = 0; i < encoded_arrival.size(); ++i)
+                encoded_arrival[i] = static_cast<Byte>(arrival >> (8 * i));
+            const auto marker = tagged_hash_parts("CupidCoin/chainstate-body-omission/v1",
+                                                  {encoded_arrival, id, checksum});
+            db.execute("UPDATE block_bodies SET body=NULL,omitted=" + blob(marker) +
+                       " WHERE arrival=" + std::to_string(arrival));
+        }
+    }
+    rejects("ordinary open still requires both bodies", [&] { Node node(target, params); }, "explicitly omitted");
+    require(restore_history_archive_omissions(archive, target, params, report.commitment) == 2,
+            "one repair restores two signed bodies across competing branches");
+    {
+        Node node(target, params);
+        compare_nodes(source, node);
+        require(node.restart_anchor() == anchor, "bulk recovery retains arrival and root commitments");
+    }
+    Node node(target, params, ChainstateMode::indexed_metadata, {}, unix_time, std::nullopt, true);
+    const auto next_winner = extend(node, b.first, b.second, 400, 2);
+    require(node.chain().tip() == block_id(next_winner.first) && node.chain().is_active(omitted_inactive) &&
+                !node.chain().is_active(omitted_active) && node.chain().arrival_count() == report.block_records + 2,
+            "indexed node reorganizes beyond both recovered bodies using ordinary validation");
+    node.verify();
 }
 
 void scratch_identity(const fs::path& root, const HistoryArchiveReport& report) {
