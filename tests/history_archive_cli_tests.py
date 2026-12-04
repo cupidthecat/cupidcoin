@@ -1,8 +1,11 @@
-"""Offline archive commands bind profiles and never replace existing destinations."""
+"""Offline archive and peer recovery commands preserve accepted history."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 import json
-from contextlib import closing
 from hashlib import sha3_384
 from pathlib import Path
+import select
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -29,6 +32,32 @@ def run(binary, *args, success=True, reason=None):
         if reason is not None:
             check(reason in result.stderr, f"expected {reason!r}, received {result.stderr!r}")
     return result.stdout.strip()
+
+
+@contextmanager
+def serving(directory, ipv6=False):
+    host = "::1" if ipv6 else "127.0.0.1"
+    with socket.socket(socket.AF_INET6 if ipv6 else socket.AF_INET) as reservation:
+        reservation.bind((host, 0))
+        port = reservation.getsockname()[1]
+    endpoint = f"[::1]:{port}" if ipv6 else f"127.0.0.1:{port}"
+    process = subprocess.Popen([core, "--network", "regtest", "--datadir", str(directory),
+                                "run", "--listen", endpoint], stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True)
+    try:
+        readable, _, _ = select.select([process.stdout], [], [], 10)
+        check(readable and process.stdout.readline().startswith("Running regtest peer service"),
+              f"peer is listening at {endpoint}")
+        yield endpoint
+    finally:
+        process.terminate()
+        try:
+            _, errors = process.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate(timeout=5)
+            raise
+        check(process.returncode == 0, f"peer shuts down cleanly at {endpoint}: {errors}")
 
 
 with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
@@ -176,6 +205,52 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     check(json.loads(run(archive, "restore-omissions", "regtest", prefix, target, prefix_report["commitment"])) ==
           {"restored_bodies": 1, "archive_commitment": prefix_report["commitment"]} and body_rows() == original_rows,
           "a covering prefix repairs the older body and preserves the local suffix")
+
+    prefix_peer, full_peer = root / "prefix-peer", root / "full-peer"
+    run(archive, "restore", "regtest", prefix, prefix_peer, prefix_report["commitment"])
+    run(archive, "restore", "regtest", output, full_peer, commitment)
+    peer_repair = ("restore-peer", "regtest", target)
+    omit_bodies(1, 3)
+    with serving(prefix_peer) as behind, serving(full_peer, ipv6=True) as complete:
+        run(archive, *peer_repair, behind, success=False, reason="reports the body unavailable")
+        check(body_rows() == omitted_rows, "an incomplete peer leaves every omission in place")
+        run(archive, *peer_repair, "--limits", 2, 100000, 10000, behind, complete,
+            success=False, reason="block request allowance")
+        check(body_rows() == omitted_rows, "failed and successful by-ID requests share the request limit")
+        run(archive, *peer_repair, "--limits", 8, 100000, 0, behind, complete,
+            success=False, reason="network time allowance")
+        peer_report = json.loads(run(archive, *peer_repair, behind, complete))
+        check(peer_report["restored_bodies"] == 2 and peer_report["charged_bytes"] > 0 and
+              body_rows() == original_rows, "IPv4 and IPv6 peers supply both exact bodies")
+        omit_bodies(1, 3)
+        run(archive, *peer_repair, "--limits", 8, peer_report["charged_bytes"] - 1, 10000, behind, complete,
+            success=False, reason="wire byte allowance")
+        check(body_rows() == omitted_rows, "the cumulative wire limit prevents publication of staged bodies")
+
+        with socket.socket() as probe, ThreadPoolExecutor(max_workers=1) as executor:
+            probe.bind(("127.0.0.1", 0))
+            probe.listen()
+            probe.settimeout(5)
+
+            def check_write_slot():
+                client, _ = probe.accept()
+                with client:
+                    client.settimeout(5)
+                    if not client.recv(1):
+                        raise AssertionError("expected a peer greeting before checking the write slot")
+                    with closing(sqlite3.connect(db_path, timeout=0)) as db:
+                        db.execute("BEGIN IMMEDIATE")
+                        db.rollback()
+                    return json.loads(run(archive, *restore_omissions))["restored_bodies"]
+
+            probe_result = executor.submit(check_write_slot)
+            endpoint = f"127.0.0.1:{probe.getsockname()[1]}"
+            peer_report = json.loads(run(archive, *peer_repair, endpoint, complete))
+            check(probe_result.result(timeout=6) == 2 and peer_report["restored_bodies"] == 0 and
+                  peer_report["charged_bytes"] > 0 and body_rows() == original_rows,
+                  "peer fallback rechecks the bodies after a concurrent archive repair commits")
+    check(json.loads(run(archive, *peer_repair, complete)) == {"restored_bodies": 0, "charged_bytes": 0},
+          "retry validates restored history without contacting the stopped peer")
     check(target_pending.read_bytes() == b"unread pending policy", "bulk restore leaves pending policy untouched")
     target_pending.unlink()
     check(json.loads(run(core, "--datadir", target, "verify")) == restored and

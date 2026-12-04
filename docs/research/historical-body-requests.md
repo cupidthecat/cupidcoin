@@ -57,17 +57,54 @@ wrong IDs, checksum mismatches, malformed or truncated frames and storage
 failures throw errors. The fetch does not accept a block, update arrival order,
 change the selected chain or publish recovered bytes.
 
-## Remaining recovery work
+## Recover a stopped node from peers
 
 The [schema v5 layout](durable-block-metadata.md#separate-storage-in-schema-v5)
 distinguishes a checked omission from a missing or damaged record. Startup
-still requires the complete body set. A stopped node can use
-[offline repair](verified-history-archive.md#repair-one-stored-body) when
-the record and its metadata are intact. A commitment-bound archive can
-[restore several omissions together](verified-history-archive.md#restore-all-omitted-bodies).
-Both operations validate the replacements and the complete local history
-before committing.
+still requires the complete body set. `restore-peer` uses the one-shot
+request to fill omissions in a stopped v5 directory. Work on a copy of the
+complete closed directory, as in the [archive recovery guide](verified-history-archive.md#restore-all-omitted-bodies).
 
-The one-shot request returns candidate bytes to its caller. Runtime recovery
-still needs the shared block-download lease and outbound slot accounting used
-by synchronization, along with a path to recover missing parent state.
+```sh
+cupidcoin-history restore-peer regtest ./node-copy 127.0.0.1:39444 '[::1]:39444'
+cupidcoin --network regtest --datadir ./node-copy verify
+```
+
+Use explicit numeric endpoints serving the selected network. The command
+reads the checked omission records under the directory lock and releases
+that snapshot before contacting peers. It tries the endpoints in order for
+each body and accepts the exact bytes committed by the locally stored
+identity. The shared allowances default to 256 body requests, 128 MiB of
+charged frame bytes, and 30 seconds of network time. Requests a peer
+reports unavailable use the same allowance as successful requests. An
+optional `--limits REQUESTS BYTES MILLISECONDS` goes before the endpoints.
+
+Downloads go into a temporary local file before the restore transaction
+begins. Staging uses at most the charged frame allowance and buffers one
+body at a time, plus the bounded list of omitted identities. The restore
+transaction rereads the staged bytes, checks the current local identities,
+and fully validates the resulting history before committing. The process
+reports how many omissions it filled and how many frame bytes were charged.
+On retry, a directory with complete history verifies locally and reports
+zero replacements and zero charged bytes.
+
+An unavailable peer, exhausted network allowance, or changed store can
+prevent recovery from completing. Uncommitted staged bytes leave all
+omissions in place. The write transaction reacquires the directory lock and
+checks the current snapshot, so a concurrent repair cannot cause stale
+bytes to overwrite an accepted body. [SQLite isolation](https://www.sqlite.org/isolation.html)
+
+The CLI tests use IPv4 and IPv6 peers and exercise budget stops and fallback.
+A separate archive repair commits during a failed peer handshake. Recovery
+continues with another peer and then verifies the already repaired store.
+On a fresh public testnet copy, the Ohio IPv4 peer restored arrivals 1 and
+14 and reproduced the original tip, restart anchor, and export commitment.
+The original seed supplied the same history through ordinary synchronization
+and rejected the by-ID request. A current build serving a testnet copy over
+IPv6 loopback replicated the recovery.
+
+## Remaining recovery work
+
+Runtime recovery still needs the shared block-download lease and outbound
+slot accounting used by synchronization, along with recovery of missing
+parent state before reorganizing. [Issue #164](https://github.com/cupidthecat/cupidcoin/issues/164)

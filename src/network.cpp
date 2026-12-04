@@ -3,11 +3,14 @@
 #include "network_endpoint.hpp"
 #include "network_sync.hpp"
 #include <algorithm>
+#include <array>
 #include <cerrno>
+#include <cstdio>
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <thread>
+#include <utility>
 
 namespace cupid {
 namespace {
@@ -91,6 +94,74 @@ void receive_frame(FrameIO& io, const PeerEndpoint& endpoint, std::initializer_l
     }
     io.verify();
 }
+
+std::optional<Bytes> request_historical_body(const PeerEndpoint& endpoint, std::uint32_t network,
+                                            const Hash& genesis, const Hash& id, const Hash& expected,
+                                            SyncBudget& budget) {
+    const auto hello = greeting(network, genesis);
+    auto socket = connect_one_shot(endpoint, &budget);
+    BufferBudget memory(OUTBOUND_SLOT_BYTES);
+    FrameIO io(std::move(socket), endpoint, memory, network,
+               std::chrono::seconds(5), std::chrono::seconds(60), &budget, true);
+    send_frame(io, endpoint, HELLO, hello);
+    receive_frame(io, endpoint, {HELLO});
+    check_greeting(io.message_type(), io.incoming().bytes(), hello);
+    io.reset_input();
+    budget.begin_block();
+    io.incoming().reserve(MAX_BLOCK_BYTES);
+    send_frame(io, endpoint, GET_BODY_BY_ID, id);
+    receive_frame(io, endpoint, {BLOCK, BODY_UNAVAILABLE});
+    const auto bytes = io.incoming().bytes();
+    if (io.message_type() == BODY_UNAVAILABLE) {
+        if (get_hash(bytes) != id) throw Error("peer reported a different block unavailable");
+        return std::nullopt;
+    }
+    if (block_id(decode_header(bytes.first(BLOCK_HEADER_BYTES))) != id)
+        throw Error("peer returned an unrequested historical block");
+    if (block_body_checksum(bytes) != expected)
+        throw Error("historical block body checksum differs from validated entry");
+    return Bytes(bytes.begin(), bytes.end());
+}
+
+Bytes fetch_from_peers(std::span<const PeerEndpoint> peers, std::uint32_t network, const Hash& genesis,
+                       const OmittedBodyIdentity& record, SyncBudget& budget) {
+    std::string failure;
+    for (const auto& peer : peers) {
+        budget.begin_page();
+        try {
+            if (auto body = request_historical_body(peer, network, genesis, record.id, record.body_hash, budget))
+                return std::move(*body);
+            failure = peer.to_string() + " reports the body unavailable";
+        } catch (const Error& error) {
+            failure = peer.to_string() + ": " + error.what();
+        }
+    }
+    throw Error("could not recover omitted block " + hex(record.id) + ": " + failure);
+}
+
+void write_candidate(std::FILE* file, std::span<const Byte> body) {
+    Bytes length;
+    put32(length, static_cast<std::uint32_t>(body.size()));
+    if (std::fwrite(length.data(), 1, length.size(), file) != length.size() ||
+        std::fwrite(body.data(), 1, body.size(), file) != body.size())
+        throw Error("cannot stage recovered block body");
+}
+
+Block read_candidate(std::FILE* file, const OmittedBodyIdentity& record) {
+    std::array<Byte, 4> length{};
+    if (std::fread(length.data(), 1, length.size(), file) != length.size())
+        throw Error("cannot read recovered block length");
+    const auto size = get32(length);
+    if (size < BLOCK_HEADER_BYTES + 4 || size > MAX_BLOCK_BYTES)
+        throw Error("staged block length is outside canonical limits");
+    Bytes body(size);
+    if (std::fread(body.data(), 1, body.size(), file) != body.size() || block_body_checksum(body) != record.body_hash)
+        throw Error("staged block bytes differ from the expected body");
+    auto block = decode_block(body);
+    if (block_id(block.header) != record.id || encode_block(block) != body)
+        throw Error("staged block identity or canonical encoding differs");
+    return block;
+}
 } // namespace
 
 void validate_sync_limits(const SyncLimits& limits) { (void)transport::sync_deadline(limits); }
@@ -130,38 +201,51 @@ HistoricalBodyResult fetch_historical_body(const Node& node, const PeerEndpoint&
         budget.begin_page();
         const auto& chain = node.chain();
         if (!chain.contains(id)) throw Error("unknown historical block ID");
-        const auto expected = chain.entry(id).body_hash;
-        const auto network = chain.params().network;
-        const auto hello = greeting(network, chain.genesis_id());
-        auto socket = connect_one_shot(endpoint, &budget);
-        BufferBudget memory(OUTBOUND_SLOT_BYTES);
-        FrameIO io(std::move(socket), endpoint, memory, network,
-                   std::chrono::seconds(5), std::chrono::seconds(60), &budget, true);
-        send_frame(io, endpoint, HELLO, hello);
-        receive_frame(io, endpoint, {HELLO});
-        check_greeting(io.message_type(), io.incoming().bytes(), hello);
-        io.reset_input();
-        budget.begin_block();
-        io.incoming().reserve(MAX_BLOCK_BYTES);
-        send_frame(io, endpoint, GET_BODY_BY_ID, id);
-        receive_frame(io, endpoint, {BLOCK, BODY_UNAVAILABLE});
-        const auto bytes = io.incoming().bytes();
-        if (io.message_type() == BODY_UNAVAILABLE) {
-            if (get_hash(bytes) != id) throw Error("peer reported a different block unavailable");
-        } else {
-            if (block_id(decode_header(bytes.first(BLOCK_HEADER_BYTES))) != id)
-                throw Error("peer returned an unrequested historical block");
-            // The validated index commits to the entire accepted canonical body,
-            // independently of the checksum supplied in the peer's frame.
-            if (block_body_checksum(bytes) != expected)
-                throw Error("historical block body checksum differs from validated entry");
-            result.body.emplace(bytes.begin(), bytes.end());
-        }
+        const auto checksum = chain.entry(id).body_hash;
+        result.body = request_historical_body(endpoint, chain.params().network, chain.genesis_id(), id, checksum, budget);
     } catch (const LimitReached& reached) {
         result.stop = reached.reason;
     }
     result.charged_bytes = budget.charged_bytes();
     return result;
+}
+
+PeerBodyRecoveryReport restore_omissions_from_peers(const std::filesystem::path& directory,
+    const ConsensusParams& params, std::span<const PeerEndpoint> peers, SyncLimits limits) {
+    if (peers.empty()) throw Error("peer recovery requires at least one explicit endpoint");
+    for (const auto& peer : peers) peer.require_peer();
+    validate_sync_limits(limits);
+    const auto omitted = Chainstate::omitted_bodies(directory, params, limits.max_blocks);
+    if (omitted.empty()) {
+        return {Chainstate::restore_omitted_bodies(directory, params, [](const Chainstate::BodyConsumer&) {}), 0};
+    }
+    const auto close_stage = [](std::FILE* file) { (void)std::fclose(file); };
+    std::unique_ptr<std::FILE, decltype(close_stage)> stage(std::tmpfile(), close_stage);
+    if (!stage || ::fcntl(::fileno(stage.get()), F_SETFD, FD_CLOEXEC) != 0)
+        throw Error("cannot open private peer recovery staging file");
+    SyncBudget budget(limits);
+    const auto genesis = block_id(genesis_block(params).header);
+    try {
+        for (const auto& record : omitted)
+            write_candidate(stage.get(), fetch_from_peers(peers, params.network, genesis, record, budget));
+    } catch (const LimitReached& reached) {
+        switch (reached.reason) {
+            case SyncStop::block_limit: throw Error("peer recovery exhausted the block request allowance");
+            case SyncStop::byte_limit: throw Error("peer recovery exhausted the wire byte allowance");
+            case SyncStop::time_limit: throw Error("peer recovery exceeded its network time allowance");
+            case SyncStop::complete: throw Error("unexpected peer recovery limit");
+        }
+        throw Error("unknown peer recovery limit");
+    }
+    if (std::fflush(stage.get()) != 0 || std::fseek(stage.get(), 0, SEEK_SET) != 0)
+        throw Error("cannot finish peer recovery staging");
+    const auto count = Chainstate::restore_omitted_bodies(directory, params, [&](const Chainstate::BodyConsumer& consume) {
+        for (const auto& record : omitted)
+            consume(read_candidate(stage.get(), record), record.body_hash);
+        if (std::fgetc(stage.get()) != EOF || std::ferror(stage.get()))
+            throw Error("invalid end of peer recovery staging file");
+    });
+    return {count, budget.charged_bytes()};
 }
 
 Hash relay_transaction(const Transaction& tx, const PeerEndpoint& endpoint,

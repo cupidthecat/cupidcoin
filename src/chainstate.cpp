@@ -407,6 +407,11 @@ void check_regular(const std::filesystem::path& path, bool optional) {
         (info.st_mode & 0022) != 0 || info.st_nlink != 1)
         throw Error("chainstate file must be a regular, owner-controlled file");
 }
+
+void check_history_directory(const std::filesystem::path& directory) {
+    for (const auto* name : {"blocks.log", "chainstate.required", "chainstate.sqlite"})
+        check_regular(directory / name, false);
+}
 }
 
 struct Chainstate::BodyRepair {
@@ -1321,8 +1326,7 @@ std::uint64_t Chainstate::restore_omitted_bodies(const std::filesystem::path& di
 
 void Chainstate::repair_history(const std::filesystem::path& directory, const ConsensusParams& params,
                                const RepairStage& repair) {
-    for (const auto* name : {"blocks.log", "chainstate.required", "chainstate.sqlite"})
-        check_regular(directory / name, false);
+    check_history_directory(directory);
     Chain chain(params);
     BlockLog legacy(directory, chain.genesis_id(), params.network);
     Chainstate store(directory, params);
@@ -1828,6 +1832,39 @@ void Chainstate::Impl::read_snapshot(const Hash& expected_tip, Consumer&& consum
         transaction.close();
         throw;
     }
+}
+
+std::vector<OmittedBodyIdentity> Chainstate::omitted_bodies(const std::filesystem::path& directory,
+                                                          const ConsensusParams& params, std::size_t max_bodies) {
+    check_history_directory(directory);
+    BlockLog legacy(directory, block_id(genesis_block(params).header), params.network);
+    Chainstate store(directory, params);
+    auto& state = *store.impl_;
+    if (scalar(state.database, "PRAGMA user_version") != block_bodies::VERSION)
+        throw Error("peer body recovery requires schema v5");
+    state.durable_metadata = state.separate_bodies = true;
+    std::vector<OmittedBodyIdentity> result;
+    state.read_snapshot(fixed<48>(state.metadata("tip", 48)), [&](const ReadTransactionScope&) {
+        if (legacy.size() != decode_size(state.metadata("legacy_size", 8)))
+            throw Error("legacy journal changed after migration; reopen with the correct history");
+        state.check_branch_tables();
+        state.check_integrity();
+        block_metadata::check_count(state.database);
+        block_bodies::check_coverage(state.database);
+        Statement query(state.database, "SELECT b.arrival,b.id,b.body_hash,p.omitted FROM blocks b "
+                                        "JOIN block_bodies p ON p.arrival=b.arrival "
+                                        "WHERE p.body IS NULL ORDER BY b.arrival");
+        while (query.row()) {
+            if (result.size() == max_bodies)
+                throw Error("omitted bodies exceed the recovery block allowance");
+            const auto arrival = query.number(0);
+            const OmittedBodyIdentity body{fixed<48>(query.bytes(1, 48)), fixed<48>(query.bytes(2, 48))};
+            (void)block_bodies::check_presence(query, false, 3, arrival, body.id, body.body_hash);
+            block_metadata::check_omitted_header(state.database, arrival, body.id, body.body_hash);
+            result.push_back(body);
+        }
+    });
+    return result;
 }
 
 void Chainstate::with_coin_view(const Hash& expected_tip,
