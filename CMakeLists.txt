@@ -597,6 +597,11 @@ if(CUPID_BENCHMARKS)
         target_compile_definitions(private_index_collection_bench PRIVATE
             CUPID_BENCH_BUILD_TYPE="$<CONFIG>"
             CUPID_BENCH_SANITIZERS=$<OR:$<BOOL:${CUPID_SANITIZERS}>,$<BOOL:${CUPID_FUZZING}>>)
+        if(BUILD_TESTING)
+            add_test(NAME private_index_collection_observer
+                COMMAND private_index_collection_bench vfs-self-check)
+            set_tests_properties(private_index_collection_observer PROPERTIES TIMEOUT 60)
+        endif()
     endif()
     add_executable(block_validation_bench benchmarks/block_validation_bench.cpp)
     target_link_libraries(block_validation_bench PRIVATE cupid_core)

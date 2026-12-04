@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/node.hpp"
 #include "private_index_collection_alloc.hpp"
+#include "private_index_collection_vfs.hpp"
 #include <openssl/evp.h>
 #include <sqlite3.h>
 #include <algorithm>
@@ -591,14 +592,48 @@ void check_counter() {
     require(alignment && sample.peak_bytes == 82 && sample.requested_bytes == 82 && sample.allocation_calls == 4 &&
             sample.live_bytes_at_return == 0, "scoped C++ allocation accounting self-check failed");
 }
+struct SqliteCounter { std::uint64_t current = 0, peak = 0; };
+using SqliteCounters = std::array<SqliteCounter, 3>;
+SqliteCounters sqlite_counters(bool reset) {
+    constexpr std::array operations{SQLITE_STATUS_MEMORY_USED, SQLITE_STATUS_PAGECACHE_OVERFLOW, SQLITE_STATUS_PAGECACHE_USED};
+    SqliteCounters result{};
+    for (std::size_t index = 0; index < operations.size(); ++index) {
+        sqlite3_int64 current = -1, peak = -1;
+        require(sqlite3_status64(operations[index], &current, &peak, reset ? 1 : 0) == SQLITE_OK && current >= 0 && peak >= current,
+                "cannot read SQLite global allocation counters");
+        result[index] = {static_cast<std::uint64_t>(current), static_cast<std::uint64_t>(peak)};
+    }
+    return result;
+}
+struct SqliteCounterProbe { std::uint64_t before = 0, allocated = 0, after_free = 0, allocation_size = 0; };
+SqliteCounterProbe check_sqlite_counters() {
+    require(sqlite3_initialize() == SQLITE_OK, "cannot initialize SQLite measurement counters");
+    SqliteCounterProbe result;
+    result.before = sqlite_counters(true)[0].current;
+    std::unique_ptr<void, decltype(&sqlite3_free)> probe(sqlite3_malloc64(4096), sqlite3_free);
+    require(probe != nullptr, "cannot allocate SQLite counter probe");
+    result.allocation_size = sqlite3_msize(probe.get());
+    const auto allocated = sqlite_counters(false);
+    result.allocated = allocated[0].current;
+    probe.reset();
+    result.after_free = sqlite_counters(false)[0].current;
+    require(result.allocation_size >= 4096 && result.allocated >= result.before &&
+            result.allocated - result.before == result.allocation_size && result.after_free == result.before &&
+            allocated[0].peak >= result.allocated, "SQLite memory counters are disabled or do not observe allocations");
+    return result;
+}
 struct Maintenance {
     PrivateIndexCollectionReport report;
     private_index_alloc::Sample allocations;
+    private_index_vfs::Sample extents;
+    SqliteCounters sqlite_before{}, sqlite_after{};
     std::uint64_t pause_ns = 0, process_peak_rss = 0;
 };
-Maintenance collect(Node& node) {
+Maintenance collect(Node& node, private_index_vfs::Observer& observer) {
     require_one_thread();
     Maintenance value;
+    observer.begin();
+    value.sqlite_before = sqlite_counters(true);
     {
         private_index_alloc::Scope scope;
         const auto start = Clock::now();
@@ -607,6 +642,12 @@ Maintenance collect(Node& node) {
         value.pause_ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(finish - start).count());
         value.allocations = scope.result();
     }
+    value.sqlite_after = sqlite_counters(false);
+    value.extents = observer.finish();
+    observer.require_healthy();
+    for (std::size_t index = 0; index < value.sqlite_after.size(); ++index)
+        require(value.sqlite_after[index].peak >= value.sqlite_before[index].current,
+                "SQLite allocation peak omitted the collection baseline");
     value.process_peak_rss = peak_rss();
     return value;
 }
@@ -663,6 +704,28 @@ void report_json(const std::optional<IndexCollectionReport>& value) {
               << ",\"file_bytes_after\":" << value->file_bytes_after << ",\"reusable_bytes_before\":" << value->reusable_bytes_before
               << ",\"reusable_bytes_after\":" << value->reusable_bytes_after << '}';
 }
+void vfs_current_json(const private_index_vfs::Current& value) {
+    std::cout << '{';
+    for (std::size_t index = 0; index < private_index_vfs::category_count; ++index) {
+        if (index) std::cout << ',';
+        json(private_index_vfs::category_names[index]);
+        std::cout << ':' << value.bytes[index];
+    }
+    std::cout << '}';
+}
+void vfs_sample_json(const private_index_vfs::Sample& value) {
+    std::cout << '{';
+    for (std::size_t index = 0; index < private_index_vfs::category_count; ++index) {
+        if (index) std::cout << ',';
+        json(private_index_vfs::category_names[index]);
+        std::cout << ":{\"before_bytes\":" << value.before.bytes[index] << ",\"after_bytes\":" << value.after.bytes[index]
+                  << ",\"peak_bytes\":" << value.peak[index] << '}';
+    }
+    std::cout << ",\"observer_size_queries\":" << value.observer_size_queries
+              << ",\"tracked_files_before\":" << value.before.tracked_files << ",\"tracked_files_after\":" << value.after.tracked_files
+              << ",\"persisted_closed_files_before\":" << value.before.persisted_closed_files
+              << ",\"persisted_closed_files_after\":" << value.after.persisted_closed_files << '}';
+}
 void maintenance_json(const Maintenance* value) {
     if (!value) { std::cout << "null"; return; }
     std::cout << "{\"owner\":"; report_json(value->report.owner);
@@ -673,7 +736,20 @@ void maintenance_json(const Maintenance* value) {
               << ",\"cpp_requested_bytes\":" << value->allocations.requested_bytes
               << ",\"own_cpp_bytes_live_at_return\":" << value->allocations.live_bytes_at_return
               << ",\"process_lifetime_peak_rss_bytes_after_call\":" << value->process_peak_rss
-              << ",\"temp_file_peak_bytes\":null,\"journal_peak_bytes\":null}";
+              << ",\"temp_file_peak_bytes\":" << value->extents.peak[private_index_vfs::temporary_database]
+              << ",\"journal_peak_bytes\":" << value->extents.peak[private_index_vfs::rollback_journal]
+              << ",\"sqlite_heap_bytes_before\":" << value->sqlite_before[0].current
+              << ",\"sqlite_heap_bytes_after\":" << value->sqlite_after[0].current
+              << ",\"sqlite_heap_peak_bytes\":" << value->sqlite_after[0].peak
+              << ",\"sqlite_pagecache_overflow_bytes_before\":" << value->sqlite_before[1].current
+              << ",\"sqlite_pagecache_overflow_bytes_after\":" << value->sqlite_after[1].current
+              << ",\"sqlite_pagecache_overflow_peak_bytes\":" << value->sqlite_after[1].peak
+              << ",\"sqlite_pagecache_used_pages_before\":" << value->sqlite_before[2].current
+              << ",\"sqlite_pagecache_used_pages_after\":" << value->sqlite_after[2].current
+              << ",\"sqlite_pagecache_used_peak_pages\":" << value->sqlite_after[2].peak
+              << ",\"vfs_logical_extents\":";
+    vfs_sample_json(value->extents);
+    std::cout << '}';
 }
 std::int64_t difference(std::uint64_t current, std::uint64_t previous) {
     const auto magnitude = current >= previous ? current - previous : previous - current;
@@ -687,7 +763,12 @@ void growth_json(const IndexStats& current, const IndexStats& previous) {
               << '}';
 }
 void checkpoint_json(std::string_view mode, std::string_view phase, const Input& input, const Identity& identity,
-                     const Indexes& state, const Maintenance* maintenance, const std::optional<Indexes>& previous) {
+                     const Indexes& state, const Maintenance* maintenance, const std::optional<Indexes>& previous,
+                     const private_index_vfs::Observer& observer) {
+    observer.require_healthy();
+    const auto extents = observer.current();
+    if (maintenance) require(extents.bytes == maintenance->extents.after.bytes,
+                             "read-only reconciliation changed observed collection file extents");
     std::cout << "{\"schema\":\"cupid.private-index-collection.v1\",\"kind\":\"checkpoint\",\"mode\":"; json(mode);
     std::cout << ",\"phase\":"; json(phase);
     std::cout << ",\"input_sha256\":\"" << hex(input.identity.digest)
@@ -697,6 +778,7 @@ void checkpoint_json(std::string_view mode, std::string_view phase, const Input&
               << ",\"expected_current_metadata_nodes\":" << 6 * identity.arrival_count - 1 << ",\"indexes\":";
     indexes_json(state);
     std::cout << ",\"collection\":"; maintenance_json(maintenance);
+    std::cout << ",\"vfs_current_logical_extents\":"; vfs_current_json(extents);
     std::cout << ",\"process_lifetime_peak_rss_bytes\":" << peak_rss() << ",\"since_previous_checkpoint\":";
     if (!previous) std::cout << "null";
     else {
@@ -708,7 +790,7 @@ void checkpoint_json(std::string_view mode, std::string_view phase, const Input&
     std::cout.flush();
     require(static_cast<bool>(std::cout), "cannot write benchmark checkpoint");
 }
-void start_json(const Input& input, std::string_view mode, std::uint64_t interval) {
+void start_json(const Input& input, std::string_view mode, std::uint64_t interval, const private_index_vfs::Observer& observer) {
     std::cout << "{\"schema\":\"cupid.private-index-collection.v1\",\"kind\":\"start\",\"mode\":"; json(mode);
     std::cout << ",\"blocks\":" << input.header.blocks << ",\"interval\":" << interval
               << ",\"input_sha256\":\"" << hex(input.identity.digest) << "\",\"input_bytes\":" << input.identity.bytes
@@ -720,6 +802,12 @@ void start_json(const Input& input, std::string_view mode, std::uint64_t interva
     std::cout << ",\"sanitizers_enabled\":" << (CUPID_BENCH_SANITIZERS ? "true" : "false");
     std::cout << ",\"openssl\":"; json(crypto_version());
     std::cout << ",\"sqlite\":"; json(sqlite3_libversion());
+    std::cout << ",\"vfs_observer\":{\"enabled\":true,\"underlying_name\":"; json(observer.underlying()->zName);
+    std::cout << ",\"underlying_version\":" << observer.underlying()->iVersion
+              << ",\"max_tracked_files\":" << private_index_vfs::Observer::max_files
+              << ",\"max_path_bytes\":" << private_index_vfs::Observer::max_path_bytes
+              << ",\"fixed_observer_bytes\":" << sizeof(private_index_vfs::Observer)
+              << ",\"sqlite_counter_probe_verified\":true,\"mapped_fetches_allowed\":false,\"named_delete_on_close_allowed\":false}";
     std::cout << ",\"limits\":{\"max_blocks\":" << MAX_BLOCKS << ",\"max_frame_bytes\":" << MAX_FRAME_BYTES
               << ",\"max_input_bytes\":" << MAX_INPUT_BYTES << "},\"measurement_limits\":["
                  "\"The benchmark uses one process and one thread. Replay parsing, the resident Chain oracle, manual ledger reconciliation and observation queries are outside the measured collection call.\","
@@ -727,11 +815,373 @@ void start_json(const Input& input, std::string_view mode, std::uint64_t interva
                  "\"Process peak RSS is the approximate Linux getrusage ru_maxrss value times 1024. It spans the entire process, including fixture/input buffers, oracle, verification, allocator retention and reopening; it is not isolated Node RSS.\","
                  "\"SQLite CACHE_USED is an approximate current sum of pager caches on the connection. Its unused highwater field is not a peak. Cache-write counts are cumulative pager writes, not physical device bytes.\","
                  "\"Page count times page size describes logical main-database extent. Freelist pages can be reused; neither measure establishes filesystem allocation or physical file shrink.\","
-                 "\"Temporary and rollback-journal peak footprints are not observed. Completed-call cache/page snapshots cannot reconstruct those peaks; their fields remain null.\","
-                 "\"Before each collection, full reconciliation and read-only observation queries warm the private indexes. No OS cache eviction is performed. Allocation instrumentation contributes to the reported combined pause.\","
+                 "\"VFS counters track underlying logical file sizes after writes, truncates, syncs and file controls. Temporary databases include the private indexes opened with empty names and other file-backed temporary stores. Journals include main, temporary, statement and super journals; WAL and ordinary databases are separate. Named closed PERSIST journals remain counted until deletion.\","
+                 "\"VFS peaks use simultaneous live extents, including files already present at collection entry; they are not sums of per-file maxima. RAM journals, shared-memory regions, filesystem allocated blocks, external writers and I/O bypassing this VFS are excluded. A mapped fetch, named DELETEONCLOSE file, tracker overflow or observation failure rejects the run.\","
+                 "\"SQLite MEMORY_USED, PAGECACHE_OVERFLOW and PAGECACHE_USED are process-global current/highwater counters reset immediately before collection. MEMORY_USED includes allocation sizes reported by SQLite's allocator, including its internal overhead; it excludes external configured page-cache buffers and underlying system-allocator overhead. PAGECACHE_OVERFLOW counts cache bytes obtained through sqlite3_malloc, while PAGECACHE_USED counts pages from configured buffers. These counters cover all SQLite connections and their peaks must not be summed.\","
+                 "\"Before each collection, full reconciliation and read-only observation queries warm the private indexes. No OS cache eviction is performed. Instrumentation contributes to the reported combined collection pause. Both replay modes use the same VFS observer. Its fixed storage is allocated before collection and contributes to process RSS.\","
                  "\"Only current public Node roots are retained in this workload. Copied historical Chains, fork preparation, concurrent access and automatic scheduling are outside this measurement.\","
                  "\"Fixed public test seeds do not make randomized signatures reproducible. Cross-mode comparisons must replay this exact recorded input SHA-256.\""
                  "]}\n";
+}
+
+class ProbeFilename {
+public:
+    explicit ProbeFilename(const std::filesystem::path& path) {
+        const auto database = path.string(), journal = database + "-journal", wal = database + "-wal";
+        value_ = sqlite3_create_filename(database.c_str(), journal.c_str(), wal.c_str(), 0, nullptr);
+        require(value_ != nullptr, "cannot allocate VFS self-check filename");
+    }
+    ~ProbeFilename() { sqlite3_free_filename(value_); }
+    ProbeFilename(const ProbeFilename&) = delete;
+    ProbeFilename& operator=(const ProbeFilename&) = delete;
+    sqlite3_filename database() const noexcept { return value_; }
+    sqlite3_filename journal() const noexcept { return sqlite3_filename_journal(value_); }
+    sqlite3_filename wal() const noexcept { return sqlite3_filename_wal(value_); }
+private:
+    sqlite3_filename value_ = nullptr;
+};
+class ProbeFile {
+public:
+    ProbeFile(sqlite3_vfs* vfs, sqlite3_filename name, int flags)
+        : file_(static_cast<sqlite3_file*>(sqlite3_malloc64(static_cast<sqlite3_uint64>(vfs->szOsFile)))) {
+        require(file_ != nullptr, "cannot allocate VFS self-check handle");
+        std::memset(file_, 0, static_cast<std::size_t>(vfs->szOsFile));
+        const auto result = vfs->xOpen(vfs, name, file_, flags, nullptr);
+        if (result != SQLITE_OK || !file_->pMethods) {
+            if (file_->pMethods) file_->pMethods->xClose(file_);
+            sqlite3_free(file_);
+            file_ = nullptr;
+            throw Error("cannot open VFS self-check handle");
+        }
+    }
+    ~ProbeFile() {
+        if (file_ && file_->pMethods) file_->pMethods->xClose(file_);
+        sqlite3_free(file_);
+    }
+    ProbeFile(const ProbeFile&) = delete;
+    ProbeFile& operator=(const ProbeFile&) = delete;
+    sqlite3_file* get() noexcept { return file_; }
+    int close_result() noexcept { return file_->pMethods ? file_->pMethods->xClose(file_) : SQLITE_OK; }
+    void close() { require(close_result() == SQLITE_OK, "VFS self-check close failed"); }
+    int write_result(int count, sqlite3_int64 offset = 0) noexcept {
+        std::array<Byte, 512> payload{};
+        payload.fill(0x5a);
+        return file_->pMethods->xWrite(file_, payload.data(), count, offset);
+    }
+    void write(int count, sqlite3_int64 offset = 0) {
+        require(count >= 0 && count <= 512 && write_result(count, offset) == SQLITE_OK, "VFS self-check write failed");
+    }
+    sqlite3_int64 size() {
+        sqlite3_int64 result = -1;
+        require(file_->pMethods->xFileSize(file_, &result) == SQLITE_OK && result >= 0, "VFS self-check size failed");
+        return result;
+    }
+private:
+    sqlite3_file* file_ = nullptr;
+};
+
+// A synthetic version-1 backend exercises error observation without relying on
+// OS failures. It is used only by vfs-self-check, never during Node replay.
+class ProbeBackend {
+public:
+    enum class Fault { none, size, write, close, control, remove };
+    Fault fault = Fault::none;
+    ProbeBackend() : previous_(sqlite3_vfs_find(nullptr)) {
+        methods_.iVersion = 1;
+        methods_.xClose = close;
+        methods_.xRead = read;
+        methods_.xWrite = write;
+        methods_.xTruncate = truncate;
+        methods_.xSync = sync;
+        methods_.xFileSize = size;
+        methods_.xLock = lock;
+        methods_.xUnlock = lock;
+        methods_.xCheckReservedLock = reserved;
+        methods_.xFileControl = control;
+        methods_.xSectorSize = sector;
+        methods_.xDeviceCharacteristics = characteristics;
+        vfs_.iVersion = 1;
+        vfs_.szOsFile = sizeof(File);
+        vfs_.mxPathname = 256;
+        vfs_.zName = "cupid-private-index-observer-probe";
+        vfs_.pAppData = this;
+        vfs_.xOpen = open;
+        vfs_.xDelete = remove;
+        require(previous_ && sqlite3_vfs_register(&vfs_, 1) == SQLITE_OK, "cannot install synthetic VFS self-check backend");
+    }
+    ~ProbeBackend() {
+        sqlite3_vfs_unregister(&vfs_);
+        sqlite3_vfs_register(previous_, 1);
+    }
+private:
+    struct File { sqlite3_file public_file{}; ProbeBackend* owner = nullptr; sqlite3_int64 bytes = 0; };
+    sqlite3_vfs* previous_ = nullptr;
+    sqlite3_vfs vfs_{};
+    sqlite3_io_methods methods_{};
+    static File& file(sqlite3_file* value) noexcept { return *reinterpret_cast<File*>(value); }
+    static int open(sqlite3_vfs* vfs, sqlite3_filename, sqlite3_file* storage, int flags, int* output) noexcept {
+        auto& owner = *static_cast<ProbeBackend*>(vfs->pAppData);
+        auto* value = ::new (static_cast<void*>(storage)) File{};
+        value->public_file.pMethods = &owner.methods_;
+        value->owner = &owner;
+        if (output) *output = flags;
+        return SQLITE_OK;
+    }
+    static int close(sqlite3_file* value) noexcept {
+        const auto result = file(value).owner->fault == Fault::close ? SQLITE_IOERR_CLOSE : SQLITE_OK;
+        value->pMethods = nullptr;
+        return result;
+    }
+    static int read(sqlite3_file*, void* bytes, int count, sqlite3_int64) noexcept {
+        std::memset(bytes, 0, static_cast<std::size_t>(count));
+        return SQLITE_OK;
+    }
+    static int write(sqlite3_file* value, const void*, int count, sqlite3_int64 offset) noexcept {
+        auto& state = file(value);
+        const auto failed = state.owner->fault == Fault::write;
+        state.bytes = std::max(state.bytes, offset + (failed ? count / 2 : count));
+        return failed ? SQLITE_FULL : SQLITE_OK;
+    }
+    static int truncate(sqlite3_file* value, sqlite3_int64 count) noexcept { file(value).bytes = count; return SQLITE_OK; }
+    static int sync(sqlite3_file*, int) noexcept { return SQLITE_OK; }
+    static int size(sqlite3_file* value, sqlite3_int64* output) noexcept {
+        if (file(value).owner->fault == Fault::size) return SQLITE_IOERR_FSTAT;
+        *output = file(value).bytes;
+        return SQLITE_OK;
+    }
+    static int lock(sqlite3_file*, int) noexcept { return SQLITE_OK; }
+    static int reserved(sqlite3_file*, int* result) noexcept { *result = 0; return SQLITE_OK; }
+    static int control(sqlite3_file* value, int, void*) noexcept {
+        return file(value).owner->fault == Fault::control ? SQLITE_IOERR : SQLITE_NOTFOUND;
+    }
+    static int sector(sqlite3_file*) noexcept { return 4096; }
+    static int characteristics(sqlite3_file*) noexcept { return 0; }
+    static int remove(sqlite3_vfs* vfs, const char*, int) noexcept {
+        return static_cast<ProbeBackend*>(vfs->pAppData)->fault == Fault::remove ? SQLITE_IOERR_DELETE : SQLITE_OK;
+    }
+};
+
+std::uint64_t check_vfs_failures() {
+    constexpr int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_EXCLUSIVE |
+        SQLITE_OPEN_TEMP_DB | SQLITE_OPEN_DELETEONCLOSE;
+    const auto* original = sqlite3_vfs_find(nullptr);
+    std::uint64_t rejected = 0;
+    for (const auto fault : {ProbeBackend::Fault::size, ProbeBackend::Fault::write, ProbeBackend::Fault::close,
+                            ProbeBackend::Fault::control, ProbeBackend::Fault::remove}) {
+        {
+            ProbeBackend backend;
+            auto observer = std::make_unique<private_index_vfs::Observer>();
+            ProbeFile file(observer->interface(), nullptr, flags);
+            require(observer->interface()->iVersion == 1 && file.get()->pMethods->iVersion == 1 &&
+                    !file.get()->pMethods->xShmMap && !file.get()->pMethods->xFetch,
+                    "VFS observer changed version-1 method capabilities");
+            observer->begin();
+            backend.fault = fault;
+            int result = SQLITE_OK, expected = SQLITE_OK;
+            if (fault == ProbeBackend::Fault::size || fault == ProbeBackend::Fault::write) {
+                result = file.write_result(100);
+                expected = fault == ProbeBackend::Fault::write ? SQLITE_FULL : SQLITE_OK;
+            } else if (fault == ProbeBackend::Fault::close) {
+                result = file.close_result();
+                expected = SQLITE_IOERR_CLOSE;
+            } else if (fault == ProbeBackend::Fault::control) {
+                result = file.get()->pMethods->xFileControl(file.get(), SQLITE_FCNTL_SIZE_HINT, nullptr);
+                expected = SQLITE_IOERR;
+            } else {
+                result = observer->interface()->xDelete(observer->interface(), "/synthetic-probe", 0);
+                expected = SQLITE_IOERR_DELETE;
+            }
+            (void)observer->finish();
+            bool failed = false;
+            try { observer->require_healthy(); } catch (const std::exception&) { failed = true; }
+            require(result == expected && failed, "VFS observer hid a failed observation or changed the underlying return code");
+            ++rejected;
+            backend.fault = ProbeBackend::Fault::none;
+            file.close();
+        }
+        require(sqlite3_vfs_find(nullptr) == original, "VFS fault self-check did not restore the default backend");
+    }
+    {
+        ProbeBackend backend;
+        auto observer = std::make_unique<private_index_vfs::Observer>();
+        std::array<std::optional<ProbeFile>, private_index_vfs::Observer::max_files + 1> handles;
+        for (auto& handle : handles) handle.emplace(observer->interface(), nullptr, flags);
+        bool failed = false;
+        try { observer->require_healthy(); } catch (const std::exception&) { failed = true; }
+        require(failed && observer->current().tracked_files == private_index_vfs::Observer::max_files,
+                "VFS observer silently evicted a live record at capacity");
+        ++rejected;
+    }
+    require(sqlite3_vfs_find(nullptr) == original, "VFS capacity self-check did not restore the default backend");
+    {
+        ProbeBackend backend;
+        auto observer = std::make_unique<private_index_vfs::Observer>();
+        ProbeFilename name("/synthetic-named-delete-on-close");
+        ProbeFile file(observer->interface(), name.database(), flags);
+        bool failed = false;
+        try { observer->require_healthy(); } catch (const std::exception&) { failed = true; }
+        require(failed, "VFS observer accepted ambiguous named DELETEONCLOSE identity");
+        ++rejected;
+    }
+    require(sqlite3_vfs_find(nullptr) == original, "VFS identity self-check did not restore the default backend");
+    return rejected;
+}
+
+void vfs_self_check() {
+    using namespace private_index_vfs;
+    require_one_thread();
+    check_counter();
+    const auto heap_probe = check_sqlite_counters();
+    const auto* original = sqlite3_vfs_find(nullptr);
+    auto observer = std::make_unique<Observer>();
+    TemporaryDirectory directory;
+    ProbeFilename names(directory.path / "raw-probe.db");
+    auto* vfs = observer->interface();
+    constexpr int temporary_flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_EXCLUSIVE |
+        SQLITE_OPEN_TEMP_DB | SQLITE_OPEN_DELETEONCLOSE;
+    constexpr int journal_flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_MAIN_JOURNAL;
+    // Unix derives a new journal's permissions from its already-existing database.
+    ProbeFile backing_database(vfs, names.database(), SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_MAIN_DB);
+    ProbeFile temporary(vfs, nullptr, temporary_flags);
+    ProbeFile journal(vfs, names.journal(), journal_flags);
+    Sample overlap, reset, unlinked, growth;
+    std::uint64_t cpp_calls = 0, hinted_size = 0, rounded_size = 0;
+    observer->begin();
+    {
+        private_index_alloc::Scope allocations;
+        temporary.write(100);
+        journal.write(200);
+        require(temporary.get()->pMethods->xTruncate(temporary.get(), 40) == SQLITE_OK, "VFS self-check truncate failed");
+        journal.close();
+        overlap = observer->finish();
+        cpp_calls += allocations.result().allocation_calls;
+    }
+    observer->require_healthy();
+    require(overlap.before.bytes[all_tracked] == 0 && overlap.after.bytes[temporary_database] == 40 &&
+            overlap.after.bytes[rollback_journal] == 200 && overlap.peak[temporary_and_journal] == 300 &&
+            overlap.after.persisted_closed_files == 1, "VFS observer missed overlapping files, truncation or a closed journal");
+    observer->begin();
+    {
+        private_index_alloc::Scope allocations;
+        ProbeFile reopened(vfs, names.journal(), journal_flags);
+        reopened.write(100, 200);
+        reopened.close();
+        require(vfs->xDelete(vfs, names.journal(), 0) == SQLITE_OK, "VFS self-check journal delete failed");
+        temporary.write(500);
+        reset = observer->finish();
+        cpp_calls += allocations.result().allocation_calls;
+    }
+    observer->require_healthy();
+    require(reset.before.bytes[temporary_and_journal] == 240 && reset.peak[temporary_database] == 500 &&
+            reset.peak[rollback_journal] == 300 && reset.peak[temporary_and_journal] == 500 &&
+            reset.after.bytes[rollback_journal] == 0 && reset.after.bytes[temporary_database] == 500,
+            "VFS observer reset lost its baseline, double-counted reopening or summed separate maxima");
+    temporary.close();
+    require(observer->current().bytes[all_tracked] == 0, "DELETEONCLOSE left a temporary extent retained");
+    observer->begin();
+    {
+        private_index_alloc::Scope allocations;
+        ProbeFile first(vfs, names.journal(), journal_flags);
+        first.write(64);
+        require(vfs->xDelete(vfs, names.journal(), 0) == SQLITE_OK &&
+                observer->current().bytes[rollback_journal] == 64, "unlinking an open file lost its live extent");
+        ProbeFile second(vfs, names.journal(), journal_flags);
+        second.write(32);
+        first.close();
+        require(observer->current().bytes[rollback_journal] == 32, "same-name recreation lost file identity");
+        second.close();
+        require(vfs->xDelete(vfs, names.journal(), 0) == SQLITE_OK, "VFS self-check recreated journal delete failed");
+        unlinked = observer->finish();
+        cpp_calls += allocations.result().allocation_calls;
+    }
+    observer->require_healthy();
+    require(unlinked.peak[rollback_journal] == 96 && unlinked.after.bytes[all_tracked] == 0,
+            "VFS observer did not retain both distinct unlink/recreate files");
+    backing_database.close();
+    {
+        ProbeFile database(vfs, names.database(), SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_MAIN_DB);
+        ProbeFile wal_file(vfs, names.wal(), SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_WAL);
+        observer->begin();
+        {
+            private_index_alloc::Scope allocations;
+            database.write(100);
+            wal_file.write(64);
+            int chunk = 4096;
+            sqlite3_int64 hint = 12345;
+            require(database.get()->pMethods->xFileControl(database.get(), SQLITE_FCNTL_CHUNK_SIZE, &chunk) == SQLITE_OK &&
+                    database.get()->pMethods->xFileControl(database.get(), SQLITE_FCNTL_SIZE_HINT, &hint) == SQLITE_OK,
+                    "platform VFS does not support the size-hint/chunk self-check");
+            hinted_size = static_cast<std::uint64_t>(database.size());
+            require(observer->current().bytes[main_database] == hinted_size &&
+                    database.get()->pMethods->xTruncate(database.get(), 17) == SQLITE_OK, "size-hint extent observation failed");
+            rounded_size = static_cast<std::uint64_t>(database.size());
+            require(observer->current().bytes[main_database] == rounded_size, "chunk-rounded extent observation failed");
+            database.close();
+            wal_file.close();
+            growth = observer->finish();
+            cpp_calls += allocations.result().allocation_calls;
+        }
+    }
+    observer->require_healthy();
+    require(hinted_size >= 12345 && rounded_size > 17 && rounded_size % 4096 == 0 &&
+            growth.peak[main_database] == hinted_size && growth.peak[wal] == 64 &&
+            growth.peak[all_tracked] == hinted_size + 64 && cpp_calls == 0,
+            "VFS size hints, chunk rounding, category sums or callback allocation accounting failed");
+    require(vfs->xDelete(vfs, names.database(), 0) == SQLITE_OK && vfs->xDelete(vfs, names.wal(), 0) == SQLITE_OK,
+            "VFS self-check database/WAL cleanup failed");
+
+    const auto database_path = (directory.path / "persistent.db").string();
+    const auto journal_path = database_path + "-journal";
+    const auto execute = [](sqlite3* database, const char* sql) {
+        char* message = nullptr;
+        const auto result = sqlite3_exec(database, sql, nullptr, nullptr, &message);
+        sqlite3_free(message);
+        require(result == SQLITE_OK, "SQLite PERSIST self-check statement failed");
+    };
+    const auto transaction = [&] {
+        sqlite3* raw = nullptr;
+        const auto opened = sqlite3_open_v2(database_path.c_str(), &raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, Observer::name);
+        std::unique_ptr<sqlite3, decltype(&sqlite3_close)> database(raw, sqlite3_close);
+        require(opened == SQLITE_OK, "cannot open SQLite PERSIST self-check database");
+        execute(raw, "PRAGMA mmap_size=0; PRAGMA journal_mode=PERSIST; CREATE TABLE IF NOT EXISTS t(value BLOB);"
+                     "DELETE FROM t; INSERT INTO t VALUES(zeroblob(8192)); UPDATE t SET value=zeroblob(16384);");
+        require(scalar(raw, "SELECT count(*) FROM t") == 1, "SQLite PERSIST self-check lost its committed row");
+        require(sqlite3_close(raw) == SQLITE_OK, "cannot close SQLite PERSIST self-check database");
+        database.release();
+    };
+    transaction();
+    const auto journal_bytes = std::filesystem::file_size(journal_path);
+    require(journal_bytes != 0 && observer->current().bytes[rollback_journal] == journal_bytes &&
+            observer->current().persisted_closed_files == 2, "closed SQL PERSIST journal was omitted from VFS accounting");
+    observer->begin();
+    transaction();
+    const auto persisted = observer->finish();
+    observer->require_healthy();
+    require(persisted.before.bytes[rollback_journal] == journal_bytes &&
+            persisted.after.bytes[rollback_journal] == std::filesystem::file_size(journal_path) &&
+            persisted.after.tracked_files == 2, "SQL PERSIST reopen/reset changed retained file accounting");
+    require(vfs->xDelete(vfs, journal_path.c_str(), 0) == SQLITE_OK && vfs->xDelete(vfs, database_path.c_str(), 0) == SQLITE_OK,
+            "SQLite PERSIST self-check cleanup failed");
+    observer->require_healthy();
+    require(observer->current().tracked_files == 0 && observer->current().bytes[all_tracked] == 0,
+            "VFS self-check left retained file records");
+    observer.reset();
+    require(sqlite3_vfs_find(nullptr) == original, "VFS self-check did not restore the platform backend");
+    const auto failed_observations = check_vfs_failures();
+    std::cout << "{\"schema\":\"cupid.private-index-collection.v1\",\"kind\":\"vfs-self-check\""
+              << ",\"overlap_peak_bytes\":" << overlap.peak[temporary_and_journal]
+              << ",\"closed_journal_bytes\":" << overlap.after.bytes[rollback_journal]
+              << ",\"reset_baseline_bytes\":" << reset.before.bytes[temporary_and_journal]
+              << ",\"separate_maxima_sum_bytes\":" << reset.peak[temporary_database] + reset.peak[rollback_journal]
+              << ",\"simultaneous_peak_bytes\":" << reset.peak[temporary_and_journal]
+              << ",\"unlink_recreate_peak_bytes\":" << unlinked.peak[rollback_journal]
+              << ",\"size_hint_extent_bytes\":" << hinted_size << ",\"chunk_rounded_extent_bytes\":" << rounded_size
+              << ",\"sql_persist_journal_bytes_after_close\":" << journal_bytes
+              << ",\"cpp_allocations_in_observed_raw_operations\":" << cpp_calls
+              << ",\"observation_failures_rejected_with_original_return_codes\":" << failed_observations
+              << ",\"sqlite_heap_probe\":{\"before_bytes\":" << heap_probe.before
+              << ",\"allocated_bytes\":" << heap_probe.allocated << ",\"after_free_bytes\":" << heap_probe.after_free
+              << ",\"allocation_size_bytes\":" << heap_probe.allocation_size << "}}\n";
 }
 
 void record(const std::filesystem::path& path, std::uint64_t blocks) {
@@ -768,7 +1218,9 @@ void replay(const std::filesystem::path& path, std::string_view mode, std::uint6
     require(interval >= 1 && interval <= input.header.blocks, "collection interval must be in 1..BLOCKS");
     require_one_thread();
     check_counter();
-    start_json(input, mode, interval);
+    (void)check_sqlite_counters();
+    auto observer = std::make_unique<private_index_vfs::Observer>();
+    start_json(input, mode, interval, *observer);
     TemporaryDirectory directory;
     {
         Node activate(directory.path, rules, ChainstateMode::persistent_branches);
@@ -792,20 +1244,20 @@ void replay(const std::filesystem::path& path, std::string_view mode, std::uint6
             ++checkpoints;
             const auto identity = reconcile(node, reference, ledger, input.header);
             const auto before = indexes(capture);
-            checkpoint_json(mode, "before", input, identity, before, nullptr, previous_checkpoint);
+            checkpoint_json(mode, "before", input, identity, before, nullptr, previous_checkpoint, *observer);
             if (mode == "collect") {
-                const auto first = collect(node);
+                const auto first = collect(node, *observer);
                 require(reconcile(node, reference, ledger, input.header) == identity, "first collection changed a public identity");
                 const auto after = indexes(capture);
                 check_collection(first, before, after, identity);
-                checkpoint_json(mode, "after", input, identity, after, &first, std::nullopt);
-                const auto repeated = collect(node);
+                checkpoint_json(mode, "after", input, identity, after, &first, std::nullopt, *observer);
+                const auto repeated = collect(node, *observer);
                 require(reconcile(node, reference, ledger, input.header) == identity, "repeated collection changed a public identity");
                 const auto after_repeat = indexes(capture);
                 check_collection(repeated, after, after_repeat, identity);
                 require(repeated.report.owner->nodes_removed == 0 && repeated.report.metadata->nodes_removed == 0,
                         "unchanged repeated collection removed additional nodes");
-                checkpoint_json(mode, "repeat", input, identity, after_repeat, &repeated, std::nullopt);
+                checkpoint_json(mode, "repeat", input, identity, after_repeat, &repeated, std::nullopt, *observer);
                 previous_checkpoint = after_repeat;
                 collections += 2;
             } else previous_checkpoint = before;
@@ -819,6 +1271,7 @@ void replay(const std::filesystem::path& path, std::string_view mode, std::uint6
         require(reconcile(reopened, reference, ledger, input.header) == final_identity,
                 "reopened Node differs from the same complete validated input state");
     }
+    observer->require_healthy();
     std::cout << "{\"schema\":\"cupid.private-index-collection.v1\",\"kind\":\"complete\",\"mode\":"; json(mode);
     std::cout << ",\"input_sha256\":\"" << hex(input.identity.digest) << "\",\"input_bytes\":" << input.identity.bytes
               << ",\"frame_commitment\":\"" << hex(input.commitment()) << "\",\"blocks\":" << input.header.blocks
@@ -832,7 +1285,7 @@ void replay(const std::filesystem::path& path, std::string_view mode, std::uint6
 
 int main(int argc, char** argv) {
     try {
-        if (argc < 2) throw Error("usage: private_index_collection_bench record FILE BLOCKS | replay FILE off|collect INTERVAL");
+        if (argc < 2) throw Error("usage: private_index_collection_bench record FILE BLOCKS | replay FILE off|collect INTERVAL | vfs-self-check");
         require_crypto();
         if (std::string_view(argv[1]) == "record") {
             require(argc == 4, "usage: private_index_collection_bench record FILE BLOCKS (2..10000)");
@@ -840,6 +1293,9 @@ int main(int argc, char** argv) {
         } else if (std::string_view(argv[1]) == "replay") {
             require(argc == 5, "usage: private_index_collection_bench replay FILE off|collect INTERVAL");
             replay(argv[2], argv[3], integer(argv[4]));
+        } else if (std::string_view(argv[1]) == "vfs-self-check") {
+            require(argc == 2, "usage: private_index_collection_bench vfs-self-check");
+            vfs_self_check();
         } else throw Error("unknown collection benchmark mode");
         std::cout.flush();
         require(static_cast<bool>(std::cout), "cannot finish benchmark output");
