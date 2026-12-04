@@ -4,6 +4,7 @@
 #include "branch_state.hpp"
 #include "chainstate_codec.hpp"
 #include "chainstate_sqlite.hpp"
+#include "chainstate_reorg.hpp"
 #include "persistent_branch_tree.hpp"
 #include "persistent_undo.hpp"
 #include "root_authority.hpp"
@@ -319,6 +320,8 @@ public:
     SqliteBranchNodes(sqlite3* database, bool writing, const CoinViewScope* scope = nullptr)
         : database_(database), writing_(writing), scope_(scope) {}
 
+    void require_readable() const override { require_transaction(); }
+
     Bytes read(const Hash& id) const override {
         require_transaction();
         return coin_view_read([&] {
@@ -524,6 +527,7 @@ struct Chainstate::Impl {
     std::unique_ptr<detail::RootAuthority> roots;
     std::shared_ptr<detail::ChainMetadataIndex> metadata_index;
     std::unique_ptr<detail::OwnerCoinIndex> owner_index;
+    std::unique_ptr<detail::ReorgWorkspace> reorg_workspace;
     bool persistent = false;
     std::shared_ptr<const detail::UndoSource> undo_source;
 
@@ -787,8 +791,10 @@ struct Chainstate::Impl {
             throw Error("persistent tip differs from the validated chain");
         insert_entry(change.id, change.entry, change.body, chain.arrival_count() + 1);
         if (change.tip_changed) {
-            for (const auto& id : change.disconnect) apply_delta(*chain.delta(id), false);
-            for (const auto& id : change.connect) apply_delta(*chain.delta(id), true);
+            for (std::uint64_t i = 0; i < change.disconnect.size(); ++i)
+                apply_delta(*chain.delta(change.disconnect.at(i)), false);
+            for (std::uint64_t i = 0; i < change.connect.size(); ++i)
+                apply_delta(*chain.delta(change.connect.at(i)), true);
             apply_delta(change.entry.resident_delta(), true);
             metadata("tip", change.id);
         }
@@ -977,8 +983,10 @@ struct Chainstate::Impl {
             charge(value.transaction_ids.size());
         };
         if (change.tip_changed) {
-            for (const auto& id : change.disconnect) charge(chain.entry(id).undo_items());
-            for (const auto& id : change.connect) charge(chain.entry(id).undo_items());
+            for (std::uint64_t i = 0; i < change.disconnect.size(); ++i)
+                charge(chain.entry(change.disconnect.at(i)).undo_items());
+            for (std::uint64_t i = 0; i < change.connect.size(); ++i)
+                charge(chain.entry(change.connect.at(i)).undo_items());
             delta(change.entry.resident_delta());
             charge(1); // selected tip
         }
@@ -1356,6 +1364,7 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
     const auto expected_tip = chain.tip();
     const bool direct = block.header.previous == expected_tip;
     WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
+    detail::ReorgWorkspace* reorg = nullptr;
     try {
         state.require_tip(expected_tip);
         const auto before = sqlite3_total_changes64(state.database);
@@ -1363,12 +1372,14 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
         std::optional<LedgerCoinView> resident_parent;
         std::optional<SqliteBranchNodes> old_selected_nodes;
         std::optional<detail::PersistentBranchView> old_selected;
+        Hash old_selected_root{};
         if (chain.disk_selected()) {
             // The old tree stays immutable across the write phases. Release
             // its statements before SQL mutation, then use the same root to
             // check the prospective selected view independently.
             old_selected_nodes.emplace(state.database, false);
-            old_selected.emplace(*old_selected_nodes, state.require_root(expected_tip));
+            old_selected_root = state.require_root(expected_tip);
+            old_selected.emplace(*old_selected_nodes, old_selected_root);
         } else resident_parent.emplace(chain.ledger());
         const WriteViewScope parent_scope(transaction, WritePhase::parent);
         const SqliteCoinView stored_parent(state.database, parent_scope);
@@ -1403,8 +1414,10 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                     for (const auto& id : delta.transaction_ids)
                         if (parent.contains_transaction(id)) mirror_disagreement(state.failed);
                 }
+                if (reorg) detail::check_reorg_keys(chain, update, block, parent);
                 // Parent statements belong to the validation phase only. Close
                 // them before changing selected rows or acknowledging COMMIT.
+                if (reorg) reorg->unbind();
                 stored_parent.release_statements();
                 if (parent_nodes) parent_nodes->release_statements();
                 if (old_selected_nodes) old_selected_nodes->release_statements();
@@ -1415,6 +1428,7 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                     const WriteViewScope applying_scope(transaction, WritePhase::applying);
                     SqliteBranchNodes nodes(state.database, true, &applying_scope);
                     const auto root = detail::apply_branch_delta(nodes, parent_root, update.entry.resident_delta());
+                    if (reorg && root != reorg->root()) mirror_disagreement(state.failed);
                     prepared_roots.emplace(update.id, root);
                     expected_writes = nodes.inserted();
                     const auto rows = Impl::update_writes(chain, update);
@@ -1447,18 +1461,12 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                         authenticated_selected.emplace(selected, *selected_tree, state.failed);
                         policy_view = &*authenticated_selected;
                     }
+                    const detail::ScopedReorgBinding reorg_binding(reorg,
+                        selected_nodes ? &*selected_nodes : nullptr);
                     if (chain.disk_selected() && update.tip_changed) {
-                        // Check every changed key against both the newly
-                        // authenticated root and the prospective independent
-                        // overlay. Reorg deltas are streamed one at a time.
-                        const auto check_delta = [&](const LedgerDelta& delta) {
-                            for (const auto& [point, coin] : delta.spent) { (void)coin; (void)policy_view->coin(point); }
-                            for (const auto& [point, coin] : delta.created) { (void)coin; (void)policy_view->coin(point); }
-                            for (const auto& id : delta.transaction_ids) (void)policy_view->contains_transaction(id);
-                        };
-                        for (const auto& id : update.disconnect) check_delta(*chain.delta(id));
-                        for (const auto& id : update.connect) check_delta(*chain.delta(id));
-                        check_delta(update.entry.resident_delta());
+                        // Include transient candidate outputs as well as each
+                        // retained delta's keys in this three-way comparison.
+                        detail::check_reorg_keys(chain, update, block, *policy_view);
                     }
                     if (prepare_policy) {
                         prepare_policy(ChainUpdate{update.id, update.entry, update.body,
@@ -1476,15 +1484,27 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                 if (chain.disk_selected() && update.tip_changed)
                     state.owner_index->prepare(expected_tip, state.require_root(expected_tip),
                         selected_tip, state.require_root(prepared_roots, selected_tip), [&](const auto& apply) {
-                            for (const auto& id : update.disconnect) apply(*chain.delta(id), true);
-                            for (const auto& id : update.connect) apply(*chain.delta(id), false);
+                            for (std::uint64_t i = 0; i < update.disconnect.size(); ++i)
+                                apply(*chain.delta(update.disconnect.at(i)), true);
+                            for (std::uint64_t i = 0; i < update.connect.size(); ++i)
+                                apply(*chain.delta(update.connect.at(i)), false);
                             apply(update.entry.resident_delta(), false);
                         });
                 if (state.persistent) state.publish_roots(prepared_roots);
                 transaction.commit();
                 if (chain.disk_selected() && update.tip_changed) state.owner_index->publish();
             }, authenticated_parent ? &*authenticated_parent : nullptr, &state.failed,
-            old_selected ? &*old_selected : nullptr);
+            old_selected ? &*old_selected : nullptr, authenticated_parent ? &parent_root : nullptr,
+            [&]() -> detail::ReorgState& {
+                transaction.require_phase(WritePhase::parent);
+                if (!chain.disk_selected() || !chain.indexed_metadata() || !parent_nodes)
+                    throw CoinViewError("reorganization workspace requires authenticated indexed state");
+                if (!state.reorg_workspace)
+                    state.reorg_workspace = std::make_unique<detail::ReorgWorkspace>(state.failed);
+                reorg = state.reorg_workspace.get();
+                reorg->begin(*parent_nodes, old_selected_root, chain.selected_counts());
+                return *reorg;
+            });
         // A defensive known-block return cannot leave an outer transaction open.
         if (!transaction.committed() && !transaction.close())
             throw CoinViewError("chainstate write transaction cleanup failed; reopen the node");
@@ -1493,6 +1513,7 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
         // No supported publication operation can throw after acknowledgement.
         // If that invariant is ever broken, the durable state still wins on reopen.
         if (transaction.committed()) state.failed = true;
+        else if (reorg) reorg->abort();
         transaction.close();
         throw;
     }

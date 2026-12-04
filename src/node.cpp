@@ -428,8 +428,8 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
                                        pending_.scores[i].admitted_at, observed_at);
                 // Preserve ancestor-to-tip priority. Only admitted transactions
                 // need to survive the lifetime of their disconnected body.
-                for (auto it = update.disconnect.rbegin(); it != update.disconnect.rend(); ++it) {
-                    const auto disconnected = this->block(*it);
+                for (auto i = update.disconnect.size(); i != 0; --i) {
+                    const auto disconnected = this->block(update.disconnect.at(i - 1));
                     for (const auto& tx : disconnected.transactions)
                         reconsider_pending(prepared_pending, tx, update.selected_view,
                                            update.selected_height, observed_at, observed_at);

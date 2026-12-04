@@ -2,7 +2,9 @@
 #include "cupid/chain.hpp"
 #include "branch_state.hpp"
 #include "chain_metadata_index.hpp"
+#include "chain_paths.hpp"
 #include "persistent_undo.hpp"
+#include "reorg_state.hpp"
 #include <algorithm>
 #include <limits>
 #include <optional>
@@ -366,6 +368,70 @@ std::optional<Chain::BranchPaths> Chain::branch_paths(const Hash& from, const Ha
     return result;
 }
 
+Chain::IndexedPaths Chain::prepare_indexed_paths(const Hash& parent) {
+    require_current_metadata();
+    IndexedPaths result;
+    result.previous = metadata_;
+    result.parent_active = result.previous.active;
+    auto left = tip_;
+    auto right = parent;
+    auto left_header = header(left);
+    auto right_header = header(right);
+    result.parent_height = right_header.height;
+    if (left_header.height != result.previous.active_height)
+        throw CoinViewError("selected metadata height differs from its tip");
+    const auto retreat = [this](Hash& id, BlockHeader& current) {
+        if (current.height == 0) throw CoinViewError("branch ancestry does not share genesis");
+        const auto previous = current.previous;
+        const auto preceding = header(previous);
+        if (preceding.height != current.height - 1)
+            throw CoinViewError("branch ancestry height is inconsistent");
+        id = previous;
+        current = preceding;
+    };
+    while (left != right) {
+        const auto left_height = left_header.height;
+        const auto right_height = right_header.height;
+        if (left_height >= right_height) retreat(left, left_header);
+        if (right_height >= left_height) retreat(right, right_header);
+    }
+    result.common_height = left_header.height;
+    if (metadata_index_->ordered(result.previous.active, detail::OrderedMetadata::active,
+                                 result.common_height) != left)
+        throw CoinViewError("common ancestor differs from the captured active index");
+
+    // Commit the unpublished parent path before any later callback can fail.
+    // Its nodes remain available to this attempt and older Chain snapshots.
+    metadata_index_->begin();
+    try {
+        auto current = tip_;
+        for (auto height = result.previous.active_height; height > result.common_height; --height) {
+            const auto record = header(current);
+            if (record.height != height ||
+                metadata_index_->ordered(result.previous.active, detail::OrderedMetadata::active, height) != current)
+                throw CoinViewError("disconnected path differs from the captured active index");
+            result.parent_active = metadata_index_->erase_ordered(result.parent_active,
+                detail::OrderedMetadata::active, height, current);
+            current = record.previous;
+        }
+        if (current != left) throw CoinViewError("disconnected path missed its common ancestor");
+        current = parent;
+        for (auto height = result.parent_height; height > result.common_height; --height) {
+            const auto record = header(current);
+            if (record.height != height) throw CoinViewError("connected path height is inconsistent");
+            result.parent_active = metadata_index_->insert_ordered(result.parent_active,
+                detail::OrderedMetadata::active, height, current);
+            current = record.previous;
+        }
+        if (current != left) throw CoinViewError("connected path missed its common ancestor");
+        metadata_index_->commit();
+    } catch (...) {
+        metadata_index_->invalidate();
+        throw;
+    }
+    return result;
+}
+
 ChainChange Chain::add(const Block& b, std::uint64_t now,
                        const std::function<void(const Block&)>& persist) {
     return add_persistent(b, now, [&](const ChainUpdate&) {
@@ -382,14 +448,17 @@ ChainChange Chain::add_from_selected(const Block& b, std::uint64_t now,
                                      const Hash& expected_tip, const CoinView& selected,
                                      const std::function<void(const ChainUpdate&)>& persist,
                                      const CoinView* authenticated_parent, bool* disagreement,
-                                     const CoinView* immutable_selected) {
+                                     const CoinView* immutable_selected,
+                                     const Hash* authenticated_parent_root,
+                                     const std::function<detail::ReorgState&()>& prepare_reorg) {
     if (expected_tip != tip_) throw CoinViewError("persistent parent does not match the selected tip");
     if (!persist) throw Error("persistent parent validation requires a persistence callback");
     if (authenticated_parent && !disagreement)
         throw Error("authenticated parent requires a disagreement guard");
     if (disk_selected_ && (!authenticated_parent || !immutable_selected))
         throw Error("disk-selected acceptance requires authenticated parent and selected roots");
-    return add_impl(b, now, persist, &selected, authenticated_parent, disagreement, immutable_selected);
+    return add_impl(b, now, persist, &selected, authenticated_parent, disagreement, immutable_selected,
+                    authenticated_parent_root, prepare_reorg);
 }
 
 void Chain::reserve_arrivals(std::size_t count) {
@@ -515,7 +584,9 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
 ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
                             const std::function<void(const ChainUpdate&)>& persist,
                             const CoinView* selected_base, const CoinView* authenticated_parent,
-                            bool* disagreement, const CoinView* immutable_selected) {
+                            bool* disagreement, const CoinView* immutable_selected,
+                            const Hash* authenticated_parent_root,
+                            const std::function<detail::ReorgState&()>& prepare_reorg) {
     const auto id = block_id(b.header);
     require_current_metadata();
     if (const auto known = find_entry(id)) {
@@ -535,11 +606,14 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     change.added = true;
     change.tip_changed = work > this->work();
     const bool extends_tip = b.header.previous == tip_;
+    const bool indexed_reorg = disk_selected_ && metadata_index_ && change.tip_changed && !extends_tip;
+    if (indexed_reorg && (!authenticated_parent || !authenticated_parent_root || !prepare_reorg || !disagreement))
+        throw CoinViewError("indexed reorganization requires an authenticated parent and scratch state");
     // A losing persistent import needs only its authenticated parent. The
     // selected tables and resident ledger do not change. Reconstruct the paths
     // on a winner (and in the standalone/reference implementation).
     BranchPaths paths;
-    const bool reconstruct = !authenticated_parent || change.tip_changed;
+    const bool reconstruct = !indexed_reorg && (!authenticated_parent || change.tip_changed);
     if (reconstruct) {
         auto remaining = std::numeric_limits<std::size_t>::max();
         paths = branch_paths(tip_, b.header.previous, remaining).value();
@@ -562,10 +636,52 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
         } else parent_view = authenticated_parent;
     }
     auto delta = validate_block_delta(b, headers, *parent_view, params_, now);
+    std::optional<IndexedPaths> indexed_paths;
+    std::optional<detail::IndexedBlockPath> indexed_disconnect, indexed_connect;
+    if (indexed_reorg) {
+        // Invalid candidate bodies cannot leave a whole speculative suffix.
+        // Full root equality below checks this independently reconstructed parent.
+        indexed_paths.emplace(prepare_indexed_paths(b.header.previous));
+        const auto& plan = *indexed_paths;
+        const auto disconnected = plan.previous.active_height - plan.common_height;
+        const auto connected = plan.parent_height - plan.common_height;
+        indexed_disconnect.emplace(*metadata_index_, plan.previous.active,
+            plan.previous.active_height, disconnected, true);
+        indexed_connect.emplace(*metadata_index_, plan.parent_active,
+            connected == 0 ? 0 : plan.common_height + 1, connected, false);
+    }
+    const detail::SpanBlockPath resident_disconnect(paths.disconnect), resident_connect(paths.connect);
+    const BlockPath& disconnect = indexed_disconnect ? static_cast<const BlockPath&>(*indexed_disconnect) :
+                                                      resident_disconnect;
+    const BlockPath& connect = indexed_connect ? static_cast<const BlockPath&>(*indexed_connect) : resident_connect;
     Ledger additions;
     auto prospective_counts = selected_counts();
+    detail::ReorgState* reorg = nullptr;
     if (change.tip_changed) {
-        if (fork_state) {
+        if (indexed_reorg) {
+            reorg = &prepare_reorg();
+            if (reorg->counts() != prospective_counts) {
+                *disagreement = true;
+                throw CoinViewError("scratch reorganization counts differ from the selected state");
+            }
+            for (std::uint64_t i = 0; i < disconnect.size(); ++i)
+                reorg->disconnect(*this->delta(disconnect.at(i)));
+            for (std::uint64_t i = 0; i < connect.size(); ++i)
+                reorg->connect(*this->delta(connect.at(i)));
+            if (reorg->root() != *authenticated_parent_root) {
+                *disagreement = true;
+                throw CoinViewError("authenticated parent differs from independently reconstructed state; reopen the node");
+            }
+            reorg->connect(delta);
+            prospective_counts = reorg->counts();
+            const auto prospective_root = reorg->root();
+            if (is_zero(prospective_root) !=
+                (prospective_counts.coins == 0 && prospective_counts.transaction_ids == 0)) {
+                *disagreement = true;
+                throw CoinViewError("scratch reorganization root and counts disagree");
+            }
+            reorg->seal();
+        } else if (fork_state) {
             fork_state->connect(delta);
             if (disk_selected_) fork_state->prepare_disk_view(*immutable_selected);
             else fork_state->prepare_publication();
@@ -590,10 +706,10 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     std::size_t shared_size = 0;
     if (change.tip_changed) {
         const auto old_height = metadata_index_ ? metadata_.active_height : tip_header().height;
-        if (paths.disconnect.size() > old_height)
+        if (disconnect.size() > old_height)
             throw Error("active-chain reorganization would disconnect genesis");
-        const auto shared_height = old_height - paths.disconnect.size();
-        if (shared_height >= b.header.height || paths.connect.size() != b.header.height - shared_height - 1)
+        const auto shared_height = old_height - disconnect.size();
+        if (shared_height >= b.header.height || connect.size() != b.header.height - shared_height - 1)
             throw Error("active-chain reorganization length is inconsistent");
         if (!metadata_index_) {
             const auto limit = active_.max_size();
@@ -607,10 +723,16 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
             }
         }
     }
-    // Prepare the immutable metadata path before the main commit. A failed
-    // callback leaves the old root visible; any scratch orphans are harmless.
+    // Prepare immutable metadata before the main commit. A failed callback
+    // leaves the old root visible and unpublished nodes retained for retry.
     auto prepared_metadata = metadata_;
     if (metadata_index_) {
+        require_current_metadata();
+        if (indexed_paths) {
+            if (metadata_ != indexed_paths->previous)
+                throw CoinViewError("metadata snapshot changed during reorganization preparation");
+            prepared_metadata.active = indexed_paths->parent_active;
+        }
         const auto record = indexed_record(id, entry.mapped());
         metadata_index_->begin();
         try {
@@ -619,20 +741,22 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
                 detail::OrderedMetadata::arrival, prepared_metadata.arrival_count, id);
             ++prepared_metadata.arrival_count;
             if (change.tip_changed) {
-                auto height = metadata_.active_height;
-                for (const auto& old : paths.disconnect) {
-                    if (height == 0 || header(old).height != height)
-                        throw CoinViewError("disconnected active metadata height is inconsistent");
-                    prepared_metadata.active = metadata_index_->erase_ordered(prepared_metadata.active,
-                        detail::OrderedMetadata::active, height, old);
-                    --height;
-                }
-                for (const auto& next : paths.connect) {
-                    ++height;
-                    if (header(next).height != height)
-                        throw CoinViewError("connected active metadata height is inconsistent");
-                    prepared_metadata.active = metadata_index_->insert_ordered(prepared_metadata.active,
-                        detail::OrderedMetadata::active, height, next);
+                if (!indexed_paths) {
+                    auto height = metadata_.active_height;
+                    for (const auto& old : paths.disconnect) {
+                        if (height == 0 || header(old).height != height)
+                            throw CoinViewError("disconnected active metadata height is inconsistent");
+                        prepared_metadata.active = metadata_index_->erase_ordered(prepared_metadata.active,
+                            detail::OrderedMetadata::active, height, old);
+                        --height;
+                    }
+                    for (const auto& next : paths.connect) {
+                        ++height;
+                        if (header(next).height != height)
+                            throw CoinViewError("connected active metadata height is inconsistent");
+                        prepared_metadata.active = metadata_index_->insert_ordered(prepared_metadata.active,
+                            detail::OrderedMetadata::active, height, next);
+                    }
                 }
                 prepared_metadata.active = metadata_index_->insert_ordered(prepared_metadata.active,
                     detail::OrderedMetadata::active, b.header.height, id);
@@ -650,10 +774,11 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
         const SelectedCoinView resident_selected(disk_selected_ ? *immutable_selected : resident_parent,
                                                   selected_delta, prospective_counts);
         const CoinView* selected = &resident_selected;
-        if (change.tip_changed && fork_state) selected = &*fork_state;
+        if (reorg) selected = reorg;
+        else if (change.tip_changed && fork_state) selected = &*fork_state;
         const auto selected_height = change.tip_changed ? b.header.height : tip_header().height;
         persist(ChainUpdate{id, entry.mapped(), body, tip_, change.tip_changed,
-                            paths.disconnect, paths.connect, *selected, selected_height});
+                            disconnect, connect, *selected, selected_height});
     }
     auto* installed = &entry.mapped();
     if (metadata_index_) {

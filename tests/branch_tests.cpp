@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "branch_support.hpp"
+#include <initializer_list>
 #include <iostream>
 
 // Count and fail ordinary C++ allocations in this executable only. SQLite and
@@ -21,6 +22,14 @@ void operator delete[](void* memory, const std::nothrow_t&) noexcept { std::free
 
 namespace {
 using namespace branch_test;
+
+bool path_is(const BlockPath& path, std::initializer_list<Hash> expected) {
+    if (path.size() != expected.size()) return false;
+    std::uint64_t ordinal = 0;
+    for (const auto& id : expected)
+        if (path.at(ordinal++) != id) return false;
+    return true;
+}
 
 void expected_forks(const std::filesystem::path& directory, const Forks& fixture) {
     std::optional<Coin> retained;
@@ -47,8 +56,8 @@ void expected_forks(const std::filesystem::path& directory, const Forks& fixture
                         "policy receives the exact candidate delta and prospective selected height");
                 fixture.view_is(update.selected_view, expected);
                 if (&block == &fixture.b5) {
-                    require(update.disconnect == std::vector<Hash>{id(fixture.a4), id(fixture.a3), id(fixture.a2)} &&
-                                update.connect == std::vector<Hash>{id(fixture.b2), id(fixture.b3), id(fixture.b4)},
+                    require(path_is(update.disconnect, {id(fixture.a4), id(fixture.a3), id(fixture.a2)}) &&
+                                path_is(update.connect, {id(fixture.b2), id(fixture.b3), id(fixture.b4)}),
                             "winning branch disconnects tip-first and reconnects ancestor-first");
                     retained = update.selected_view.coin(point(fixture.p, 1));
                     require(retained && retained->height == 3 &&
@@ -56,8 +65,8 @@ void expected_forks(const std::filesystem::path& directory, const Forks& fixture
                             "same outpoint is replaced when the identical transaction moves to another height");
                 }
                 if (&block == &fixture.a6) {
-                    require(update.disconnect == std::vector<Hash>{id(fixture.b5), id(fixture.b4), id(fixture.b3), id(fixture.b2)} &&
-                                update.connect == std::vector<Hash>{id(fixture.a2), id(fixture.a3), id(fixture.a4), id(fixture.a5)},
+                    require(path_is(update.disconnect, {id(fixture.b5), id(fixture.b4), id(fixture.b3), id(fixture.b2)}) &&
+                                path_is(update.connect, {id(fixture.a2), id(fixture.a3), id(fixture.a4), id(fixture.a5)}),
                             "reverse reorganization uses the complete retained branch");
                     require(update.selected_view.coin(point(fixture.p, 1))->height == 2 &&
                                 retained && retained->height == 3,
@@ -137,8 +146,8 @@ void genesis_forks(const Hash& owner) {
     for (const auto* block : std::array<const Block*, 3>{&b1, &b2, &b3})
         apply_expected(expected, reward_delta(*block));
     chain.add_persistent(b3, now, [&](const ChainUpdate& update) {
-        require(update.disconnect == std::vector<Hash>{id(a2), id(a1)} &&
-                    update.connect == std::vector<Hash>{id(b1), id(b2)},
+        require(path_is(update.disconnect, {id(a2), id(a1)}) &&
+                    path_is(update.connect, {id(b1), id(b2)}),
                 "branch reconstruction can disconnect all the way to configured genesis");
         require(update.selected_view.coin(point(a1.transactions.front())) == coin(a1.transactions.front(), 1) &&
                     update.selected_view.contains_transaction(transaction_id(a1.transactions.front())) &&

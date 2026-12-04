@@ -7,6 +7,7 @@
 namespace cupid {
 namespace detail {
 class BranchState;
+class ReorgState;
 class UndoSource;
 class ChainMetadataIndex;
 /** Trusted roots and cardinalities published together after durable commit. */
@@ -75,6 +76,20 @@ struct SelectedStateCounts {
     bool operator==(const SelectedStateCounts&) const = default;
 };
 
+/** Borrow an ordered block path during a synchronous Chain update. Each lookup
+ * returns an owned ID; storage failures cannot shorten the declared path.
+ * Callers must not retain the path or assume its identifiers are resident.
+ */
+class BlockPath {
+public:
+    virtual ~BlockPath() = default;
+    /** Exact number of IDs in this captured path. */
+    virtual std::uint64_t size() const noexcept = 0;
+    bool empty() const noexcept { return size() == 0; }
+    /** Reject an out-of-range ordinal or an unauthenticated storage binding. */
+    virtual Hash at(std::uint64_t ordinal) const = 0;
+};
+
 /** A validated, allocated update. Persistence runs before the Chain changes.
  * All references, including the immutable prospective selected view, are valid
  * only during the synchronous persistence callback and must not be retained.
@@ -86,9 +101,9 @@ struct ChainUpdate {
     const Hash& previous_tip;
     bool tip_changed;
     // Persistent losing imports do not reconstruct a selected transition;
-    // their path vectors are empty. Winners always supply the exact suffixes.
-    const std::vector<Hash>& disconnect;
-    const std::vector<Hash>& connect;
+    // their paths are empty. Winners always supply the exact suffixes.
+    const BlockPath& disconnect;
+    const BlockPath& connect;
     /** The selected state after publication; unchanged for a losing branch. */
     const CoinView& selected_view;
     std::uint64_t selected_height;
@@ -193,13 +208,17 @@ private:
                                   const std::function<void(const ChainUpdate&)>& persist,
                                   const CoinView* authenticated_parent = nullptr,
                                   bool* disagreement = nullptr,
-                                  const CoinView* immutable_selected = nullptr);
+                                  const CoinView* immutable_selected = nullptr,
+                                  const Hash* authenticated_parent_root = nullptr,
+                                  const std::function<detail::ReorgState&()>& prepare_reorg = {});
     ChainChange add_impl(const Block& block, std::uint64_t now,
                          const std::function<void(const ChainUpdate&)>& persist,
                          const CoinView* selected_base,
                          const CoinView* authenticated_parent = nullptr,
                          bool* disagreement = nullptr,
-                         const CoinView* immutable_selected = nullptr);
+                         const CoinView* immutable_selected = nullptr,
+                         const Hash* authenticated_parent_root = nullptr,
+                         const std::function<detail::ReorgState&()>& prepare_reorg = {});
     struct StagedForkBody {
         Hash id;
         Bytes body;
@@ -217,6 +236,16 @@ private:
     };
     std::optional<BranchPaths> branch_paths(const Hash& from, const Hash& to,
                                            std::size_t& remaining) const;
+    struct IndexedPaths {
+        detail::MetadataSnapshot previous;
+        Hash parent_active{};
+        std::uint64_t common_height = 0;
+        std::uint64_t parent_height = 0;
+    };
+    /** Commit an unpublished active-height root for the accepted parent path.
+     * The published snapshot and every copied Chain remain unchanged.
+     */
+    IndexedPaths prepare_indexed_paths(const Hash& parent);
     ConsensusParams params_;
     std::map<Hash, ChainEntry> entries_;
     // A copied Chain holds an immutable authenticated root of the shared
