@@ -1323,7 +1323,9 @@ void branch_garbage_collection(const std::filesystem::path& base, const Forks& f
         ConnectionCapture capture;
         Node node(path, params, ChainstateMode::persistent_branches);
         selected(node, fixture);
+        const auto prefix = node.restart_anchor();
         for (const auto* block : {&fixture.b2, &fixture.b3, &fixture.b4}) node.accept_block(*block, now);
+        const auto full_anchor = node.restart_anchor();
         const Snapshot before(node);
         Database db(path);
         const auto expected_nodes = gc_rows(db, nodes);
@@ -1341,16 +1343,26 @@ void branch_garbage_collection(const std::filesystem::path& base, const Forks& f
         const auto other_root = root_of(db, id(fixture.a4));
         db.execute("UPDATE branch_roots SET root=" + blob(other_root) + " WHERE block_id=" + blob(side));
         rejects("valid sibling root substitution prevents collection", [&] { node.collect_branch_garbage(); }, "independent replay");
+        rejects("anchored collection also rejects a substituted inactive root",
+                [&] { node.collect_branch_garbage(full_anchor); }, "loaded authority");
         db.execute("UPDATE branch_roots SET root=" + blob(actual_root) + " WHERE block_id=" + blob(side));
         unchanged();
         const auto actual_node = db.bytes("SELECT node FROM branch_nodes WHERE hash=" + blob(actual_root));
         db.execute("DELETE FROM branch_nodes WHERE hash=" + blob(actual_root));
         operational_rejection("missing reachable node prevents sweep", [&] { node.collect_branch_garbage(); });
+        operational_rejection("anchored collection checks missing inactive root nodes",
+                              [&] { node.collect_branch_garbage(full_anchor); });
         db.execute("INSERT INTO branch_nodes VALUES(" + blob(actual_root) + "," + blob(actual_node) + ")");
         unchanged();
         db.execute("UPDATE branch_nodes SET node=zeroblob(length(node)) WHERE hash=" + blob(actual_root));
         operational_rejection("corrupt reachable node prevents sweep", [&] { node.collect_branch_garbage(); });
+        operational_rejection("anchored collection authenticates inactive tree nodes",
+                              [&] { node.collect_branch_garbage(full_anchor); });
         db.execute("UPDATE branch_nodes SET node=" + blob(actual_node) + " WHERE hash=" + blob(actual_root));
+        auto wrong = prefix;
+        wrong.digest[0] ^= 1;
+        rejects("collection rechecks its supplied anchor in the sweep transaction",
+                [&] { node.collect_branch_garbage(wrong); }, "does not match");
         unchanged();
         db.execute("CREATE TRIGGER fail_gc AFTER DELETE ON branch_nodes WHEN OLD.hash=" + blob(orphan.nodes.rbegin()->first) +
                    " BEGIN SELECT RAISE(ABORT,'injected sweep failure'); END");
@@ -1362,9 +1374,10 @@ void branch_garbage_collection(const std::filesystem::path& base, const Forks& f
         operational_rejection("unexpected reachable mutation rolls back sweep", [&] { node.collect_branch_garbage(); });
         db.execute("DROP TRIGGER damage_gc");
         unchanged();
-        const auto report = node.collect_branch_garbage();
+        const auto report = node.collect_branch_garbage(prefix);
         require(report.roots_verified == expected_roots.size() && report.nodes_retained == expected_nodes.size() &&
-                report.nodes_removed == orphan.nodes.size(), "collection reports exact verified roots and unreachable nodes");
+                report.nodes_removed == orphan.nodes.size() && report.roots_anchored == prefix.blocks,
+                "anchored collection reports the exact prefix, total roots and unreachable nodes");
         require(gc_rows(db, nodes) == expected_nodes && gc_rows(db, roots) == expected_roots,
                 "successful sweep preserves every originally accepted node and root byte-for-byte");
         before.unchanged(node.chain(), node.pending(), path, id(fixture.b5));
@@ -1374,7 +1387,7 @@ void branch_garbage_collection(const std::filesystem::path& base, const Forks& f
         node.verify();
         insert_orphans(db);
         CommitHook veto(capture.get(), true);
-        rejects("commit veto rolls back collection", [&] { node.collect_branch_garbage(); });
+        rejects("commit veto rolls back anchored collection", [&] { node.collect_branch_garbage(full_anchor); });
         veto.stop();
         require(veto.calls == 1 && gc_rows(db, nodes) == with_orphans && gc_rows(db, roots) == expected_roots,
                 "commit rejection leaves all original rows intact");

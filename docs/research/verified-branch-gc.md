@@ -1,10 +1,24 @@
 # Authenticated branch node collection
 
 `cupidcoin --network private-test --datadir DIRECTORY collect-branch-garbage`
-is an offline maintenance command for schema v3. Stop the node before running
-it. The command reports the number of independently verified block roots,
-retained tree nodes and removed tree nodes as JSON. It requires the same
-consensus configuration as the database.
+is an offline maintenance command for schema v3 or later. Stop the node
+before running it and select the network the directory uses. The JSON report
+counts checked roots, retained tree nodes and removed tree nodes.
+
+For a stopped schema-v5 or v6 node with checked omissions, supply a local
+[restart anchor](local-restart-anchor.md) you retained independently:
+
+```sh
+cupidcoin --network regtest --datadir DIRECTORY \
+  --restart-anchor BLOCKS:DIGEST --allow-omitted-bodies collect-branch-garbage
+```
+
+The anchor must cover all omitted bodies and undo records. For undo-only
+omissions on v6, the anchor suffices. Optional
+`--indexed-chain-metadata` and `--disk-selected-state` flags work together
+with anchored collection. The anchored report adds `roots_anchored`. Subtract
+it from `roots_verified` to get the number of records fully replayed during
+collection.
 
 Every accepted block retains its own root, including losing forks and
 previously disconnected blocks. Collection does not remove block bodies,
@@ -14,13 +28,21 @@ so a healthy database normally has nothing to collect. The collector can
 reclaim orphan rows without dropping the entire authenticated tree.
 
 The directory lock and a single `BEGIN IMMEDIATE` transaction exclude node
-writers and pin the database throughout verification and deletion. Starting
-from the configured empty genesis state, the collector validates every
-canonical block against its independently derived parent root, verifies
-cumulative work and compares its resulting delta with the stored history.
-It derives the new root using a read-only node store and compares it against
-the stored root. A missing root, substituted root, absent reachable node or
-invalid reachable node aborts collection before deletion.
+writers and pin the database throughout verification and deletion. By
+default, collection starts at the empty genesis state and validates each
+canonical block against its independently derived parent root. It checks
+cumulative work and the resulting delta against stored history, derives the
+new root in a read-only node store, and compares it with the stored root.
+
+With an anchor, collection recomputes the prefix commitment inside the write
+transaction and compares each prefix record and root with the loaded chain
+and root authority. It checks the omission markers and the retained prefix
+headers. Once the commitment matches, it walks every anchored root, then
+validates each unanchored block with the same replay used by ordinary
+collection. An invalid anchor, missing or substituted root, or missing or
+corrupt reachable node aborts collection before deletion. Full verification
+still requires all canonical bodies. The anchored pass reads prefix bodies
+and undo only to the extent needed for the existing anchor checks.
 
 Each reachable node is authenticated using the same canonical decoder and
 hash as point lookup. Every incoming edge must satisfy its parent's prefix,
@@ -39,16 +61,14 @@ Unexpected writes, SQL errors and commit failures abort the operation; an
 ambiguous commit acknowledgement requires reopening. Scratch tables are
 removed before commit and are never stored in the durable schema.
 
-Collection is not historical pruning or a bound on database growth. The
-entire canonical history is replayed, and retaining every accepted root
-requires disk space proportional to accumulated changes. Temporary files
-and the WAL may grow during maintenance. SQLite may reuse reclaimed pages
-without reducing the size of the database file. There is no automatic vacuum
-or consensus checkpoint. Backup, migration, and independent history replay
-remain separate operations.
+Retaining every accepted root requires disk space proportional to
+accumulated changes. Temporary files and the WAL may grow during maintenance.
+SQLite can reuse reclaimed pages while keeping the database file at its
+current size. [SQLite transactions](https://www.sqlite.org/lang_transaction.html)
+· [Temporary storage](https://www.sqlite.org/tempfiles.html)
+· [Write-ahead logging](https://www.sqlite.org/wal.html)
 
-SQLite primary references:
-
-- [Temporary storage and cache pragmas](https://www.sqlite.org/pragma.html#pragma_temp_store)
-- [Temporary files and statement journals](https://www.sqlite.org/tempfiles.html)
-- [Write-ahead logging and atomic commits](https://www.sqlite.org/wal.html)
+Bitcoin Core's original pruning design deleted used block and undo files
+while retaining their index entries. CupidCoin's archive-backed command uses
+explicit omission records, and the collector can use the same operator-held
+prefix to check the surviving trees. [Bitcoin Core 0.11.0 pruning notes](https://bitcoincore.org/en/releases/0.11.0/#block-file-pruning)

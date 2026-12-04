@@ -493,6 +493,23 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     check(json.loads(run(core, *keeper, "info")) == after_recovery and
           run(core, *keeper, "restart-anchor") == fork_anchor,
           "anchored startup verifies the pruned chain at the same selected tip")
+    pruned_bodies, pruned_state = body_rows(), derived_rows()
+    with closing(sqlite3.connect(db_path)) as db, db:
+        original_nodes = db.execute("SELECT hash,node FROM branch_nodes ORDER BY hash").fetchall()
+        db.execute("INSERT INTO branch_nodes VALUES(?,?)", (b"\x91" * 48, bytes(54)))
+    run(core, "--datadir", target, "collect-branch-garbage", success=False, reason="explicitly omitted")
+    run(core, *keeper, "verify", success=False, reason="explicitly omitted")
+    report = json.loads(run(core, "--disk-selected-state", "--indexed-chain-metadata",
+                            *keeper, "collect-branch-garbage"))
+    check(report == {"roots_verified": len(retained_bodies), "roots_anchored": len(retained_bodies),
+                     "nodes_retained": len(original_nodes), "nodes_removed": 1},
+          "indexed disk-selected collection checks every root of a node pruned on both branches")
+    with closing(sqlite3.connect(db_path)) as db:
+        check(db.execute("SELECT hash,node FROM branch_nodes ORDER BY hash").fetchall() == original_nodes,
+              "collection preserves every previously retained tree node byte for byte")
+    check(body_rows() == pruned_bodies and derived_rows() == pruned_state and
+          run(core, *keeper, "restart-anchor") == fork_anchor,
+          "collection preserves omission markers, derived state and the independent commitment")
     report = json.loads(run(archive, "restore-omissions", "regtest", fork_archive, target,
                             fork_commitment, "--reindex"))
     check(report["restored_bodies"] == 5 and derived_rows() == retained_state and body_rows() == retained_bodies and

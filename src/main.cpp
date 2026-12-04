@@ -244,6 +244,7 @@ void usage() {
         "restart anchor on schema v5 or v6. Full verification still needs every body.\n"
         "On schema v6 an anchor also allows checked undo omissions inside its prefix.\n"
         "omit-undo requires --restart-anchor and all canonical block bodies.\n"
+        "collect-branch-garbage accepts a local anchor and replays the suffix.\n"
         "--disk-selected-state is experimental and requires an activated schema-v3 database.\n"
         "--indexed-chain-metadata uses an experimental authenticated metadata index on an\n"
         "existing activated schema-v3 database; it can combine with both startup options.\n"
@@ -1027,7 +1028,7 @@ int main(int argc, char** argv) {
         if (restart_anchor && !reads_history && command != "run" && command != "serve" && command != "sync" &&
             command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
             command != "balance" && command != "export-block" && command != "import-block" &&
-            command != "omit-undo")
+            command != "omit-undo" && command != "collect-branch-garbage")
             throw Error("command does not support a local restart anchor");
         if (disk_selected && !reads_history && command != "run" && command != "serve" && command != "sync" &&
             command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
@@ -1939,10 +1940,12 @@ int main(int argc, char** argv) {
             if (command == "verify") node.verify();
             print_info(node);
         } else if (command == "collect-branch-garbage") {
-            const auto report = node.collect_branch_garbage();
+            const auto report = node.collect_branch_garbage(restart_anchor);
             std::cout << "{\"roots_verified\":" << report.roots_verified
                       << ",\"nodes_retained\":" << report.nodes_retained
-                      << ",\"nodes_removed\":" << report.nodes_removed << "}\n";
+                      << ",\"nodes_removed\":" << report.nodes_removed;
+            if (restart_anchor) std::cout << ",\"roots_anchored\":" << report.roots_anchored;
+            std::cout << "}\n";
         } else if (command == "balance") {
             need(0,1);
             const auto owner = index == argc ? load_wallet().owner() : parse_address(argv[index], node.chain().params().network);

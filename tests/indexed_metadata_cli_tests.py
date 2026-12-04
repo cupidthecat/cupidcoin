@@ -219,7 +219,9 @@ with tempfile.TemporaryDirectory(prefix="cupid-indexed-metadata-cli-") as tempor
     collected = state(restored, *flags(), "collect-branch-garbage")
     check(collected["roots_verified"] == 5 and collected["nodes_removed"] == 0,
           "indexed administration preserves all accepted roots")
-    invoke(restored, *flags(anchor), "collect-branch-garbage", success=False)
+    anchored_collection = state(restored, *flags(anchor), "collect-branch-garbage")
+    check(anchored_collection == {**collected, "roots_anchored": 3},
+          "anchored indexed administration checks the prefix and its two suffix blocks")
     same_chain(state(restored, "info"), extended, False)
 
     sink = root / "sink"

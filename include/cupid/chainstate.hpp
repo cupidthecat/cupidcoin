@@ -51,6 +51,7 @@ struct BranchGcReport {
     std::uint64_t roots_verified = 0;
     std::uint64_t nodes_retained = 0;
     std::uint64_t nodes_removed = 0;
+    std::uint64_t roots_anchored = 0;
 };
 
 /** Logical volume of the first cached startup scan, excluding genesis.
@@ -227,10 +228,12 @@ public:
     /** Compare the persistent roots and reachable nodes with independently
      * replayed canonical history. No writes or repair are performed. */
     void verify_branch_state(const Chain& verified) const;
-    /** Offline maintenance for activated branch-state schemas. Revalidate all accepted histories,
-     * authenticate every reachable node, then atomically remove unreachable
-     * nodes. No accepted root or block is removed. */
-    BranchGcReport collect_branch_garbage(const Chain& chain);
+    /** Offline maintenance for activated branch-state schemas. Authenticate the
+     * supplied local prefix, if any, and independently replay the remaining
+     * history. Check every reachable node before atomically removing
+     * unreachable nodes. No accepted root or block is removed. */
+    BranchGcReport collect_branch_garbage(const Chain& chain,
+                                          std::optional<RestartAnchor> anchor = std::nullopt);
     /** Reclaim obsolete nodes in the enabled private indexes while the owning
      * chainstate is idle. Copied metadata snapshots remain readable. Each
      * private file commits independently; the durable store is only read. */
