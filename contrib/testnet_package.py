@@ -88,7 +88,7 @@ def _check_static_runtime(runtime, name):
         raise ValueError(f"{name} does not link the pinned static libraries")
 
 
-def qualify_history(node, utility, scratch):
+def qualify_history(node, utility, scratch, *, require_disk_history=False):
     """Round-trip disposable regtest blocks with the actual packaged programs."""
     source = scratch / "history-source"
     archive = scratch / "history.archive"
@@ -118,6 +118,56 @@ def qualify_history(node, utility, scratch):
         raise ValueError("packaged history verification without commitment differs from export")
     if history("verify", profile, archive, commitment) != exported:
         raise ValueError("packaged history verification differs from committed export")
+    disk_result = {}
+    if require_disk_history:
+        workspace = scratch / "history-scratch"
+        workspace.mkdir(mode=0o700)
+
+        def require_empty_workspace():
+            if not workspace.is_dir() or any(workspace.iterdir()):
+                raise ValueError("packaged disk history verification left scratch data")
+
+        if history("verify-disk", profile, archive, workspace) != unbound:
+            raise ValueError("packaged disk verification differs from unbound resident verification")
+        require_empty_workspace()
+        if history("verify-disk", profile, archive, workspace, commitment) != exported:
+            raise ValueError("packaged disk verification differs from committed export")
+        require_empty_workspace()
+        rejected = subprocess.run(
+            [utility, "verify-disk", profile, archive, workspace, "0" * 96],
+            capture_output=True, text=True, timeout=30)
+        if rejected.returncode == 0 or rejected.stdout:
+            raise ValueError("packaged disk verification accepted an incorrect commitment")
+        require_empty_workspace()
+
+        # Compute the expected checksum from the independently opened source
+        # node. Use the archive locator only for its offset.
+        original = scratch / "history-original.block"
+        core("export-block", mined["tip"], original)
+        body = original.read_bytes()
+        tag = b"CupidCoin/chainstate-block/v1"
+        body_hash = hashlib.sha3_384(len(tag).to_bytes(4, "little") + tag + body).hexdigest()
+        location = history("locate", profile, archive, commitment, mined["tip"])
+        if (location["id"], location["body_hash"], location["commitment"]) != (
+                mined["tip"], body_hash, commitment):
+            raise ValueError("packaged archive location disagrees with the source block")
+        if history("locate-disk", profile, archive, workspace, commitment, mined["tip"]) != location:
+            raise ValueError("packaged disk and resident history locators disagree")
+        require_empty_workspace()
+        recovered = scratch / "history-recovered.block"
+        rejected = subprocess.run(
+            [utility, "recover-body", profile, archive, str(location["offset"]), mined["tip"], "0" * 96, recovered],
+            capture_output=True, text=True, timeout=30)
+        if rejected.returncode == 0 or rejected.stdout or recovered.exists():
+            raise ValueError("packaged body recovery accepted an incorrect checksum")
+        recovery = history("recover-body", profile, archive, location["offset"], mined["tip"], body_hash, recovered)
+        if (recovery != {"id": mined["tip"], "body_hash": body_hash, "body_bytes": len(body)} or
+                recovered.read_bytes() != body):
+            raise ValueError("packaged body recovery differs from the source block")
+        disk_result = {"disk_verified_without_commitment": True, "disk_verified_with_commitment": True,
+                       "disk_rejected_wrong_commitment": True, "disk_scratch_clean": True,
+                       "disk_location_matches": True, "rejected_wrong_body_checksum": True,
+                       "recovered_source_body": True, "recovered_body_checksum": body_hash}
     rejected = subprocess.run(
         [utility, "restore", profile, archive, restored, "0" * 96],
         capture_output=True, text=True, timeout=30)
@@ -133,7 +183,7 @@ def qualify_history(node, utility, scratch):
             "block_records": exported["block_records"], "commitment": commitment,
             "archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
             "verified_without_commitment": True, "verified_with_commitment": True,
-            "rejected_wrong_commitment": True, "restored_and_node_verified": True}
+            "rejected_wrong_commitment": True, "restored_and_node_verified": True, **disk_result}
 
 
 def _openssl_license(tree):
@@ -204,7 +254,9 @@ def publish_package(archive, directory):
     return destination
 
 
-def verify_package(path, revision, epoch, *, layout=PACKAGE_LAYOUT):
+def verify_package(path, revision, epoch, *, layout=PACKAGE_LAYOUT, require_disk_history=False):
+    if require_disk_history and layout != PACKAGE_LAYOUT:
+        raise ValueError("disk history qualification requires a package containing the history utility")
     machine = _native_machine()
     top = _package_basename(revision, machine)
     if path.name != top + ".tar.gz":
@@ -261,7 +313,8 @@ def verify_package(path, revision, epoch, *, layout=PACKAGE_LAYOUT):
             if (state["network"], state["height"], state["tip"]) != (profile, 0, genesis):
                 raise ValueError(f"unexpected genesis from the packaged {profile} node")
         if layout == PACKAGE_LAYOUT:
-            qualification["history_archive"] = qualify_history(root / "cupidcoin", root / "cupidcoin-history", root)
+            qualification["history_archive"] = qualify_history(root / "cupidcoin", root / "cupidcoin-history", root,
+                                                               require_disk_history=require_disk_history)
     qualification["elf_runtime"] = runtime
     return qualification
 
@@ -273,6 +326,9 @@ if __name__ == "__main__":
     parser.add_argument("--source-date-epoch", required=True, type=int)
     parser.add_argument("--layout", type=int, choices=(1, PACKAGE_LAYOUT), default=PACKAGE_LAYOUT,
                         help="explicitly select layout 1 for older node-only releases (default: 2)")
+    parser.add_argument("--require-disk-history", action="store_true",
+                        help="also require disk archive verification, location and body recovery")
     options = parser.parse_args()
     print(json.dumps(verify_package(options.archive, options.revision, options.source_date_epoch,
-                                    layout=options.layout), sort_keys=True))
+                                    layout=options.layout, require_disk_history=options.require_disk_history),
+                     sort_keys=True))
