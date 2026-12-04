@@ -116,6 +116,13 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     target_pending.unlink()
     check(json.loads(run(core, "--datadir", target, "verify")) == restored,
           "ordinary node fully verifies the repaired chain")
+    run(core, "--datadir", target, "separate-block-bodies")
+    with sqlite3.connect(target / "chainstate.sqlite") as db:
+        check(db.execute("PRAGMA user_version").fetchone() == (5,), "separation command activates schema v5")
+        db.execute("UPDATE block_bodies SET body=zeroblob(136) WHERE arrival=3")
+    check(json.loads(run(archive, *repair_args)) == recovery, "repair accepts the detached layout")
+    check(json.loads(run(core, "--datadir", target, "verify")) == restored,
+          "ordinary node verifies the repaired detached chain")
     run(archive, "restore", "regtest", output, target, commitment, success=False)
     run(archive, "export", "regtest", source, output, success=False)
     check(output.read_bytes() == original, "existing source archive is unchanged")

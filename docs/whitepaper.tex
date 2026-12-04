@@ -906,8 +906,12 @@ New stores default to schema version 2. Opt-in version 3 derives a local
 root from validated state for every accepted block, beginning with the empty
 genesis state. Activation checks the entire history and commits in one
 transaction. An explicit upgrade to version 4 adds a checked header and body
-checksum per arrival. Version 4 still requires all canonical bodies and
-preserves the restart commitment. See
+checksum per arrival. Opt-in version 5 moves each body to a separate row in
+the same database and preserves the restart commitment. Each row can encode
+an explicit omission using a checksum bound to the arrival, block identifier
+and body digest. A valid omission reports unavailability. A missing row or
+inconsistent identity is a storage error. Both ordinary and anchored startup
+still require complete history. See
 \path{docs/research/durable-block-metadata.md}.
 
 The state tree is a compressed binary radix tree. Its two key domains are
@@ -1360,12 +1364,12 @@ A verified location can later supply an offset for recovering one body.
 Recovery checks canonical encoding and compares both the block identifier
 and the full-body checksum with independently retained values. The offset
 only locates the candidate bytes. Whole-archive restore replays into a fresh
-node directory. For a stopped schema v4 store with intact metadata, offline
-repair can replace one damaged body by its independently retained identity.
+node directory. For a stopped schema v4 or v5 store with intact metadata,
+offline repair can replace one damaged or explicitly omitted body by its
+independently retained identity.
 One write transaction checks the candidate against the stored header and
 commitments, then runs unanchored startup validation of every retained branch
-and the selected state before committing. Every accepted record still
-requires a body. See
+and the selected state before committing. See
 \path{docs/research/verified-history-archive.md}.
 
 The owner can serve a nonce-zero header over a same-user Unix socket while

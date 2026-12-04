@@ -110,10 +110,11 @@ insert a block into a live node or recover missing parent state.
 
 ### Repair one stored body
 
-For an existing schema v4 node with a damaged body and intact metadata, stop
-the node and make a complete backup of its directory, including any SQLite
-sidecars. Recover the canonical body as described above. Run the repair on a
-stopped copy first.
+For an existing schema v4 or v5 node with a damaged body and intact metadata,
+stop the node and make a complete backup of its directory, including any
+SQLite sidecars. Schema v5 also accepts repair of a checked omission.
+Recover the canonical body as described above. Run the repair on a stopped
+copy first.
 
 ```sh
 cupidcoin-history repair-body regtest ./node-copy BLOCK-ID BODY-HASH ./block.bin
@@ -137,7 +138,7 @@ rolls back. After an interrupted commit, reopen the stopped copy and retry
 with the same exact bytes. The command validates an exact repeat without
 rewriting the body. A missing block row or damaged metadata requires a
 different recovery path, such as restoring a verified archive to a fresh
-directory. Schema v4 still requires a body for every accepted block.
+directory. A complete body set is required before the node can reopen.
 
 GCC 13.3 Release and Clang 18.1 Debug with address and undefined-behavior sanitizers each
 passed the expanded 220-check archive suite and 34-check CLI suite. The tests

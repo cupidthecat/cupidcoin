@@ -2037,6 +2037,189 @@ void block_body_repair_faults(const std::filesystem::path& directory, const KeyP
         node.verify();
     }
 }
+
+void separate_block_bodies(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    rejects("body separation cannot initialize a directory", [&] {
+        Node node(directory, params, ChainstateMode::separate_bodies);
+    });
+    require(!std::filesystem::exists(directory), "body separation leaves a missing source absent");
+    Block base, signed_block;
+    {
+        Node node(directory, params, ChainstateMode::persistent_branches);
+        base = node.mine(alice.owner(), now);
+        node.submit(node.payment(alice, bob.owner(), COIN, 1000));
+        signed_block = node.mine(alice.owner(), now + 1);
+        node.mine(alice.owner(), now + 2);
+    }
+    rejects("body separation requires v4 metadata", [&] {
+        Node node(directory, params, ChainstateMode::separate_bodies);
+    }, "existing v4 or v5");
+    RestartAnchor prefix, latest;
+    {
+        Node node(directory, params, ChainstateMode::block_metadata);
+        prefix = node.restart_anchor();
+    }
+    const auto id = block_id(signed_block.header);
+    const auto canonical = encode_block(signed_block);
+    const auto checksum = block_body_checksum(canonical);
+    {
+        Node node(directory, params, ChainstateMode::separate_bodies);
+        require(node.restart_anchor() == prefix && encode_block(node.block(id)) == canonical,
+                "migration keeps the restart commitment and exact signed bytes");
+        Chain fork(params);
+        fork.add(base, now);
+        const auto side = candidate(fork, block_id(base.header), bob.owner(), 31);
+        fork.add(side, now);
+        const auto tied = candidate(fork, block_id(side.header), bob.owner(), 32);
+        fork.add(tied, now);
+        const std::array losing{side, tied};
+        require(node.try_accept_losing_batch(losing, now) == losing.size(), "v5 publishes staged detached bodies");
+        const auto winner = candidate(fork, block_id(tied.header), bob.owner(), 33);
+        require(node.accept_block(winner, now).tip_changed && !node.chain().is_active(id) &&
+                node.pending().size() == 1, "v5 reorganization reads detached bodies and preserves the losing payment");
+        latest = node.restart_anchor();
+        node.verify();
+    }
+    {
+        Node node(directory, params, ChainstateMode::separate_bodies);
+        require(node.restart_anchor() == latest, "body separation is idempotent");
+    }
+    {
+        Node node(directory, params, ChainstateMode::indexed_metadata, {}, unix_time, prefix, true);
+        require(node.restart_anchor() == latest && node.chain().disk_selected(),
+                "anchored indexed open reads detached prefix bodies");
+        node.verify();
+    }
+    {
+        Node node(directory, params, ChainstateMode::reindex);
+        require(node.restart_anchor() == latest, "v5 reindex preserves accepted history");
+        require(node.collect_branch_garbage().roots_verified == latest.blocks, "v5 collection verifies every branch");
+    }
+    {
+        Database db(directory);
+        require(db.scalar("PRAGMA user_version") == 5 &&
+                db.scalar("SELECT count(*) FROM pragma_table_info('blocks') WHERE name='body'") == 0 &&
+                db.scalar("SELECT count(*) FROM block_bodies WHERE body IS NOT NULL AND omitted IS NULL") ==
+                    static_cast<sqlite3_int64>(latest.blocks),
+                "schema v5 stores exactly one physical row per body");
+    }
+    Bytes binding;
+    append_integer(binding, 2, 8);
+    binding.insert(binding.end(), id.begin(), id.end());
+    binding.insert(binding.end(), checksum.begin(), checksum.end());
+    const auto omission = tagged_hash("CupidCoin/chainstate-body-omission/v1", binding);
+    const auto mark_omitted = [&] {
+        Database db(directory);
+        db.execute(("UPDATE block_bodies SET body=NULL,omitted=X'" + hex(omission) + "' WHERE arrival=2").c_str());
+    };
+    const auto repair = [&] { Chainstate::repair_block_body(directory, params, id, checksum, canonical); };
+    {
+        Database db(directory);
+        db.execute("DELETE FROM block_bodies WHERE arrival=2");
+    }
+    rejects("absent physical row is corruption", [&] { Node node(directory, params); }, "record count");
+    rejects("repair cannot recreate a missing storage row", repair, "record is missing");
+    {
+        Database db(directory);
+        db.execute("INSERT INTO block_bodies(arrival,omitted) VALUES(999,zeroblob(48))");
+    }
+    rejects("matching row counts cannot hide an orphan body record", [&] { Node node(directory, params); },
+            "no matching accepted block");
+    {
+        Database db(directory);
+        db.execute("DELETE FROM block_bodies WHERE arrival=999");
+        db.execute("INSERT INTO block_bodies(arrival,omitted) VALUES(2,zeroblob(48))");
+    }
+    rejects("fake omission is corruption", [&] { Node node(directory, params); }, "omission does not match");
+    rejects("repair cannot accept a fake omission", repair, "omission does not match");
+    mark_omitted();
+    const auto unavailable = [&](ChainstateMode mode, std::optional<RestartAnchor> anchor = std::nullopt) {
+        try {
+            Node node(directory, params, mode, {}, unix_time, anchor);
+        } catch (const BlockBodyUnavailable& e) {
+            require(e.id == id, "unavailability identifies the expected inactive block");
+            return;
+        }
+        throw Error("body omission did not stop full-history open");
+    };
+    unavailable(ChainstateMode::normal);
+    unavailable(ChainstateMode::reindex);
+    unavailable(ChainstateMode::normal, prefix);
+    {
+        Database db(directory);
+        db.execute("UPDATE block_metadata SET body_hash=zeroblob(48) WHERE arrival=2");
+    }
+    rejects("a valid omission cannot mask corrupt metadata", [&] { Node node(directory, params); }, "omitted body identity");
+    {
+        Database db(directory);
+        db.execute("UPDATE block_metadata SET body_hash=(SELECT body_hash FROM blocks WHERE arrival=2) WHERE arrival=2");
+    }
+    {
+        FaultVfs vfs;
+        injection = {Fault::disk_full, 1, 0, true, false};
+        rejects("v5 restore rolls back on a full WAL", repair);
+        require(injection.fired, "restore reaches the injected write fault");
+    }
+    unavailable(ChainstateMode::normal);
+    repair();
+    repair();
+    {
+        Node node(directory, params);
+        require(node.restart_anchor() == latest && encode_block(node.block(id)) == canonical &&
+                node.pending().size() == 1, "restoring an omission preserves settled and pending state");
+        node.verify();
+    }
+}
+
+void block_body_separation_faults(const std::filesystem::path& base, const KeyPair& owner) {
+    const ConsensusParams params;
+    for (const auto kind : {Fault::disk_full, Fault::sync_error, Fault::crash_sync}) {
+        const auto directory = base / ("separate-bodies-" + std::to_string(static_cast<int>(kind)));
+        RestartAnchor anchor;
+        {
+            Node node(directory, params, ChainstateMode::persistent_branches);
+            node.mine(owner.owner(), params.genesis_timestamp + 1);
+            anchor = node.restart_anchor();
+        }
+        { Node node(directory, params, ChainstateMode::block_metadata); }
+        const auto migrate = [&] { Node node(directory, params, ChainstateMode::separate_bodies); };
+        if (kind == Fault::crash_sync) {
+            const auto child = ::fork();
+            if (child < 0) throw Error("cannot fork body separation test");
+            if (child == 0) {
+                try {
+                    FaultVfs vfs;
+                    injection = {kind, 1, 0, true, false};
+                    migrate();
+                } catch (...) { ::_exit(90); }
+                ::_exit(89);
+            }
+            int status = 0;
+            require(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 88,
+                    "body separation interruption reaches a WAL sync");
+        } else {
+            FaultVfs vfs;
+            injection = {kind, 1, 0, true, false};
+            rejects("body separation WAL failure", migrate);
+            require(injection.fired, "body separation reaches the injected WAL failure");
+        }
+        {
+            Database db(directory);
+            const auto version = db.scalar("PRAGMA user_version");
+            const auto inline_body = db.scalar("SELECT count(*) FROM pragma_table_info('blocks') WHERE name='body'");
+            const auto body_table = db.scalar("SELECT count(*) FROM sqlite_schema WHERE name='block_bodies'");
+            require((version == 4 && inline_body == 1 && body_table == 0) ||
+                    (kind != Fault::disk_full && version == 5 && inline_body == 0 && body_table == 1),
+                    "WAL recovery opens exactly one complete body layout");
+        }
+        { Node node(directory, params); require(node.restart_anchor() == anchor, "migration fault retains the same history"); node.verify(); }
+        migrate();
+        { Node node(directory, params); require(node.restart_anchor() == anchor, "migration retry retains the same history"); node.verify(); }
+    }
+}
 }
 
 int main() {
@@ -2072,6 +2255,8 @@ int main() {
         durable_block_metadata(temporary.path / "durable-block-metadata", alice, bob);
         block_metadata_migration_faults(temporary.path, alice);
         block_body_repair_faults(temporary.path / "body-repair-faults", alice);
+        separate_block_bodies(temporary.path / "separate-bodies", alice, bob);
+        block_body_separation_faults(temporary.path, alice);
         std::cout << "storage: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {
