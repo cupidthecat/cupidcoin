@@ -24,6 +24,8 @@ struct MetadataShadowBinding;
  * bodies into a dedicated table in the same database. */
 enum class ChainstateMode { normal, reindex, persistent_branches, indexed_metadata, block_metadata, separate_bodies };
 
+enum class OmittedBodyPolicy { require_all, allow_anchored };
+
 /** An accepted block has an explicit omission record and needs body recovery. */
 class BlockBodyUnavailable : public Error {
 public:
@@ -85,7 +87,8 @@ public:
     Chainstate(const Chainstate&) = delete;
     Chainstate& operator=(const Chainstate&) = delete;
     void load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
-              std::optional<RestartAnchor> anchor = std::nullopt, bool disk_selected = false);
+              std::optional<RestartAnchor> anchor = std::nullopt, bool disk_selected = false,
+              OmittedBodyPolicy body_policy = OmittedBodyPolicy::require_all);
     /** Repair one body in a stopped v4 or v5 store. The ID and checksum
      * must come from independently retained, validated history. Readback and
      * unanchored startup validation run in the write transaction. An exact
@@ -101,6 +104,9 @@ public:
      * The count is published after complete unanchored validation and commit. */
     static std::uint64_t restore_omitted_bodies(const std::filesystem::path& directory,
                                                const ConsensusParams& params, const BodySource& read);
+    /** Fill a checked omission using the authenticated entry of this open chain.
+     * Return true when a body was written, or false for an exact retry. */
+    bool restore_omitted_body(const Chain& chain, const Block& block);
     /** Read checked omission records from a stopped v5 store. A later repair
      * must match these identities against its own write snapshot and validate
      * the complete history. The directory lock and snapshot end on return. */
@@ -202,7 +208,8 @@ private:
     static void repair_history(const std::filesystem::path& directory, const ConsensusParams& params,
                                const RepairStage& repair);
     void load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
-                   std::optional<RestartAnchor> anchor, bool disk_selected, const RepairStage& repair);
+                   std::optional<RestartAnchor> anchor, bool disk_selected, OmittedBodyPolicy body_policy,
+                   const RepairStage& repair);
     friend class detail::RestartMetadataShadow;
     void with_metadata_shadow(const Chain& selected,
         const std::function<void(const detail::MetadataShadowBinding&,

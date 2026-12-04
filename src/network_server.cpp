@@ -140,9 +140,14 @@ void InboundSession::dispatch() {
             // The same credit and verified body read used for page requests.
             io_.outgoing().reserve(MAX_BLOCK_BYTES);
             node_call_ = true;
-            const auto payload = encode_block(node_.block(id));
-            node_call_ = false;
-            io_.queue(BLOCK, payload);
+            try {
+                const auto payload = encode_block(node_.block(id));
+                node_call_ = false;
+                io_.queue(BLOCK, payload);
+            } catch (const BlockBodyUnavailable&) {
+                node_call_ = false;
+                io_.queue(BODY_UNAVAILABLE, id);
+            }
         } else {
             io_.queue(BODY_UNAVAILABLE, id);
         }
@@ -186,12 +191,14 @@ void InboundSession::service(short events) {
         }
     } catch (const NoBufferCredit&) {
         stop();
-    } catch (const Error&) {
+    } catch (const Error& error) {
         const auto failure = std::current_exception();
         const bool node_failure = std::exchange(node_call_, false);
         try { (void)node_.chain(); }
         catch (...) { std::rethrow_exception(failure); }
-        if (node_failure) node_failure_ = failure;
+        // A page or offered reorganization can need a deliberately omitted
+        // body. End this exchange while keeping the owning node available.
+        if (node_failure && !dynamic_cast<const BlockBodyUnavailable*>(&error)) node_failure_ = failure;
         if (stop_ && stop_->requested()) { stop(); return; }
         reject();
     }

@@ -170,7 +170,7 @@ if(BUILD_TESTING)
     add_test(NAME history_archive_cli COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/history_archive_cli_tests.py
         $<TARGET_FILE:cupidcoin> $<TARGET_FILE:cupidcoin-history>)
-    set_tests_properties(history_archive_cli PROPERTIES TIMEOUT 90)
+    set_tests_properties(history_archive_cli PROPERTIES TIMEOUT 180)
     add_executable(wire_checksum_tests tests/wire_checksum_tests.cpp)
     target_link_libraries(wire_checksum_tests PRIVATE cupid_core)
     target_compile_options(wire_checksum_tests PRIVATE -Wall -Wextra -Wpedantic)

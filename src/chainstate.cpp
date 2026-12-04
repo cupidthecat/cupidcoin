@@ -436,6 +436,7 @@ struct Chainstate::Impl {
     bool failed = false;
     bool operation_active = false;
     bool metadata_shadow_eligible = false;
+    bool allow_anchored_omissions = false;
     std::size_t replayed = 0;
     std::optional<StartupStorageReport> startup_report;
     // Each root is derived from validated history. A database row is never
@@ -990,7 +991,7 @@ struct Chainstate::Impl {
     void require_body(const Statement& query, bool has_body, int omitted, sqlite3_int64 arrival,
                       const Hash& id, const Hash& checksum) const {
         if (block_bodies::check_presence(query, has_body, omitted, arrival, id, checksum)) return;
-        block_metadata::check_omitted_header(database, arrival, id, checksum);
+        (void)block_metadata::omitted_header(database, arrival, id, checksum);
         throw BlockBodyUnavailable(id);
     }
 
@@ -1010,7 +1011,7 @@ struct Chainstate::Impl {
         return block;
     }
 
-    void replace_body(const BodyRepair& repair) {
+    bool replace_body(const BodyRepair& repair, bool omissions_only = false) {
         Statement query(database, separate_bodies
             ? "SELECT b.arrival,b.body_hash,p.body IS ?2,p.body IS NOT NULL,p.omitted FROM blocks b "
               "LEFT JOIN block_bodies p ON p.arrival=b.arrival WHERE b.id=?1"
@@ -1022,11 +1023,15 @@ struct Chainstate::Impl {
         if (fixed<48>(query.bytes(1, 48)) != repair.checksum)
             throw Error("body repair checksum differs from the stored block commitment");
         const bool identical = query.number(2) == 1;
-        if (separate_bodies)
-            (void)block_bodies::check_presence(query, query.number(3) == 1, 4, arrival, repair.id, repair.checksum);
+        if (separate_bodies) {
+            const bool retained = block_bodies::check_presence(query, query.number(3) == 1, 4, arrival,
+                                                                repair.id, repair.checksum);
+            if (omissions_only && retained && !identical)
+                throw Error("omission recovery cannot replace a retained block body");
+        }
         if (query.row()) throw Error("body repair found duplicate block records");
         block_metadata::check_record(database, arrival, repair.id, repair.header, repair.checksum);
-        if (identical) return;
+        if (identical) return false;
 
         const auto before = sqlite3_total_changes64(database);
         Statement update(database, separate_bodies
@@ -1037,6 +1042,7 @@ struct Chainstate::Impl {
         if (!separate_bodies) update.bytes(3, repair.id);
         update.done();
         require_changes(before, 1);
+        return true;
     }
 
     std::uint64_t restore_omissions(const BodySource& read) {
@@ -1131,7 +1137,7 @@ struct Chainstate::Impl {
     }
     /** Read the bounded metadata fields of the prefix. Its roots cannot be used
      * until the complete commitment matches the independently retained anchor. */
-    void anchored_entries(const RestartAnchor& anchor, detail::RootAuthority& verified,
+    void anchored_entries(const RestartAnchor& anchor, OmittedBodyPolicy body_policy, detail::RootAuthority& verified,
                           const std::function<void(const AnchoredIndexRecord&)>& consume) const {
         if (anchor.blocks > static_cast<std::uint64_t>(std::numeric_limits<sqlite3_int64>::max()))
             throw Error("anchored prefix count exceeds arrival range");
@@ -1149,22 +1155,31 @@ struct Chainstate::Impl {
             const auto id = fixed<48>(query.bytes(1, 48));
             const auto checksum = fixed<48>(query.bytes(2, 48));
             const auto type = query.text(5);
-            if (separate_bodies) require_body(query, type != "null", 7, arrival, id, checksum);
-            if (type != "blob" || query.text(6) != "blob")
+            const bool retained = !separate_bodies ||
+                block_bodies::check_presence(query, type != "null", 7, arrival, id, checksum);
+            if ((retained && type != "blob") || query.text(6) != "blob")
                 throw Error("anchored block order or storage type is inconsistent");
-            ReadBlob body(database, "body", arrival, separate_bodies ? "block_bodies" : "blocks");
-            if (body.size() < static_cast<int>(BLOCK_HEADER_BYTES + 4) ||
-                body.size() > static_cast<int>(MAX_BLOCK_BYTES))
-                throw Error("anchored block body length is invalid");
-            std::array<Byte, BLOCK_HEADER_BYTES> header{};
-            body.read(header, 0);
-            body.close();
+            const auto header = [&] {
+                if (!retained) {
+                    const auto omitted = block_metadata::omitted_header(database, arrival, id, checksum);
+                    if (body_policy != OmittedBodyPolicy::allow_anchored) throw BlockBodyUnavailable(id);
+                    return omitted;
+                }
+                ReadBlob body(database, "body", arrival, separate_bodies ? "block_bodies" : "blocks");
+                if (body.size() < static_cast<int>(BLOCK_HEADER_BYTES + 4) ||
+                    body.size() > static_cast<int>(MAX_BLOCK_BYTES))
+                    throw Error("anchored block body length is invalid");
+                std::array<Byte, BLOCK_HEADER_BYTES> encoded{};
+                body.read(encoded, 0);
+                body.close();
+                if (durable_metadata) block_metadata::check_record(database, arrival, id, encoded, checksum);
+                return decode_header(encoded);
+            }();
             ReadBlob undo(database, "undo", arrival);
             const auto items = anchored_undo_items(undo);
             undo.close();
-            const AnchoredIndexRecord record{id, decode_header(header), checksum,
+            const AnchoredIndexRecord record{id, header, checksum,
                 fixed<64>(query.bytes(3, 64)), fixed<48>(query.bytes(4, 48)), items};
-            if (durable_metadata) block_metadata::check_record(database, arrival, id, header, record.body_hash);
             consume(record);
             const auto root = stored_root(id);
             commitment.add(record, root);
@@ -1303,8 +1318,8 @@ Chainstate::Chainstate(const std::filesystem::path& directory, const ConsensusPa
 Chainstate::~Chainstate() = default;
 
 void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
-                      std::optional<RestartAnchor> anchor, bool disk_selected) {
-    load_impl(chain, legacy, mode, anchor, disk_selected, {});
+                      std::optional<RestartAnchor> anchor, bool disk_selected, OmittedBodyPolicy body_policy) {
+    load_impl(chain, legacy, mode, anchor, disk_selected, body_policy, {});
 }
 
 void Chainstate::repair_block_body(const std::filesystem::path& directory, const ConsensusParams& params,
@@ -1330,11 +1345,12 @@ void Chainstate::repair_history(const std::filesystem::path& directory, const Co
     Chain chain(params);
     BlockLog legacy(directory, chain.genesis_id(), params.network);
     Chainstate store(directory, params);
-    store.load_impl(chain, legacy, ChainstateMode::normal, std::nullopt, false, repair);
+    store.load_impl(chain, legacy, ChainstateMode::normal, std::nullopt, false, OmittedBodyPolicy::require_all, repair);
 }
 
 void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
-                          std::optional<RestartAnchor> anchor, bool disk_selected, const RepairStage& repair) {
+                          std::optional<RestartAnchor> anchor, bool disk_selected, OmittedBodyPolicy body_policy,
+                          const RepairStage& repair) {
     auto& state = *impl_;
     if (state.operation_active) throw CoinViewError("cannot load chainstate while an operation is active");
     if (state.failed) throw CoinViewError("chainstate is unavailable; reopen the node");
@@ -1354,6 +1370,9 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     const auto ready = state.metadata("ready", 1);
     state.durable_metadata = metadata_version(version);
     state.separate_bodies = version == block_bodies::VERSION;
+    const bool allow_anchored_omissions = body_policy == OmittedBodyPolicy::allow_anchored;
+    if (allow_anchored_omissions && (!anchor || !state.separate_bodies))
+        throw Error("allowing omitted bodies requires schema v5 and a local restart anchor");
     if (repair && (!state.durable_metadata || ready != Bytes{1} || !state.marker_present))
         throw Error("body repair requires an existing schema v4 or v5 chainstate");
     if (mode == ChainstateMode::block_metadata && (!branch_version(version) || ready != Bytes{1} || !state.marker_present))
@@ -1415,7 +1434,9 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                     state.replay_root(*verified, nodes, id, record.block, headers, record.delta, false);
                 };
                 if (anchor) {
-                    prefix = [&](const auto& consume) { state.anchored_entries(*anchor, *verified, consume); };
+                    prefix = [&](const auto& consume) {
+                        state.anchored_entries(*anchor, body_policy, *verified, consume);
+                    };
                     report.anchored_blocks = anchor->blocks;
                 }
                 selected = [&](const Hash& selected_tip) {
@@ -1505,6 +1526,7 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
         }
     }
     state.loaded = true;
+    state.allow_anchored_omissions = allow_anchored_omissions;
     state.metadata_shadow_eligible = restored_cache && state.persistent && indexed_metadata && !anchor;
 }
 
@@ -1860,7 +1882,7 @@ std::vector<OmittedBodyIdentity> Chainstate::omitted_bodies(const std::filesyste
             const auto arrival = query.number(0);
             const OmittedBodyIdentity body{fixed<48>(query.bytes(1, 48)), fixed<48>(query.bytes(2, 48))};
             (void)block_bodies::check_presence(query, false, 3, arrival, body.id, body.body_hash);
-            block_metadata::check_omitted_header(state.database, arrival, body.id, body.body_hash);
+            (void)block_metadata::omitted_header(state.database, arrival, body.id, body.body_hash);
             result.push_back(body);
         }
     });
@@ -1966,6 +1988,30 @@ void Chainstate::visit_owner_coins_while(const Chain& selected, const Hash& owne
 Block Chainstate::read_block(const Hash& id, const Hash& expected_body_hash) const {
     require_usable();
     return impl_->read_block(id, expected_body_hash);
+}
+
+bool Chainstate::restore_omitted_body(const Chain& chain, const Block& block) {
+    auto& state = *impl_;
+    require_usable();
+    if (!state.allow_anchored_omissions || chain.undo_source_.lock() != state.undo_source)
+        throw Error("live omission recovery requires this node's anchored schema-v5 state");
+    const auto id = block_id(block.header);
+    if (id == state.genesis || !chain.contains(id))
+        throw Error("live omission recovery requires an accepted non-genesis block");
+    const auto& entry = chain.entry(id);
+    const auto header = encode_header(block.header);
+    const auto canonical = encode_block(block);
+    if (header != encode_header(entry.header) || canonical.size() > MAX_BLOCK_BYTES ||
+        block_body_checksum(canonical) != entry.body_hash)
+        throw Error("candidate body differs from the authenticated block commitment");
+
+    WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
+    state.require_tip(chain.tip());
+    transaction.begin_apply();
+    const bool restored = state.replace_body(BodyRepair{id, entry.body_hash, canonical, header}, true);
+    transaction.begin_selected();
+    transaction.commit();
+    return restored;
 }
 
 bool Chainstate::loaded_cache() const { return impl_->cached; }

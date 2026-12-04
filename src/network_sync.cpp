@@ -157,7 +157,14 @@ void SyncSession::fail() {
     // exception, including a typed lookup error, when unwinding the owner.
     try { (void)node_.chain(); }
     catch (...) { std::rethrow_exception(failure); }
-    if (node_failure) node_failure_ = failure;
+    if (node_failure) {
+        try { std::rethrow_exception(failure); }
+        catch (const BlockBodyUnavailable&) {
+            // The winning block can be retried after its missing local history is restored.
+        } catch (const Error&) {
+            node_failure_ = failure;
+        }
+    }
     failure_ = failure;
     finish(SyncStop::complete);
 }

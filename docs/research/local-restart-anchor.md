@@ -25,6 +25,44 @@ The authenticated prefix is restored tentatively. SQLite incremental BLOB reads 
 
 Unread historical payloads can contain damage that is detected only when accessed or during explicit full verification. A valid anchor is not a backup of those payloads. Missing or corrupt selected nodes or an inconsistent selected ledger prevent startup. SQLite integrity checks, metadata scans, header checks, selected-tree traversal, SQL index checks and resident header/root/ledger state still incur costs that grow with retained history or live state. Incremental BLOB reads do not imply zero disk I/O. This path is not yet a bounded-memory storage architecture or a complete pruning design. It does not change the default storage format.
 
+## Running with omitted bodies
+
+Schema v5 can open with checked omissions inside an independently retained
+local restart anchor. Supply both startup options on the same command.
+
+```sh
+cupidcoin --network regtest --datadir ./node-copy --restart-anchor "$ANCHOR" \
+  --allow-omitted-bodies run --listen 127.0.0.1:39444
+```
+
+The node checks the omission's arrival, block ID, and body digest and reads
+the corresponding header from the schema v5 metadata table. The complete
+prefix must match the supplied anchor before any stored root is used.
+Selected-tree and SQL checks still run. Each suffix record still requires its
+body for full consensus replay.
+
+The node can extend its tip and serve retained bodies. A by-ID request for
+a checked omission receives a body-unavailable response. A page request
+that needs an omitted body ends that exchange. A reorganization that needs
+an omitted body to reconsider disconnected transactions stops before
+publishing the winner or changing the pending pool. The service stays
+available to other peers. Full verification and archive export require
+the complete bodies.
+
+Stop the node to fill omissions with
+[`restore-peer`](historical-body-requests.md#recover-a-stopped-node-from-peers)
+or [a bound archive](verified-history-archive.md#restore-all-omitted-bodies),
+then run ordinary verification. The internal live restore method checks
+the candidate against the owning node's validated entry and writes only the
+checked omission in a single transaction. There is no automatic downloader
+or operator command for live recovery yet.
+
+On a disposable public testnet copy, the startup option opened a verified
+14-block prefix after two fixture omissions were staged. Ordinary startup
+and explicit full verification detected the omissions. The Ohio IPv4 peer
+supplied both bodies in 6,516 charged bytes, after which ordinary verification
+reproduced the same tip and anchor.
+
 ## Signed-history measurement
 
 `contrib/measure-restart-anchor.py` runs fresh processes against the same schema-v3 signed fixture, alternating ordinary startup, a half-history anchor and a current anchor. Each regular block contains eight signed spends, with one live UTXO. Three samples per mode on x86-64 WSL2, GCC 13.3 Release, OpenSSL 3.5.10 and SQLite 3.54.1 gave these median constructor times:

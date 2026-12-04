@@ -61,7 +61,7 @@ public:
     explicit Node(std::filesystem::path directory, ConsensusParams params = {},
                   ChainstateMode mode = ChainstateMode::normal, MempoolLimits limits = {},
                   MempoolClock clock = unix_time, std::optional<RestartAnchor> anchor = std::nullopt,
-                  bool disk_selected = false);
+                  bool disk_selected = false, OmittedBodyPolicy body_policy = OmittedBodyPolicy::require_all);
     const Chain& chain() const { chainstate_.require_usable(); return chain_; }
     const std::vector<Transaction>& pending() const { chainstate_.require_usable(); return pending_.transactions; }
     /** Cached base ID at the same index as pending(). Caller serializes access. */
@@ -92,6 +92,8 @@ public:
     }
     /** Read a verified, independently owned body; genesis is reconstructed from the parameters. */
     Block block(const Hash& id) const;
+    /** Restore a known omitted body while the node owns its chainstate. */
+    bool restore_omitted_body(const Block& block) { return chainstate_.restore_omitted_body(chain_, block); }
     /** Fully revalidate all stored branches and compare every cached ledger delta. */
     void verify() const;
     /** Compare selected state and stored authenticated roots against a chain

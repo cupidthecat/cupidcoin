@@ -910,8 +910,9 @@ checksum per arrival. Opt-in version 5 moves each body to a separate row in
 the same database and preserves the restart commitment. Each row can encode
 an explicit omission using a checksum bound to the arrival, block identifier
 and body digest. A valid omission reports unavailability. A missing row or
-inconsistent identity is a storage error. Both ordinary and anchored startup
-still require complete history. See
+inconsistent identity is a storage error. Ordinary startup requires complete
+history. An explicit anchored mode permits checked omissions within an
+independently retained prefix. Full verification still requires every body. See
 \path{docs/research/durable-block-metadata.md}.
 
 The state tree is a compressed binary radix tree. Its two key domains are

@@ -35,19 +35,24 @@ def run(binary, *args, success=True, reason=None):
 
 
 @contextmanager
-def serving(directory, ipv6=False):
+def serving(directory, ipv6=False, startup=(), connect=None, sync_error=None):
     host = "::1" if ipv6 else "127.0.0.1"
     with socket.socket(socket.AF_INET6 if ipv6 else socket.AF_INET) as reservation:
         reservation.bind((host, 0))
         port = reservation.getsockname()[1]
     endpoint = f"[::1]:{port}" if ipv6 else f"127.0.0.1:{port}"
+    peers = ("--connect", connect) if connect else ()
     process = subprocess.Popen([core, "--network", "regtest", "--datadir", str(directory),
-                                "run", "--listen", endpoint], stdout=subprocess.PIPE,
+                                *startup, "run", "--listen", endpoint, *peers], stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True)
     try:
         readable, _, _ = select.select([process.stdout], [], [], 10)
         check(readable and process.stdout.readline().startswith("Running regtest peer service"),
               f"peer is listening at {endpoint}")
+        if sync_error:
+            readable, _, _ = select.select([process.stderr], [], [], 10)
+            check(readable and sync_error in process.stderr.readline(),
+                  "the outbound pass reports the missing local body without stopping the service")
         yield endpoint
     finally:
         process.terminate()
@@ -166,9 +171,9 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     def body_rows():
         with closing(sqlite3.connect(db_path)) as db:
             return db.execute("SELECT arrival,body,omitted FROM block_bodies ORDER BY arrival").fetchall()
-    def omit_bodies(*arrivals):
+    def omit_bodies(*arrivals, database=db_path):
         tag = b"CupidCoin/chainstate-body-omission/v1"
-        with closing(sqlite3.connect(db_path)) as db, db:
+        with closing(sqlite3.connect(database)) as db, db:
             for arrival in arrivals:
                 block_id, body_hash = db.execute("SELECT id,body_hash FROM blocks WHERE arrival=?", (arrival,)).fetchone()
                 marker = sha3_384(len(tag).to_bytes(4, "little") + tag + arrival.to_bytes(8, "little") +
@@ -256,6 +261,37 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     check(json.loads(run(core, "--datadir", target, "verify")) == restored and
           run(core, "--datadir", target, "restart-anchor") == restart,
           "recovery preserves complete verified chain and restart commitment")
+
+    runtime = ("--restart-anchor", restart, "--allow-omitted-bodies")
+    omit_bodies(1, 2)
+    run(core, "--datadir", target, "--allow-omitted-bodies", "info", success=False, reason="requires --restart-anchor")
+    check(json.loads(run(core, "--datadir", target, *runtime, "info")) == restored,
+          "explicit anchored runtime opens checked omissions")
+    run(core, "--datadir", target, *runtime, "verify", success=False, reason="block body is explicitly omitted")
+    run(core, "--datadir", full_peer, "enable-branch-state")
+    run(core, "--datadir", full_peer, "enable-block-metadata")
+    run(core, "--datadir", full_peer, "separate-block-bodies")
+    peer_db = full_peer / "chainstate.sqlite"
+    omit_bodies(1, database=peer_db)
+    with closing(sqlite3.connect(db_path)) as db:
+        blocked = db.execute("SELECT hex(id) FROM blocks WHERE arrival=2").fetchone()[0].lower()
+    fork_owner = run(core, "--network", "regtest", "owner-address", "cd" * 48)
+    run(core, "--datadir", prefix_peer, "mine", 3, fork_owner)
+    with serving(prefix_peer) as winner, serving(target, startup=runtime, connect=winner,
+                                                sync_error=f"block body is explicitly omitted: {blocked}") as partial:
+        run(core, "--datadir", root / "full-sync", "sync", partial, success=False)
+        run(archive, "restore-peer", "regtest", full_peer, partial, success=False, reason="reports the body unavailable")
+        with closing(sqlite3.connect(peer_db)) as db, db:
+            db.execute("UPDATE block_bodies SET body=?,omitted=NULL WHERE arrival=1", (original_rows[0][1],))
+        omit_bodies(3, database=peer_db)
+        check(json.loads(run(archive, "restore-peer", "regtest", full_peer, partial))["restored_bodies"] == 1,
+              "a node with an omission stays up and serves retained history by ID")
+    extended = json.loads(run(core, "--datadir", target, *runtime, "mine", 1, owner))
+    check(extended["height"] == 4 and json.loads(run(core, "--datadir", target, *runtime, "info")) == extended,
+          "a direct extension is retained and the old anchor authenticates its prefix on reopen")
+    check(json.loads(run(archive, *restore_omissions))["restored_bodies"] == 2 and
+          json.loads(run(core, "--datadir", target, "verify")) == extended,
+          "offline repair and ordinary verification preserve the extension")
     run(archive, "restore", "regtest", output, target, commitment, success=False)
     run(archive, "export", "regtest", source, output, success=False)
     check(output.read_bytes() == original, "existing source archive is unchanged")

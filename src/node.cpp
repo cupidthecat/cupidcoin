@@ -15,7 +15,10 @@
 namespace cupid {
 namespace {
 std::filesystem::path checked_node_directory(std::filesystem::path directory,
-                                             const std::optional<RestartAnchor>& anchor, bool indexed_state) {
+                                             const std::optional<RestartAnchor>& anchor, bool indexed_state,
+                                             OmittedBodyPolicy body_policy) {
+    if (body_policy == OmittedBodyPolicy::allow_anchored && !anchor)
+        throw Error("allowing omitted bodies requires a local restart anchor");
     if ((anchor || indexed_state) && (!std::filesystem::is_regular_file(directory / "chainstate.required") ||
                    !std::filesystem::is_regular_file(directory / "chainstate.sqlite")))
         throw Error("authenticated startup options require an existing chainstate directory");
@@ -146,18 +149,19 @@ void check_preparation_deadline(const PaymentPreparationLimits& budget) {
 }
 
 Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMode mode,
-           MempoolLimits limits, MempoolClock clock, std::optional<RestartAnchor> anchor, bool disk_selected)
+           MempoolLimits limits, MempoolClock clock, std::optional<RestartAnchor> anchor, bool disk_selected,
+           OmittedBodyPolicy body_policy)
     : directory_(checked_node_directory(std::move(directory), anchor,
                                         disk_selected || mode == ChainstateMode::indexed_metadata ||
                                         mode == ChainstateMode::block_metadata ||
-                                        mode == ChainstateMode::separate_bodies)), chain_(params),
+                                        mode == ChainstateMode::separate_bodies, body_policy)), chain_(params),
       log_(directory_, chain_.tip(), params.network), chainstate_(directory_, params), limits_(limits),
       clock_(std::move(clock)), fee_estimator_(directory_ / "fee-estimator.dat") {
     if (limits_.max_transactions == 0 || limits_.max_transactions > MAX_MEMPOOL_TXS ||
         limits_.max_bytes < 4 || limits_.max_bytes > MAX_MEMPOOL_BYTES ||
         limits_.max_age_seconds == 0 || !clock_)
         throw Error("invalid mempool policy limits");
-    chainstate_.load(chain_, log_, mode, anchor, disk_selected);
+    chainstate_.load(chain_, log_, mode, anchor, disk_selected, body_policy);
     load_pending();
     // Bind observations to the exact consensus configuration and local policy,
     // including custom regtest parameters that may share a genesis hash.
