@@ -194,6 +194,24 @@ void read_ledger_leaves(const BranchNodeStore& store, const Hash& root, const Bo
     }
 }
 
+bool visit_ledger_leaves(const BranchNodeStore& store, const Hash& root, const Bound& bound,
+    const std::function<bool(const OutPoint&, const Coin&)>& coin,
+    const std::function<bool(const Hash&)>& history, const std::function<void()>& charge) {
+    if (charge) charge();
+    const auto node = read_node(store, root, bound);
+    // Once the first byte is known, an omitted domain needs no further reads.
+    if (node.length >= 8 && ((node.key.front() == COIN_KEY && !coin) ||
+                             (node.key.front() == HISTORY_KEY && !history))) return true;
+    if (!node.leaf())
+        return visit_ledger_leaves(store, node.left, child_bound(node, false), coin, history, charge) &&
+               visit_ledger_leaves(store, node.right, child_bound(node, true), coin, history, charge);
+    if (node.key.front() == COIN_KEY)
+        return !coin || coin(codec::outpoint(std::span(node.key).subspan(1)), codec::coin(node.value));
+    Hash id{};
+    std::copy_n(node.key.begin() + 1, id.size(), id.begin());
+    return !history || history(id);
+}
+
 struct Mutation {
     Key key;
     std::optional<Value> before, after;
@@ -313,6 +331,12 @@ Ledger read_branch_ledger(const BranchNodeStore& store, const Hash& root) {
     Ledger ledger;
     if (!is_zero(root)) read_ledger_leaves(store, root, Bound{}, ledger);
     return ledger;
+}
+
+bool visit_branch_ledger(const BranchNodeStore& store, const Hash& root,
+    const std::function<bool(const OutPoint&, const Coin&)>& coin,
+    const std::function<bool(const Hash&)>& history, const std::function<void()>& charge) {
+    return is_zero(root) || visit_ledger_leaves(store, root, Bound{}, coin, history, charge);
 }
 
 } // namespace cupid::detail

@@ -9,7 +9,11 @@ namespace cupid {
 /** Explicit persistent_branches activation upgrades the database once, after
  * validating all canonical history. Subsequent normal opens use the new format.
  */
-enum class ChainstateMode { normal, reindex, persistent_branches };
+/** indexed_metadata is an opt-in open of an existing activated v3 store.
+ * It uses authenticated temporary entry, arrival and active-height indexes.
+ * The selected ledger can use the independent disk_selected option on the same open.
+ */
+enum class ChainstateMode { normal, reindex, persistent_branches, indexed_metadata };
 
 /** The operator must retain this commitment independently of the database.
  * It identifies a previously validated prefix of local block arrival order,
@@ -60,7 +64,7 @@ public:
     Chainstate(const Chainstate&) = delete;
     Chainstate& operator=(const Chainstate&) = delete;
     void load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
-              std::optional<RestartAnchor> anchor = std::nullopt);
+              std::optional<RestartAnchor> anchor = std::nullopt, bool disk_selected = false);
     /** Validate, persist and publish one block using the store's parameter set.
      * Direct extensions and winning forks compare the selected base in one
      * owned SQLite write transaction. In persistent mode, losing forks read
@@ -103,17 +107,27 @@ public:
      */
     void with_coin_view(const Chain& selected,
                         const std::function<void(const CoinView&)>& consume) const;
+    /** Stream complete selected state in canonical key order from an activated
+     * branch tree and compare every materialized SQL row. Callbacks must not
+     * reenter or mutate the store and borrowed values expire on return. */
+    SelectedStateCounts visit_selected_state(const Chain& selected,
+        const std::function<void(const OutPoint&, const Coin&)>& coins,
+        const std::function<void(const Hash&)>& history) const;
     /** Visit the owner's selected unspent outputs within one tip-bound read.
      * Rows are checksum-checked. Callback references expire at return and the
      * same snapshot lifetime and cleanup rules as with_coin_view apply.
      */
     void for_owner_coins(const Chain& selected, const Hash& owner,
-                         const std::function<void(const OutPoint&, const Coin&)>& consume) const;
+                         const std::function<void(const OutPoint&, const Coin&)>& consume,
+                         const std::function<void()>& charge = {}) const;
     /** Visit in ascending OutPoint order until the visitor returns false.
      * The same tip, row checks and transaction cleanup apply to a partial read.
+     * Charge accounts for each indexed row in resident mode or each authenticated
+     * tree node in disk-selected mode, even if no matching coin is found.
      */
     void visit_owner_coins_while(const Chain& selected, const Hash& owner,
-                                 const std::function<bool(const OutPoint&, const Coin&)>& visit) const;
+                                 const std::function<bool(const OutPoint&, const Coin&)>& visit,
+                                 const std::function<void()>& charge = {}) const;
     /** Read one canonical block as an owning value. Its checksum must match both
      * the stored checksum and the digest retained in the caller's loaded index.
      * Genesis has no stored row and is supplied by Node from its parameters.

@@ -1,0 +1,584 @@
+{
+  "source_revision": "54c1806a825b1dfee720cfc791dc0f9e469525a8",
+  "binary_sha256": "0ce3d55f8368019422faa4d0eb13a2fbfa5eae44c4b6c8f7a3c61aeae0545c35",
+  "fixtures": [
+    {
+      "regular_blocks": 256,
+      "live_utxos": 2049,
+      "manifest_sha3_commitment": "6a7f227e51d6b721850aadfddcb6eae24935ccc193f8e6f82c9130cb7ad4d16f497669f85df5ea32ffef62d700b68afe",
+      "tip": "0f223cbd3f39755b34c48b10ae3d24d280422a47a2e731c3c3b3927ddb27c66f6b151bd7a275deb505d74c39129f1a06",
+      "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001030",
+      "database_bytes": 21450752
+    },
+    {
+      "regular_blocks": 1024,
+      "live_utxos": 8193,
+      "manifest_sha3_commitment": "8ee454b639d964e43e4e02e78db167d1683643cbc995f64d6dbe006780861fbb0dfefe1da2a2e6d8f855a544c8279186",
+      "tip": "0823abea003b69ba6ff5f9e666917ac3fe383f4eb099b79cd422951cb4a5c244913bc601ec71a0a6680f7330a378cdb8",
+      "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004030",
+      "database_bytes": 94539776
+    }
+  ],
+  "groups": [
+    {
+      "regular_blocks": 256,
+      "mode": "open",
+      "samples": 3,
+      "milliseconds": {
+        "median": 720.692,
+        "min": 719.077,
+        "max": 799.716
+      },
+      "rss_bytes_after": {
+        "median": 19869696,
+        "min": 19734528,
+        "max": 20008960
+      },
+      "peak_rss_bytes": {
+        "median": 19738624,
+        "min": 19603456,
+        "max": 19877888
+      },
+      "sqlite_peak_bytes": {
+        "median": 9021544,
+        "min": 9021544,
+        "max": 9021544
+      },
+      "kernel_read_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "kernel_write_bytes": {
+        "median": 32768,
+        "min": 32768,
+        "max": 32768
+      },
+      "kernel_cancelled_write_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      }
+    },
+    {
+      "regular_blocks": 256,
+      "mode": "open-anchored",
+      "samples": 3,
+      "milliseconds": {
+        "median": 42.73,
+        "min": 42.068,
+        "max": 45.221
+      },
+      "rss_bytes_after": {
+        "median": 19742720,
+        "min": 19636224,
+        "max": 19820544
+      },
+      "peak_rss_bytes": {
+        "median": 19533824,
+        "min": 19505152,
+        "max": 19664896
+      },
+      "sqlite_peak_bytes": {
+        "median": 8975808,
+        "min": 8975808,
+        "max": 8975808
+      },
+      "kernel_read_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "kernel_write_bytes": {
+        "median": 32768,
+        "min": 32768,
+        "max": 32768
+      },
+      "kernel_cancelled_write_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      }
+    },
+    {
+      "regular_blocks": 256,
+      "mode": "open-disk-selected",
+      "samples": 3,
+      "milliseconds": {
+        "median": 792.492,
+        "min": 765.55,
+        "max": 817.092
+      },
+      "rss_bytes_after": {
+        "median": 20492288,
+        "min": 20410368,
+        "max": 20635648
+      },
+      "peak_rss_bytes": {
+        "median": 20238336,
+        "min": 20156416,
+        "max": 20385792
+      },
+      "sqlite_peak_bytes": {
+        "median": 10118016,
+        "min": 10118016,
+        "max": 10118016
+      },
+      "kernel_read_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "kernel_write_bytes": {
+        "median": 5406720,
+        "min": 5406720,
+        "max": 5406720
+      },
+      "kernel_cancelled_write_bytes": {
+        "median": 4202496,
+        "min": 4202496,
+        "max": 4202496
+      }
+    },
+    {
+      "regular_blocks": 256,
+      "mode": "open-disk-selected-anchor",
+      "samples": 3,
+      "milliseconds": {
+        "median": 100.478,
+        "min": 97.251,
+        "max": 113.201
+      },
+      "rss_bytes_after": {
+        "median": 20217856,
+        "min": 20164608,
+        "max": 20242432
+      },
+      "peak_rss_bytes": {
+        "median": 20148224,
+        "min": 20094976,
+        "max": 20172800
+      },
+      "sqlite_peak_bytes": {
+        "median": 10118016,
+        "min": 10118016,
+        "max": 10118016
+      },
+      "kernel_read_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "kernel_write_bytes": {
+        "median": 5406720,
+        "min": 5406720,
+        "max": 5406720
+      },
+      "kernel_cancelled_write_bytes": {
+        "median": 4202496,
+        "min": 4202496,
+        "max": 4202496
+      }
+    },
+    {
+      "regular_blocks": 256,
+      "mode": "open-half-anchor",
+      "samples": 3,
+      "milliseconds": {
+        "median": 423.284,
+        "min": 413.825,
+        "max": 430.943
+      },
+      "rss_bytes_after": {
+        "median": 19664896,
+        "min": 19591168,
+        "max": 19861504
+      },
+      "peak_rss_bytes": {
+        "median": 19537920,
+        "min": 19460096,
+        "max": 19668992
+      },
+      "sqlite_peak_bytes": {
+        "median": 9021544,
+        "min": 9021544,
+        "max": 9021544
+      },
+      "kernel_read_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "kernel_write_bytes": {
+        "median": 32768,
+        "min": 32768,
+        "max": 32768
+      },
+      "kernel_cancelled_write_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      }
+    },
+    {
+      "regular_blocks": 256,
+      "mode": "open-indexed-metadata",
+      "samples": 3,
+      "milliseconds": {
+        "median": 858.462,
+        "min": 821.153,
+        "max": 922.642
+      },
+      "rss_bytes_after": {
+        "median": 20799488,
+        "min": 20668416,
+        "max": 20926464
+      },
+      "peak_rss_bytes": {
+        "median": 20672512,
+        "min": 20471808,
+        "max": 20856832
+      },
+      "sqlite_peak_bytes": {
+        "median": 10592632,
+        "min": 10592632,
+        "max": 10592632
+      },
+      "kernel_read_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "kernel_write_bytes": {
+        "median": 5869568,
+        "min": 5869568,
+        "max": 5869568
+      },
+      "kernel_cancelled_write_bytes": {
+        "median": 4665344,
+        "min": 4665344,
+        "max": 4665344
+      }
+    },
+    {
+      "regular_blocks": 256,
+      "mode": "open-indexed-metadata-anchor",
+      "samples": 3,
+      "milliseconds": {
+        "median": 159.194,
+        "min": 155.337,
+        "max": 162.742
+      },
+      "rss_bytes_after": {
+        "median": 20611072,
+        "min": 20496384,
+        "max": 20676608
+      },
+      "peak_rss_bytes": {
+        "median": 20430848,
+        "min": 20316160,
+        "max": 20434944
+      },
+      "sqlite_peak_bytes": {
+        "median": 10592632,
+        "min": 10592632,
+        "max": 10592632
+      },
+      "kernel_read_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "kernel_write_bytes": {
+        "median": 5869568,
+        "min": 5869568,
+        "max": 5869568
+      },
+      "kernel_cancelled_write_bytes": {
+        "median": 4665344,
+        "min": 4665344,
+        "max": 4665344
+      }
+    },
+    {
+      "regular_blocks": 1024,
+      "mode": "open",
+      "samples": 3,
+      "milliseconds": {
+        "median": 3591.597,
+        "min": 3553.478,
+        "max": 3723.181
+      },
+      "rss_bytes_after": {
+        "median": 22241280,
+        "min": 22106112,
+        "max": 22351872
+      },
+      "peak_rss_bytes": {
+        "median": 22200320,
+        "min": 21999616,
+        "max": 22245376
+      },
+      "sqlite_peak_bytes": {
+        "median": 9139480,
+        "min": 9139480,
+        "max": 9139480
+      },
+      "kernel_read_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "kernel_write_bytes": {
+        "median": 32768,
+        "min": 32768,
+        "max": 32768
+      },
+      "kernel_cancelled_write_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      }
+    },
+    {
+      "regular_blocks": 1024,
+      "mode": "open-anchored",
+      "samples": 3,
+      "milliseconds": {
+        "median": 221.833,
+        "min": 216.31,
+        "max": 223.936
+      },
+      "rss_bytes_after": {
+        "median": 21889024,
+        "min": 21889024,
+        "max": 21925888
+      },
+      "peak_rss_bytes": {
+        "median": 21639168,
+        "min": 21577728,
+        "max": 21676032
+      },
+      "sqlite_peak_bytes": {
+        "median": 9093744,
+        "min": 9093744,
+        "max": 9093744
+      },
+      "kernel_read_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "kernel_write_bytes": {
+        "median": 32768,
+        "min": 32768,
+        "max": 32768
+      },
+      "kernel_cancelled_write_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      }
+    },
+    {
+      "regular_blocks": 1024,
+      "mode": "open-disk-selected",
+      "samples": 3,
+      "milliseconds": {
+        "median": 3949.042,
+        "min": 3947.453,
+        "max": 3993.444
+      },
+      "rss_bytes_after": {
+        "median": 20942848,
+        "min": 20877312,
+        "max": 21053440
+      },
+      "peak_rss_bytes": {
+        "median": 20746240,
+        "min": 20742144,
+        "max": 20856832
+      },
+      "sqlite_peak_bytes": {
+        "median": 10235952,
+        "min": 10235952,
+        "max": 10235952
+      },
+      "kernel_read_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "kernel_write_bytes": {
+        "median": 74887168,
+        "min": 74887168,
+        "max": 74887168
+      },
+      "kernel_cancelled_write_bytes": {
+        "median": 70201344,
+        "min": 70201344,
+        "max": 70201344
+      }
+    },
+    {
+      "regular_blocks": 1024,
+      "mode": "open-disk-selected-anchor",
+      "samples": 3,
+      "milliseconds": {
+        "median": 580.656,
+        "min": 580.411,
+        "max": 591.028
+      },
+      "rss_bytes_after": {
+        "median": 20881408,
+        "min": 20815872,
+        "max": 20881408
+      },
+      "peak_rss_bytes": {
+        "median": 20758528,
+        "min": 20697088,
+        "max": 20762624
+      },
+      "sqlite_peak_bytes": {
+        "median": 10235952,
+        "min": 10235952,
+        "max": 10235952
+      },
+      "kernel_read_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "kernel_write_bytes": {
+        "median": 74887168,
+        "min": 74887168,
+        "max": 74887168
+      },
+      "kernel_cancelled_write_bytes": {
+        "median": 70201344,
+        "min": 70201344,
+        "max": 70201344
+      }
+    },
+    {
+      "regular_blocks": 1024,
+      "mode": "open-half-anchor",
+      "samples": 3,
+      "milliseconds": {
+        "median": 2058.038,
+        "min": 2052.007,
+        "max": 2155.244
+      },
+      "rss_bytes_after": {
+        "median": 22175744,
+        "min": 21970944,
+        "max": 22241280
+      },
+      "peak_rss_bytes": {
+        "median": 21848064,
+        "min": 21708800,
+        "max": 21913600
+      },
+      "sqlite_peak_bytes": {
+        "median": 9139480,
+        "min": 9139480,
+        "max": 9139480
+      },
+      "kernel_read_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "kernel_write_bytes": {
+        "median": 32768,
+        "min": 32768,
+        "max": 32768
+      },
+      "kernel_cancelled_write_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      }
+    },
+    {
+      "regular_blocks": 1024,
+      "mode": "open-indexed-metadata",
+      "samples": 3,
+      "milliseconds": {
+        "median": 4453.568,
+        "min": 4374.001,
+        "max": 4475.885
+      },
+      "rss_bytes_after": {
+        "median": 21471232,
+        "min": 21393408,
+        "max": 21716992
+      },
+      "peak_rss_bytes": {
+        "median": 21401600,
+        "min": 21323776,
+        "max": 21581824
+      },
+      "sqlite_peak_bytes": {
+        "median": 11374504,
+        "min": 11374504,
+        "max": 11374504
+      },
+      "kernel_read_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "kernel_write_bytes": {
+        "median": 83689472,
+        "min": 83689472,
+        "max": 83689472
+      },
+      "kernel_cancelled_write_bytes": {
+        "median": 77447168,
+        "min": 77447168,
+        "max": 77447168
+      }
+    },
+    {
+      "regular_blocks": 1024,
+      "mode": "open-indexed-metadata-anchor",
+      "samples": 3,
+      "milliseconds": {
+        "median": 909.166,
+        "min": 902.955,
+        "max": 1012.288
+      },
+      "rss_bytes_after": {
+        "median": 21549056,
+        "min": 21467136,
+        "max": 21729280
+      },
+      "peak_rss_bytes": {
+        "median": 21356544,
+        "min": 21274624,
+        "max": 21471232
+      },
+      "sqlite_peak_bytes": {
+        "median": 11374504,
+        "min": 11374504,
+        "max": 11374504
+      },
+      "kernel_read_bytes": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "kernel_write_bytes": {
+        "median": 83689472,
+        "min": 83689472,
+        "max": 83689472
+      },
+      "kernel_cancelled_write_bytes": {
+        "median": 77447168,
+        "min": 77447168,
+        "max": 77447168
+      }
+    }
+  ]
+}

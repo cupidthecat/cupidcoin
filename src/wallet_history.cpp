@@ -100,11 +100,15 @@ WatchHistoryPage watch_history(const Node& node, const WatchHistoryCursor& curso
 WatchBalance Node::watch_balance(const WatchOwners& owners) const {
     const auto& selected = chain();
     WatchBalance result{selected.tip(), selected.tip_header().height};
+    const auto charge = disk_owner_scan_budget();
     for (const auto& owner : owners.values()) {
-        const auto funds = balances(owner);
+        const auto funds = balances_with_work(owner, charge);
         accumulate(result.confirmed, funds.confirmed);
         accumulate(result.mature_next_block, funds.mature_next_block);
     }
+    // Disk-selected enumeration checks the complete authenticated owner range
+    // against SQL, including exhaustion, so omitted owner rows cannot pass.
+    if (selected.disk_selected()) return result;
     // Indexed reads check returned rows against the selected ledger but cannot
     // by themselves detect omitted rows. Check completeness with one pass.
     Amount expected = 0;
@@ -142,6 +146,7 @@ WatchUtxoPage Node::watch_utxos(const WatchOwners& owners, std::uint64_t count,
     std::size_t visited = 0;
     bool found_anchor = !cursor;
     bool more = false;
+    const auto charge = disk_owner_scan_budget();
     for (const auto& owner : owners.values()) {
         chainstate_.for_owner_coins(selected, owner, [&](const OutPoint& point, const Coin& coin) {
             const WatchUtxoKey key{owner, point};
@@ -163,13 +168,16 @@ WatchUtxoPage Node::watch_utxos(const WatchOwners& owners, std::uint64_t count,
                 page.tip_height + 1 - coin.height >= selected.params().coinbase_maturity;
             page.entries.push_back({key, coin.output.amount, coin.height, coin.coinbase,
                                     mature, pending_.reserved.contains(point)});
-        });
+        }, charge);
     }
     // Returned index rows are checked against the resident ledger. Count its
     // matching rows once to catch omitted coins, including those beyond this page.
-    std::size_t expected = 0;
-    for (const auto& [point, coin] : selected.ledger().coins)
-        if (owners.contains(coin.output.owner)) ++expected;
+    std::size_t expected = visited;
+    if (!selected.disk_selected()) {
+        expected = 0;
+        for (const auto& [point, coin] : selected.ledger().coins)
+            if (owners.contains(coin.output.owner)) ++expected;
+    }
     if (expected != visited) {
         chainstate_.with_coin_view(selected, [&](const CoinView& view) {
             for (const auto& [point, coin] : selected.ledger().coins)

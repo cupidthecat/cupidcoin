@@ -1,5 +1,9 @@
 # Cached startup storage accounting
 
+This record describes the December 3 baseline measured below. Later optional
+representations and their startup costs are documented in the
+[indexed storage qualification](indexed-storage-qualification.md).
+
 Normal cached startup reads every retained block body and undo record, including
 inactive branches. It checks the SQLite database and owner index, reconstructs
 the selected ledger, then compares its coins and transaction IDs with the

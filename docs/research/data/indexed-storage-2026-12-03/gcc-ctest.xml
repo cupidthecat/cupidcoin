@@ -1,0 +1,232 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="Linux-g++" tests="40" failures="0" disabled="0" skipped="0" time="82" timestamp="2026-12-03T19:53:40">
+	<testcase name="consensus" classname="consensus" time="0.106583" status="run">
+		<properties />
+		<system-out>consensus: 4014 checks passed
+</system-out>
+	</testcase>
+	<testcase name="node" classname="node" time="0.738268" status="run">
+		<properties />
+		<system-out>node: 170 checks passed
+</system-out>
+	</testcase>
+	<testcase name="network" classname="network" time="24.0591" status="run">
+		<properties />
+		<system-out>network checks passed: 311
+</system-out>
+	</testcase>
+	<testcase name="storage" classname="storage" time="1.46514" status="run">
+		<properties />
+		<system-out>storage: 394 checks passed
+</system-out>
+	</testcase>
+	<testcase name="history_archive" classname="history_archive" time="0.757243" status="run">
+		<properties />
+		<system-out>history archive: 176 checks passed
+</system-out>
+	</testcase>
+	<testcase name="lazy_undo" classname="lazy_undo" time="0.267687" status="run">
+		<properties />
+		<system-out>lazy undo: 209 checks passed
+</system-out>
+	</testcase>
+	<testcase name="history_archive_cli" classname="history_archive_cli" time="0.24691" status="run">
+		<properties />
+		<system-out>history archive CLI: 20 checks passed
+</system-out>
+	</testcase>
+	<testcase name="cli" classname="cli" time="4.44572" status="run">
+		<properties />
+		<system-out>cli: 71 checks passed; mined 102 blocks and confirmed a 1.25000000-coin payment
+</system-out>
+	</testcase>
+	<testcase name="network_server" classname="network_server" time="4.492" status="run">
+		<properties />
+		<system-out>network_server: 369 checks passed
+</system-out>
+	</testcase>
+	<testcase name="endpoint_cli" classname="endpoint_cli" time="1.51143" status="run">
+		<properties />
+		<system-out>endpoint_cli: 137 checks passed
+</system-out>
+	</testcase>
+	<testcase name="network_runtime" classname="network_runtime" time="10.0946" status="run">
+		<properties />
+		<system-out>network_runtime: 1498 checks passed
+</system-out>
+	</testcase>
+	<testcase name="network_relay" classname="network_relay" time="8.71037" status="run">
+		<properties />
+		<system-out>2823 runtime transaction relay checks passed
+</system-out>
+	</testcase>
+	<testcase name="network_download" classname="network_download" time="3.16059" status="run">
+		<properties />
+		<system-out>375 shared download checks passed
+</system-out>
+	</testcase>
+	<testcase name="persistent_tip" classname="persistent_tip" time="1.66581" status="run">
+		<properties />
+		<system-out>persistent_tip: 516 checks passed
+</system-out>
+	</testcase>
+	<testcase name="owner_balance" classname="owner_balance" time="0.727169" status="run">
+		<properties />
+		<system-out>payment owner-query VM steps before/after: 17/18
+owner queries, VM steps, full-scan steps before/after: 1/1, 17/18, 0/0
+control full-scan steps: 4096
+owner index pages released: 129, SQLite page size: 4096
+fragmented payment bytes, 99 and 1199 units plus fee: 5482/10749
+exact match with 0 reserved, owner VM steps: 15 versus 1033 for all outputs
+exact match with 1 reserved, owner VM steps: 23 versus 1033 for all outputs
+196 owner balance checks passed
+</system-out>
+	</testcase>
+	<testcase name="wallet_history" classname="wallet_history" time="0.335435" status="run">
+		<properties />
+		<system-out>478 wallet history checks passed
+</system-out>
+	</testcase>
+	<testcase name="wallet_history_index" classname="wallet_history_index" time="2.41392" status="run">
+		<properties />
+		<system-out>1479 persistent history checks passed
+</system-out>
+	</testcase>
+	<testcase name="local_rpc" classname="local_rpc" time="2.34216" status="run">
+		<properties />
+		<system-out>1024-owner RPC prepare: 6 ms
+Two capped RPC rejections: 38 ms
+251 local RPC checks passed
+</system-out>
+	</testcase>
+	<testcase name="local_rpc_cli" classname="local_rpc_cli" time="1.32814" status="run">
+		<properties />
+		<system-out>92 local RPC CLI checks passed
+</system-out>
+	</testcase>
+	<testcase name="local_rpc_runtime" classname="local_rpc_runtime" time="24.9899" status="run">
+		<properties />
+		<system-out>1024-owner RPC preparation and TCP sync: 0.209s
+642 concurrent local RPC runtime checks passed
+</system-out>
+	</testcase>
+	<testcase name="watch_cli" classname="watch_cli" time="0.329004" status="run">
+		<properties />
+		<system-out>87 watch CLI checks passed
+</system-out>
+	</testcase>
+	<testcase name="fee_estimate" classname="fee_estimate" time="0.19895" status="run">
+		<properties />
+		<system-out>127 fee observation and quote checks passed
+</system-out>
+	</testcase>
+	<testcase name="wallet_economics" classname="wallet_economics" time="0.132971" status="run">
+		<properties />
+		<system-out>512-coin bounded policy search: 1 ms
+39 economical wallet selection checks passed
+</system-out>
+	</testcase>
+	<testcase name="confirmation_fee" classname="confirmation_fee" time="2.75594" status="run">
+		<properties />
+		<system-out>300 confirmation fee estimator checks passed
+</system-out>
+	</testcase>
+	<testcase name="branch" classname="branch" time="4.78946" status="run">
+		<properties />
+		<system-out>fork depth 8, common outputs 8, losing coin/history reads 100/108, winner 18/19, losing coin/history statements 8/8, winner statements 1/1, automatic reprepares 0
+fork depth 8, common outputs 1024, losing coin/history reads 100/108, winner 18/19, losing coin/history statements 8/8, winner statements 1/1, automatic reprepares 0
+fork depth 32, common outputs 8, losing coin/history reads 1552/1584, winner 66/67, losing coin/history statements 32/32, winner statements 1/1, automatic reprepares 0
+fork depth 32, common outputs 1024, losing coin/history reads 1552/1584, winner 66/67, losing coin/history statements 32/32, winner statements 1/1, automatic reprepares 0
+alternating fork depth 16, losing coin/history reads 784/816, statements 32/32, peak point statement bytes 7792, automatic reprepares 0
+branch: 176 Chain prepublication allocation failures checked
+branch: 1345 Node precommit allocation failures checked
+branch allocation: coins=64 history=64 stage=1 ordinary_new=107/2048 failed=0
+branch allocation: coins=...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="staged_fork" classname="staged_fork" time="2.82841" status="run">
+		<properties />
+		<system-out>staged import allocation failures: 825
+staged fork: 41019 checks passed
+</system-out>
+	</testcase>
+	<testcase name="persistent_branch" classname="persistent_branch" time="1.60526" status="run">
+		<properties />
+		<system-out>persistent branch: 52879 checks passed
+</system-out>
+	</testcase>
+	<testcase name="persistent_branch_cli" classname="persistent_branch_cli" time="0.177592" status="run">
+		<properties />
+		<system-out>persistent branch CLI activation, reopen, import, verification, collection and reindex passed
+</system-out>
+	</testcase>
+	<testcase name="restart_anchor" classname="restart_anchor" time="0.213997" status="run">
+		<properties />
+		<system-out>restart anchor: 64 checks passed
+</system-out>
+	</testcase>
+	<testcase name="restart_anchor_cli" classname="restart_anchor_cli" time="0.165749" status="run">
+		<properties />
+		<system-out>local restart anchor CLI: prefix, suffix, independent verification and argument rejection passed
+</system-out>
+	</testcase>
+	<testcase name="indexed_metadata_cli" classname="indexed_metadata_cli" time="1.19409" status="run">
+		<properties />
+		<system-out>indexed_metadata_cli: 181 checks passed
+</system-out>
+	</testcase>
+	<testcase name="disk_selected" classname="disk_selected" time="1.21459" status="run">
+		<properties />
+		<system-out>disk selected: 759 checks passed
+</system-out>
+	</testcase>
+	<testcase name="root_authority" classname="root_authority" time="0.924745" status="run">
+		<properties />
+		<system-out>root authority records=100000 logical_file_bytes=17907712 cache_bytes=1075472 cache_writes=135412 build_ms=810 read_ms=28
+root authority: 6054 checks passed
+</system-out>
+	</testcase>
+	<testcase name="chain_metadata_index" classname="chain_metadata_index" time="12.0434" status="run">
+		<properties />
+		<system-out>metadata index entries=25000 nodes=149997 logical_file_bytes=37363712 cache_bytes=1075472 cache_writes=1258494 build_ms=8697 lookup_ms=743
+indexed metadata: 38548 checks passed
+</system-out>
+	</testcase>
+	<testcase name="owner_coin_index" classname="owner_coin_index" time="2.32833" status="run">
+		<properties />
+		<system-out>owner index coins=64 nodes=127 file_bytes=45056 cache_bytes=52752 owner_reads=6 absent_reads=2 elapsed_ms=1
+owner index coins=25000 nodes=49999 file_bytes=14151680 cache_bytes=1075472 owner_reads=6 absent_reads=2 elapsed_ms=1842
+owner index: 209 checks passed
+</system-out>
+	</testcase>
+	<testcase name="staged_sync" classname="staged_sync" time="7.30347" status="run">
+		<properties />
+		<system-out>wire work ordinary: 50176 coin reads, 408 history reads, 16 commits, 126426 charged bytes, max group 1
+wire work staged: 16384 coin reads, 144 history reads, 2 commits, 126426 charged bytes, max group 8
+staged sync: 748 checks passed
+</system-out>
+	</testcase>
+	<testcase name="mining" classname="mining" time="2.29351" status="run">
+		<properties />
+		<system-out>mining: 8192 UTXOs, 627 ordinary allocations within 2048 budget
+mining: byte fixture 4191156 block bytes, 463 signatures
+mining: 549 checks passed
+</system-out>
+	</testcase>
+	<testcase name="mining_work_cli" classname="mining_work_cli" time="0.722779" status="run">
+		<properties />
+		<system-out>231 mining work CLI checks passed
+</system-out>
+	</testcase>
+	<testcase name="pending_recovery" classname="pending_recovery" time="0.0716541" status="run">
+		<properties />
+		<system-out>pending recovery: 21 checks passed
+</system-out>
+	</testcase>
+	<testcase name="hd_submission_cli" classname="hd_submission_cli" time="9.00082" status="run">
+		<properties />
+		<system-out>hd_submission_cli: 116 checks passed
+</system-out>
+	</testcase>
+</testsuite>

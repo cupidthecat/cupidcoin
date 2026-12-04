@@ -15,10 +15,10 @@
 namespace cupid {
 namespace {
 std::filesystem::path checked_node_directory(std::filesystem::path directory,
-                                             const std::optional<RestartAnchor>& anchor) {
-    if (anchor && (!std::filesystem::is_regular_file(directory / "chainstate.required") ||
+                                             const std::optional<RestartAnchor>& anchor, bool indexed_state) {
+    if ((anchor || indexed_state) && (!std::filesystem::is_regular_file(directory / "chainstate.required") ||
                    !std::filesystem::is_regular_file(directory / "chainstate.sqlite")))
-        throw Error("a local restart anchor requires an existing chainstate directory");
+        throw Error("authenticated startup options require an existing chainstate directory");
     return directory;
 }
 void put32(Bytes& bytes, std::uint32_t value) {
@@ -146,15 +146,16 @@ void check_preparation_deadline(const PaymentPreparationLimits& budget) {
 }
 
 Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMode mode,
-           MempoolLimits limits, MempoolClock clock, std::optional<RestartAnchor> anchor)
-    : directory_(checked_node_directory(std::move(directory), anchor)), chain_(params),
+           MempoolLimits limits, MempoolClock clock, std::optional<RestartAnchor> anchor, bool disk_selected)
+    : directory_(checked_node_directory(std::move(directory), anchor,
+                                        disk_selected || mode == ChainstateMode::indexed_metadata)), chain_(params),
       log_(directory_, chain_.tip(), params.network), chainstate_(directory_, params), limits_(limits),
       clock_(std::move(clock)), fee_estimator_(directory_ / "fee-estimator.dat") {
     if (limits_.max_transactions == 0 || limits_.max_transactions > MAX_MEMPOOL_TXS ||
         limits_.max_bytes < 4 || limits_.max_bytes > MAX_MEMPOOL_BYTES ||
         limits_.max_age_seconds == 0 || !clock_)
         throw Error("invalid mempool policy limits");
-    chainstate_.load(chain_, log_, mode, anchor);
+    chainstate_.load(chain_, log_, mode, anchor, disk_selected);
     load_pending();
     // Bind observations to the exact consensus configuration and local policy,
     // including custom regtest parameters that may share a genesis hash.
@@ -189,7 +190,7 @@ Block Node::block(const Hash& id) const {
 void Node::verify() const {
     chainstate_.require_usable();
     Chain verified(chain_.params());
-    for (const auto& id : chain_.arrival_order()) {
+    chain_.visit_arrivals([&](const Hash& id) {
         const auto block = this->block(id);
         verified.add(block, std::max(unix_time(), block.header.timestamp));
         const auto& original = chain_.entry(id);
@@ -198,9 +199,16 @@ void Node::verify() const {
             original.body_hash != checked.body_hash ||
             original.work != checked.work || *chain_.delta(id) != *verified.delta(id))
             throw Error("cached side-branch work or ledger delta differs from full validation");
-    }
-    if (verified.tip() != chain_.tip() || verified.work() != chain_.work() ||
-        verified.ledger() != chain_.ledger())
+    });
+    compare_replayed_state(verified);
+}
+
+void Node::compare_replayed_state(const Chain& verified) const {
+    chainstate_.require_usable();
+    if (verified.disk_selected() || !verified.same_arrivals(chain_) ||
+        verified.tip() != chain_.tip() || verified.work() != chain_.work() ||
+        verified.selected_counts() != chain_.selected_counts() ||
+        (!chain_.disk_selected() && verified.ledger() != chain_.ledger()))
         throw Error("cached chainstate differs from full validation");
     chainstate_.verify_branch_state(verified);
 }
@@ -469,7 +477,12 @@ TransactionObservation Node::transaction_status(const Hash& id) const {
     chainstate_.require_usable();
     if (is_zero(id)) throw Error("Transaction status requires a nonzero transaction ID");
     auto status = TransactionStatus::unknown;
-    if (chain_.ledger().transaction_ids.contains(id)) status = TransactionStatus::confirmed;
+    bool confirmed = false;
+    if (chain_.disk_selected()) chainstate_.with_coin_view(chain_, [&](const CoinView& view) {
+        confirmed = view.contains_transaction(id);
+    });
+    else confirmed = chain_.ledger().transaction_ids.contains(id);
+    if (confirmed) status = TransactionStatus::confirmed;
     else if (pending_transaction(id)) status = TransactionStatus::pending;
     return {chain_.tip(), chain_.tip_header().height, status};
 }
@@ -606,6 +619,20 @@ Amount Node::balance(const Hash& owner, bool mature_only) const {
 }
 
 WalletBalance Node::balances(const Hash& owner) const {
+    return balances_with_work(owner, disk_owner_scan_budget());
+}
+
+std::function<void()> Node::disk_owner_scan_budget() const {
+    if (!chain_.disk_selected()) return {};
+    return [remaining = MAX_DISK_OWNER_SCAN_NODES,
+            deadline = std::chrono::steady_clock::now() + DISK_OWNER_SCAN_TIME]() mutable {
+        if (remaining == 0 || std::chrono::steady_clock::now() >= deadline)
+            throw Error("disk-selected owner scan budget exceeded");
+        --remaining;
+    };
+}
+
+WalletBalance Node::balances_with_work(const Hash& owner, const std::function<void()>& charge) const {
     chainstate_.require_usable();
     WalletBalance result;
     const auto height = next_height(chain_);
@@ -615,7 +642,7 @@ WalletBalance Node::balances(const Hash& owner) const {
         result.confirmed += coin.output.amount;
         if (!coin.coinbase || height - coin.height >= chain_.params().coinbase_maturity)
             result.mature_next_block += coin.output.amount;
-    });
+    }, charge);
     return result;
 }
 
@@ -670,6 +697,13 @@ Node::PaymentSelection Node::select_payment(const PaymentOwnerPages& next, const
     bool found_change = false;
     std::size_t owner_count = 0;
     std::size_t visited = 0;
+    auto disk_charge = disk_owner_scan_budget();
+    const auto charge = [&] {
+        check_preparation_deadline(budget);
+        if (visited == budget.coin_rows) throw Error("payment preparation coin-row budget exceeded");
+        ++visited;
+        if (disk_charge) disk_charge();
+    };
     check_preparation_deadline(budget);
     while (const auto page = next()) {
         if (chain().tip() != tip) throw Error("payment selection tip changed");
@@ -680,9 +714,6 @@ Node::PaymentSelection Node::select_payment(const PaymentOwnerPages& next, const
         for (const auto& owner : page->values()) {
             check_preparation_deadline(budget);
             chainstate_.visit_owner_coins_while(chain_, owner, [&](const OutPoint& point, const Coin& coin) {
-                check_preparation_deadline(budget);
-                if (visited == budget.coin_rows) throw Error("payment preparation coin-row budget exceeded");
-                ++visited;
                 if (coin.height >= height) throw CoinViewError("owner coin height exceeds selected tip");
                 if (pending_.reserved.contains(point) ||
                     (coin.coinbase && height - coin.height < chain_.params().coinbase_maturity)) return true;
@@ -717,7 +748,7 @@ Node::PaymentSelection Node::select_payment(const PaymentOwnerPages& next, const
                 candidates.push_back(candidate);
                 std::push_heap(candidates.begin(), candidates.end(), preferred);
                 return true;
-            });
+            }, charge);
         }
     }
     check_preparation_deadline(budget);
@@ -811,6 +842,13 @@ PaymentRequest Node::prepare_payment_batches_economical(const PaymentOwnerPages&
     std::size_t owner_count = 0, visited = 0;
     bool found_change = false;
     const auto deadline = [&] { check_preparation_deadline(budget); };
+    auto disk_charge = disk_owner_scan_budget();
+    const auto charge = [&] {
+        deadline();
+        if (visited == budget.coin_rows) throw Error("payment preparation coin-row budget exceeded");
+        ++visited;
+        if (disk_charge) disk_charge();
+    };
     deadline();
     while (const auto page = next()) {
         if (chain().tip() != tip) throw Error("payment selection tip changed");
@@ -821,15 +859,12 @@ PaymentRequest Node::prepare_payment_batches_economical(const PaymentOwnerPages&
         for (const auto& owner : page->values()) {
             deadline();
             chainstate_.visit_owner_coins_while(selected, owner, [&](const OutPoint& point, const Coin& coin) {
-                deadline();
-                if (visited == budget.coin_rows) throw Error("payment preparation coin-row budget exceeded");
-                ++visited;
                 if (coin.height >= height) throw CoinViewError("owner coin height exceeds selected tip");
                 if (!pending_.reserved.contains(point) &&
                     (!coin.coinbase || height - coin.height >= selected.params().coinbase_maturity))
                     selector.add(point, coin);
                 return true;
-            });
+            }, charge);
         }
     }
     deadline();

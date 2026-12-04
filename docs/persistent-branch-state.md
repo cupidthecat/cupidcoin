@@ -15,6 +15,10 @@ reachable authenticated nodes and atomically removes only unreachable rows.
 It reports root and node counts and requires schema v3. Run it with the node
 stopped. See [collection and its limits](research/verified-branch-gc.md).
 
+The optional [disk-selected state mode](research/disk-selected-state.md) streams
+the selected coin and historical-ID sets instead of retaining those maps.
+It requires an already activated directory and remains experimental.
+
 ## Representation and authority
 
 Two disjoint key domains share one compressed binary radix tree. An unspent-output key consists of a domain byte, the 48-byte transaction ID, and the canonical four-byte output index. Its value is the canonical 67-byte coin record. A historical-ID key uses a different domain byte, the transaction ID, and four zero bytes; membership is its value. The path length is bounded by 424 key bits. Full keys in leaves and masked prefixes in branches authenticate successful lookups and absence.

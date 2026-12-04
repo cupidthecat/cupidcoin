@@ -133,7 +133,8 @@ void usage() {
     std::cout <<
         "CupidCoin Core 0.1.0 (experimental test networks)\n"
         "Usage: cupidcoin [--network regtest|private-test|testnet-v1] [--datadir DIRECTORY]\n"
-        "                 [--restart-anchor BLOCKS:DIGEST]\n"
+        "                 [--restart-anchor BLOCKS:DIGEST] [--disk-selected-state]\n"
+        "                 [--indexed-chain-metadata]\n"
         "                 [--passphrase-fd FD | --plaintext-regtest] COMMAND [ARGS]\n\n"
         "init                              Create or unlock an encrypted single-key wallet\n"
         "wallet-migrate                    Encrypt an existing wallet.pem without deleting it\n"
@@ -234,6 +235,9 @@ void usage() {
         "Never use an anchor from a peer or untrusted database. An older anchor cannot\n"
         "detect loss of its unanchored suffix. A mismatch fails; omit --restart-anchor\n"
         "for ordinary startup validation.\n"
+        "--disk-selected-state is experimental and requires an activated schema-v3 database.\n"
+        "--indexed-chain-metadata uses an experimental authenticated metadata index on an\n"
+        "existing activated schema-v3 database; it can combine with both startup options.\n"
         "POLICY is RATE FUTURE_RATE MAX_FEE MAX_EXCESS MAX_INPUTS spend|consolidate.\n"
         "Rates are integer atomic units per 1,000 framed bytes; fee limits are decimal coins.\n"
         "ENDPOINT is PORT (127.0.0.1), IPv4:PORT, or [IPv6]:PORT. Ports are 1..65535.\n"
@@ -674,9 +678,10 @@ void print_info(const Node& node, std::ostream& output = std::cout) {
               << "\",\"height\":" << node.chain().tip_header().height
               << ",\"tip\":\"" << hex(node.chain().tip())
               << "\",\"chainwork\":\"" << hex(node.chain().work())
-              << "\",\"utxos\":" << node.chain().ledger().coins.size()
-              << ",\"stored_blocks\":" << node.chain().arrival_order().size()
+              << "\",\"utxos\":" << node.chain().selected_counts().coins
+              << ",\"stored_blocks\":" << node.chain().arrival_count()
               << ",\"mempool\":" << node.pending().size()
+              << ",\"indexed_chain_metadata\":" << (node.chain().indexed_metadata() ? "true" : "false")
               << ",\"recovered_tail\":" << (node.recovered_tail() ? "true" : "false") << "}\n";
 }
 void print_history(const HistoryPage& page) {
@@ -956,6 +961,8 @@ int main(int argc, char** argv) {
         bool plaintext = false;
         int passphrase_fd = -1;
         std::optional<RestartAnchor> restart_anchor;
+        bool disk_selected = false;
+        bool indexed_metadata = false;
         while (index < argc) {
             const std::string_view option = argv[index];
             if (option == "--network") {
@@ -971,6 +978,14 @@ int main(int argc, char** argv) {
             } else if (option == "--plaintext-regtest") {
                 if (plaintext) throw Error("Duplicate --plaintext-regtest");
                 plaintext = true;
+                ++index;
+            } else if (option == "--disk-selected-state") {
+                if (disk_selected) throw Error("duplicate --disk-selected-state");
+                disk_selected = true;
+                ++index;
+            } else if (option == "--indexed-chain-metadata") {
+                if (indexed_metadata) throw Error("duplicate --indexed-chain-metadata");
+                indexed_metadata = true;
                 ++index;
             } else if (option == "--restart-anchor") {
                 if (restart_anchor || ++index >= argc) throw Error("--restart-anchor needs BLOCKS:DIGEST");
@@ -988,6 +1003,8 @@ int main(int argc, char** argv) {
                 if (fd > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
                     throw Error("Invalid passphrase descriptor");
                 passphrase_fd = static_cast<int>(fd);
+            } else if (option.starts_with("--") && option != "--help" && option != "--version") {
+                throw Error("unknown network option; use --help");
             } else break;
         }
         if (plaintext && passphrase_fd >= 0) throw Error("Plaintext fixtures do not use a passphrase");
@@ -999,6 +1016,17 @@ int main(int argc, char** argv) {
             command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
             command != "balance" && command != "export-block" && command != "import-block")
             throw Error("command does not support a local restart anchor");
+        if (disk_selected && command != "run" && command != "serve" && command != "sync" &&
+            command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
+            command != "balance" && command != "export-block" && command != "import-block" &&
+            command != "collect-branch-garbage")
+            throw Error("command does not support experimental disk-selected state");
+        if (indexed_metadata && command != "run" && command != "serve" && command != "sync" &&
+            command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
+            command != "balance" && command != "export-block" && command != "import-block" &&
+            command != "collect-branch-garbage")
+            throw Error("command does not support experimental indexed chain metadata");
+        const auto startup_mode = indexed_metadata ? ChainstateMode::indexed_metadata : ChainstateMode::normal;
         if (command == "--version") {
             std::cout << "CupidCoin Core 0.1.0\n" << crypto_version()
                       << "\nSQLite " << sqlite3_libversion() << '\n'; return 0;
@@ -1008,6 +1036,24 @@ int main(int argc, char** argv) {
             if (argc-index < minimum || argc-index > maximum)
                 throw Error("wrong argument count; use --help");
         };
+        // Reject malformed indexed opens before taking ownership of the store.
+        // Network commands validate their endpoints and options at their own opens.
+        if (indexed_metadata) {
+            if (command == "info" || command == "verify" || command == "restart-anchor" ||
+                command == "collect-branch-garbage") need(0,0);
+            else if (command == "mine") {
+                need(1,2);
+                const auto count = integer(argv[index]);
+                if (count == 0 || count > 10'000) throw Error("mine count must be in 1..10000");
+                if (argc-index == 2) (void)parse_address(argv[index+1], params.network);
+            } else if (command == "balance") {
+                need(0,1);
+                if (index < argc) (void)parse_address(argv[index], params.network);
+            } else if (command == "export-block") {
+                need(2,2);
+                (void)hash_from_hex(argv[index]);
+            } else if (command == "import-block") need(1,1);
+        }
         if (command == "mining-work") {
             need(2,7);
             if (plaintext || passphrase_fd >= 0) throw Error("Mining work does not accept wallet secrets");
@@ -1200,10 +1246,15 @@ int main(int argc, char** argv) {
             // Node is destroyed before signal restoration, and the wake pipe
             // outlives both. A stop during startup stays pending for run_peers.
             try {
-                if (restart_anchor && !std::filesystem::is_regular_file(directory / "chainstate.required"))
-                    throw Error("a local restart anchor requires an existing chainstate directory");
-                if (options.local_rpc || options.mining_owner) directory = prepare_local_rpc_directory(directory);
-                Node node(directory, params, ChainstateMode::normal, {}, unix_time, restart_anchor);
+                if ((restart_anchor || disk_selected || indexed_metadata) &&
+                    (!std::filesystem::is_regular_file(directory / "chainstate.required") ||
+                     !std::filesystem::is_regular_file(directory / "chainstate.sqlite")))
+                    throw Error("authenticated startup options require an existing chainstate directory");
+                const bool private_directory = options.local_rpc || options.mining_owner;
+                if (private_directory && !indexed_metadata) directory = prepare_local_rpc_directory(directory);
+                Node node(directory, params, startup_mode, {}, unix_time, restart_anchor, disk_selected);
+                // An unsupported schema must fail before narrowing its permissions.
+                if (private_directory && indexed_metadata) directory = prepare_local_rpc_directory(directory);
                 std::optional<PeerCache> cache;
                 if (remember_peers) {
                     cache.emplace(node.directory() / "peers.dat", node.chain().params().network,
@@ -1266,7 +1317,7 @@ int main(int argc, char** argv) {
             }
             // Validate all network arguments before Node can create or recover files.
             if (directory.empty()) directory = default_directory(params.network);
-            Node node(directory, params, ChainstateMode::normal, {}, unix_time, restart_anchor);
+            Node node(directory, params, startup_mode, {}, unix_time, restart_anchor, disk_selected);
             if (syncing) {
                 const auto result = sync_peer(node, endpoint, limits);
                 std::cout << "{\"new_blocks\":" << result.new_blocks << ",\"height\":"
@@ -1815,8 +1866,8 @@ int main(int argc, char** argv) {
             return 0;
         }
         const auto mode = command == "reindex" ? ChainstateMode::reindex :
-            command == "enable-branch-state" ? ChainstateMode::persistent_branches : ChainstateMode::normal;
-        Node node(directory, params, mode, {}, unix_time, restart_anchor);
+            command == "enable-branch-state" ? ChainstateMode::persistent_branches : startup_mode;
+        Node node(directory, params, mode, {}, unix_time, restart_anchor, disk_selected);
         const auto load_wallet = [&]() {
             const wallet_file::Lock lock(directory);
             return read_wallet();

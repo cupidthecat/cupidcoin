@@ -5,7 +5,18 @@
 #include <memory>
 
 namespace cupid {
-namespace detail { class BranchState; class UndoSource; }
+namespace detail {
+class BranchState;
+class UndoSource;
+class ChainMetadataIndex;
+/** Trusted roots and cardinalities published together after durable commit. */
+struct MetadataSnapshot {
+    Hash entries{}, arrivals{}, active{};
+    std::size_t arrival_count = 0;
+    std::uint64_t active_height = 0;
+    bool operator==(const MetadataSnapshot&) const = default;
+};
+}
 
 /** Optional staged-import resource bounds. They are not consensus limits:
  * callers use ordinary single-block acceptance when a batch is ineligible.
@@ -22,7 +33,7 @@ struct ChainEntry {
     /** Available only for a standalone chain or an entry prepared for commit. */
     const LedgerDelta& resident_delta() const;
     bool has_resident_delta() const noexcept { return static_cast<bool>(resident_); }
-    const std::optional<Hash>& undo_hash() const noexcept { return undo_hash_; }
+    std::optional<Hash> undo_hash() const noexcept { return undo_hash_; }
     std::size_t undo_items() const noexcept { return undo_items_; }
 private:
     friend class Chain;
@@ -58,6 +69,12 @@ struct ChainChange {
     bool tip_changed = false;
 };
 
+struct SelectedStateCounts {
+    std::size_t coins = 0;
+    std::size_t transaction_ids = 0;
+    bool operator==(const SelectedStateCounts&) const = default;
+};
+
 /** A validated, allocated update. Persistence runs before the Chain changes.
  * All references, including the immutable prospective selected view, are valid
  * only during the synchronous persistence callback and must not be retained.
@@ -89,28 +106,51 @@ public:
     ChainChange add_persistent(const Block& block, std::uint64_t now,
                               const std::function<void(const ChainUpdate&)>& persist);
     const Hash& tip() const { return tip_; }
-    const BlockHeader& tip_header() const { return entries_.at(tip_).header; }
-    const Work& work() const { return entries_.at(tip_).work; }
-    const Ledger& ledger() const { return ledger_; }
+    BlockHeader tip_header() const { return entry(tip_).header; }
+    Work work() const { return entry(tip_).work; }
+    /** The reference representation is available only when the selected ledger
+     * is resident. Persistent callers use transaction-scoped authenticated views. */
+    const Ledger& ledger() const {
+        if (disk_selected_) throw Error("selected ledger is disk-backed; use an authenticated view");
+        return ledger_;
+    }
+    bool disk_selected() const noexcept { return disk_selected_; }
+    SelectedStateCounts selected_counts() const noexcept {
+        return disk_selected_ ? disk_counts_ : SelectedStateCounts{ledger_.coins.size(), ledger_.transaction_ids.size()};
+    }
     const ConsensusParams& params() const { return params_; }
-    bool contains(const Hash& id) const { return entries_.contains(id); }
+    bool contains(const Hash& id) const;
     /** Return the configured genesis identifier without traversing ancestry. */
-    Hash genesis_id() const { return active_.front(); }
-    /** Return an active-chain identifier in constant time; reject heights above the tip.
-     * The value remains valid after a later index resize or reorganization.
+    Hash genesis_id() const { return genesis_; }
+    /** Return an owned active-chain identifier; reject heights above the tip.
+     * Indexed mode authenticates the height binding in its snapshot root.
      */
     Hash active_id(std::uint64_t height) const;
     /** Check active membership using the entry's height, without walking ancestors. */
     bool is_active(const Hash& id) const;
-    /** Metadata references remain valid across additions and reorganizations. */
-    const BlockHeader& header(const Hash& id) const { return entries_.at(id).header; }
-    const ChainEntry& entry(const Hash& id) const { return entries_.at(id); }
+    /** Owned metadata remains valid across additions and reorganizations.
+     * Indexed entries retain only their undo commitment, not a decoded delta. */
+    BlockHeader header(const Hash& id) const { return entry(id).header; }
+    ChainEntry entry(const Hash& id) const;
+    bool indexed_metadata() const noexcept { return static_cast<bool>(metadata_index_); }
     /** Return an immutable owning undo handle. Persistent entries are checked
      * on demand; no decoded history cache is retained. A copied Chain still
      * needs its original store for historical reads until the handle is acquired.
      */
     std::shared_ptr<const LedgerDelta> delta(const Hash& id) const;
-    const std::vector<Hash>& arrival_order() const { return arrival_order_; }
+    /** Reference-mode arrival storage. Indexed callers use count, ID or visitor APIs. */
+    const std::vector<Hash>& arrival_order() const {
+        if (metadata_index_) throw Error("arrival order is disk-backed; use indexed access");
+        return arrival_order_;
+    }
+    std::size_t arrival_count() const;
+    /** Zero-based arrival ordinal, excluding genesis. Out-of-range access throws. */
+    Hash arrival_id(std::size_t ordinal) const;
+    /** Stream one owned ID at a time in arrival order. Borrowed callback values
+     * expire on return; callbacks must not mutate this Chain or its store. */
+    void visit_arrivals(const std::function<void(const Hash&)>& visit) const;
+    /** Compare complete arrival sequences without materializing either one. */
+    bool same_arrivals(const Chain& other) const;
     std::vector<Hash> path(const Hash& tip) const;
     std::vector<BlockHeader> ancestry(const Hash& tip) const;
     /** Only the headers needed for the next block's difficulty and median time. */
@@ -136,7 +176,11 @@ private:
                              const std::shared_ptr<const detail::UndoSource>& undo = {},
                              const CachedRecordVerifier& verify = {},
                              const AnchoredIndexSource& prefix = {},
-                             const std::function<Ledger(const Hash&)>& selected = {}) const;
+                             const std::function<Ledger(const Hash&)>& selected = {},
+                             bool indexed_metadata = false) const;
+    std::optional<ChainEntry> find_entry(const Hash& id) const;
+    void append_restored(const Hash& id, ChainEntry entry);
+    void require_current_metadata() const;
     void adopt_persistent_undo(const std::shared_ptr<const detail::UndoSource>& undo);
     ChainEntry prepare_entry(const Hash& id, const BlockHeader& header, const Hash& body_hash,
                              const Work& work, LedgerDelta delta) const;
@@ -148,12 +192,14 @@ private:
                                   const Hash& expected_tip, const CoinView& selected,
                                   const std::function<void(const ChainUpdate&)>& persist,
                                   const CoinView* authenticated_parent = nullptr,
-                                  bool* disagreement = nullptr);
+                                  bool* disagreement = nullptr,
+                                  const CoinView* immutable_selected = nullptr);
     ChainChange add_impl(const Block& block, std::uint64_t now,
                          const std::function<void(const ChainUpdate&)>& persist,
                          const CoinView* selected_base,
                          const CoinView* authenticated_parent = nullptr,
-                         bool* disagreement = nullptr);
+                         bool* disagreement = nullptr,
+                         const CoinView* immutable_selected = nullptr);
     struct StagedForkBody {
         Hash id;
         Bytes body;
@@ -173,10 +219,17 @@ private:
                                            std::size_t& remaining) const;
     ConsensusParams params_;
     std::map<Hash, ChainEntry> entries_;
+    // A copied Chain holds an immutable authenticated root of the shared
+    // workspace. In indexed mode entries_ retains genesis only.
+    std::shared_ptr<detail::ChainMetadataIndex> metadata_index_;
+    detail::MetadataSnapshot metadata_;
     std::vector<Hash> arrival_order_;
     std::vector<Hash> active_; // Genesis through selected tip, indexed by height.
+    Hash genesis_{};
     Hash tip_{};
     Ledger ledger_;
+    bool disk_selected_ = false;
+    SelectedStateCounts disk_counts_;
     bool persistent_undo_ = false;
     std::weak_ptr<const detail::UndoSource> undo_source_;
 };

@@ -82,6 +82,12 @@ inline std::vector<Bytes> encoded(const std::vector<Transaction>& transactions) 
     for (const auto& transaction : transactions) result.push_back(encode_transaction(transaction));
     return result;
 }
+inline std::vector<Hash> arrival_ids(const Chain& chain) {
+    std::vector<Hash> result;
+    result.reserve(chain.arrival_count());
+    chain.visit_arrivals([&](const Hash& id) { result.push_back(id); });
+    return result;
+}
 inline void pending_is(const std::vector<Transaction>& actual, std::initializer_list<Hash> expected) {
     require(actual.size() == expected.size(), "pending count matches the selected branch");
     auto next = expected.begin();
@@ -90,11 +96,11 @@ inline void pending_is(const std::vector<Transaction>& actual, std::initializer_
 }
 inline void chain_is(const Chain& actual, const Chain& expected, const Hash& absent) {
     require(actual.tip() == expected.tip() && actual.work() == expected.work() &&
-                actual.ledger() == expected.ledger() && actual.arrival_order() == expected.arrival_order() &&
+                actual.ledger() == expected.ledger() && actual.same_arrivals(expected) &&
                 !actual.contains(absent), "failed candidate leaves the complete selected chain and arrival order unchanged");
     for (std::uint64_t height = 0; height <= expected.tip_header().height; ++height)
         require(actual.active_id(height) == expected.active_id(height), "failure preserves every active index entry");
-    for (const auto& block : expected.arrival_order()) {
+    expected.visit_arrivals([&](const Hash& block) {
         const auto& left = actual.entry(block);
         const auto& right = expected.entry(block);
         // A failed commit can deliberately latch the store unavailable.
@@ -105,7 +111,7 @@ inline void chain_is(const Chain& actual, const Chain& expected, const Hash& abs
             : *actual.delta(block) == *expected.delta(block);
         require(left.body_hash == right.body_hash && left.work == right.work && same_undo,
                 "failure preserves every previously retained body digest and undo delta");
-    }
+    });
 }
 struct Snapshot {
     Chain chain;

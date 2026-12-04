@@ -3,9 +3,12 @@
 #include "cupid/crypto.hpp"
 #include "branch_state.hpp"
 #include "chainstate_codec.hpp"
+#include "chainstate_sqlite.hpp"
 #include "persistent_branch_tree.hpp"
 #include "persistent_undo.hpp"
 #include "root_authority.hpp"
+#include "chain_metadata_index.hpp"
+#include "owner_coin_index.hpp"
 #include <sqlite3.h>
 #include <algorithm>
 #include <cerrno>
@@ -19,6 +22,12 @@
 namespace cupid {
 namespace {
 namespace codec = chainstate_codec;
+using chainstate_sqlite::database_error;
+using chainstate_sqlite::execute;
+using chainstate_sqlite::MAX_SQL_BLOB;
+using chainstate_sqlite::ReadBlob;
+using chainstate_sqlite::Statement;
+using chainstate_sqlite::TransactionScope;
 constexpr int SCHEMA_VERSION = 2;
 constexpr int BRANCH_SCHEMA_VERSION = 3;
 // A stored coin starts with its eight-byte amount and two-byte scheme.
@@ -32,7 +41,6 @@ constexpr char BRANCH_ROOTS_TABLE[] =
     "root BLOB NOT NULL CHECK(length(root)=48),"
     "FOREIGN KEY(block_id) REFERENCES blocks(id)) WITHOUT ROWID";
 constexpr int APPLICATION_ID = 0x43555043;
-constexpr std::size_t MAX_SQL_BLOB = MAX_BLOCK_BYTES + codec::MAX_DELTA_BYTES + 1024;
 constexpr std::size_t MARKER_PREFIX_BYTES = 8 + 2 * Hash{}.size();
 
 Bytes encode_size(std::uint64_t value) {
@@ -79,44 +87,6 @@ private:
     std::uint64_t count_ = 0;
 };
 
-[[noreturn]] void database_error(sqlite3* database, const char* action) {
-    throw Error(std::string(action) + ": " + sqlite3_errmsg(database));
-}
-
-/** Read small fixed fields from the existing BLOBs without allocating their
- * payloads. The caller owns a pinned read transaction and checks row types. */
-class ReadBlob {
-public:
-    ReadBlob(sqlite3* db, const char* column, sqlite3_int64 row) : database_(db) {
-        if (sqlite3_blob_open(db, "main", "blocks", column, row, 0, &blob_) != SQLITE_OK)
-            database_error(db, "open anchored index BLOB");
-    }
-    ~ReadBlob() { if (blob_) sqlite3_blob_close(blob_); }
-    ReadBlob(const ReadBlob&) = delete;
-    ReadBlob& operator=(const ReadBlob&) = delete;
-    int size() const { return sqlite3_blob_bytes(blob_); }
-    void read(std::span<Byte> bytes, int offset) const {
-        if (offset < 0 || offset > size() || bytes.size() > static_cast<std::size_t>(size() - offset) ||
-            sqlite3_blob_read(blob_, bytes.data(), static_cast<int>(bytes.size()), offset) != SQLITE_OK)
-            throw Error("cannot read anchored index BLOB field");
-    }
-    std::uint32_t integer(int offset) const {
-        std::array<Byte, 4> value{};
-        read(value, offset);
-        std::uint32_t result = 0;
-        for (unsigned i = 0; i < value.size(); ++i) result |= std::uint32_t{value[i]} << (8 * i);
-        return result;
-    }
-    void close() {
-        auto* handle = blob_;
-        blob_ = nullptr;
-        if (sqlite3_blob_close(handle) != SQLITE_OK) database_error(database_, "close anchored index BLOB");
-    }
-private:
-    sqlite3* database_;
-    sqlite3_blob* blob_ = nullptr;
-};
-
 std::size_t anchored_undo_items(const ReadBlob& blob) {
     if (blob.size() < 16 || static_cast<std::size_t>(blob.size()) > codec::MAX_DELTA_BYTES || blob.integer(0) != 1)
         throw Error("invalid anchored undo framing");
@@ -131,96 +101,6 @@ std::size_t anchored_undo_items(const ReadBlob& blob) {
         throw Error("anchored undo length or history count differs");
     return static_cast<std::size_t>(spent) + created + history;
 }
-void execute(sqlite3* database, const char* sql) {
-    if (sqlite3_exec(database, sql, nullptr, nullptr, nullptr) != SQLITE_OK)
-        database_error(database, "chainstate SQL");
-}
-class Statement {
-public:
-    Statement(sqlite3* database, const char* sql) : database_(database) {
-        if (sqlite3_prepare_v2(database, sql, -1, &statement_, nullptr) != SQLITE_OK)
-            database_error(database, "prepare chainstate query");
-    }
-    ~Statement() { sqlite3_finalize(statement_); }
-    Statement(const Statement&) = delete;
-    Statement& operator=(const Statement&) = delete;
-    void bytes(int index, std::span<const Byte> value) {
-        if (value.size() > MAX_SQL_BLOB) throw Error("chainstate value exceeds byte limit");
-        // A non-null pointer preserves the BLOB type for an empty value.
-        static constexpr Byte empty = 0;
-        const auto* data = value.empty() ? &empty : value.data();
-        if (sqlite3_bind_blob(statement_, index, data, static_cast<int>(value.size()), SQLITE_TRANSIENT) != SQLITE_OK)
-            database_error(database_, "bind chainstate value");
-    }
-    void text(int index, const char* value) {
-        if (sqlite3_bind_text(statement_, index, value, -1, SQLITE_TRANSIENT) != SQLITE_OK)
-            database_error(database_, "bind chainstate key");
-    }
-    void number(int index, sqlite3_int64 value) {
-        if (sqlite3_bind_int64(statement_, index, value) != SQLITE_OK)
-            database_error(database_, "bind chainstate number");
-    }
-    bool row() {
-        const auto result = sqlite3_step(statement_);
-        if (result == SQLITE_ROW) return true;
-        if (result == SQLITE_DONE) return false;
-        database_error(database_, "read chainstate query");
-    }
-    void done() {
-        if (row()) throw Error("chainstate mutation unexpectedly returned a row");
-    }
-    void reset() {
-        if (sqlite3_reset(statement_) != SQLITE_OK)
-            database_error(database_, "reset chainstate query");
-        if (sqlite3_clear_bindings(statement_) != SQLITE_OK)
-            database_error(database_, "clear chainstate query bindings");
-    }
-    Bytes bytes(int index, std::size_t maximum) const {
-        if (sqlite3_column_type(statement_, index) != SQLITE_BLOB)
-            throw Error("chainstate value has the wrong storage type");
-        const auto size = sqlite3_column_bytes(statement_, index);
-        if (size < 0 || static_cast<std::size_t>(size) > maximum)
-            throw Error("stored chainstate value exceeds byte limit");
-        if (size == 0) return {};
-        const auto* data = static_cast<const Byte*>(sqlite3_column_blob(statement_, index));
-        if (!data) throw Error("cannot read chainstate value");
-        return Bytes(data, data + size);
-    }
-    sqlite3_int64 number(int index) const {
-        if (sqlite3_column_type(statement_, index) != SQLITE_INTEGER)
-            throw Error("chainstate number has the wrong storage type");
-        return sqlite3_column_int64(statement_, index);
-    }
-    std::string text(int index) const {
-        if (sqlite3_column_type(statement_, index) != SQLITE_TEXT ||
-            sqlite3_column_bytes(statement_, index) > 256)
-            throw Error("chainstate query returned invalid text");
-        const auto* value = sqlite3_column_text(statement_, index);
-        if (!value) throw Error("cannot read chainstate text");
-        return std::string(reinterpret_cast<const char*>(value),
-                           static_cast<std::size_t>(sqlite3_column_bytes(statement_, index)));
-    }
-private:
-    sqlite3* database_;
-    sqlite3_stmt* statement_ = nullptr;
-};
-class TransactionScope {
-public:
-    explicit TransactionScope(sqlite3* database) : database_(database) {
-        execute(database_, "BEGIN IMMEDIATE");
-    }
-    ~TransactionScope() {
-        if (!committed_) sqlite3_exec(database_, "ROLLBACK", nullptr, nullptr, nullptr);
-    }
-    void commit() {
-        execute(database_, "COMMIT");
-        committed_ = true;
-    }
-private:
-    sqlite3* database_;
-    bool committed_ = false;
-};
-
 // Translate only storage work. The consumer's consensus errors and allocation
 // failures must keep their original types.
 template<class Read> decltype(auto) coin_view_read(Read&& read) {
@@ -642,6 +522,8 @@ struct Chainstate::Impl {
     // itself an authority for choosing a parent root.
     using PreparedRoots = std::map<Hash, Hash>;
     std::unique_ptr<detail::RootAuthority> roots;
+    std::shared_ptr<detail::ChainMetadataIndex> metadata_index;
+    std::unique_ptr<detail::OwnerCoinIndex> owner_index;
     bool persistent = false;
     std::shared_ptr<const detail::UndoSource> undo_source;
 
@@ -903,7 +785,7 @@ struct Chainstate::Impl {
     void update(const Chain& chain, const ChainUpdate& change) {
         if (fixed<48>(metadata("tip", 48)) != change.previous_tip)
             throw Error("persistent tip differs from the validated chain");
-        insert_entry(change.id, change.entry, change.body, chain.arrival_order().size() + 1);
+        insert_entry(change.id, change.entry, change.body, chain.arrival_count() + 1);
         if (change.tip_changed) {
             for (const auto& id : change.disconnect) apply_delta(*chain.delta(id), false);
             for (const auto& id : change.connect) apply_delta(*chain.delta(id), true);
@@ -1023,7 +905,7 @@ struct Chainstate::Impl {
         verified->begin();
         const auto before = sqlite3_total_changes64(database);
         SqliteBranchNodes nodes(database, writing);
-        for (const auto& id : chain.arrival_order()) {
+        chain.visit_arrivals([&](const Hash& id) {
             const auto& entry = chain.entry(id);
             const auto delta = chain.delta(id);
             if (replay) {
@@ -1032,7 +914,7 @@ struct Chainstate::Impl {
                 replay_root(*verified, nodes, id, block, headers, *delta, writing);
             } else derive_root(*verified, nodes, id, require_root(*verified, entry.header.previous),
                                *delta, writing);
-        }
+        });
         check_root_count(*verified);
         if (writing) {
             if (nodes.inserted() > std::numeric_limits<std::size_t>::max() - verified->size())
@@ -1046,16 +928,16 @@ struct Chainstate::Impl {
     void check_history(const Chain& chain, bool include_state) const {
         std::size_t seen = 0;
         entries(include_state, [&](CachedBlock record) {
-            if (seen >= chain.arrival_order().size())
+            if (seen >= chain.arrival_count())
                 throw Error("stored history differs from validated arrival order");
-            const auto& id = chain.arrival_order()[seen++];
+            const auto id = chain.arrival_id(seen++);
             const auto& expected = chain.entry(id);
             if (block_id(record.block.header) != id ||
                 block_body_checksum(encode_block(record.block)) != expected.body_hash ||
                 (include_state && (record.work != expected.work || record.delta != *chain.delta(id))))
                 throw Error("stored history differs from validated block or delta");
         });
-        if (seen != chain.arrival_order().size())
+        if (seen != chain.arrival_count())
             throw Error("stored history differs from validated arrival order");
     }
 
@@ -1213,6 +1095,32 @@ struct Chainstate::Impl {
         }
         if (next != expected.transaction_ids.end()) throw Error("cached transaction history is incomplete");
     }
+    SelectedStateCounts check_streamed_ledger(const detail::BranchNodeStore& nodes, const Hash& root,
+        const std::function<void(const OutPoint&, const Coin&)>& visit_coin = {},
+        const std::function<void(const Hash&)>& visit_id = {}) const {
+        static_assert(MAX_OUTPUTS <= 256);
+        Statement coins(database, "SELECT outpoint,value,checksum FROM coins ORDER BY outpoint");
+        Statement ids(database, "SELECT id FROM transaction_ids ORDER BY id");
+        SelectedStateCounts counts;
+        detail::visit_branch_ledger(nodes, root, [&](const OutPoint& point, const Coin& coin) {
+            if (!coins.row() || checked_coin_row(coins) != std::pair{point, coin})
+                throw CoinViewError("selected UTXO table differs from authenticated tree");
+            if (counts.coins == std::numeric_limits<std::size_t>::max()) throw Error("selected coin count overflow");
+            ++counts.coins;
+            if (visit_coin) visit_coin(point, coin);
+            return true;
+        }, [&](const Hash& id) {
+            if (!ids.row() || fixed<48>(ids.bytes(0, 48)) != id)
+                throw CoinViewError("selected history table differs from authenticated tree");
+            if (counts.transaction_ids == std::numeric_limits<std::size_t>::max())
+                throw Error("selected transaction count overflow");
+            ++counts.transaction_ids;
+            if (visit_id) visit_id(id);
+            return true;
+        });
+        if (coins.row() || ids.row()) throw CoinViewError("selected tables contain extra unauthenticated entries");
+        return counts;
+    }
     void rebuild(const Chain& chain, bool rebuild_branches) {
         TransactionScope transaction(database);
         check_history(chain, false);
@@ -1225,12 +1133,12 @@ struct Chainstate::Impl {
         };
         charge(static_cast<std::uint64_t>(scalar(database, "SELECT count(*) FROM coins")));
         charge(static_cast<std::uint64_t>(scalar(database, "SELECT count(*) FROM transaction_ids")));
-        charge(chain.arrival_order().size());
+        charge(chain.arrival_count());
         charge(chain.ledger().coins.size());
         charge(chain.ledger().transaction_ids.size());
         execute(database, "DROP INDEX IF EXISTS coins_by_owner");
         execute(database, "DELETE FROM coins; DELETE FROM transaction_ids");
-        for (const auto& id : chain.arrival_order()) {
+        chain.visit_arrivals([&](const Hash& id) {
             const auto& entry = chain.entry(id);
             const auto undo = codec::delta(*chain.delta(id));
             Statement query(database, "UPDATE blocks SET work=?1,undo=?2,state_hash=?3 WHERE id=?4");
@@ -1240,7 +1148,7 @@ struct Chainstate::Impl {
             query.bytes(4, id);
             query.done();
             if (sqlite3_changes(database) != 1) throw Error("reindex lost a stored block");
-        }
+        });
         for (const auto& [point, coin] : chain.ledger().coins) insert_coin(point, coin);
         for (const auto& id : chain.ledger().transaction_ids) transaction_id(id, true);
         install_owner_index();
@@ -1280,11 +1188,11 @@ Chainstate::Chainstate(const std::filesystem::path& directory, const ConsensusPa
 Chainstate::~Chainstate() = default;
 
 void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
-                      std::optional<RestartAnchor> anchor) {
+                      std::optional<RestartAnchor> anchor, bool disk_selected) {
     auto& state = *impl_;
     if (state.operation_active) throw CoinViewError("cannot load chainstate while an operation is active");
     if (state.failed) throw CoinViewError("chainstate is unavailable; reopen the node");
-    if (state.loaded || !chain.arrival_order().empty() || chain.tip() != state.genesis)
+    if (state.loaded || chain.arrival_count() != 0 || chain.tip() != state.genesis)
         throw Error("chainstate load requires a new chain");
     if (codec::parameters(chain.params()) != codec::parameters(state.params))
         throw Error("chain consensus parameters differ from the persistent store");
@@ -1298,9 +1206,15 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     StartupStorageReport report;
     const auto version = scalar(state.database, "PRAGMA user_version");
     const auto ready = state.metadata("ready", 1);
-    if (anchor && (mode != ChainstateMode::normal || version != BRANCH_SCHEMA_VERSION ||
+    const bool indexed_metadata = mode == ChainstateMode::indexed_metadata;
+    if (indexed_metadata && (version != BRANCH_SCHEMA_VERSION || ready != Bytes{1} || !state.marker_present))
+        throw Error("indexed metadata requires an existing activated branch-state database");
+    if (anchor && ((mode != ChainstateMode::normal && !indexed_metadata) || version != BRANCH_SCHEMA_VERSION ||
                    ready != Bytes{1} || !state.marker_present))
         throw Error("a local restart anchor requires an existing activated branch-state database");
+    if (disk_selected && ((mode != ChainstateMode::normal && !indexed_metadata) || version != BRANCH_SCHEMA_VERSION ||
+                          ready != Bytes{1} || !state.marker_present))
+        throw Error("disk-selected state requires an existing activated branch-state database");
     if (ready == Bytes{1} && legacy.size() != decode_size(state.metadata("legacy_size", 8)))
         throw Error("legacy journal changed after migration; an older binary cannot share this data directory");
     if (ready == Bytes{0}) {
@@ -1348,17 +1262,31 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                 };
                 if (anchor) {
                     prefix = [&](const auto& consume) { state.anchored_entries(*anchor, *verified, consume); };
-                    selected = [&](const Hash& selected_tip) {
-                        return detail::read_branch_ledger(nodes, state.require_root(*verified, selected_tip));
-                    };
                     report.anchored_blocks = anchor->blocks;
                 }
+                if (anchor || disk_selected) selected = [&](const Hash& selected_tip) {
+                    const auto root = state.require_root(*verified, selected_tip);
+                    if (!disk_selected) return detail::read_branch_ledger(nodes, root);
+                    state.owner_index = std::make_unique<detail::OwnerCoinIndex>();
+                    SelectedStateCounts counts;
+                    state.owner_index->build(selected_tip, root, [&](const auto& consume) {
+                        counts = state.check_streamed_ledger(nodes, root, consume);
+                        return counts.coins;
+                    });
+                    report.selected_coins = counts.coins;
+                    report.selected_transaction_ids = counts.transaction_ids;
+                    return Ledger{};
+                };
             }
             restored.emplace(chain.reconstruct_cached([&](const CachedBlockConsumer& consume) {
                 state.entries(true, consume, &report, anchor ? anchor->blocks : 0);
-            }, tip, state.undo_source, verify, prefix, selected));
+            }, tip, state.undo_source, verify, prefix, selected, indexed_metadata));
             nodes.release_statements();
-            state.check_ledger(restored->ledger());
+            if (disk_selected) {
+                restored->disk_counts_ = {static_cast<std::size_t>(report.selected_coins),
+                                          static_cast<std::size_t>(report.selected_transaction_ids)};
+                restored->disk_selected_ = true;
+            } else state.check_ledger(restored->ledger());
             if (version == BRANCH_SCHEMA_VERSION) {
                 state.check_root_count(*verified);
                 verified->commit();
@@ -1366,8 +1294,8 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                 state.persistent = true;
             }
             report.tip = tip;
-            report.selected_coins = restored->ledger().coins.size();
-            report.selected_transaction_ids = restored->ledger().transaction_ids.size();
+            report.selected_coins = restored->selected_counts().coins;
+            report.selected_transaction_ids = restored->selected_counts().transaction_ids;
             restored_cache = true;
         };
         if (version == 1) {
@@ -1400,6 +1328,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     }
     if (restored) {
         chain = std::move(*restored);
+        state.metadata_index = chain.metadata_index_;
         if (restored_cache) {
             state.cached = true;
             if (state.persistent) report.branch_roots_verified = report.block_records;
@@ -1431,10 +1360,21 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
         state.require_tip(expected_tip);
         const auto before = sqlite3_total_changes64(state.database);
         Impl::PreparedRoots prepared_roots;
-        const LedgerCoinView resident_parent(chain.ledger());
+        std::optional<LedgerCoinView> resident_parent;
+        std::optional<SqliteBranchNodes> old_selected_nodes;
+        std::optional<detail::PersistentBranchView> old_selected;
+        if (chain.disk_selected()) {
+            // The old tree stays immutable across the write phases. Release
+            // its statements before SQL mutation, then use the same root to
+            // check the prospective selected view independently.
+            old_selected_nodes.emplace(state.database, false);
+            old_selected.emplace(*old_selected_nodes, state.require_root(expected_tip));
+        } else resident_parent.emplace(chain.ledger());
         const WriteViewScope parent_scope(transaction, WritePhase::parent);
         const SqliteCoinView stored_parent(state.database, parent_scope);
-        const MirroredCoinView parent(stored_parent, resident_parent, state.failed);
+        const CoinView& independent_parent = old_selected ? static_cast<const CoinView&>(*old_selected)
+                                                          : static_cast<const CoinView&>(*resident_parent);
+        const MirroredCoinView parent(stored_parent, independent_parent, state.failed);
         std::optional<SqliteBranchNodes> parent_nodes;
         std::optional<detail::PersistentBranchView> authenticated_parent;
         Hash parent_root{};
@@ -1451,11 +1391,23 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                     state.failed = true;
                     throw CoinViewError("persistent chain update is inconsistent; reopen the node");
                 }
-                if (direct) check_mirror_delta(chain.ledger(), update.entry.resident_delta(), state.failed);
+                if (direct && !chain.disk_selected()) check_mirror_delta(chain.ledger(), update.entry.resident_delta(), state.failed);
+                if (direct && chain.disk_selected()) {
+                    const auto& delta = update.entry.resident_delta();
+                    for (const auto& [point, coin] : delta.spent)
+                        if (parent.coin(point) != std::optional<Coin>(coin)) mirror_disagreement(state.failed);
+                    for (const auto& [point, coin] : delta.created) {
+                        (void)coin;
+                        if (!delta.spent.contains(point) && parent.coin(point)) mirror_disagreement(state.failed);
+                    }
+                    for (const auto& id : delta.transaction_ids)
+                        if (parent.contains_transaction(id)) mirror_disagreement(state.failed);
+                }
                 // Parent statements belong to the validation phase only. Close
                 // them before changing selected rows or acknowledging COMMIT.
                 stored_parent.release_statements();
                 if (parent_nodes) parent_nodes->release_statements();
+                if (old_selected_nodes) old_selected_nodes->release_statements();
                 if (state.persistent) state.require_changes(before, 0);
                 transaction.begin_apply();
                 std::size_t expected_writes = 0;
@@ -1495,21 +1447,44 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                         authenticated_selected.emplace(selected, *selected_tree, state.failed);
                         policy_view = &*authenticated_selected;
                     }
+                    if (chain.disk_selected() && update.tip_changed) {
+                        // Check every changed key against both the newly
+                        // authenticated root and the prospective independent
+                        // overlay. Reorg deltas are streamed one at a time.
+                        const auto check_delta = [&](const LedgerDelta& delta) {
+                            for (const auto& [point, coin] : delta.spent) { (void)coin; (void)policy_view->coin(point); }
+                            for (const auto& [point, coin] : delta.created) { (void)coin; (void)policy_view->coin(point); }
+                            for (const auto& id : delta.transaction_ids) (void)policy_view->contains_transaction(id);
+                        };
+                        for (const auto& id : update.disconnect) check_delta(*chain.delta(id));
+                        for (const auto& id : update.connect) check_delta(*chain.delta(id));
+                        check_delta(update.entry.resident_delta());
+                    }
                     if (prepare_policy) {
                         prepare_policy(ChainUpdate{update.id, update.entry, update.body,
                             update.previous_tip, update.tip_changed, update.disconnect,
                             update.connect, *policy_view, update.selected_height});
                     }
                 }
+                if (old_selected_nodes) old_selected_nodes->release_statements();
                 transaction.require_phase(WritePhase::selected);
                 state.require_tip(selected_tip);
                 if (state.persistent) {
                     (void)state.require_root(prepared_roots, update.id);
                     state.require_changes(before, expected_writes);
-                    state.publish_roots(prepared_roots);
                 }
+                if (chain.disk_selected() && update.tip_changed)
+                    state.owner_index->prepare(expected_tip, state.require_root(expected_tip),
+                        selected_tip, state.require_root(prepared_roots, selected_tip), [&](const auto& apply) {
+                            for (const auto& id : update.disconnect) apply(*chain.delta(id), true);
+                            for (const auto& id : update.connect) apply(*chain.delta(id), false);
+                            apply(update.entry.resident_delta(), false);
+                        });
+                if (state.persistent) state.publish_roots(prepared_roots);
                 transaction.commit();
-            }, authenticated_parent ? &*authenticated_parent : nullptr, &state.failed);
+                if (chain.disk_selected() && update.tip_changed) state.owner_index->publish();
+            }, authenticated_parent ? &*authenticated_parent : nullptr, &state.failed,
+            old_selected ? &*old_selected : nullptr);
         // A defensive known-block return cannot leave an outer transaction open.
         if (!transaction.committed() && !transaction.close())
             throw CoinViewError("chainstate write transaction cleanup failed; reopen the node");
@@ -1543,10 +1518,17 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
         const auto changes_before = sqlite3_total_changes64(state.database);
         Impl::PreparedRoots prepared_roots;
         const auto require_changes = [&](std::size_t inserted) { state.require_changes(changes_before, inserted); };
-        const LedgerCoinView resident_parent(chain.ledger());
+        std::optional<LedgerCoinView> resident_parent;
+        std::optional<SqliteBranchNodes> disk_parent_nodes;
+        std::optional<detail::PersistentBranchView> disk_parent;
+        if (chain.disk_selected()) {
+            disk_parent_nodes.emplace(state.database, false);
+            disk_parent.emplace(*disk_parent_nodes, state.require_root(expected_tip));
+        } else resident_parent.emplace(chain.ledger());
         const WriteViewScope parent_scope(transaction, WritePhase::parent);
         const SqliteCoinView stored_parent(state.database, parent_scope);
-        const MirroredCoinView parent(stored_parent, resident_parent, state.failed);
+        const MirroredCoinView parent(stored_parent, disk_parent ? static_cast<const CoinView&>(*disk_parent)
+                                                                : static_cast<const CoinView&>(*resident_parent), state.failed);
         std::optional<SqliteBranchNodes> parent_nodes;
         std::optional<detail::PersistentBranchView> authenticated_parent;
         Hash first_root{}, selected_root{};
@@ -1564,8 +1546,9 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
                 require_changes(0);
                 stored_parent.release_statements();
                 if (parent_nodes) parent_nodes->release_statements();
+                if (disk_parent_nodes) disk_parent_nodes->release_statements();
                 transaction.begin_apply();
-                auto arrival = chain.arrival_order().size();
+                auto arrival = chain.arrival_count();
                 std::size_t expected_writes = bodies.size();
                 {
                     const WriteViewScope applying_scope(transaction, WritePhase::applying);
@@ -1611,7 +1594,7 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
                         }
                     } else {
                         const SqliteCoinView stored_selected(state.database, selected_scope);
-                        const MirroredCoinView selected(stored_selected, resident_parent, state.failed);
+                        const MirroredCoinView selected(stored_selected, *resident_parent, state.failed);
                         if (!overlay.matches_base(selected)) mirror_disagreement(state.failed);
                     }
                 }
@@ -1626,6 +1609,7 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
         if (!transaction.committed()) {
             stored_parent.release_statements();
             if (parent_nodes) parent_nodes->release_statements();
+            if (disk_parent_nodes) disk_parent_nodes->release_statements();
             require_changes(0);
             if (!transaction.close())
                 throw CoinViewError("chainstate batch transaction cleanup failed; reopen the node");
@@ -1678,6 +1662,10 @@ void Chainstate::with_coin_view(const Hash& expected_tip,
 
 void Chainstate::with_coin_view(const Chain& selected,
                                const std::function<void(const CoinView&)>& consume) const {
+    if (selected.disk_selected()) {
+        with_coin_view(selected.tip(), consume);
+        return;
+    }
     const LedgerCoinView resident(selected.ledger());
     with_coin_view(selected.tip(), [&](const CoinView& stored) {
         const MirroredCoinView checked(stored, resident, impl_->failed);
@@ -1685,16 +1673,32 @@ void Chainstate::with_coin_view(const Chain& selected,
     });
 }
 
+SelectedStateCounts Chainstate::visit_selected_state(const Chain& selected,
+    const std::function<void(const OutPoint&, const Coin&)>& coins,
+    const std::function<void(const Hash&)>& history) const {
+    require_usable();
+    if (!impl_->persistent) throw Error("streamed selected state requires activated branch roots");
+    SelectedStateCounts counts;
+    impl_->read_snapshot(selected.tip(), [&](const ReadTransactionScope& scope) {
+        const SqliteBranchNodes nodes(impl_->database, false, &scope);
+        counts = impl_->check_streamed_ledger(nodes, impl_->require_root(selected.tip()), coins, history);
+        if (counts != selected.selected_counts()) mirror_disagreement(impl_->failed);
+    });
+    return counts;
+}
+
 void Chainstate::for_owner_coins(const Chain& selected, const Hash& owner,
-                                const std::function<void(const OutPoint&, const Coin&)>& consume) const {
+                                const std::function<void(const OutPoint&, const Coin&)>& consume,
+                                const std::function<void()>& charge) const {
     visit_owner_coins_while(selected, owner, [&](const OutPoint& point, const Coin& coin) {
         consume(point, coin);
         return true;
-    });
+    }, charge);
 }
 
 void Chainstate::visit_owner_coins_while(const Chain& selected, const Hash& owner,
-                                       const std::function<bool(const OutPoint&, const Coin&)>& visit) const {
+                                       const std::function<bool(const OutPoint&, const Coin&)>& visit,
+                                       const std::function<void()>& charge) const {
     // The key ends in a four-byte little-endian output index. All valid
     // indexes fit in the first byte, so byte order agrees with OutPoint order.
     static_assert(MAX_OUTPUTS <= 256);
@@ -1705,7 +1709,25 @@ void Chainstate::visit_owner_coins_while(const Chain& selected, const Hash& owne
                                               "WHERE substr(value,11,48)=?1 ORDER BY outpoint");
         });
         coin_view_read([&] { query.bytes(1, owner); });
+        if (selected.disk_selected()) {
+            // The independently built owner root proves range completeness;
+            // SQL rows are still compared one by one, including the final gap.
+            const auto root = impl_->require_root(selected.tip());
+            const bool complete = impl_->owner_index->visit(selected.tip(), root, selected.selected_counts().coins,
+                owner, [&](const OutPoint& point, const Coin& value) {
+                scope.require_pinned();
+                if (!coin_view_read([&] { return query.row(); })) mirror_disagreement(impl_->failed);
+                const auto row = coin_view_read([&] { return checked_coin_row(query); });
+                if (row.first != point || row.second != value) mirror_disagreement(impl_->failed);
+                const bool more = visit(point, value);
+                scope.require_pinned();
+                return more;
+            }, charge);
+            if (complete && coin_view_read([&] { return query.row(); })) mirror_disagreement(impl_->failed);
+            return;
+        }
         while (coin_view_read([&] { return query.row(); })) {
+            if (charge) charge();
             scope.require_pinned();
             const auto [point, value] = coin_view_read([&] { return checked_coin_row(query); });
             const auto& coins = selected.ledger().coins;
@@ -1737,12 +1759,12 @@ RestartAnchor Chainstate::restart_anchor(const Chain& chain) const {
     impl_->read_snapshot(chain.tip(), [&](const ReadTransactionScope&) {
         impl_->check_branch_tables();
         impl_->check_root_count(*impl_->roots);
-        for (const auto& id : chain.arrival_order()) {
+        chain.visit_arrivals([&](const Hash& id) {
             const auto& entry = chain.entry(id);
             if (!entry.undo_hash()) throw Error("validated entry lacks persistent undo commitment");
             commitment.add({id, entry.header, entry.body_hash, entry.work, *entry.undo_hash(), entry.undo_items()},
                            impl_->require_root(id));
-        }
+        });
     });
     return commitment.finish();
 }
@@ -1756,9 +1778,10 @@ void Chainstate::verify_branch_state(const Chain& verified) const {
         const auto derived = impl_->derive_roots(verified, false, false);
         if (!impl_->roots || derived->size() != impl_->roots->size())
             throw CoinViewError("authenticated branch root count differs from independent replay");
-        for (const auto& id : verified.arrival_order())
+        verified.visit_arrivals([&](const Hash& id) {
             if (derived->require(id) != impl_->roots->require(id))
                 throw CoinViewError("authenticated branch roots differ from independent replay");
+        });
     });
 }
 BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
@@ -1788,7 +1811,11 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
         state.require_tip(chain.tip());
         state.check_branch_tables();
         state.check_integrity();
-        state.check_ledger(chain.ledger());
+        if (chain.disk_selected()) {
+            const SqliteBranchNodes nodes(state.database, false);
+            if (state.check_streamed_ledger(nodes, state.require_root(chain.tip())) != chain.selected_counts())
+                throw CoinViewError("selected state counts differ from authenticated tree");
+        } else state.check_ledger(chain.ledger());
         execute(state.database,
             "CREATE TEMP TABLE gc_marks(hash BLOB PRIMARY KEY NOT NULL) WITHOUT ROWID;"
             "CREATE TEMP TABLE gc_roots(block_id BLOB PRIMARY KEY NOT NULL,root BLOB NOT NULL) WITHOUT ROWID");
@@ -1809,7 +1836,7 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
             std::size_t seen = 0;
             state.entries(true, [&](CachedBlock record) {
                 const auto id = block_id(record.block.header);
-                if (seen >= chain.arrival_order().size() || chain.arrival_order()[seen++] != id)
+                if (seen >= chain.arrival_count() || chain.arrival_id(seen++) != id)
                     throw CoinViewError("branch collection history differs from loaded arrival order");
                 const auto& entry = chain.entry(id);
                 if (block_body_checksum(encode_block(record.block)) != entry.body_hash ||
@@ -1840,7 +1867,7 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
                 root.done();
                 root.reset();
             });
-            if (seen != chain.arrival_order().size() ||
+            if (seen != chain.arrival_count() ||
                 scalar(state.database, "SELECT count(*) FROM branch_roots") != static_cast<sqlite3_int64>(seen))
                 throw CoinViewError("branch collection root set differs from accepted history");
             report.roots_verified = seen;
@@ -1878,6 +1905,8 @@ std::optional<StartupStorageReport> Chainstate::startup_storage_report() const {
 }
 void Chainstate::require_usable() const {
     if (!impl_->loaded || impl_->failed) throw Error("chainstate is unavailable; reopen the node");
+    if (impl_->metadata_index) impl_->metadata_index->require_usable();
+    if (impl_->owner_index) impl_->owner_index->require_usable();
     if (impl_->persistent) {
         if (!impl_->roots) throw CoinViewError("verified root authority is unavailable");
         // A failed scratch lookup invalidates its authority even if main SQL

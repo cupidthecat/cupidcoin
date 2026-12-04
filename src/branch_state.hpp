@@ -13,6 +13,8 @@ class BranchState final : public CoinView {
 public:
     BranchState(Ledger& base, const CoinView& selected) noexcept;
     explicit BranchState(const CoinView& authenticated_parent);
+    /** Reversible overlay over an immutable authenticated selected state. */
+    BranchState(const CoinView& selected, std::size_t coins, std::size_t history) noexcept;
     BranchState(const BranchState&) = delete;
     BranchState& operator=(const BranchState&) = delete;
 
@@ -31,6 +33,11 @@ public:
      * Equal before/after values cancel; changed Coin metadata requires replacement.
      */
     void prepare_publication();
+    /** After all first-touch checks, switch untouched reads to the immutable
+     * pre-update root while SQL applies the selected transition. */
+    void prepare_disk_view(const CoinView& immutable_selected);
+    std::size_t coin_count() const noexcept { return coin_count_; }
+    std::size_t history_count() const noexcept { return history_count_; }
     /** Publish once after preparation and acknowledged persistence. The base and
      * prepared containers use equal default allocators and nonthrowing key
      * comparisons. Retained undo owns separate nodes throughout publication.
@@ -62,6 +69,7 @@ private:
     // transitions never remove. Exact cardinalities are needed only for
     // selected publication or an initially empty authenticated parent.
     bool track_counts_ = true;
+    bool reversible_disk_ = false;
     std::size_t coin_count_ = 0;
     std::size_t history_count_ = 0;
     Ledger additions_;

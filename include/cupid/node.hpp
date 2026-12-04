@@ -13,6 +13,9 @@ namespace cupid {
 inline constexpr std::size_t MAX_MEMPOOL_BYTES = 8'388'608;
 inline constexpr std::size_t MAX_MEMPOOL_TXS = 256;
 inline constexpr std::uint64_t DEFAULT_MEMPOOL_AGE_SECONDS = 14 * 24 * 60 * 60;
+// Authenticated owner queries have a shared finite cost per request.
+inline constexpr std::size_t MAX_DISK_OWNER_SCAN_NODES = 8192;
+inline constexpr auto DISK_OWNER_SCAN_TIME = std::chrono::milliseconds{500};
 
 /** Local policy limits, including the serialized count and transaction lengths. */
 struct MempoolLimits {
@@ -43,6 +46,8 @@ using PaymentOwnerPages = std::function<std::optional<WatchOwners>()>;
 inline constexpr std::size_t MAX_PAYMENT_OWNER_STREAM = 2'000'000;
 
 /** Optional resource budget for bounded synchronous payment preparation.
+ * Coin-row work counts indexed rows in the reference format and authenticated
+ * owner-index nodes in disk-selected mode: the prefix path and matching subtree.
  * Exhaustion rejects the whole request; it never returns a partial selection.
  * The deadline is cooperative: one storage read cannot be preempted. */
 struct PaymentPreparationLimits {
@@ -55,7 +60,8 @@ class Node {
 public:
     explicit Node(std::filesystem::path directory, ConsensusParams params = {},
                   ChainstateMode mode = ChainstateMode::normal, MempoolLimits limits = {},
-                  MempoolClock clock = unix_time, std::optional<RestartAnchor> anchor = std::nullopt);
+                  MempoolClock clock = unix_time, std::optional<RestartAnchor> anchor = std::nullopt,
+                  bool disk_selected = false);
     const Chain& chain() const { chainstate_.require_usable(); return chain_; }
     const std::vector<Transaction>& pending() const { chainstate_.require_usable(); return pending_.transactions; }
     /** Cached base ID at the same index as pending(). Caller serializes access. */
@@ -88,6 +94,15 @@ public:
     Block block(const Hash& id) const;
     /** Fully revalidate all stored branches and compare every cached ledger delta. */
     void verify() const;
+    /** Compare selected state and stored authenticated roots against a chain
+     * independently replayed by an administrative caller. Does not accept or
+     * publish any state; the caller must have validated the supplied history. */
+    void compare_replayed_state(const Chain& verified) const;
+    SelectedStateCounts visit_selected_state(
+        const std::function<void(const OutPoint&, const Coin&)>& coins,
+        const std::function<void(const Hash&)>& history) const {
+        return chainstate_.visit_selected_state(chain_, coins, history);
+    }
     BranchGcReport collect_branch_garbage() { return chainstate_.collect_branch_garbage(chain_); }
     ChainChange accept_block(const Block& block, std::uint64_t now = unix_time());
     /** Try an atomic losing/tied fork batch. Zero means the caller must use
@@ -169,6 +184,8 @@ public:
      * summed across the owners. Resolve every input in one checked snapshot. */
     PendingHistory pending_history(const WatchOwners& owners) const;
 private:
+    std::function<void()> disk_owner_scan_budget() const;
+    WalletBalance balances_with_work(const Hash& owner, const std::function<void()>& charge) const;
     using PendingScore = FeePoolEntry;
     struct PendingState {
         std::vector<Transaction> transactions;

@@ -46,7 +46,7 @@ std::vector<Hash> make_locator(const Chain& chain, const std::optional<Hash>& cu
     if (repeated && cursor && chain.contains(*cursor)) add(*cursor);
     add(chain.tip());
     // The one-shot driver preserves its original restart hint and wire lengths.
-    if (!repeated && !chain.arrival_order().empty()) add(chain.arrival_order().back());
+    if (!repeated && chain.arrival_count() != 0) add(chain.arrival_id(chain.arrival_count() - 1));
     auto height = chain.tip_header().height;
     std::uint64_t step = 1;
     while (height != 0) {

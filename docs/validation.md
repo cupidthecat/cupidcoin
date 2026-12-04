@@ -770,3 +770,40 @@ The paper update describes the implementation at `254baad05d261da56440c00a718136
 GCC 13.3 Release on WSL x86-64 with OpenSSL 3.5.10 and SQLite 3.54.1 passed six focused CTest suites: mining, mining work and worker CLI, local RPC, local RPC CLI and the live RPC runtime. The final mining work fixture passed 231 checks and the live worker fixture passed 216. Tests include an independently computed witness commitment and payout, a real relayed signed payment with its exact fee, profile and genesis mismatch, altered bodies, forged and oversized RPC replies, stale proofs, and unchanged header-only work and proof files. This checks disclosure and review, not independent chain validation by an offline miner.
 
 Tectonic 0.17.0 rebuilt the updated 34-page whitepaper twice with `SOURCE_DATE_EPOCH=1796256000`. The PDFs matched (SHA-256 `8a792994f0376181beecbb7ab414e5e59638075f18528ff6d7dcc03af91696c9`). Poppler renders of pages 1 through 13 and 32 through 34 match the preceding paper; changed pages 14 through 31 were inspected in contact sheets, and page 14 was also inspected individually.
+
+## Combined indexed storage, December 3, 2026
+
+Source `54c1806a825b1dfee720cfc791dc0f9e469525a8` passed 40 selected CTest
+suites in fresh GCC 13.3.0 Release and Clang 18.1.3 Debug builds. Wall times
+were 82.77 and 131.05 seconds respectively. Clang enabled ASan, UBSan and
+leak detection with errors configured to halt execution. Both runs checked
+all 234 captured source hashes again afterward. The local scope excluded Qt,
+independent cryptographic interoperability and fuzz targets. The
+[qualification record](research/indexed-storage-qualification.md) retains
+the exact scope, JUnit results, source and binary hashes, and commands.
+
+Both builds passed 38,548 indexed-metadata checks, 209 owner-index checks,
+759 disk-selected checks and 181 indexed CLI checks. Combined-mode fixtures
+cover clean retry, commit refusal, lost acknowledgement, immutable snapshots,
+corruption and publication with allocation and metadata reads disabled after
+acknowledgement. These assertion counts do not establish exhaustive coverage
+or an independent security audit.
+
+The uninstrumented Release benchmark completed 42 fresh-process opens of two
+signed growing-state fixtures. Every mode reproduced the fixture identity and
+selected state. At 1,024 regular blocks and 8,193 live coins, ordinary startup
+had a median constructor time of 3,591.597 ms and constructor-end RSS of
+21.211 MiB. Combined indexed startup took 4,453.568 ms at 20.477 MiB. The
+smaller fixture used more RSS with the combined mode. The indexed options
+add temporary-file work; these samples are not a general speedup, cold-cache
+comparison or total-memory bound. Raw counters, ranges and accounting limits
+are retained with the qualification record.
+
+Tectonic 0.17.0 rebuilt the corresponding 42-page whitepaper twice with cached
+resources and `SOURCE_DATE_EPOCH=1796256000`. Both PDFs have SHA-256
+`7a26d82711ff433629fc28f9163c74b499d5d0df63ac09626bb00f83aaf5cdbc`.
+The initial cached attempt needed the new footnote's 9-point fonts; after
+those resources were cached, both final builds completed without warnings.
+Poppler rendered every page at 90 dpi. Pages 1-5 match the preceding PDF;
+changed pages 6-42 were visually checked for text flow, equations, tables,
+footnotes and references.
