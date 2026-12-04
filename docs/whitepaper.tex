@@ -1360,7 +1360,12 @@ A verified location can later supply an offset for recovering one body.
 Recovery checks canonical encoding and compares both the block identifier
 and the full-body checksum with independently retained values. The offset
 only locates the candidate bytes. Whole-archive restore replays into a fresh
-node directory. Live chainstate still requires retained bodies. See
+node directory. For a stopped schema v4 store with intact metadata, offline
+repair can replace one damaged body by its independently retained identity.
+One write transaction checks the candidate against the stored header and
+commitments, then runs unanchored startup validation of every retained branch
+and the selected state before committing. Every accepted record still
+requires a body. See
 \path{docs/research/verified-history-archive.md}.
 
 The owner can serve a nonce-zero header over a same-user Unix socket while
@@ -1760,8 +1765,8 @@ the connection after the response. The client requires a previously validated
 local entry and verifies the returned ID and body checksum against it.
 Byte, time and buffer limits bound the exchange. An older peer may reject
 the request while still supporting ordinary synchronization. A successful
-lookup returns owned bytes to the caller. Durable recovery and pruning still
-require additional storage work. See
+lookup returns owned bytes to the caller. Runtime recovery of missing bodies
+and pruning require additional storage work. See
 \path{docs/research/historical-body-requests.md}.
 
 Message-specific lengths are checked before payload allocation. Each
