@@ -21,8 +21,10 @@ void InboundSession::receive(std::size_t& bytes_left, std::size_t& attempts_left
     switch (phase_) {
     case Phase::hello: io_.receive({HELLO}, bytes_left, attempts_left); break;
     case Phase::request:
-        if (advertise_) io_.receive({GETHEADERS, TX, GETPEERS, OFFER_BLOCK}, bytes_left, attempts_left);
-        else io_.receive({GETHEADERS, TX, OFFER_BLOCK}, bytes_left, attempts_left);
+        if (advertise_)
+            io_.receive({GETHEADERS, TX, GETPEERS, OFFER_BLOCK, GET_BODY_BY_ID}, bytes_left, attempts_left);
+        else
+            io_.receive({GETHEADERS, TX, OFFER_BLOCK, GET_BODY_BY_ID}, bytes_left, attempts_left);
         break;
     case Phase::blocks: io_.receive({GETBLOCK, DONE}, bytes_left, attempts_left); break;
     case Phase::offered_body: io_.receive({BLOCK}, bytes_left, attempts_left); break;
@@ -129,6 +131,22 @@ void InboundSession::dispatch() {
         phase_ = Phase::closing;
     } else if (type == DONE) {
         stop();
+    } else if (type == GET_BODY_BY_ID) {
+        const auto id = get_hash(io_.incoming().bytes());
+        node_call_ = true;
+        const bool known = node_.chain().contains(id);
+        node_call_ = false;
+        if (known) {
+            // The same credit and verified body read used for page requests.
+            io_.outgoing().reserve(MAX_BLOCK_BYTES);
+            node_call_ = true;
+            const auto payload = encode_block(node_.block(id));
+            node_call_ = false;
+            io_.queue(BLOCK, payload);
+        } else {
+            io_.queue(BODY_UNAVAILABLE, id);
+        }
+        phase_ = Phase::closing;
     } else if (type == GETBLOCK) {
         const auto id = get_hash(io_.incoming().bytes());
         std::size_t index = 0;

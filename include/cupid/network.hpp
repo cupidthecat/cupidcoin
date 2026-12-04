@@ -67,9 +67,10 @@ struct ServeLimits {
  * Scoped/link-local IPv6 endpoints are unsupported.
  * The caller must serialize all access to Node. A running validation or storage operation
  * is not preempted by a deadline. Only successful byte transfers renew idle time.
- * Each connection serves one header page or transaction. Buffer-credit exhaustion
- * closes that connection before admitting its next payload or response; an ACK
- * is prepared before submitting a transaction. Other peers keep their credits.
+ * Each connection serves one header page, transaction or historical body request.
+ * Buffer-credit exhaustion closes that connection before admitting its next
+ * payload or response; an ACK is prepared before submitting a transaction.
+ * Other peers keep their credits.
  * max_connections counts every accepted socket, including rejected connections.
  * After a finite count, admitted peers drain through completion or their deadlines.
  * Zero keeps accepting until the process stops. Peer/accept limits must be 1..1024,
@@ -101,6 +102,26 @@ void serve(Node& node, std::uint16_t port, std::size_t max_connections = 0,
 SyncResult sync_peer(Node& node, const PeerEndpoint& endpoint, SyncLimits limits = {});
 /** Legacy port-only calls connect to 127.0.0.1; port zero remains invalid. */
 SyncResult sync_peer(Node& node, std::uint16_t port, SyncLimits limits = {});
+
+struct HistoricalBodyResult {
+    /** Exact canonical bytes matching the local validated entry's checksum.
+     * Empty on a limit stop or an explicit peer unavailability response. */
+    std::optional<Bytes> body;
+    std::size_t charged_bytes = 0;
+    SyncStop stop = SyncStop::complete;
+};
+
+/** Request one already validated block by ID, independent of header pages.
+ * The caller owns the Node exclusively for this call, as with one-shot sync;
+ * do not call from a running peer runtime or while holding a storage transaction.
+ * Only locally known IDs can be authenticated. A complete empty result means
+ * the peer explicitly reported that ID unavailable. An older peer's rejection,
+ * invalid data, or transport error throws Error. SyncLimits applies to the
+ * entire connection; zero allowances perform no peer work. The staging option
+ * has no effect on this single-body exchange. No state is changed.
+ */
+HistoricalBodyResult fetch_historical_body(const Node& node, const PeerEndpoint& endpoint,
+                                           const Hash& id, SyncLimits limits = {});
 /** Submit a signed transaction to a numeric unicast peer and verify its
  * acknowledgment. Require the selected parameters before opening a socket;
  * transaction bytes cannot select the peer network or genesis.

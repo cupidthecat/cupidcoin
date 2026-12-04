@@ -14,13 +14,15 @@ namespace {
 using namespace wire;
 using namespace transport;
 
-// Standalone relay has no Node and may use a synchronous socket driver. The
-// continuously running owner never calls this connection loop.
-Socket connect_relay(const PeerEndpoint& endpoint) {
+// Standalone exchanges use a synchronous socket driver. The continuously
+// running owner never calls this connection loop.
+Socket connect_one_shot(const PeerEndpoint& endpoint, OperationBudget* budget = nullptr) {
     endpoint.require_peer();
     const auto target = native_endpoint(endpoint);
-    const auto deadline = deadline_after(Clock::now(), std::chrono::seconds(5), "peer");
+    auto deadline = deadline_after(Clock::now(), std::chrono::seconds(5), "peer");
+    if (budget) deadline = std::min(deadline, budget->deadline());
     do {
+        if (budget) budget->check_time();
         Socket socket(::socket(socket_family(endpoint), SOCK_STREAM | SOCK_CLOEXEC, 0));
         if (socket.get() < 0) endpoint_error("create client socket for", endpoint, errno);
         const auto flags = ::fcntl(socket.get(), F_GETFL, 0);
@@ -31,6 +33,7 @@ Socket connect_relay(const PeerEndpoint& endpoint) {
             failure = errno;
             if (failure == EINPROGRESS) {
                 for (;;) {
+                    if (budget) budget->check_time();
                     if (Clock::now() >= deadline)
                         throw Error("peer connection timed out: " + endpoint.to_string());
                     pollfd event{socket.get(), POLLOUT, 0};
@@ -54,6 +57,7 @@ Socket connect_relay(const PeerEndpoint& endpoint) {
             endpoint_error("connect peer", endpoint, failure);
         std::this_thread::sleep_until(std::min(deadline, Clock::now() + std::chrono::milliseconds(10)));
     } while (Clock::now() < deadline);
+    if (budget) budget->check_time();
     throw Error("no CupidCoin peer is listening at " + endpoint.to_string());
 }
 void wait_frame(FrameIO& io, const PeerEndpoint& endpoint, short interest) {
@@ -117,10 +121,53 @@ SyncResult sync_peer(Node& node, std::uint16_t port, SyncLimits limits) {
     return sync_peer(node, PeerEndpoint::loopback(port), limits);
 }
 
+HistoricalBodyResult fetch_historical_body(const Node& node, const PeerEndpoint& endpoint,
+                                           const Hash& id, SyncLimits limits) {
+    endpoint.require_peer();
+    SyncBudget budget(limits);
+    HistoricalBodyResult result;
+    try {
+        budget.begin_page();
+        const auto& chain = node.chain();
+        if (!chain.contains(id)) throw Error("unknown historical block ID");
+        const auto expected = chain.entry(id).body_hash;
+        const auto network = chain.params().network;
+        const auto hello = greeting(network, chain.genesis_id());
+        auto socket = connect_one_shot(endpoint, &budget);
+        BufferBudget memory(OUTBOUND_SLOT_BYTES);
+        FrameIO io(std::move(socket), endpoint, memory, network,
+                   std::chrono::seconds(5), std::chrono::seconds(60), &budget, true);
+        send_frame(io, endpoint, HELLO, hello);
+        receive_frame(io, endpoint, {HELLO});
+        check_greeting(io.message_type(), io.incoming().bytes(), hello);
+        io.reset_input();
+        budget.begin_block();
+        io.incoming().reserve(MAX_BLOCK_BYTES);
+        send_frame(io, endpoint, GET_BODY_BY_ID, id);
+        receive_frame(io, endpoint, {BLOCK, BODY_UNAVAILABLE});
+        const auto bytes = io.incoming().bytes();
+        if (io.message_type() == BODY_UNAVAILABLE) {
+            if (get_hash(bytes) != id) throw Error("peer reported a different block unavailable");
+        } else {
+            if (block_id(decode_header(bytes.first(BLOCK_HEADER_BYTES))) != id)
+                throw Error("peer returned an unrequested historical block");
+            // The validated index commits to the entire accepted canonical body,
+            // independently of the checksum supplied in the peer's frame.
+            if (block_body_checksum(bytes) != expected)
+                throw Error("historical block body checksum differs from validated entry");
+            result.body.emplace(bytes.begin(), bytes.end());
+        }
+    } catch (const LimitReached& reached) {
+        result.stop = reached.reason;
+    }
+    result.charged_bytes = budget.charged_bytes();
+    return result;
+}
+
 Hash relay_transaction(const Transaction& tx, const PeerEndpoint& endpoint,
                        const ConsensusParams& params) {
     if (tx.network != params.network) throw Error("transaction belongs to another network");
-    auto socket = connect_relay(endpoint);
+    auto socket = connect_one_shot(endpoint);
     BufferBudget memory(OUTBOUND_SLOT_BYTES);
     FrameIO io(std::move(socket), endpoint, memory, tx.network,
                std::chrono::seconds(5), std::chrono::seconds(60), nullptr, true);

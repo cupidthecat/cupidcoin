@@ -24,6 +24,7 @@ std::size_t checks = 0;
 constexpr std::array<Byte, 8> MAGIC{'C','P','R','P','2','P','0','1'};
 constexpr Byte HELLO = 1, GETHEADERS = 2, BLOCK = 3, DONE = 4;
 constexpr Byte HEADERS = 7, GETBLOCK = 8, FAILURE = 255;
+constexpr Byte GET_BODY_BY_ID = 13, BODY_UNAVAILABLE = 14;
 constexpr std::size_t PAGE_HEADERS = 16;
 
 void check(bool condition, const char* what) {
@@ -1053,10 +1054,12 @@ void headers_do_not_load_bodies() {
             sqlite3_close(database);
             throw Error("cannot open body-corruption fixture");
         }
-        const auto result = sqlite3_exec(database, "UPDATE blocks SET body_hash=zeroblob(48)", nullptr, nullptr, nullptr);
+        const auto result = sqlite3_exec(database,
+            "PRAGMA foreign_keys=OFF; UPDATE blocks SET body_hash=zeroblob(48) WHERE arrival=1;"
+            "DELETE FROM blocks WHERE arrival=2", nullptr, nullptr, nullptr);
         sqlite3_close(database);
-        if (result != SQLITE_OK) throw Error("cannot corrupt body checksum fixture");
-        serve(source, port, 2);
+        if (result != SQLITE_OK) throw Error("cannot corrupt body checksum and remove known body fixture");
+        serve(source, port, 4);
     });
     {
         auto socket = connect_raw(port);
@@ -1070,7 +1073,244 @@ void headers_do_not_load_bodies() {
     rejects([&] { (void)sync_peer(client, port); }, "body serving ignored a stored checksum mismatch");
     check(client.chain().tip() == genesis && client.chain().arrival_order().empty(),
           "invalid on-demand body changed the receiving chain");
+    client.accept_block(blocks.front());
+    rejects([&] { (void)fetch_historical_body(client, PeerEndpoint::loopback(port),
+                                             block_id(blocks.front().header)); },
+            "corrupt known body was reported as unavailable or returned");
+    client.accept_block(blocks.back());
+    rejects([&] { (void)fetch_historical_body(client, PeerEndpoint::loopback(port),
+                                             block_id(blocks.back().header)); },
+            "missing known body row was reported as unavailable or returned");
     server.finish();
+}
+
+void historical_body_requests() {
+    Directory directory;
+    ConsensusParams params;
+    const auto source_path = directory.path / "source";
+    const auto client_path = directory.path / "client";
+    { Node seed(client_path, params, ChainstateMode::persistent_branches); }
+    Node client(client_path, params, ChainstateMode::indexed_metadata, {}, unix_time, std::nullopt, true);
+    check(client.chain().indexed_metadata() && client.chain().disk_selected(),
+          "historical fixture did not use authenticated indexed metadata");
+    Hash owner{};
+    owner.front() = 1;
+    Block first, tip, side, missing;
+    {
+        Node source(source_path, params);
+        first = source.mine(owner);
+        tip = source.mine(owner);
+        ++owner.front();
+        Node fork(directory.path / "fork", params);
+        side = fork.mine(owner);
+        source.accept_block(side);
+        ++owner.front();
+        Node other(directory.path / "other", params);
+        missing = other.mine(owner);
+    }
+    for (const auto& block : {first, tip, side, missing}) client.accept_block(block);
+    const auto tip_id = block_id(tip.header);
+    const auto side_id = block_id(side.header);
+    const auto missing_id = block_id(missing.header);
+    check(client.chain().tip() == tip_id && !client.chain().is_active(side_id),
+          "historical fixture did not retain an inactive block");
+    const auto arrivals = [&] {
+        std::vector<Hash> ids;
+        client.chain().visit_arrivals([&](const Hash& id) { ids.push_back(id); });
+        return ids;
+    };
+    const auto initial_arrivals = arrivals();
+    const auto port = free_port();
+    const auto peer = PeerEndpoint::loopback(port);
+    Child server([&] {
+        Node source(source_path, params);
+        serve(source, port, 10);
+    });
+    const auto base_charge = 2 * frame(HELLO, hello(params)).size() +
+                             frame(GET_BODY_BY_ID, hash_bytes(tip_id)).size() + 29;
+    for (const auto& block : {tip, side, genesis_block(params)}) {
+        const auto encoded = encode_block(block);
+        const auto result = fetch_historical_body(client, peer, block_id(block.header));
+        check(result.stop == SyncStop::complete && result.body == encoded &&
+              result.charged_bytes == base_charge + encoded.size(),
+              "historical body request did not return exact bytes within frame accounting");
+    }
+    const auto unavailable = fetch_historical_body(client, peer, missing_id);
+    check(unavailable.stop == SyncStop::complete && !unavailable.body &&
+          unavailable.charged_bytes == base_charge + Hash{}.size(),
+          "unknown remote block did not return explicit unavailability");
+    {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        send_all(socket.get(), frame(GETBLOCK, hash_bytes(tip_id)));
+        check(expect_frame(socket.get(), FAILURE).empty(), "unscoped GETBLOCK was accepted");
+    }
+    {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        send_all(socket.get(), frame(GETHEADERS, locator_payload({tip_id})));
+        check(expect_frame(socket.get(), HEADERS) == page_payload(tip_id, false, {}),
+              "same-tip header page was not empty");
+        send_all(socket.get(), frame(GET_BODY_BY_ID, hash_bytes(side_id)));
+        check(expect_frame(socket.get(), FAILURE).empty(), "historical request bypassed page scope");
+    }
+    {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        send_all(socket.get(), frame(GET_BODY_BY_ID, hash_bytes(side_id)));
+        check(expect_frame(socket.get(), BLOCK) == encode_block(side), "raw historical response differed");
+        expect_disconnect(socket.get());
+    }
+    for (const auto length : {47, 49}) {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        auto invalid = frame(GET_BODY_BY_ID, Bytes(length));
+        invalid.resize(29); // Reject the length without waiting for the body.
+        send_all(socket.get(), invalid);
+        check(expect_frame(socket.get(), FAILURE).empty(), "historical request admitted a malformed ID length");
+    }
+    check(complete_sync(client, port) == 0, "historical extension changed ordinary synchronization");
+    server.finish();
+    check(client.chain().tip() == tip_id && arrivals() == initial_arrivals,
+          "historical retrieval mutated accepted chain metadata");
+
+    const auto low_port = free_port();
+    Child constrained([&] {
+        Node source(source_path, params);
+        ServeLimits limits;
+        limits.max_buffer_bytes = 512;
+        serve(source, low_port, 2, limits);
+    });
+    const auto low_peer = PeerEndpoint::loopback(low_port);
+    rejects([&] { (void)fetch_historical_body(client, low_peer, tip_id); },
+            "server emitted a body without maximum body credit");
+    const auto low_unavailable = fetch_historical_body(client, low_peer, missing_id);
+    check(low_unavailable.stop == SyncStop::complete && !low_unavailable.body,
+          "unknown block unnecessarily consumed body credit");
+    constrained.finish();
+}
+
+void historical_body_validation() {
+    Directory directory;
+    Node client(directory.path / "client");
+    const auto params = client.chain().params();
+    Hash owner{};
+    owner.back() = 1;
+    const auto first = client.mine(owner);
+    const auto block = client.mine(owner);
+    const auto id = block_id(block.header);
+    const auto encoded = encode_block(block);
+    auto altered = block;
+    ++altered.transactions.front().outputs.front().amount;
+    const auto bad_body = encode_block(altered);
+    check(block_id(altered.header) == id && block_body_checksum(bad_body) != block_body_checksum(encoded),
+          "altered body fixture did not preserve header identity");
+    const auto port = free_port();
+    auto listener = listen_raw(port);
+    const auto peer = PeerEndpoint::loopback(port);
+    const auto base_charge = 2 * frame(HELLO, hello(params)).size() +
+                             frame(GET_BODY_BY_ID, hash_bytes(id)).size() + 29;
+    auto begin = [&](int fd) {
+        if (expect_frame(fd, HELLO) != hello(params)) throw Error("wrong historical client greeting");
+        send_all(fd, frame(HELLO, hello(params)));
+        if (expect_frame(fd, GET_BODY_BY_ID) != hash_bytes(id)) throw Error("wrong historical request ID");
+    };
+    auto truncated = frame(BLOCK, encoded);
+    truncated.pop_back();
+    auto oversized = frame(BLOCK, {});
+    const auto size = static_cast<std::uint32_t>(MAX_BLOCK_BYTES + 1);
+    for (unsigned i = 0; i < 4; ++i) oversized[9 + i] = static_cast<Byte>(size >> (8U * i));
+    auto corrupt_frame = frame(BLOCK, encoded);
+    corrupt_frame[13] ^= 1;
+    auto short_unavailable = frame(BODY_UNAVAILABLE, Bytes(47));
+    short_unavailable.resize(29);
+    auto long_unavailable = frame(BODY_UNAVAILABLE, Bytes(49));
+    long_unavailable.resize(29);
+    for (const auto& response : {frame(BLOCK, encode_block(first)), frame(BLOCK, bad_body),
+                                 frame(BODY_UNAVAILABLE, hash_bytes(block_id(first.header))),
+                                 frame(FAILURE, {}), truncated, oversized, corrupt_frame,
+                                 short_unavailable, long_unavailable}) {
+        Child server([&] {
+            auto socket = accept_raw(listener.get());
+            begin(socket.get());
+            send_all(socket.get(), response);
+        });
+        rejects([&] { (void)fetch_historical_body(client, peer, id); },
+                "historical request accepted an invalid or unsupported response");
+        server.finish();
+    }
+    for (const auto offset : {0, 4, 8}) {
+        auto wrong = hello(params);
+        wrong[offset] ^= 1; // Version, network and genesis respectively.
+        Child server([&] {
+            auto socket = accept_raw(listener.get());
+            if (expect_frame(socket.get(), HELLO) != hello(params)) throw Error("wrong historical greeting");
+            send_all(socket.get(), frame(HELLO, wrong));
+            expect_disconnect(socket.get());
+        });
+        rejects([&] { (void)fetch_historical_body(client, peer, id); },
+                "historical client accepted an incompatible greeting");
+        server.finish();
+    }
+    for (const auto stop : {SyncStop::block_limit, SyncStop::byte_limit, SyncStop::time_limit}) {
+        SyncLimits limits;
+        if (stop == SyncStop::block_limit) limits.max_blocks = 0;
+        if (stop == SyncStop::byte_limit) limits.max_bytes = 0;
+        if (stop == SyncStop::time_limit) limits.max_duration = std::chrono::milliseconds::zero();
+        const auto result = fetch_historical_body(client, peer, id, limits);
+        check(result.stop == stop && !result.body && result.charged_bytes == 0,
+              "zero historical allowance did not stop before peer work");
+    }
+    Hash unknown{};
+    rejects([&] { (void)fetch_historical_body(client, peer, unknown); },
+            "historical client requested an ID without an independent local commitment");
+    pollfd pending{listener.get(), POLLIN, 0};
+    check(::poll(&pending, 1, 0) == 0, "invalid or zero historical request opened a connection");
+
+    SyncLimits refused_limits;
+    refused_limits.max_duration = std::chrono::milliseconds(100);
+    const auto start = std::chrono::steady_clock::now();
+    const auto refused = fetch_historical_body(client, PeerEndpoint::loopback(free_port()), id, refused_limits);
+    check(refused.stop == SyncStop::time_limit && !refused.body && refused.charged_bytes == 0 &&
+          std::chrono::steady_clock::now() - start < std::chrono::seconds(3),
+          "historical connection retries exceeded the operation deadline");
+
+    for (const auto allowance : {base_charge + encoded.size() - 1, base_charge + encoded.size()}) {
+        Child server([&] {
+            auto socket = accept_raw(listener.get());
+            begin(socket.get());
+            send_all(socket.get(), frame(BLOCK, encoded));
+        });
+        SyncLimits limits;
+        limits.max_bytes = allowance;
+        const auto result = fetch_historical_body(client, peer, id, limits);
+        if (allowance < base_charge + encoded.size()) {
+            check(result.stop == SyncStop::byte_limit && !result.body && result.charged_bytes == base_charge,
+                  "historical payload exceeded operation allowance");
+        } else {
+            check(result.stop == SyncStop::complete && result.body == encoded &&
+                  result.charged_bytes == allowance, "historical exact frame allowance failed");
+        }
+        server.finish();
+    }
+    {
+        Child stalled([&] {
+            auto socket = accept_raw(listener.get());
+            begin(socket.get());
+            const auto response = frame(BLOCK, encoded);
+            send_all(socket.get(), std::span<const Byte>(response).first(30));
+            expect_disconnect(socket.get());
+        });
+        SyncLimits limits;
+        limits.max_duration = std::chrono::milliseconds(300);
+        const auto result = fetch_historical_body(client, peer, id, limits);
+        check(result.stop == SyncStop::time_limit && !result.body &&
+              result.charged_bytes == base_charge + encoded.size(),
+              "historical timeout lost admitted frame accounting");
+        stalled.finish();
+    }
+    check(client.chain().tip() == id && client.chain().arrival_count() == 2,
+          "historical failure or retry changed accepted state");
 }
 } // namespace
 
@@ -1085,6 +1325,8 @@ int main() {
         budget_frame_boundaries();
         budget_options();
         headers_do_not_load_bodies();
+        historical_body_requests();
+        historical_body_validation();
         std::cout << "network checks passed: " << checks << '\n';
         return 0;
     } catch (const std::exception& error) {
