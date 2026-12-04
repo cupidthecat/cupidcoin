@@ -267,3 +267,27 @@ The deterministic-wallet integration uses one authenticated vault snapshot to re
 ## Public peer observation
 
 The [test-network peer probe](research/testnet-peer-probe.md) uses a fresh chain directory for each selected numeric endpoint and reports only fully verified views after bounded synchronization. It compares selected tips and accumulated work, with distinct outcomes for a single peer, agreeing views, differing views and incomplete observations. This supports operator diagnostics without treating a seed's report as authoritative. Its first public observation reproduced the earlier height-14 tip using the attested Linux preview 5.
+
+## Selected-root restoration
+
+An ordinary unanchored version-3 restart already validates retained history and
+derives authenticated roots. Resident restoration now uses that selected root
+instead of decoding the selected chain's undo records a second time. It still
+validates inactive branches and compares every selected coin and history ID
+against the SQL materialization, through exhaustion, within one pinned snapshot.
+The [design and measurements](research/selected-root-restart.md) explain the
+failure rules, trace boundaries and preserved reference-format path.
+
+Five signed workloads compare the qualified candidate with the qualified old
+core linked to the same benchmark objects. Three paired repetitions of plain,
+SQL-observed and allocation-observed opens produce 90 samples. Cumulative C++
+allocation requests fall in all five workloads; plain constructor medians fall
+in two and rise in three. All timing ranges overlap, and every constructor
+reports zero kernel-attributed read bytes. The selected-tree walk exchanges one
+undo query per selected block for one root query and one query per tree node.
+This supports consolidating restoration around established authority, while
+leaving large selected-state and cache-pressure costs unresolved. The
+[archive](research/data/selected-root-restart-2026-12-04/README.md) retains the
+raw commands, signed fixtures, clone comparisons, component identities and
+independent evidence checks. Reusable authority across process restarts remains
+the separate design question in [issue #155](https://github.com/cupidthecat/cupidcoin/issues/155).

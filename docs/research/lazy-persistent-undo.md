@@ -25,12 +25,14 @@ the original store closes.
 During normal cached startup, the first ordered scan verifies every body,
 header, work and canonical undo, including inactive branches. The scan
 retains the checked commitment and item count rather than the decoded maps.
-The selected ledger is reconstructed with a second pass over selected undo
-records within the same pinned read transaction (or owned schema-upgrade
-write transaction). Its coin and historical-ID sets are still compared
-independently with the selected tables. The extra reads do not alter the
-meaning of the existing startup storage report, which counts the first
-ordered scan's logical payload.
+The reference format reconstructs the selected ledger with a second pass over
+selected undo records within the same pinned read transaction (or owned
+schema-upgrade write transaction). Activated version-3 stores now
+[walk the freshly verified selected root](selected-root-restart.md) for resident
+restoration. Both paths compare complete coin and historical-ID sets with
+the independent selected tables. This follow-up does not alter the historical
+measurements below or the startup storage report's meaning: it counts the
+ordered scan's logical payload, excluding any anchored prefix.
 
 Ordinary block acceptance and staged sync prepare the new entry and its
 commitment before commit. Existing historical deltas are acquired within the

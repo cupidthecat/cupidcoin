@@ -1,0 +1,356 @@
+{
+  "files": [
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/libcupid_core.a",
+      "source": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/libcupid_core.a"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/baseline-benchmark-links.json",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/baseline-benchmark-links.json"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/block_body_alloc_bench_baseline",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/block_body_alloc_bench_baseline"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/block_body_alloc_bench_candidate_relink",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/block_body_alloc_bench_candidate_relink"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/block_body_bench_baseline",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/block_body_bench_baseline"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/block_body_bench_candidate_relink",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/block_body_bench_candidate_relink"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/core-comparison.json",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/core-comparison.json"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/inputs-after.json",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/inputs-after.json"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/inputs-before.json",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links/inputs-before.json"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/build/CMakeFiles/block_body_alloc_bench.dir/benchmarks/block_body_bench.cpp.o",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/build/CMakeFiles/block_body_alloc_bench.dir/benchmarks/block_body_bench.cpp.o"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/build/CMakeFiles/block_body_bench.dir/benchmarks/block_body_bench.cpp.o",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/build/CMakeFiles/block_body_bench.dir/benchmarks/block_body_bench.cpp.o"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/build/block_body_alloc_bench",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/build/block_body_alloc_bench"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/build/block_body_bench",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/build/block_body_bench"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/build/compile_commands.json",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/build/compile_commands.json"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/build/libcupid_core.a",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/build/libcupid_core.a"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/src/benchmarks/block_body_alloc.hpp",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/src/benchmarks/block_body_alloc.hpp"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/src/benchmarks/block_body_bench.cpp",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/src/benchmarks/block_body_bench.cpp"
+    },
+    {
+      "path": "external/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/src/benchmarks/block_body_startup.hpp",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/src/benchmarks/block_body_startup.hpp"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/.deps/openssl/lib/libcrypto.a",
+      "source": "/mnt/c/Users/imike/cupidcoin/.deps/openssl/lib/libcrypto.a"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/private-index-phases/docs/research/data/private-index-phases-2026-12-03/gcc-binary-sha256.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/private-index-phases/docs/research/data/private-index-phases-2026-12-03/gcc-binary-sha256.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/private-index-phases/docs/research/data/private-index-phases-2026-12-03/gcc-dependency-sha256.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/private-index-phases/docs/research/data/private-index-phases-2026-12-03/gcc-dependency-sha256.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/private-index-phases/docs/research/data/private-index-phases-2026-12-03/gcc-source-sha256.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/private-index-phases/docs/research/data/private-index-phases-2026-12-03/gcc-source-sha256.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/private-index-phases/docs/research/data/private-index-phases-2026-12-03/qualification/gcc/compile_commands.json",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/private-index-phases/docs/research/data/private-index-phases-2026-12-03/qualification/gcc/compile_commands.json"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/private-index-phases/docs/research/data/private-index-phases-2026-12-03/source-archive-sha256.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/private-index-phases/docs/research/data/private-index-phases-2026-12-03/source-archive-sha256.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/link-qualified-restart-baseline.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/link-qualified-restart-baseline.py"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/measure-restart-selected-root.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/measure-restart-selected-root.py"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/prepare-restart-measurement-builds.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/prepare-restart-measurement-builds.py"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/CMakeCache.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/CMakeCache.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/archive-recheck.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/archive-recheck.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/archive-sha256.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/archive-sha256.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/binary-recheck.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/binary-recheck.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/binary-sha256.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/binary-sha256.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/build-commands.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/build-commands.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/compile_commands.json",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/compile_commands.json"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/ctest.exit.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/ctest.exit.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/ctest.xml",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/ctest.xml"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/dependency-recheck.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/dependency-recheck.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/dependency-sha256.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/dependency-sha256.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/exit-code.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/exit-code.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/preservation-exit-code.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/preservation-exit-code.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/revision.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/revision.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/source-after-sha256.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/source-after-sha256.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/source-catalog-recheck.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/source-catalog-recheck.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/source-sha256.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/source-sha256.txt"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/startup-smoke/summary.json",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc/startup-smoke/summary.json"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/restart-measurement-builds.json",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/restart-measurement-builds.json"
+    },
+    {
+      "path": "external/mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/lib/libsqlite3.a",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/lib/libsqlite3.a"
+    },
+    {
+      "path": "helpers/build-selected-root-paper.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/build-selected-root-paper.py"
+    },
+    {
+      "path": "helpers/check-restart-development.sh",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/check-restart-development.sh"
+    },
+    {
+      "path": "helpers/check-restart-observer-development.sh",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/check-restart-observer-development.sh"
+    },
+    {
+      "path": "helpers/check-restart-startup-bench.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/check-restart-startup-bench.py"
+    },
+    {
+      "path": "helpers/link-qualified-restart-baseline.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/link-qualified-restart-baseline.py"
+    },
+    {
+      "path": "helpers/link-restart-baseline-bench.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/link-restart-baseline-bench.py"
+    },
+    {
+      "path": "helpers/measure-restart-selected-root.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/measure-restart-selected-root.py"
+    },
+    {
+      "path": "helpers/package-selected-root-evidence.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/package-selected-root-evidence.py"
+    },
+    {
+      "path": "helpers/prepare-restart-measurement-builds.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/prepare-restart-measurement-builds.py"
+    },
+    {
+      "path": "helpers/prepare-selected-root-package.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/prepare-selected-root-package.py"
+    },
+    {
+      "path": "helpers/preserve-restart-tree.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/preserve-restart-tree.py"
+    },
+    {
+      "path": "helpers/publish-selected-root-paper.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/publish-selected-root-paper.py"
+    },
+    {
+      "path": "helpers/qualify-restart-selected-root-before-ext4.sh",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualify-restart-selected-root-before-ext4.sh"
+    },
+    {
+      "path": "helpers/qualify-restart-selected-root.sh",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualify-restart-selected-root.sh"
+    },
+    {
+      "path": "helpers/reconcile-selected-root-qualification.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/reconcile-selected-root-qualification.py"
+    },
+    {
+      "path": "helpers/restart-baseline-control.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/restart-baseline-control.py"
+    },
+    {
+      "path": "helpers/summarize-restart-measurements.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/summarize-restart-measurements.py"
+    },
+    {
+      "path": "helpers/verify-selected-root-package.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/verify-selected-root-package.py"
+    },
+    {
+      "path": "licenses/CupidCoin-LICENSE",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/LICENSE"
+    },
+    {
+      "path": "licenses/OpenSSL-LICENSE.txt",
+      "source": "/mnt/c/Users/imike/cupidcoin/.deps/openssl-src/LICENSE.txt"
+    },
+    {
+      "path": "licenses/OpenSSL-VERSION.dat",
+      "source": "/mnt/c/Users/imike/cupidcoin/.deps/openssl-src/VERSION.dat"
+    },
+    {
+      "path": "licenses/source-sbom.cdx.json",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/docs/source-sbom.cdx.json"
+    },
+    {
+      "path": "licenses/sqlite3.h",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include/sqlite3.h"
+    },
+    {
+      "path": "preservation/copy-files.json",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/measurement-retention-01/copy-files.json"
+    },
+    {
+      "path": "preservation/package-selection.json",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/package-config-inputs-01.json"
+    },
+    {
+      "path": "preservation/preservation.json",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/measurement-retention-01/preservation.json"
+    },
+    {
+      "path": "preservation/source-after.json",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/measurement-retention-01/source-after.json"
+    },
+    {
+      "path": "preservation/source-before.json",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/measurement-retention-01/source-before.json"
+    },
+    {
+      "path": "verification/current/verify-restart-selected-root-measurements.py",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/verify-restart-selected-root-measurements.py"
+    },
+    {
+      "path": "verification/qualification-reconciliation-01.json",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification-reconciliation-01.json"
+    },
+    {
+      "path": "verification/qualification-reconciliation-02.json",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification-reconciliation-02.json"
+    }
+  ],
+  "schema": "selected-root-evidence-package-v1",
+  "source_epoch": 1796342400,
+  "trees": [
+    {
+      "prefix": "measurements",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/measurement-retention-01/tree"
+    },
+    {
+      "prefix": "qualification/gcc",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/gcc"
+    },
+    {
+      "prefix": "qualification/clang",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/qualification/595a52580b2cf8ba5e5c076fd0971fe1eafa530b/clang"
+    },
+    {
+      "prefix": "development",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/development"
+    },
+    {
+      "prefix": "baseline-links",
+      "source": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/gcc/baseline-links"
+    },
+    {
+      "prefix": "verification/measurement-01",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/measurement-verification-01"
+    },
+    {
+      "prefix": "verification/measurement-02",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/measurement-verification-02"
+    },
+    {
+      "prefix": "paper/attempt-01",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/paper-selected-root-01"
+    },
+    {
+      "prefix": "paper/final-02",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/restart-selected-root/build/paper-selected-root-02"
+    }
+  ]
+}

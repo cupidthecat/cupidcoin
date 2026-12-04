@@ -1104,3 +1104,109 @@ reviewed. A page break before the new timing equation was corrected after the
 first double build. Only pages 38–39 changed in that correction; their final
 renders were reviewed again. The archive retains both sets of compile logs
 and source identities.
+
+## Restoring the selected ledger from its verified root
+
+Source `595a52580b2cf8ba5e5c076fd0971fe1eafa530b` makes the existing v3
+selected-root loader available to ordinary unanchored resident startup. The
+complete ordered validation pass, inactive-branch signature checks, root-map
+cardinality, selected-table comparisons and transaction cleanup remain required
+before the restored chain is published. The v2 reference path retains its undo
+reconstruction. No consensus rule or database format changes.
+
+Both local qualifications built an immutable Git archive:
+
+| Configuration | Result | CTest elapsed |
+| --- | --- | ---: |
+| GCC 13.3.0, Release | 53/53 selected suites passed | 98.93 s |
+| Clang 18.1.3, Debug, ASan/UBSan with leak checks | 53/53 selected suites passed | 195.89 s |
+
+The qualifications use the same 256 cataloged source files and pinned OpenSSL
+3.5.10 and SQLite 3.54.1 static libraries. Each passes its 58-command startup
+smoke: three fixture preparations, 48 fresh opens across ordinary, anchored,
+disk-selected and indexed-metadata modes, and seven expected command rejections.
+Each also records a signed 16-block collection fixture and passes all four
+control/profiling and collection-off/on replays. Source, binary and dependency
+rechecks and copied smoke-file catalogs are retained. The local build excludes
+Qt, optional independent cryptographic interoperability and fuzz targets. The
+reused dependency archives are not sanitizer-instrumented.
+
+Regression fixtures check the complete selected-root walk and the absence of a
+second selected undo pass. They preserve v2 and empty-genesis controls, exercise
+indexed metadata with a resident selected ledger through reorganization and
+reopen, and confirm that the read snapshot stays pinned. Reached failures include
+selected-root allocation denial and SQL interruption after the ordered scan,
+failed read-transaction cleanup, missing and surplus SQL rows, root/node/index
+corruption, and a signed inactive branch with a deliberately invalid signature
+inside recomputed canonical framing. Logical primary state and caller state stay
+unpublished on failure. Clean rollback permits retry; failed cleanup requires
+reopen. The old core fails the new selected-undo query-count regression.
+
+The measurement baseline uses the already qualified ordinary core archive from
+`79ae68aba52f55627a6b0408ea1fb8f3ff667e2b`, linked to unchanged benchmark
+objects from the candidate qualification. Their common source was committed at
+`8770428955f0e096f97e09bf1e7788ca93639c33`. Before substituting the old core,
+the helper relinked each object to the candidate core and reproduced the
+qualified executable byte for byte. Retained source catalogs show the one
+production behavior change and two interface-comment corrections; normalized
+ordinary-core compile commands match. This is a recorded composition of
+qualified components, not another full baseline build.
+
+Five signed fixtures produced 95 successful commands: five preparations and
+90 fresh-process opens, with three alternating baseline/candidate pairs in each
+of the plain, SQL-observed and allocation-observed series. Every open starts from
+a byte-identical closed clone. Driver checks reconcile selected state and SQL
+catalogs and recheck the original fixtures and inputs after all measurements.
+An earlier 106-command paired development smoke retains its distinct source and
+binary identity.
+
+Cumulative C++ allocation calls and requested bytes fell in all five workloads.
+Plain constructor medians fell in two workloads and rose in three; all observed
+ranges overlap. The candidate exchanges one undo query per selected block for
+one selected-root query and one query per authenticated-tree node. These timings
+do not establish a general speedup. All 90 constructor samples record zero
+kernel-attributed read bytes, leaving physical-read latency and large working
+sets unresolved. The [method and results](research/selected-root-restart.md)
+retain exact values and distinguish cumulative allocation traffic, live C++
+storage, SQLite allocation peaks and process memory observations.
+
+The independent Python verifier reconciles all five fixtures, 95 command
+bundles, 90 opens and 45 paired comparisons, including 47 external artifact
+receipts. Eight positive controls and 37 rejection controls pass. Review found
+that the initial verifier checked the declared benchmark object's hash without
+requiring the recorded link command to use it. The corrected verifier requires
+the exact retained link form and rejects substituted or additional objects,
+response files and linker scripts. It passed the unchanged archive. Both
+versions and their results are retained. This verifies evidence identity and
+accounting; the Node binaries perform consensus and signature validation.
+
+The [archive](research/data/selected-root-restart-2026-12-04/README.md)
+retains complete measurement, qualification, development and paper trees, with
+identical content represented by ordinary tar hardlinks. It also carries the
+exact artifacts needed for mapped verification of external receipts. Stored
+benchmark executables are provenance evidence, not release binaries. Archive
+verification does not execute them. SHA-256 manifests cover every logical file;
+hardlinked fixture clones must be copied to fresh directories before any new
+Node run can modify them.
+
+Development failures are visible. A smoke run under WSL's Windows-mounted
+filesystem was rejected by the chainstate directory-ownership/permissions check;
+the next run used a fresh ext4 directory and passed. The first paper helper
+stopped before compilation because PyMuPDF was unavailable. It was changed to
+the installed Poppler renderer, preserving the failed attempt. Qualification
+summary processing initially counted Bash xtrace lines as checksum results;
+the corrected derivation handles those recorded command lines without rerunning
+qualification.
+
+The updated 50-page paper was compiled twice with cached Tectonic 0.17.0 and
+`SOURCE_DATE_EPOCH=1796342400`. Both builds completed without warnings and
+produced the same 307,826-byte PDF, SHA-256
+`db84bf9978e83e95f01124eb2c5e882654756d2870e9be2d1e5e5313e5e197b5`.
+The LaTeX source hash is
+`6d4fb67b93272f56e1a8448f56a9f69f70f6aac81b6f12173ba3e12044b00538`.
+Poppler rendered all pages at 90 dpi. The 36 changed pages were reviewed on
+contact sheets, with full-page review of the changed restoration description
+and new experiment text and table. No layout correction was needed.
+
+These internal checks do not replace independent cryptographic or consensus
+review, sustained public-network validation, or production release approval.

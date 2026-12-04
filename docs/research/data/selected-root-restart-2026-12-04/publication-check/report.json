@@ -1,0 +1,180 @@
+{
+  "complete_single_gzip_member_checked": true,
+  "counts": {
+    "archive_directories": 733,
+    "archive_hardlinks": 2609,
+    "archive_logical_file_bytes": 873713052,
+    "archive_logical_files": 4264,
+    "archive_members": 4997,
+    "archive_regular_files": 1655,
+    "archive_stored_payload_bytes": 127826816,
+    "archive_unique_content_bytes": 127575989,
+    "archive_unique_contents": 1646,
+    "extra_payload_bytes_to_preserve_modes": 250827,
+    "input_directories": 681,
+    "input_files": 4262,
+    "input_logical_bytes": 872961655,
+    "input_unique_content_bytes": 126824592,
+    "input_unique_contents": 1644
+  },
+  "extracted": {
+    "distinct_file_inodes_hashed": 1655,
+    "logical_members_checked": 4997,
+    "measurement_manifest_complete": true,
+    "root_manifest_complete": true
+  },
+  "extraction_filesystem": "ext4",
+  "extraction_mount": "/",
+  "limits": [
+    "Checks complete package preservation against its retained catalogs; it does not recreate an atomic source snapshot.",
+    "Mapped verification hashes the 47 retained external artifact receipts under external/home and external/mnt.",
+    "Recorded-only verification checks retained evidence without asserting that original external paths are available.",
+    "Only the pinned Python measurement verifier executes. No Node, benchmark or compiler is run.",
+    "Retained receipts do not independently attest historical measurements or every compiler and system dependency."
+  ],
+  "measurement_verification": [
+    {
+      "files": {
+        "argv.json": {
+          "bytes": 1100,
+          "sha256": "90997a62c1bf2d57cde962f5543525e6be41a9dd95041fff8385aaad67d374e0"
+        },
+        "exit.json": {
+          "bytes": 67,
+          "sha256": "eba8b4da62b5aa9246c508f37bf83e4ce1b6cb2596f05cbed28a6978779dc878"
+        },
+        "report.json": {
+          "bytes": 1797,
+          "sha256": "8fe90d9253014aa3cbae1841789caabeeaf3aab672571320be5b049f02553351"
+        },
+        "stderr.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout.txt": {
+          "bytes": 1797,
+          "sha256": "8fe90d9253014aa3cbae1841789caabeeaf3aab672571320be5b049f02553351"
+        }
+      },
+      "mode": "mapped",
+      "report": {
+        "archive": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/publication-check-01/raw/measurements",
+        "archive_hash_catalog_checked": true,
+        "commands": 95,
+        "comparison_sha256": "94900c8cec320fe38bb75c286364b6cc68d587c0dbaeddb3976b32853d3c4650",
+        "context": {
+          "build_type": "Release",
+          "compiler": "13.3.0",
+          "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+          "sanitizers": false,
+          "sqlite": "3.54.1",
+          "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64"
+        },
+        "driver_sha256": "04d8f73e296bd2840470fe6e0633cf166e0ec97b7ee68351cdc0350e08dc53c6",
+        "external_artifact_receipts_checked": 47,
+        "external_artifacts_checked": true,
+        "fixtures": 5,
+        "limits": [
+          "Checks retained bytes and self-consistency, not a cryptographic attestation of when a measurement ran.",
+          "The Node binaries perform signature and consensus validation; the Python verifier checks canonical header/frame identity, checksums and selected mirrors.",
+          "Only ordinary unanchored schema-v3 opens are measured. Anchor modes are separate smoke/regression evidence.",
+          "Timings use displayed milliseconds rounded to three decimal places. Three pairs do not establish a statistical performance guarantee.",
+          "Plain, SQL-observed and allocation-observed samples remain separate. No performance acceptance threshold is imposed.",
+          "Source/command/archive receipts do not attest every compiler component, system library or dependency header."
+        ],
+        "opens": 90,
+        "paired_comparisons": 45,
+        "samples_sha256": "48519c3ab562b120765c84e6cc1962025daef85cd7bfa71f146225de5276f0bb",
+        "schema": "restart-selected-root-independent-verification-v1",
+        "status": "passed",
+        "verifier_sha256": "2bf89465dd525bdf73265c2ce0e31331eb300ea60af1df2498627972ee57b64a"
+      }
+    },
+    {
+      "files": {
+        "argv.json": {
+          "bytes": 830,
+          "sha256": "2033717d292974ff887857d31ab8a46a18c2494c7b7eb13fa7ee30ffe7b1fb4a"
+        },
+        "exit.json": {
+          "bytes": 67,
+          "sha256": "eba8b4da62b5aa9246c508f37bf83e4ce1b6cb2596f05cbed28a6978779dc878"
+        },
+        "report.json": {
+          "bytes": 1797,
+          "sha256": "1b72a38bcde62be491c8a89f0fc4baf9c1ec269f8a11726dceb346f79f5543e3"
+        },
+        "stderr.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout.txt": {
+          "bytes": 1797,
+          "sha256": "1b72a38bcde62be491c8a89f0fc4baf9c1ec269f8a11726dceb346f79f5543e3"
+        }
+      },
+      "mode": "recorded-only",
+      "report": {
+        "archive": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/publication-check-01/raw/measurements",
+        "archive_hash_catalog_checked": true,
+        "commands": 95,
+        "comparison_sha256": "94900c8cec320fe38bb75c286364b6cc68d587c0dbaeddb3976b32853d3c4650",
+        "context": {
+          "build_type": "Release",
+          "compiler": "13.3.0",
+          "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+          "sanitizers": false,
+          "sqlite": "3.54.1",
+          "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64"
+        },
+        "driver_sha256": "04d8f73e296bd2840470fe6e0633cf166e0ec97b7ee68351cdc0350e08dc53c6",
+        "external_artifact_receipts_checked": 0,
+        "external_artifacts_checked": false,
+        "fixtures": 5,
+        "limits": [
+          "Checks retained bytes and self-consistency, not a cryptographic attestation of when a measurement ran.",
+          "The Node binaries perform signature and consensus validation; the Python verifier checks canonical header/frame identity, checksums and selected mirrors.",
+          "Only ordinary unanchored schema-v3 opens are measured. Anchor modes are separate smoke/regression evidence.",
+          "Timings use displayed milliseconds rounded to three decimal places. Three pairs do not establish a statistical performance guarantee.",
+          "Plain, SQL-observed and allocation-observed samples remain separate. No performance acceptance threshold is imposed.",
+          "Source/command/archive receipts do not attest every compiler component, system library or dependency header."
+        ],
+        "opens": 90,
+        "paired_comparisons": 45,
+        "samples_sha256": "48519c3ab562b120765c84e6cc1962025daef85cd7bfa71f146225de5276f0bb",
+        "schema": "restart-selected-root-independent-verification-v1",
+        "status": "passed",
+        "verifier_sha256": "2bf89465dd525bdf73265c2ce0e31331eb300ea60af1df2498627972ee57b64a"
+      }
+    }
+  ],
+  "outer_manifest_checked": false,
+  "package_files": {
+    "inventory.json": {
+      "bytes": 4651315,
+      "sha256": "4a6ab7cd87c9726e6355294adc64e927f4b07180cb426c6a92d196a9eb509c4a"
+    },
+    "packaging-input.json": {
+      "bytes": 21827,
+      "sha256": "3b81bf4bee7d6b5beb0b66cb0c09f4b4eae4018e4d674f6baf43861eb93434f8"
+    },
+    "packaging.json": {
+      "bytes": 2654,
+      "sha256": "62119582e38e5b55b62b252245a0b2d98096be309c06d81fbcd6e77a731cf2d4"
+    },
+    "raw-evidence.tar.gz": {
+      "bytes": 65537194,
+      "sha256": "2a80735c87acc1db15dc5f0569a4f9273ea220ff9c9c9ae42963d0e93820d52c"
+    }
+  },
+  "package_form": "bare",
+  "published_files": {},
+  "schema": "selected-root-evidence-publication-check-v1",
+  "source_epoch": 1796342400,
+  "status": "passed",
+  "uncompressed_tar": {
+    "bytes": 131072000,
+    "sha256": "db32bebdcc47be12c27c8aee12557be2bfabe317604e3688545dd58e6b4e6f0a"
+  },
+  "verifier_sha256": "8dfff469c83be8c36a003306c034d27e800d3fc3e690d9b99d45e969643ae1b1"
+}

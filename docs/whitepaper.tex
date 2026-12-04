@@ -965,9 +965,13 @@ The temporary file is discarded on close and cannot supply restart authority
 
 Ordinary version-3 startup streams the accepted history, revalidates each block and
 its delta and independently derives the canonical tree and root mappings.
-The selected materialization is compared against a reconstructed ledger or,
-in disk-selected mode, an exhaustive traversal of the independently derived
-selected tree.
+It then exhaustively traverses the independently verified selected root.
+Resident mode constructs its ledger from that traversal; disk-selected mode
+streams the comparison. Both check every selected SQL coin and historical
+identifier, including exhaustion of the corresponding streams, within the
+same pinned snapshot before publication. Resident version-3 restoration no
+longer rereads selected undo records after the ordered scan. The reference
+format retains its selected-undo reconstruction.
 Explicit verification independently replays the reference chain, while
 reindex can rebuild derived tables from valid canonical bodies in a
 transaction. Authentication of a requested path does not check every
@@ -2299,6 +2303,75 @@ The raw samples are retained at
 retain grouped measurements and qualification provenance. Methods and
 limitations are recorded in
 \path{docs/research/indexed-storage-qualification.md}.
+
+\subsection*{Selected-root restoration comparison}
+
+The resident version-3 restoration change at
+\path{595a52580b2cf8ba5e5c076fd0971fe1eafa530b} reuses the selected root
+established by the complete ordered validation pass. The baseline ordinary
+core is the qualified archive at
+\path{79ae68aba52f55627a6b0408ea1fb8f3ff667e2b}. Both comparisons use the
+same benchmark objects, whose source first appears at
+\path{8770428955f0e096f97e09bf1e7788ca93639c33}. Relinking those objects
+with the candidate core reproduces both qualified candidate executables
+byte for byte before the baseline core is substituted. Source catalogs,
+normalized ordinary-core compile commands, exact links and dependency
+archive hashes are retained. This is a separately documented baseline
+composition, not a new full baseline build.
+
+Five signed fixtures each contain two initial blocks followed by the selected
+regular blocks shown in Table~\ref{tab:selected-root-restart}. Fixed state
+retains one UTXO; growing state retains 513. The fork case appends two inactive
+branches of depth 32 without changing selected state. Every open starts a
+fresh process from a byte-identical closed clone. Three alternating paired
+repetitions run separately with ordinary timing, SQL observation, and C++
+allocation plus SQL observation: five preparations and 90 opens in total.
+Fixture generation, copying, hashing and post-open reconciliation lie outside
+constructor time. They warm caches; these are not cold-cache samples.
+
+For $h$ selected non-genesis blocks and $L=U+T>0$ selected coin and historical-ID
+leaves, the baseline rereads $h$ undo records after the ordered scan. The
+candidate instead reads the selected root and the complete binary tree's
+$2L-1$ nodes. In the 256-block, eight-spend fixture this replaces 258 undo
+queries with one root query and 4,613 node queries. These SQL executions have
+different payloads and costs. The full history scan, inactive-branch signature
+checks, selected SQL comparison and structural checks remain. A fixed UTXO
+count does not bound $T$.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}rrlrrrr@{}}
+\toprule
+Blocks & Spends & Shape & Old ms & New ms & Old calls & New calls\\
+\midrule
+64 & 2 & Fixed & 34.756 & 36.470 & 40,632 & 38,619\\
+256 & 2 & Fixed & 151.385 & 152.309 & 166,833 & 158,868\\
+256 & 2 & Growing & 190.104 & 187.083 & 213,848 & 201,531\\
+256 & 8 & Fixed & 624.669 & 592.926 & 456,059 & 449,374\\
+256 & 2 & Two forks & 200.323 & 202.688 & 202,915 & 194,950\\
+\bottomrule
+\end{tabular}
+\caption{Selected-root restart on GCC 13.3 Release, OpenSSL 3.5.10 and
+SQLite 3.54.1 under WSL2 x86-64. Times are medians of three ordinary
+constructor samples. Calls are cumulative C++ allocation requests from
+the separate instrumented series and agree across its three repetitions.}
+\label{tab:selected-root-restart}
+\end{table}
+
+All five workloads use fewer C++ allocation requests and fewer cumulative
+requested bytes. Their peak and retained memory observations remain close;
+this is not evidence of lower resident memory. Baseline/candidate clone names
+have different lengths, and those path strings contribute to the counters;
+no estimated correction is subtracted. Ordinary timing differences vary in
+both directions, and the ranges overlap. Three paired repetitions do not
+establish a general speedup. All 90 constructor observations report zero
+kernel-attributed read bytes, so the experiment supplies no physical
+storage-read latency comparison. SQL trace attachment/callback overhead and
+allocation-observer overhead are kept in their own series, not removed from
+reported times. Complete raw samples, ranges, allocation and SQLite counters,
+fixture bytes and qualification evidence are retained under
+\path{docs/research/data/selected-root-restart-2026-12-04}.
 
 \subsection*{Winning-reorganization allocation comparison}
 

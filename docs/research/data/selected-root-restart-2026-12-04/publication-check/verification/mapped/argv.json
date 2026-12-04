@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-I",
+    "-B",
+    "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/publication-check-01/raw/verification/current/verify-restart-selected-root-measurements.py",
+    "--archive",
+    "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/publication-check-01/raw/measurements",
+    "--require-sha256sums",
+    "--output",
+    "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/publication-check-01/verification/mapped/report.json",
+    "--path-map",
+    "/home=/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/publication-check-01/raw/external/home",
+    "--path-map",
+    "/mnt=/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/publication-check-01/raw/external/mnt"
+  ],
+  "cwd": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/publication-check-01",
+  "timeout_seconds": 1800,
+  "verifier_sha256": "2bf89465dd525bdf73265c2ce0e31331eb300ea60af1df2498627972ee57b64a"
+}
