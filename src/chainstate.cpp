@@ -3,6 +3,7 @@
 #include "cupid/crypto.hpp"
 #include "branch_state.hpp"
 #include "chainstate_codec.hpp"
+#include "chainstate_block_metadata.hpp"
 #include "chainstate_sqlite.hpp"
 #include "chainstate_snapshot.hpp"
 #include "chainstate_reorg.hpp"
@@ -26,6 +27,8 @@
 namespace cupid {
 namespace {
 namespace codec = chainstate_codec;
+namespace block_metadata = chainstate_block_metadata;
+using block_metadata::checked_block;
 using chainstate_sqlite::database_error;
 using chainstate_sqlite::execute;
 using chainstate_sqlite::MAX_SQL_BLOB;
@@ -39,6 +42,7 @@ using chainstate_snapshot::ReadTransactionScope;
 using chainstate_snapshot::RestartCommitment;
 constexpr int SCHEMA_VERSION = 2;
 constexpr int BRANCH_SCHEMA_VERSION = 3;
+bool branch_version(sqlite3_int64 version) { return version == BRANCH_SCHEMA_VERSION || version == block_metadata::VERSION; }
 // A stored coin starts with its eight-byte amount and two-byte scheme.
 // SQLite numbers BLOB positions from one. Keep the query expression identical.
 constexpr char OWNER_INDEX[] = "CREATE INDEX coins_by_owner ON coins(substr(value,11,48))";
@@ -186,13 +190,6 @@ template<std::size_t Size> std::array<Byte, Size> fixed(const Bytes& value) {
     std::array<Byte, Size> result{};
     std::copy(value.begin(), value.end(), result.begin());
     return result;
-}
-Block checked_block(const Hash& id, const Bytes& body, const Hash& checksum) {
-    if (block_body_checksum(body) != checksum) throw Error("chainstate block checksum failed");
-    auto block = decode_block(body);
-    if (block_id(block.header) != id || encode_block(block) != body)
-        throw Error("chainstate block identity or encoding is inconsistent");
-    return block;
 }
 sqlite3_int64 scalar(sqlite3* database, const char* sql) {
     Statement query(database, sql);
@@ -429,6 +426,7 @@ struct Chainstate::Impl {
     std::unique_ptr<detail::OwnerCoinIndex> owner_index;
     std::unique_ptr<detail::ReorgWorkspace> reorg_workspace;
     bool persistent = false;
+    bool durable_metadata = false;
     std::shared_ptr<const detail::UndoSource> undo_source;
 
     Impl(const std::filesystem::path& directory, const ConsensusParams& parameters)
@@ -516,6 +514,7 @@ struct Chainstate::Impl {
         Statement integrity(database, "PRAGMA quick_check(1)");
         if (!integrity.row() || integrity.text(0) != "ok" || integrity.row())
             throw Error("chainstate database integrity check failed");
+        if (durable_metadata) block_metadata::check_integrity(database);
     }
 
     void check_owner_index() const {
@@ -576,10 +575,11 @@ struct Chainstate::Impl {
                 throw Error("unrecognized chainstate database schema");
             return true;
         }
-        if ((version != 1 && version != SCHEMA_VERSION && version != BRANCH_SCHEMA_VERSION) ||
+        if ((version != 1 && version != SCHEMA_VERSION && !branch_version(version)) ||
             scalar(database, "PRAGMA application_id") != APPLICATION_ID)
             throw Error("unsupported chainstate database version");
-        if (version != BRANCH_SCHEMA_VERSION &&
+        block_metadata::check_definition(database, version == block_metadata::VERSION);
+        if (!branch_version(version) &&
             scalar(database, "SELECT count(*) FROM sqlite_schema WHERE name IN ('branch_nodes','branch_roots')") != 0)
             throw Error("authenticated branch tables require their schema version");
         // Resolve required tables and columns without reading derived cache rows;
@@ -594,8 +594,10 @@ struct Chainstate::Impl {
         if (scalar(database, "SELECT count(*) FROM metadata") != 5)
             throw Error("chainstate metadata schema is inconsistent");
         const auto ready = metadata("ready", 1);
-        if (version == BRANCH_SCHEMA_VERSION && ready != Bytes{1})
+        if (branch_version(version) && ready != Bytes{1})
             throw Error("authenticated branch index requires completed history import");
+        if (version == block_metadata::VERSION && !marker_present)
+            throw Error("block metadata requires a completed chainstate marker");
         if (marker_present && ready != Bytes{1})
             throw Error("required chainstate database has no completed import; restore a complete backup or resynchronize");
         const auto legacy_size = decode_size(metadata("legacy_size", 8));
@@ -652,6 +654,10 @@ struct Chainstate::Impl {
         query.bytes(6, undo);
         query.bytes(7, state_hash);
         query.done();
+        if (durable_metadata) {
+            block_metadata::insert(database, static_cast<sqlite3_int64>(arrival), id, entry);
+            (void)read_block(id, entry.body_hash);
+        }
     }
     void insert_coin(const OutPoint& point, const Coin& value) {
         const auto key = codec::outpoint(point);
@@ -706,8 +712,9 @@ struct Chainstate::Impl {
     }
 
     void check_branch_tables() const {
-        if (scalar(database, "PRAGMA user_version") != BRANCH_SCHEMA_VERSION)
+        if (scalar(database, "PRAGMA user_version") != (durable_metadata ? block_metadata::VERSION : BRANCH_SCHEMA_VERSION))
             throw Error("authenticated branch schema version differs; reindex required");
+        block_metadata::check_definition(database, durable_metadata);
         const auto check = [&](const char* name, const char* expected) {
             Statement definition(database, "SELECT sql FROM sqlite_schema WHERE type='table' AND name=?1");
             definition.text(1, name);
@@ -861,6 +868,33 @@ struct Chainstate::Impl {
         persistent = true;
     }
 
+    void activate_block_metadata(const Chain& chain) {
+        WriteTransactionScope transaction(database, operation_active, failed);
+        require_tip(chain.tip());
+        check_branch_tables();
+        check_ledger(chain.ledger());
+        check_history(chain, true);
+        check_root_count(*roots);
+        transaction.begin_apply();
+        execute(database, block_metadata::TABLE);
+        const auto before = sqlite3_total_changes64(database);
+        sqlite3_int64 arrival = 0;
+        chain.visit_arrivals([&](const Hash& id) {
+            (void)require_root(id);
+            block_metadata::insert(database, ++arrival, id, chain.entry(id));
+        });
+        require_changes(before, chain.arrival_count());
+        // Neither history nor its existing authority is rewritten by this upgrade.
+        durable_metadata = true;
+        execute(database, "PRAGMA user_version=4");
+        transaction.begin_selected();
+        check_branch_tables();
+        check_history(chain, true);
+        check_integrity();
+        check_owner_index();
+        transaction.commit();
+    }
+
     void require_changes(sqlite3_int64 before, std::size_t expected) {
         if (before < 0 ||
             expected > static_cast<std::uint64_t>(std::numeric_limits<sqlite3_int64>::max() - before) ||
@@ -870,8 +904,8 @@ struct Chainstate::Impl {
         }
     }
 
-    static std::size_t update_writes(const Chain& chain, const ChainUpdate& change) {
-        std::size_t count = 1; // block row
+    std::size_t update_writes(const Chain& chain, const ChainUpdate& change) const {
+        std::size_t count = durable_metadata ? 2 : 1; // block and optional metadata row
         const auto charge = [&](std::size_t amount) {
             if (amount > std::numeric_limits<std::size_t>::max() - count)
                 throw Error("chainstate update row count overflow");
@@ -894,15 +928,7 @@ struct Chainstate::Impl {
     }
 
     Block read_block(const Hash& id, const Hash& expected_body_hash) const {
-        Statement query(database, "SELECT body,body_hash FROM blocks WHERE id=?1");
-        query.bytes(1, id);
-        if (!query.row()) throw Error("stored block body is missing");
-        const auto body = query.bytes(0, MAX_BLOCK_BYTES);
-        const auto checksum = fixed<48>(query.bytes(1, 48));
-        if (query.row()) throw Error("stored block body is duplicated");
-        auto block = checked_block(id, body, checksum);
-        if (checksum != expected_body_hash) throw Error("stored block body differs from the loaded chain index");
-        return block;
+        return block_metadata::read_block(database, durable_metadata, id, expected_body_hash);
     }
 
     /** Consume one owned record at a time. The query is finalized on return,
@@ -912,6 +938,7 @@ struct Chainstate::Impl {
                  StartupStorageReport* report = nullptr, std::uint64_t skip = 0) const {
         if (skip > static_cast<std::uint64_t>(std::numeric_limits<sqlite3_int64>::max()))
             throw Error("anchored prefix count exceeds arrival range");
+        if (durable_metadata) block_metadata::check_count(database);
         Statement query(database, skip == 0
             ? "SELECT arrival,id,body,body_hash,work,undo,state_hash FROM blocks ORDER BY arrival"
             : "SELECT arrival,id,body,body_hash,work,undo,state_hash FROM blocks WHERE arrival>?1 ORDER BY arrival");
@@ -922,7 +949,10 @@ struct Chainstate::Impl {
                 throw Error("chainstate arrival order is incomplete");
             const auto id = fixed<48>(query.bytes(1, 48));
             const auto body = query.bytes(2, MAX_BLOCK_BYTES);
-            auto block = checked_block(id, body, fixed<48>(query.bytes(3, 48)));
+            const auto checksum = fixed<48>(query.bytes(3, 48));
+            auto block = checked_block(id, body, checksum);
+            if (durable_metadata) block_metadata::check_record(database, arrival, id,
+                                                              encode_header(block.header), checksum);
             CachedBlock value{std::move(block), {}, {}};
             if (include_state) {
                 value.work = fixed<64>(query.bytes(4, 64));
@@ -973,6 +1003,7 @@ struct Chainstate::Impl {
             undo.close();
             const AnchoredIndexRecord record{id, decode_header(header), fixed<48>(query.bytes(2, 48)),
                 fixed<64>(query.bytes(3, 64)), fixed<48>(query.bytes(4, 48)), items};
+            if (durable_metadata) block_metadata::check_record(database, arrival, id, header, record.body_hash);
             consume(record);
             const auto root = stored_root(id);
             commitment.add(record, root);
@@ -1071,7 +1102,7 @@ struct Chainstate::Impl {
             execute(database, "DROP TABLE IF EXISTS branch_roots; DROP TABLE IF EXISTS branch_nodes");
             create_branch_tables();
             verified = derive_roots(chain, true, false);
-            execute(database, "PRAGMA user_version=3");
+            execute(database, durable_metadata ? "PRAGMA user_version=4" : "PRAGMA user_version=3");
             check_branch_tables();
         }
         // Verify every repaired row against the independently replayed history
@@ -1093,7 +1124,11 @@ struct Chainstate::Impl {
     void commit_restart_snapshot(RestartCommitment& commitment, Records&& records) {
         check_branch_tables();
         check_root_count(*roots);
+        sqlite3_int64 arrival = 0;
+        if (durable_metadata) block_metadata::check_count(database);
         records([&](const AnchoredIndexRecord& record) {
+            if (durable_metadata) block_metadata::check_record(database, ++arrival, record.id,
+                encode_header(record.header), record.body_hash);
             commitment.add(record, require_root(record.id));
         });
     }
@@ -1123,13 +1158,16 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     StartupStorageReport report;
     const auto version = scalar(state.database, "PRAGMA user_version");
     const auto ready = state.metadata("ready", 1);
+    state.durable_metadata = version == block_metadata::VERSION;
+    if (mode == ChainstateMode::block_metadata && (!branch_version(version) || ready != Bytes{1} || !state.marker_present))
+        throw Error("block metadata requires an existing activated branch-state database");
     const bool indexed_metadata = mode == ChainstateMode::indexed_metadata;
-    if (indexed_metadata && (version != BRANCH_SCHEMA_VERSION || ready != Bytes{1} || !state.marker_present))
+    if (indexed_metadata && (!branch_version(version) || ready != Bytes{1} || !state.marker_present))
         throw Error("indexed metadata requires an existing activated branch-state database");
-    if (anchor && ((mode != ChainstateMode::normal && !indexed_metadata) || version != BRANCH_SCHEMA_VERSION ||
+    if (anchor && ((mode != ChainstateMode::normal && !indexed_metadata) || !branch_version(version) ||
                    ready != Bytes{1} || !state.marker_present))
         throw Error("a local restart anchor requires an existing activated branch-state database");
-    if (disk_selected && ((mode != ChainstateMode::normal && !indexed_metadata) || version != BRANCH_SCHEMA_VERSION ||
+    if (disk_selected && ((mode != ChainstateMode::normal && !indexed_metadata) || !branch_version(version) ||
                           ready != Bytes{1} || !state.marker_present))
         throw Error("disk-selected state requires an existing activated branch-state database");
     if (ready == Bytes{1} && legacy.size() != decode_size(state.metadata("legacy_size", 8)))
@@ -1158,7 +1196,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
             rebuilt.add(entry.block, std::max(unix_time(), entry.block.header.timestamp));
             ++state.replayed;
         });
-        state.rebuild(rebuilt, version == BRANCH_SCHEMA_VERSION);
+        state.rebuild(rebuilt, branch_version(version));
         rebuilt.adopt_persistent_undo(state.undo_source);
         restored.emplace(std::move(rebuilt));
     } else {
@@ -1169,7 +1207,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
             Chain::CachedRecordVerifier verify;
             Chain::AnchoredIndexSource prefix;
             std::function<Ledger(const Hash&)> selected;
-            if (version == BRANCH_SCHEMA_VERSION) {
+            if (branch_version(version)) {
                 state.check_branch_tables();
                 verified = std::make_unique<detail::RootAuthority>();
                 verified->begin();
@@ -1204,7 +1242,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                                           static_cast<std::size_t>(report.selected_transaction_ids)};
                 restored->disk_selected_ = true;
             } else state.check_ledger(restored->ledger());
-            if (version == BRANCH_SCHEMA_VERSION) {
+            if (branch_version(version)) {
                 state.check_root_count(*verified);
                 verified->commit();
                 state.roots = std::move(verified);
@@ -1234,6 +1272,8 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     // The activation transaction checks the snapshot again before writing.
     if (mode == ChainstateMode::persistent_branches && !state.persistent)
         state.activate_branches(restored ? *restored : chain);
+    if (mode == ChainstateMode::block_metadata && !state.durable_metadata)
+        state.activate_block_metadata(*restored);
     // Publish this before accepting new blocks. Once the frozen legacy source
     // is no longer current, a missing database must never trigger silent replay
     // of that older source. An interrupted first import still has its journal.
@@ -1268,7 +1308,12 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
         throw CoinViewError("chain does not belong to this persistent undo store");
 
     const auto id = block_id(block.header);
-    if (chain.contains(id)) return chain.add(block, now);
+    if (chain.contains(id)) {
+        const auto unchanged = chain.add(block, now);
+        if (state.durable_metadata && id != state.genesis)
+            (void)state.read_block(id, chain.entry(id).body_hash);
+        return unchanged;
+    }
     if (!chain.contains(block.header.previous)) throw Error("unknown parent block");
 
     const auto expected_tip = chain.tip();
@@ -1341,7 +1386,7 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                     if (reorg && root != reorg->root()) mirror_disagreement(state.failed);
                     prepared_roots.emplace(update.id, root);
                     expected_writes = nodes.inserted();
-                    const auto rows = Impl::update_writes(chain, update);
+                    const auto rows = state.update_writes(chain, update);
                     if (rows >= std::numeric_limits<std::size_t>::max() - expected_writes)
                         throw Error("branch publication row count overflow");
                     expected_writes += rows + 1; // root row
@@ -1497,9 +1542,10 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
                         }
                     }
                     if (state.persistent) {
-                        if (nodes.inserted() > std::numeric_limits<std::size_t>::max() - 2 * bodies.size())
+                        const auto rows = (state.durable_metadata ? 3 : 2) * bodies.size();
+                        if (nodes.inserted() > std::numeric_limits<std::size_t>::max() - rows)
                             throw Error("staged branch publication row count overflow");
-                        expected_writes = 2 * bodies.size() + nodes.inserted();
+                        expected_writes = rows + nodes.inserted();
                     }
                 }
                 transaction.begin_selected();
@@ -1784,6 +1830,7 @@ void Chainstate::verify_branch_state(const Chain& verified) const {
     if (!impl_->persistent) return;
     impl_->read_snapshot(verified.tip(), [&](const ReadTransactionScope&) {
         impl_->check_branch_tables();
+        if (impl_->durable_metadata) block_metadata::check_integrity(impl_->database);
         impl_->check_ledger(verified.ledger());
         impl_->check_history(verified, true);
         const auto derived = impl_->derive_roots(verified, false, false);
@@ -1800,7 +1847,7 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
     require_usable();
     if (state.operation_active || chain.undo_source_.lock() != state.undo_source)
         throw CoinViewError("branch collection requires the idle owning chainstate");
-    if (!state.persistent) throw Error("branch collection requires schema v3; enable branch state first");
+    if (!state.persistent) throw Error("branch collection requires schema v3 or later; enable branch state first");
     // The mark and independently derived root sets scale with retained history.
     // Force file-backed TEMP storage before beginning the write transaction.
     // SQLITE_TEMP_STORE=3 overrides the pragma, so reject that build.

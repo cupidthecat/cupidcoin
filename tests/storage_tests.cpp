@@ -1776,6 +1776,182 @@ void storage_faults(const std::filesystem::path& base, const KeyPair& alice) {
         }
     }
 }
+
+void durable_block_metadata(const std::filesystem::path& directory, const KeyPair& alice,
+                            const KeyPair& bob) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    Chain expected(params);
+    std::vector<Block> history;
+    RestartAnchor prefix, latest;
+    const auto remember = [&](const Block& block) { expected.add(block, now); history.push_back(block); };
+    const auto compare = [&](const Node& node) {
+        require(node.chain().same_arrivals(expected) && node.chain().tip() == expected.tip() &&
+                node.chain().work() == expected.work() && node.chain().selected_counts() == expected.selected_counts(),
+                "durable metadata retains every arrival, cumulative work and selected state");
+        if (!node.chain().disk_selected()) require(node.chain().ledger() == expected.ledger(), "selected ledger agrees");
+        for (const auto& block : history) {
+            const auto id = block_id(block.header);
+            require(encode_block(node.block(id)) == encode_block(block) &&
+                    node.chain().entry(id).body_hash == expected.entry(id).body_hash &&
+                    *node.chain().delta(id) == *expected.delta(id), "body and undo survive durable metadata migration");
+        }
+        node.verify();
+    };
+    const auto rows = [&](sqlite3_int64 version) {
+        Database db(directory);
+        require(db.scalar("PRAGMA user_version") == version, "block metadata version is explicit");
+        require(db.scalar("SELECT count(*) FROM blocks") == static_cast<sqlite3_int64>(history.size()),
+                "all canonical bodies remain stored");
+        if (version == 4) {
+            const auto count = static_cast<sqlite3_int64>(history.size());
+            require(db.scalar("SELECT count(*) FROM block_metadata") == count &&
+                    db.scalar("SELECT count(*) FROM blocks b JOIN block_metadata m ON b.arrival=m.arrival "
+                              "WHERE b.id=m.id AND substr(b.body,1,132)=m.header AND b.body_hash=m.body_hash") == count,
+                    "each retained body has exactly one matching metadata record");
+        } else require(db.scalar("SELECT count(*) FROM sqlite_schema WHERE name='block_metadata'") == 0,
+                       "older schema has no block metadata table");
+    };
+    rejects("missing metadata migration source", [&] { Node bad(directory, params, ChainstateMode::block_metadata); });
+    require(!std::filesystem::exists(directory), "metadata activation cannot create a source directory");
+    {
+        Node node(directory, params);
+        remember(node.mine(alice.owner(), now));
+        node.submit(node.payment(alice, bob.owner(), COIN, 1000));
+        remember(node.mine(alice.owner(), now + 1));
+        remember(node.mine(alice.owner(), now + 2));
+        remember(node.mine(alice.owner(), now + 3));
+        const auto side = candidate(node.chain(), block_id(history.front().header), bob.owner(), 10);
+        node.accept_block(side, now);
+        remember(side);
+        require(!node.chain().is_active(block_id(side.header)) && history[1].transactions.size() == 2,
+                "migration fixture contains an inactive branch and signed spend");
+    }
+    rejects("v2 cannot skip branch activation", [&] { Node bad(directory, params, ChainstateMode::block_metadata); });
+    rows(2);
+    { Node node(directory, params, ChainstateMode::persistent_branches); compare(node); prefix = node.restart_anchor(); }
+    rows(3);
+    { Database db(directory); db.execute("UPDATE blocks SET body_hash=zeroblob(48) WHERE arrival=1"); }
+    rejects("migration rejects corrupt canonical history", [&] { Node bad(directory, params, ChainstateMode::block_metadata); });
+    rows(3);
+    { Database db(directory); db.replace_body(block_id(history.front().header), history.front()); }
+    {
+        Node node(directory, params, ChainstateMode::block_metadata);
+        compare(node);
+        require(node.restart_anchor() == prefix, "migration preserves independently retained restart commitment");
+    }
+    rows(4);
+    { Node node(directory, params, ChainstateMode::block_metadata); compare(node); }
+    {
+        Node node(directory, params, ChainstateMode::indexed_metadata, {}, unix_time, prefix, true);
+        compare(node);
+        auto parent = block_id(history.back().header);
+        std::vector<Block> batch;
+        for (std::uint64_t nonce = 20; nonce < 22; ++nonce) {
+            auto next = candidate(expected, parent, bob.owner(), nonce);
+            parent = block_id(next.header);
+            remember(next);
+            batch.push_back(std::move(next));
+        }
+        require(node.try_accept_losing_batch(batch, now) == batch.size(), "v4 persists complete staged losing fork");
+        const auto next = candidate(expected, parent, bob.owner(), 22);
+        require(node.accept_block(next, now).tip_changed, "v4 allows winning reorganization");
+        remember(next);
+        require(node.pending().size() == 1, "winning fork reconsiders disconnected signed payment");
+        compare(node);
+        latest = node.restart_anchor();
+    }
+    rows(4);
+    { Node node(directory, params, ChainstateMode::indexed_metadata, {}, unix_time, prefix, true);
+      compare(node); require(node.restart_anchor() == latest, "v4 stale anchor validates the suffix"); }
+    { Node node(directory, params, ChainstateMode::reindex); compare(node); }
+    { Node node(directory, params); compare(node);
+      require(node.collect_branch_garbage().roots_verified == history.size(), "v4 garbage collection revalidates all bodies"); }
+    rows(4);
+    const auto corrupt = [&](const char* mutation, const char* repair) {
+        { Database db(directory); db.execute(mutation); }
+        rejects("v4 startup rejects metadata corruption", [&] { Node bad(directory, params); });
+        rejects("v4 reindex rejects metadata corruption", [&] { Node bad(directory, params, ChainstateMode::reindex); });
+        rejects("v4 anchor rejects metadata corruption", [&] {
+            Node bad(directory, params, ChainstateMode::indexed_metadata, {}, unix_time, latest, true);
+        });
+        { Database db(directory); db.execute(repair); }
+    };
+    corrupt("UPDATE block_metadata SET header=zeroblob(132) WHERE arrival=1",
+            "UPDATE block_metadata SET header=(SELECT substr(body,1,132) FROM blocks WHERE arrival=1) WHERE arrival=1");
+    corrupt("UPDATE block_metadata SET body_hash=zeroblob(48) WHERE arrival=1",
+            "UPDATE block_metadata SET body_hash=(SELECT body_hash FROM blocks WHERE arrival=1) WHERE arrival=1");
+    corrupt("UPDATE block_metadata SET id=zeroblob(48) WHERE arrival=1",
+            "UPDATE block_metadata SET id=(SELECT id FROM blocks WHERE arrival=1) WHERE arrival=1");
+    corrupt("DELETE FROM block_metadata WHERE arrival=1",
+            "INSERT INTO block_metadata SELECT arrival,id,substr(body,1,132),body_hash FROM blocks WHERE arrival=1");
+    corrupt("UPDATE block_metadata SET arrival=999 WHERE arrival=1", "UPDATE block_metadata SET arrival=1 WHERE arrival=999");
+    corrupt("INSERT INTO block_metadata VALUES(999,zeroblob(48),zeroblob(132),zeroblob(48))",
+            "DELETE FROM block_metadata WHERE arrival=999");
+    corrupt("PRAGMA user_version=3", "PRAGMA user_version=4");
+    {
+        Node node(directory, params);
+        Database db(directory);
+        db.execute("UPDATE block_metadata SET body_hash=zeroblob(48) WHERE arrival=1");
+        rejects("live body read rejects metadata disagreement", [&] { (void)node.block(block_id(history.front().header)); });
+        rejects("live duplicate acceptance rejects metadata disagreement", [&] { node.accept_block(history.front(), now); });
+        rejects("live verification rejects metadata disagreement", [&] { node.verify(); });
+        rejects("live branch collection rejects metadata disagreement", [&] { node.collect_branch_garbage(); });
+        rejects("live restart anchor rejects metadata disagreement", [&] { node.restart_anchor(); });
+        db.execute("UPDATE block_metadata SET body_hash=(SELECT body_hash FROM blocks WHERE arrival=1) WHERE arrival=1");
+        compare(node);
+        db.execute("ALTER TABLE block_metadata ADD COLUMN unwanted BLOB");
+        rejects("live verification rejects malformed metadata schema", [&] { node.verify(); }, "table definition");
+    }
+    rejects("v4 rejects an unexpected metadata schema", [&] { Node bad(directory, params); }, "table definition");
+    { Database db(directory); db.execute("DROP TABLE block_metadata"); }
+    rejects("v4 rejects missing metadata table", [&] { Node bad(directory, params); }, "table definition");
+}
+
+void block_metadata_migration_faults(const std::filesystem::path& base, const KeyPair& alice) {
+    ConsensusParams params;
+    for (const auto kind : {Fault::disk_full, Fault::sync_error, Fault::crash_sync}) {
+        const auto path = base / ("block-metadata-fault-" + std::to_string(static_cast<int>(kind)));
+        RestartAnchor anchor;
+        {
+            Node node(path, params, ChainstateMode::persistent_branches);
+            node.mine(alice.owner(), params.genesis_timestamp + 1);
+            anchor = node.restart_anchor();
+        }
+        if (kind == Fault::crash_sync) {
+            const auto child = ::fork();
+            if (child < 0) throw Error("cannot fork block metadata migration test");
+            if (child == 0) {
+                try {
+                    FaultVfs vfs;
+                    injection = {kind, 1, 0, true, false};
+                    Node node(path, params, ChainstateMode::block_metadata);
+                } catch (...) { ::_exit(90); }
+                ::_exit(89);
+            }
+            int status = 0;
+            require(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 88,
+                    "migration interruption reaches a WAL sync");
+        } else {
+            FaultVfs vfs;
+            injection = {kind, 1, 0, true, false};
+            rejects("migration WAL write failure", [&] { Node node(path, params, ChainstateMode::block_metadata); });
+            injection.active = false;
+            require(injection.fired, "migration reaches injected WAL write failure");
+        }
+        {
+            Database db(path);
+            const auto version = db.scalar("PRAGMA user_version");
+            require(version == 3 || (kind != Fault::disk_full && version == 4), "migration recovers one complete schema");
+            require(db.scalar("SELECT count(*) FROM sqlite_schema WHERE name='block_metadata'") == (version == 4 ? 1 : 0),
+                    "migration schema and version publish together");
+        }
+        { Node node(path, params); require(node.restart_anchor() == anchor, "migration fault preserves history"); node.verify(); }
+        { Node node(path, params, ChainstateMode::block_metadata);
+          require(node.restart_anchor() == anchor, "migration can be retried after recovery"); node.verify(); }
+    }
+}
 }
 
 int main() {
@@ -1808,6 +1984,8 @@ int main() {
         migration_boundary_recovery(temporary.path, alice);
         frozen_legacy_source(temporary.path, alice);
         storage_faults(temporary.path, alice);
+        durable_block_metadata(temporary.path / "durable-block-metadata", alice, bob);
+        block_metadata_migration_faults(temporary.path, alice);
         std::cout << "storage: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {
