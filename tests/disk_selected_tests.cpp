@@ -8,8 +8,9 @@
 namespace {
 using namespace branch_test;
 
-Node open_disk(const std::filesystem::path& path, std::optional<RestartAnchor> anchor = {}) {
-    return Node(path, params, ChainstateMode::normal, {}, unix_time, anchor, true);
+Node open_disk(const std::filesystem::path& path, std::optional<RestartAnchor> anchor = {},
+               ChainstateMode mode = ChainstateMode::normal) {
+    return Node(path, params, mode, {}, unix_time, anchor, true);
 }
 
 void check_state(const Node& node, const Forks& fixture, const Hash& expected_tip,
@@ -60,11 +61,14 @@ void check_state(const Node& node, const Forks& fixture, const Hash& expected_ti
 }
 
 void forks_and_wallet(const std::filesystem::path& path, const Forks& fixture,
-                      const KeyPair& alice, const KeyPair& bob) {
+                      const KeyPair& alice, const KeyPair& bob,
+                      ChainstateMode mode = ChainstateMode::normal) {
     RestartAnchor anchor;
     { Node seed(path, params, ChainstateMode::persistent_branches); }
     {
-        auto node = open_disk(path);
+        auto node = open_disk(path, {}, mode);
+        require(node.chain().indexed_metadata() == (mode == ChainstateMode::indexed_metadata),
+                "requested metadata representation accompanies disk-selected state");
         require(node.chain().selected_counts() == SelectedStateCounts{}, "empty disk-selected ledger");
         for (const auto* block : {&fixture.funding, &fixture.a2, &fixture.a3, &fixture.a4})
             require(node.accept_block(*block, now).tip_changed, "direct signed extension");
@@ -78,7 +82,7 @@ void forks_and_wallet(const std::filesystem::path& path, const Forks& fixture,
         anchor = node.restart_anchor();
     }
     {
-        auto node = open_disk(path, anchor);
+        auto node = open_disk(path, anchor, mode);
         require(node.startup_storage_report()->anchored_blocks == 7, "anchored disk-selected restart");
         require(node.accept_block(fixture.b5, now).tip_changed, "winning fork changes disk-selected state");
         check_state(node, fixture, id(fixture.b5), alice.owner(), bob.owner());
@@ -87,7 +91,7 @@ void forks_and_wallet(const std::filesystem::path& path, const Forks& fixture,
         auto payment = node.payment(alice, bob.owner(), COIN, 1000);
         node.validate_payment(payment);
         node.verify();
-        const auto exported = export_history_archive(node, path.parent_path() / "disk.cuphis");
+        const auto exported = export_history_archive(node, path.parent_path() / (path.filename().string() + ".cuphis"));
         require(exported.tip == node.chain().tip(), "archive export verifies disk-selected state against independent replay");
         node.accept_block(fixture.a5, now);
         require(node.accept_block(fixture.a6, now).tip_changed, "reverse reorganization changes disk-selected state");
@@ -95,7 +99,7 @@ void forks_and_wallet(const std::filesystem::path& path, const Forks& fixture,
         node.verify();
     }
     {
-        auto node = open_disk(path, anchor);
+        auto node = open_disk(path, anchor, mode);
         check_state(node, fixture, id(fixture.a6), alice.owner(), bob.owner());
         require(node.startup_storage_report()->branch_roots_verified == 3, "stale anchor validates entire suffix");
         const auto gc = node.collect_branch_garbage();
@@ -210,7 +214,8 @@ void owner_work(const std::filesystem::path& path, const KeyPair& alice, const K
     node.verify();
 }
 
-void reorg_commit_boundary(const std::filesystem::path& base, const Forks& fixture) {
+void reorg_commit_boundary(const std::filesystem::path& base, const Forks& fixture,
+                           ChainstateMode mode = ChainstateMode::normal) {
     for (const bool reverse : {false, true}) {
         for (const bool durable : {false, true}) {
             const auto path = base / (std::string(reverse ? "reverse-" : "forward-") +
@@ -229,7 +234,7 @@ void reorg_commit_boundary(const std::filesystem::path& base, const Forks& fixtu
             }
             {
                 ConnectionCapture capture;
-                auto node = open_disk(path);
+                auto node = open_disk(path, {}, mode);
                 const auto& held = node.chain();
                 const auto before = held.selected_counts();
                 const auto order = held.arrival_order();
@@ -251,7 +256,7 @@ void reorg_commit_boundary(const std::filesystem::path& base, const Forks& fixtu
                 rejects("ambiguous reorganization requires reopen", [&] { (void)node.chain(); }, "reopen");
                 require_closed(capture.get());
             }
-            auto reopened = open_disk(path);
+            auto reopened = open_disk(path, {}, mode);
             const auto expected = durable ? id(block) : old_tip;
             const auto& state = fixture.states.at(expected);
             require(reopened.chain().tip() == expected &&
@@ -273,13 +278,19 @@ int main() {
         const auto alice = KeyPair::generate(), bob = KeyPair::generate();
         const Forks fixture(alice, bob);
         forks_and_wallet(temp.path / "forks", fixture, alice, bob);
+        forks_and_wallet(temp.path / "indexed-forks", fixture, alice, bob, ChainstateMode::indexed_metadata);
         corruption(temp.path / "corruption", fixture, alice.owner());
         commit_boundary(temp.path / "commit", fixture);
         owner_work(temp.path / "work", alice, bob);
         reorg_commit_boundary(temp.path / "reorg", fixture);
+        reorg_commit_boundary(temp.path / "indexed-reorg", fixture, ChainstateMode::indexed_metadata);
         const auto missing = temp.path / "missing";
         rejects("disk-selected startup cannot initialize a new directory", [&] { (void)open_disk(missing); });
         require(!std::filesystem::exists(missing), "invalid startup leaves missing directory absent");
+        rejects("indexed metadata cannot initialize a new directory", [&] {
+            Node node(missing, params, ChainstateMode::indexed_metadata);
+        });
+        require(!std::filesystem::exists(missing), "indexed startup leaves missing directory absent");
         std::cout << "disk selected: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

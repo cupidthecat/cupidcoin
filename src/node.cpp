@@ -15,10 +15,10 @@
 namespace cupid {
 namespace {
 std::filesystem::path checked_node_directory(std::filesystem::path directory,
-                                             const std::optional<RestartAnchor>& anchor, bool disk_selected) {
-    if ((anchor || disk_selected) && (!std::filesystem::is_regular_file(directory / "chainstate.required") ||
+                                             const std::optional<RestartAnchor>& anchor, bool indexed_state) {
+    if ((anchor || indexed_state) && (!std::filesystem::is_regular_file(directory / "chainstate.required") ||
                    !std::filesystem::is_regular_file(directory / "chainstate.sqlite")))
-        throw Error("a local restart anchor or disk-selected state requires an existing chainstate directory");
+        throw Error("authenticated startup options require an existing chainstate directory");
     return directory;
 }
 void put32(Bytes& bytes, std::uint32_t value) {
@@ -147,7 +147,8 @@ void check_preparation_deadline(const PaymentPreparationLimits& budget) {
 
 Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMode mode,
            MempoolLimits limits, MempoolClock clock, std::optional<RestartAnchor> anchor, bool disk_selected)
-    : directory_(checked_node_directory(std::move(directory), anchor, disk_selected)), chain_(params),
+    : directory_(checked_node_directory(std::move(directory), anchor,
+                                        disk_selected || mode == ChainstateMode::indexed_metadata)), chain_(params),
       log_(directory_, chain_.tip(), params.network), chainstate_(directory_, params), limits_(limits),
       clock_(std::move(clock)), fee_estimator_(directory_ / "fee-estimator.dat") {
     if (limits_.max_transactions == 0 || limits_.max_transactions > MAX_MEMPOOL_TXS ||

@@ -6,6 +6,7 @@
 #include "persistent_branch_tree.hpp"
 #include "persistent_undo.hpp"
 #include "root_authority.hpp"
+#include "chain_metadata_index.hpp"
 #include <sqlite3.h>
 #include <algorithm>
 #include <cerrno>
@@ -642,6 +643,7 @@ struct Chainstate::Impl {
     // itself an authority for choosing a parent root.
     using PreparedRoots = std::map<Hash, Hash>;
     std::unique_ptr<detail::RootAuthority> roots;
+    std::shared_ptr<detail::ChainMetadataIndex> metadata_index;
     bool persistent = false;
     std::shared_ptr<const detail::UndoSource> undo_source;
 
@@ -1324,10 +1326,13 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     StartupStorageReport report;
     const auto version = scalar(state.database, "PRAGMA user_version");
     const auto ready = state.metadata("ready", 1);
-    if (anchor && (mode != ChainstateMode::normal || version != BRANCH_SCHEMA_VERSION ||
+    const bool indexed_metadata = mode == ChainstateMode::indexed_metadata;
+    if (indexed_metadata && (version != BRANCH_SCHEMA_VERSION || ready != Bytes{1} || !state.marker_present))
+        throw Error("indexed metadata requires an existing activated branch-state database");
+    if (anchor && ((mode != ChainstateMode::normal && !indexed_metadata) || version != BRANCH_SCHEMA_VERSION ||
                    ready != Bytes{1} || !state.marker_present))
         throw Error("a local restart anchor requires an existing activated branch-state database");
-    if (disk_selected && (mode != ChainstateMode::normal || version != BRANCH_SCHEMA_VERSION ||
+    if (disk_selected && ((mode != ChainstateMode::normal && !indexed_metadata) || version != BRANCH_SCHEMA_VERSION ||
                           ready != Bytes{1} || !state.marker_present))
         throw Error("disk-selected state requires an existing activated branch-state database");
     if (ready == Bytes{1} && legacy.size() != decode_size(state.metadata("legacy_size", 8)))
@@ -1390,7 +1395,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
             }
             restored.emplace(chain.reconstruct_cached([&](const CachedBlockConsumer& consume) {
                 state.entries(true, consume, &report, anchor ? anchor->blocks : 0);
-            }, tip, state.undo_source, verify, prefix, selected));
+            }, tip, state.undo_source, verify, prefix, selected, indexed_metadata));
             nodes.release_statements();
             if (disk_selected) {
                 restored->disk_counts_ = {static_cast<std::size_t>(report.selected_coins),
@@ -1438,6 +1443,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     }
     if (restored) {
         chain = std::move(*restored);
+        state.metadata_index = chain.metadata_index_;
         if (restored_cache) {
             state.cached = true;
             if (state.persistent) report.branch_roots_verified = report.block_records;
@@ -2008,6 +2014,7 @@ std::optional<StartupStorageReport> Chainstate::startup_storage_report() const {
 }
 void Chainstate::require_usable() const {
     if (!impl_->loaded || impl_->failed) throw Error("chainstate is unavailable; reopen the node");
+    if (impl_->metadata_index) impl_->metadata_index->require_usable();
     if (impl_->persistent) {
         if (!impl_->roots) throw CoinViewError("verified root authority is unavailable");
         // A failed scratch lookup invalidates its authority even if main SQL
