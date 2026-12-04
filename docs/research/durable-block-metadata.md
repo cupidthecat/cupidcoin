@@ -78,9 +78,11 @@ omission reports which body is unavailable. The omission checksum detects
 inconsistencies in local storage and grants no authority to a block or
 its undo data.
 
-Normal and anchored startup, full verification, and reindex still require
-every body. The upgrade copies every body, and new blocks and their body
-records commit together. The shipped commands do not create omissions.
+Default startup, full verification, and reindex require every body. An
+explicit anchored startup mode can open a schema v5 store with checked
+omissions inside an independently retained prefix. The upgrade copies every
+body, and new blocks and their body records commit together. The shipped
+commands do not create omissions.
 Tests stage omissions in disposable databases to exercise the
 [offline repair path](verified-history-archive.md#repair-one-stored-body).
 Repair checks the replacement against independently retained identity, clears
@@ -89,8 +91,9 @@ history validates. [Archive recovery](verified-history-archive.md#restore-all-om
 can restore several omissions in one transaction before the node reopens.
 [Peer recovery](historical-body-requests.md#recover-a-stopped-node-from-peers)
 can supply those bodies within a bounded network exchange.
-Scheduled recovery, recovery during a deep reorganization, and retention
-policy are tracked in [issue #164](https://github.com/cupidthecat/cupidcoin/issues/164).
+See [anchored runtime operation](local-restart-anchor.md#running-with-omitted-bodies).
+Scheduled runtime recovery and retention policy are tracked in
+[issue #164](https://github.com/cupidthecat/cupidcoin/issues/164).
 
 The storage tests exercise a staged fork that overtakes a signed payment,
 anchored restart, reindex, branch collection, and rollback after injected

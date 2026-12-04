@@ -114,6 +114,88 @@ void deferred_and_suffix_damage(const std::filesystem::path& path, const Forks& 
     { Node repaired(path, params, ChainstateMode::reindex); repaired.verify(); }
     { auto node = anchored(path, full); node.verify(); }
 }
+
+void omitted_bodies(const std::filesystem::path& path, const Forks& fixture, bool indexed) {
+    RestartAnchor short_prefix, full_prefix;
+    {
+        Node node(path, params, ChainstateMode::persistent_branches);
+        node.accept_block(fixture.funding, now);
+        short_prefix = node.restart_anchor();
+        fixture.before_win(node);
+        full_prefix = node.restart_anchor();
+    }
+    { Node node(path, params, ChainstateMode::block_metadata); }
+    const auto allow = [&](const RestartAnchor& anchor) {
+        return Node(path, params, indexed ? ChainstateMode::indexed_metadata : ChainstateMode::normal,
+                    {}, unix_time, anchor, indexed, OmittedBodyPolicy::allow_anchored);
+    };
+    rejects("omission mode needs schema v5", [&] { (void)allow(full_prefix); }, "schema v5");
+    { Node node(path, params, ChainstateMode::separate_bodies); }
+
+    const auto missing = id(fixture.a3);
+    const auto hash = block_body_checksum(encode_block(fixture.a3));
+    Bytes binding{3, 0, 0, 0, 0, 0, 0, 0};
+    binding.insert(binding.end(), missing.begin(), missing.end());
+    binding.insert(binding.end(), hash.begin(), hash.end());
+    const auto omission = tagged_hash("CupidCoin/chainstate-body-omission/v1", binding);
+    {
+        Database db(path);
+        db.execute("UPDATE block_bodies SET body=NULL,omitted=zeroblob(48) WHERE arrival=3");
+        rejects("an invalid marker is corruption", [&] { (void)allow(full_prefix); }, "omission does not match");
+        db.execute("UPDATE block_bodies SET omitted=" + blob(omission) + " WHERE arrival=3");
+    }
+    const auto unavailable = [&](const auto& run) {
+        try { run(); }
+        catch (const BlockBodyUnavailable& error) {
+            require(error.id == missing, "the operation reports the exact omitted block ID");
+            return;
+        }
+        throw Error("expected an explicit body omission");
+    };
+    unavailable([&] { Node node(path, params); });
+    unavailable([&] { (void)anchored(path, full_prefix); });
+    unavailable([&] { (void)allow(short_prefix); });
+    auto wrong = full_prefix;
+    wrong.digest[0] ^= 1;
+    rejects("an omission cannot bypass anchor authentication", [&] { (void)allow(wrong); }, "anchor");
+    {
+        auto node = allow(full_prefix);
+        require(node.chain().tip() == id(fixture.a4) && node.restart_anchor() == full_prefix,
+                "omissions preserve the validated prefix and selected tip");
+        require(encode_block(node.block(id(fixture.a2))) == encode_block(fixture.a2),
+                "retained bodies remain readable");
+        unavailable([&] { (void)node.block(missing); });
+        unavailable([&] { node.verify(); });
+        const auto selected = node.chain().selected_counts();
+        const auto arrivals = arrival_ids(node.chain());
+        const auto pending = encoded(node.pending());
+        const auto pending_file = read_file(path / "mempool.dat", MAX_MEMPOOL_BYTES);
+        unavailable([&] { (void)node.accept_block(fixture.b5, now); });
+        require(node.chain().tip() == id(fixture.a4) && node.chain().selected_counts() == selected &&
+                arrival_ids(node.chain()) == arrivals && node.restart_anchor() == full_prefix &&
+                encoded(node.pending()) == pending && read_file(path / "mempool.dat", MAX_MEMPOOL_BYTES) == pending_file,
+                "a blocked reorganization publishes neither the winning block nor pending changes");
+
+        auto bad = fixture.a3;
+        bad.transactions.front().outputs.front().amount ^= 1;
+        rejects("same header with changed body", [&] { (void)node.restore_omitted_body(bad); }, "commitment");
+        unavailable([&] { (void)node.block(missing); });
+        rejects("an unaccepted block cannot be recovered", [&] { (void)node.restore_omitted_body(fixture.b5); });
+        require(node.restore_omitted_body(fixture.a3) && !node.restore_omitted_body(fixture.a3),
+                "the exact body can be recovered live and retried without a rewrite");
+        require(node.restart_anchor() == full_prefix && encoded(node.pending()) == pending,
+                "live recovery preserves accepted history and pending policy");
+        require(node.accept_block(fixture.b5, now).tip_changed, "the same winner succeeds after recovery");
+        pending_is(node.pending(), {transaction_id(fixture.t), transaction_id(fixture.s)});
+        node.verify();
+    }
+    {
+        Node node(path, params);
+        require(node.chain().ledger() == fixture.states.at(id(fixture.b5)),
+                "ordinary replay agrees with the recovered reorganization");
+        node.verify();
+    }
+}
 } // namespace
 
 int main() {
@@ -125,6 +207,8 @@ int main() {
         const Forks fixture(alice, bob);
         prefix_and_suffix(temp.path / "prefix", fixture);
         deferred_and_suffix_damage(temp.path / "damage", fixture);
+        omitted_bodies(temp.path / "omitted", fixture, false);
+        omitted_bodies(temp.path / "indexed-omitted", fixture, true);
         const auto empty_path = temp.path / "empty";
         RestartAnchor empty;
         { Node node(empty_path, params, ChainstateMode::persistent_branches); empty = node.restart_anchor(); }

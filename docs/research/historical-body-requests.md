@@ -20,8 +20,9 @@ unchanged. After a successful `HELLO` exchange, a client may send one
 
 The server checks its known block index. For a retained block, including
 genesis or an inactive block, it reserves maximum body credit before reading
-and returns a `BLOCK` frame. For an unknown ID it returns `BODY_UNAVAILABLE`
-with the same ID. Storage errors use the existing failure path. Once the
+and returns a `BLOCK` frame. For an unknown ID or a checked omission it
+returns `BODY_UNAVAILABLE` with the same ID. Storage errors use the existing
+failure path. Once the
 response is sent the connection closes; another request requires another
 greeting. The extension cannot be used in the middle of a header page or block
 offer. It does not change `GETBLOCK`, `OFFER_BLOCK` or their response rules.
@@ -60,8 +61,8 @@ change the selected chain or publish recovered bytes.
 ## Recover a stopped node from peers
 
 The [schema v5 layout](durable-block-metadata.md#separate-storage-in-schema-v5)
-distinguishes a checked omission from a missing or damaged record. Startup
-still requires the complete body set. `restore-peer` uses the one-shot
+distinguishes a checked omission from a missing or damaged record.
+`restore-peer` uses the one-shot
 request to fill omissions in a stopped v5 directory. Work on a copy of the
 complete closed directory, as in the [archive recovery guide](verified-history-archive.md#restore-all-omitted-bodies).
 
@@ -105,6 +106,8 @@ IPv6 loopback replicated the recovery.
 
 ## Remaining recovery work
 
-Runtime recovery still needs the shared block-download lease and outbound
-slot accounting used by synchronization, along with recovery of missing
-parent state before reorganizing. [Issue #164](https://github.com/cupidthecat/cupidcoin/issues/164)
+The [anchored runtime option](local-restart-anchor.md#running-with-omitted-bodies)
+can continue serving retained bodies while a checked omission is outstanding.
+Automatic recovery needs to share synchronization's block-download leases
+and outbound slots. It must fetch required historical bodies before retrying
+a blocked reorganization. [Issue #164](https://github.com/cupidthecat/cupidcoin/issues/164)

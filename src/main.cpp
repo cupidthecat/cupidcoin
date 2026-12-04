@@ -133,7 +133,7 @@ void usage() {
     std::cout <<
         "CupidCoin Core 0.1.0 (experimental test networks)\n"
         "Usage: cupidcoin [--network regtest|private-test|testnet-v1] [--datadir DIRECTORY]\n"
-        "                 [--restart-anchor BLOCKS:DIGEST] [--disk-selected-state]\n"
+        "                 [--restart-anchor BLOCKS:DIGEST] [--allow-omitted-bodies] [--disk-selected-state]\n"
         "                 [--indexed-chain-metadata]\n"
         "                 [--passphrase-fd FD | --plaintext-regtest] COMMAND [ARGS]\n\n"
         "init                              Create or unlock an encrypted single-key wallet\n"
@@ -238,6 +238,8 @@ void usage() {
         "Never use an anchor from a peer or untrusted database. An older anchor cannot\n"
         "detect loss of its unanchored suffix. A mismatch fails; omit --restart-anchor\n"
         "for ordinary startup validation.\n"
+        "--allow-omitted-bodies accepts checked omissions inside a supplied local\n"
+        "restart anchor on schema v5. Full verification still needs every body.\n"
         "--disk-selected-state is experimental and requires an activated schema-v3 database.\n"
         "--indexed-chain-metadata uses an experimental authenticated metadata index on an\n"
         "existing activated schema-v3 database; it can combine with both startup options.\n"
@@ -964,6 +966,7 @@ int main(int argc, char** argv) {
         bool plaintext = false;
         int passphrase_fd = -1;
         std::optional<RestartAnchor> restart_anchor;
+        auto body_policy = OmittedBodyPolicy::require_all;
         bool disk_selected = false;
         bool indexed_metadata = false;
         while (index < argc) {
@@ -990,6 +993,10 @@ int main(int argc, char** argv) {
                 if (indexed_metadata) throw Error("duplicate --indexed-chain-metadata");
                 indexed_metadata = true;
                 ++index;
+            } else if (option == "--allow-omitted-bodies") {
+                if (body_policy == OmittedBodyPolicy::allow_anchored) throw Error("duplicate --allow-omitted-bodies");
+                body_policy = OmittedBodyPolicy::allow_anchored;
+                ++index;
             } else if (option == "--restart-anchor") {
                 if (restart_anchor || ++index >= argc) throw Error("--restart-anchor needs BLOCKS:DIGEST");
                 const std::string_view token = argv[index++];
@@ -1015,6 +1022,8 @@ int main(int argc, char** argv) {
             usage(); return 0;
         }
         const std::string command = argv[index++];
+        if (body_policy == OmittedBodyPolicy::allow_anchored && !restart_anchor)
+            throw Error("--allow-omitted-bodies requires --restart-anchor");
         if (restart_anchor && command != "run" && command != "serve" && command != "sync" &&
             command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
             command != "balance" && command != "export-block" && command != "import-block")
@@ -1275,7 +1284,7 @@ int main(int argc, char** argv) {
                     throw Error("authenticated startup options require an existing chainstate directory");
                 const bool private_directory = options.local_rpc || options.mining_owner;
                 if (private_directory && !indexed_metadata) directory = prepare_local_rpc_directory(directory);
-                Node node(directory, params, startup_mode, {}, unix_time, restart_anchor, disk_selected);
+                Node node(directory, params, startup_mode, {}, unix_time, restart_anchor, disk_selected, body_policy);
                 // An unsupported schema must fail before narrowing its permissions.
                 if (private_directory && indexed_metadata) directory = prepare_local_rpc_directory(directory);
                 std::optional<PeerCache> cache;
@@ -1340,7 +1349,7 @@ int main(int argc, char** argv) {
             }
             // Validate all network arguments before Node can create or recover files.
             if (directory.empty()) directory = default_directory(params.network);
-            Node node(directory, params, startup_mode, {}, unix_time, restart_anchor, disk_selected);
+            Node node(directory, params, startup_mode, {}, unix_time, restart_anchor, disk_selected, body_policy);
             if (syncing) {
                 const auto result = sync_peer(node, endpoint, limits);
                 std::cout << "{\"new_blocks\":" << result.new_blocks << ",\"height\":"
@@ -1893,7 +1902,7 @@ int main(int argc, char** argv) {
             command == "enable-branch-state" ? ChainstateMode::persistent_branches :
             command == "enable-block-metadata" ? ChainstateMode::block_metadata :
             command == "separate-block-bodies" ? ChainstateMode::separate_bodies : startup_mode;
-        Node node(directory, params, mode, {}, unix_time, restart_anchor, disk_selected);
+        Node node(directory, params, mode, {}, unix_time, restart_anchor, disk_selected, body_policy);
         const auto load_wallet = [&]() {
             const wallet_file::Lock lock(directory);
             return read_wallet();
