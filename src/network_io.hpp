@@ -145,6 +145,7 @@ public:
     void reset_output() noexcept;
     void clear() noexcept { reset_input(); reset_output(); }
     Payload& incoming() noexcept { return incoming_; }
+    const Payload& incoming() const noexcept { return incoming_; }
     Payload& outgoing() noexcept { return outgoing_; }
     Byte message_type() const { assert(message_); return message_->type; }
 private:

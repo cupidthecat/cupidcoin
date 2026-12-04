@@ -43,6 +43,8 @@ void check_frame_payload(std::uint32_t network, const MessageHeader& header,
 Bytes greeting(std::uint32_t network, const Hash& genesis);
 void check_greeting(Byte type, std::span<const Byte> received,
                     std::span<const Byte> expected);
+/** A verified by-ID frame either supplies the committed bytes or names the unavailable ID. */
+bool check_historical_reply(Byte type, std::span<const Byte> payload, const Hash& id, const Hash& body_hash);
 Bytes encode_locator(const std::vector<Hash>& locator);
 std::vector<Hash> decode_locator(std::span<const Byte> payload);
 } // namespace cupid::wire

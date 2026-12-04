@@ -112,14 +112,7 @@ std::optional<Bytes> request_historical_body(const PeerEndpoint& endpoint, std::
     send_frame(io, endpoint, GET_BODY_BY_ID, id);
     receive_frame(io, endpoint, {BLOCK, BODY_UNAVAILABLE});
     const auto bytes = io.incoming().bytes();
-    if (io.message_type() == BODY_UNAVAILABLE) {
-        if (get_hash(bytes) != id) throw Error("peer reported a different block unavailable");
-        return std::nullopt;
-    }
-    if (block_id(decode_header(bytes.first(BLOCK_HEADER_BYTES))) != id)
-        throw Error("peer returned an unrequested historical block");
-    if (block_body_checksum(bytes) != expected)
-        throw Error("historical block body checksum differs from validated entry");
+    if (!check_historical_reply(io.message_type(), bytes, id, expected)) return std::nullopt;
     return Bytes(bytes.begin(), bytes.end());
 }
 

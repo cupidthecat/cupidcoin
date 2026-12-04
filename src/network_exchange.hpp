@@ -1,6 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #pragma once
-#include "network_io.hpp"
+#include "network_sync.hpp"
 
 namespace cupid::transport {
 /** One nonblocking exchange after the v2 greeting, using a fixed outbound slot.
@@ -14,6 +14,9 @@ public:
                  std::uint32_t network, const Hash& genesis, const ServeLimits& limits);
     PeerExchange(const PeerEndpoint& endpoint, Node& node, const Hash& block,
                  const ServeLimits& limits);
+    PeerExchange(const PeerEndpoint& endpoint, OmittedBodyIdentity body, std::uint32_t network,
+                 const Hash& genesis, const ServeLimits& limits, const SyncLimits& sync,
+                 BlockDownloads& downloads);
     int fd() const noexcept;
     short events() const noexcept;
     Clock::time_point deadline() const noexcept;
@@ -25,6 +28,10 @@ public:
     bool cancelled() const noexcept { return cancelled_; }
     const std::optional<Hash>& id() const noexcept { return id_; }
     const std::optional<Hash>& offered_block() const noexcept { return offered_block_; }
+    const OmittedBodyIdentity* historical_request() const noexcept {
+        return recovery_ ? &recovery_->body : nullptr;
+    }
+    std::span<const Byte> recovered_body() const noexcept;
     std::span<const PeerEndpoint> advertised_peers() const noexcept { return peers_; }
 private:
     PeerExchange(const PeerEndpoint& endpoint, std::uint32_t network, const Hash& genesis,
@@ -34,9 +41,17 @@ private:
     void connected();
     void read_reply(std::size_t& bytes, std::size_t& attempts);
     void finish(bool succeeded = false) noexcept;
+    struct Recovery {
+        Recovery(OmittedBodyIdentity identity, const SyncLimits& limits, BlockDownloads& downloads)
+            : body(identity), budget(limits), download(&downloads) {}
+        OmittedBodyIdentity body;
+        SyncBudget budget;
+        BlockDownloadLease download;
+    };
     PeerEndpoint endpoint_;
     std::optional<Hash> id_;
     std::optional<Hash> offered_block_;
+    std::optional<Recovery> recovery_;
     Node* block_source_ = nullptr;
     std::uint16_t discovery_port_ = 0;
     Hash genesis_;

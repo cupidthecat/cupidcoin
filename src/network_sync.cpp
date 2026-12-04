@@ -159,8 +159,8 @@ void SyncSession::fail() {
     catch (...) { std::rethrow_exception(failure); }
     if (node_failure) {
         try { std::rethrow_exception(failure); }
-        catch (const BlockBodyUnavailable&) {
-            // The winning block can be retried after its missing local history is restored.
+        catch (const BlockBodyUnavailable& unavailable) {
+            missing_body_ = unavailable.id;
         } catch (const Error&) {
             node_failure_ = failure;
         }

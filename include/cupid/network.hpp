@@ -150,7 +150,7 @@ struct RunOptions {
     /** max_peers and inbound source limits apply as in serve; max_buffer_bytes covers both directions.
      * Each effective outbound slot retains a fixed entitlement before the
      * remaining frame credit becomes available to inbound sessions. Sync,
-     * discovery and relay share the outbound slots. With configured routes
+     * historical recovery, discovery and relay share the outbound slots. With configured routes
      * and at least two slots, learned routes can occupy at most all but one.
      */
     ServeLimits service;
