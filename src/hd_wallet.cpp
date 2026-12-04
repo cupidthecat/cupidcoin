@@ -375,15 +375,12 @@ HdWalletSpendSession TestHdWallet::resume_spend(const std::filesystem::path& fil
 
 #ifndef CUPID_OFFLINE_WALLET
 namespace {
-HdWalletPreparedPayment prepare_hd_payment(const std::filesystem::path& file,
-    std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount,
-    Amount fee_or_rate, bool rate_based, std::uint32_t network,
+// Caller holds the wallet lock and owns the authenticated snapshot.
+HdWalletPreparedPayment prepare_hd_payment_locked(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, Payload& payload, std::span<const Byte> original,
+    const Node& node, const Hash& recipient, Amount amount, Amount fee_or_rate, bool rate_based,
     const EconomicalPaymentPolicy* policy = nullptr) {
-    if (node.chain().params().network != network)
-        throw Error("deterministic wallet and node networks differ");
-    Payload payload(network);
-    wallet_file::Lock lock(directory(file));
-    const auto original = unlock(file, passphrase, payload);
+    const auto network = payload.network;
     auto state = state_of(payload);
     require_active(state);
     require_no_submission(file, payload);
@@ -409,6 +406,19 @@ HdWalletPreparedPayment prepare_hd_payment(const std::filesystem::path& file,
         : node.prepare_payment_batches(next, change.owner, recipient, amount, fee_or_rate);
     auto locators = locate_owners(root, state, selected_owners(inspect_payment_request(request, network)));
     return {std::move(request), change, std::move(locators)};
+}
+
+HdWalletPreparedPayment prepare_hd_payment(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount,
+    Amount fee_or_rate, bool rate_based, std::uint32_t network,
+    const EconomicalPaymentPolicy* policy = nullptr) {
+    if (node.chain().params().network != network)
+        throw Error("deterministic wallet and node networks differ");
+    Payload payload(network);
+    wallet_file::Lock lock(directory(file));
+    const auto original = unlock(file, passphrase, payload);
+    return prepare_hd_payment_locked(file, passphrase, payload, original, node, recipient, amount,
+                                     fee_or_rate, rate_based, policy);
 }
 } // namespace
 
@@ -438,17 +448,20 @@ HdWalletPreparedPayment TestHdWallet::prepare_payment_economical(const std::file
 }
 #endif
 
-Transaction TestHdWallet::sign_payment(const std::filesystem::path& file,
-    std::span<const Byte> passphrase, const PaymentRequest& request, std::uint32_t change_index,
-    const Hash& expected_txid, const Hash& recipient, Amount amount, Amount fee,
-    std::span<const HdWalletAddress> input_owners, std::uint32_t network) {
-    const auto checked = inspect_payment_request(request, network);
+namespace {
+PaymentInspection check_hd_payment(const PaymentRequest& request, const Hash& expected_txid,
+    const Hash& recipient, Amount amount, Amount fee, std::uint32_t network) {
+    auto checked = inspect_payment_request(request, network);
     if (request.mode != PaymentRequestMode::multi_owner || checked.txid != expected_txid ||
         checked.intent.recipient != recipient || checked.intent.amount != amount || checked.intent.fee != fee)
         throw Error("payment does not match reviewed deterministic payment");
-    Payload payload(network);
-    wallet_file::Lock lock(directory(file));
-    (void)unlock(file, passphrase, payload);
+    return checked;
+}
+
+Transaction sign_hd_payment_locked(const std::filesystem::path& file, const Payload& payload,
+    const PaymentRequest& request, const PaymentInspection& checked, std::uint32_t change_index,
+    const Hash& recipient, Amount amount, Amount fee, std::span<const HdWalletAddress> input_owners) {
+    const auto network = payload.network;
     const auto state = state_of(payload);
     require_active(state);
     require_no_submission(file, payload);
@@ -480,8 +493,78 @@ Transaction TestHdWallet::sign_payment(const std::filesystem::path& file,
     }
     if (!needed.empty()) throw Error("missing deterministic input locator");
     keys.push_back(std::move(change_key));
-    return sign_payment_request(request, keys, change_owner, expected_txid, recipient, amount, fee, network);
+    return sign_payment_request(request, keys, change_owner, checked.txid, recipient, amount, fee, network);
 }
+} // namespace
+
+Transaction TestHdWallet::sign_payment(const std::filesystem::path& file,
+    std::span<const Byte> passphrase, const PaymentRequest& request, std::uint32_t change_index,
+    const Hash& expected_txid, const Hash& recipient, Amount amount, Amount fee,
+    std::span<const HdWalletAddress> input_owners, std::uint32_t network) {
+    // Validate the public request before unlocking the vault.
+    const auto checked = check_hd_payment(request, expected_txid, recipient, amount, fee, network);
+    Payload payload(network);
+    wallet_file::Lock lock(directory(file));
+    (void)unlock(file, passphrase, payload);
+    return sign_hd_payment_locked(file, payload, request, checked, change_index, recipient, amount,
+                                  fee, input_owners);
+}
+
+#ifndef CUPID_OFFLINE_WALLET
+void TestHdWallet::submit_payment(const std::filesystem::path& file, std::span<const Byte> passphrase,
+        Node& node, const Hash& recipient, Amount amount, Amount fee,
+        const std::function<void(const Transaction&, const HdWalletAddress&)>& acknowledge,
+        std::uint32_t network) {
+    if (!acknowledge || amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient))
+        throw Error("invalid payment intent or receipt handler");
+    if (node.chain().params().network != network)
+        throw Error("deterministic wallet and node networks differ");
+    const auto params = test_network_params(test_network_name(network));
+    const auto genesis = node.chain().genesis_id();
+    if (!params || genesis != block_id(genesis_block(*params).header))
+        throw Error("wallet submission requires the selected network's canonical genesis");
+    const auto tip = node.chain().tip();
+    wallet_file::Lock lock(directory(file));
+    Transaction tx;
+    HdWalletAddress change{};
+    std::filesystem::path record_path;
+    Bytes record;
+    {
+        Payload payload(network);
+        const auto original = unlock(file, passphrase, payload);
+        const auto prepared = prepare_hd_payment_locked(file, passphrase, payload, original, node, recipient,
+                                                        amount, fee, false);
+        change = prepared.change;
+        const auto checked = check_hd_payment(prepared.request, transaction_id(prepared.request.transaction),
+                                              recipient, amount, fee, network);
+        tx = sign_hd_payment_locked(file, payload, prepared.request, checked, change.index,
+                                    recipient, amount, fee, prepared.input_owners);
+        const TestWalletRoot root(payload.root(), network);
+        const auto anchor = derive(root, WalletPurpose::receive, 0).owner();
+        record_path = wallet_submission::path(file, anchor);
+        record = wallet_submission::encode(anchor, genesis, tip, change, fee, state_of(payload), tx);
+        try {
+            wallet_file::write_private(record_path, record);
+        } catch (const std::exception& error) {
+            throw Error(std::string("Submission stopped before sending the payment; inspect the saved record. ") +
+                        error.what());
+        }
+    }
+    const auto id = transaction_id(tx);
+    try {
+        if (node.submit(tx) != id) throw Error("Submission returned an unexpected transaction ID");
+    } catch (const std::exception& error) {
+        throw Error(std::string("Submission outcome is unresolved for ") + hex(id) +
+                    "; inspect the saved transaction before another payment. " + error.what());
+    }
+    try {
+        acknowledge(tx, change);
+        wallet_file::remove_private(record_path, record);
+    } catch (const std::exception& error) {
+        throw Error("The node accepted " + hex(id) + "; receipt or record cleanup failed. " + error.what());
+    }
+}
+#endif
 
 std::vector<HdWalletAddress> TestHdWallet::export_owners(const std::filesystem::path& file,
     std::span<const Byte> passphrase, WalletPurpose purpose, std::uint32_t start, std::uint32_t count,
