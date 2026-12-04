@@ -142,7 +142,8 @@ workflow is dispatched by the release maintainer; do not dispatch it again
 if a run already exists for the approved commit.
 
 The [preflight evidence](../research/testnet-upgrade-preflight.md) records the
-checks performed and the maintenance steps that still need a rehearsal.
+first candidate check. The [package rehearsal](../research/testnet-package-rehearsal-2026-12-04.md)
+records a switch and rollback on disposable copies of public testnet history.
 
 ```bash
 set -euo pipefail
@@ -186,6 +187,7 @@ gh attestation verify "$ARCHIVE" --repo cupidthecat/cupidcoin \
   --deny-self-hosted-runners | tee "$STAGE/attestation.txt"
 python3 contrib/testnet_package.py "$ARCHIVE" --revision "$REVISION" \
   --source-date-epoch "$(git show -s --format=%ct "$REVISION")" \
+  --require-disk-history \
   > "$STAGE/local-qualification.json"
 jq -e --arg revision "$REVISION" --arg target "linux-$MACHINE" '
   .source_revision == $revision and .target == $target and
@@ -193,6 +195,15 @@ jq -e --arg revision "$REVISION" --arg target "linux-$MACHINE" '
   (.binary_sha256 | keys == ["bin/cupidcoin", "bin/cupidcoin-history"])
 ' "$STAGE/local-qualification.json" >/dev/null
 for report in "$STAGE/package/qualification.json" "$STAGE/local-qualification.json"; do
+  jq -e '
+    .history_archive | .profile == "regtest" and .block_records == 3 and
+    .verified_without_commitment == true and .verified_with_commitment == true and
+    .rejected_wrong_commitment == true and .restored_and_node_verified == true and
+    .disk_verified_without_commitment == true and
+    .disk_verified_with_commitment == true and .disk_rejected_wrong_commitment == true and
+    .disk_scratch_clean == true and .disk_location_matches == true and
+    .rejected_wrong_body_checksum == true and .recovered_source_body == true
+  ' "$report" >/dev/null
   jq -S '{source_revision,target,package_layout,binary_sha256,verified_genesis,elf_runtime}' \
     "$report" > "$report.identity"
 done
@@ -202,10 +213,13 @@ sha256sum "$ARCHIVE"
 
 The verifier checks member names and types, metadata and both binary digests
 before executing the packaged programs in disposable directories. It verifies
-all three genesis identities and exercises history export, verification and
-restore. Review the hosted and local qualification reports. Retain the archive,
-checksum, attestation result, both workflow run IDs, exact source revision and reports outside
-the seed host. If using published release assets instead, obtain the tagged
+all three genesis identities and exercises history export, verification,
+restore and direct block-body recovery. Require both reports to pass these
+checks. Each run mines its own disposable regtest fixture, so compare the
+binary and profile identities across the reports. Keep both reports with
+their block and archive digests, the archive and checksum, the attestation
+result, both workflow run IDs and the exact source revision outside the seed
+host. If using published release assets instead, obtain the tagged
 revision and matching attestation and apply the same archive checks. A build
 from a different commit, an unsigned PR artifact, or a layout-1 archive does
 not qualify for this upgrade.
