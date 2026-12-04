@@ -94,7 +94,13 @@ Block read_history_archive_body(const std::filesystem::path& archive,
 std::uint64_t recover_history_archive_body(const std::filesystem::path& archive,
     const ConsensusParams& params, std::uint64_t offset, const Hash& expected_id,
     const Hash& expected_body_hash, const std::filesystem::path& destination);
-/** Restore all omitted bodies of a stopped v5 node from a bound archive.
+/** Replace only the requested canonical bodies in a stopped detached store.
+ * Each body must match the locally anchored history and the source archive
+ * must match the operator's independently retained export commitment. */
+std::size_t omit_history_archive_bodies(const std::filesystem::path& archive,
+    const std::filesystem::path& directory, const ConsensusParams& params, const Hash& expected,
+    const RestartAnchor& anchor, std::span<const Hash> blocks);
+/** Restore all omitted bodies of a stopped v5 or v6 node from a bound archive.
  * The archive supplies bytes by ID. Its transcript must match an independently
  * retained export commitment. The node checks its own header and body
  * commitments and revalidates its full history before committing any body.

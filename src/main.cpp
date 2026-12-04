@@ -1003,14 +1003,7 @@ int main(int argc, char** argv) {
                 ++index;
             } else if (option == "--restart-anchor") {
                 if (restart_anchor || ++index >= argc) throw Error("--restart-anchor needs BLOCKS:DIGEST");
-                const std::string_view token = argv[index++];
-                const auto colon = token.find(':');
-                if (colon == std::string_view::npos || colon == 0 || token.size() - colon - 1 != 96)
-                    throw Error("invalid local restart anchor; expected BLOCKS:DIGEST");
-                const auto blocks = integer(token.substr(0, colon));
-                if (blocks > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
-                    throw Error("restart anchor count exceeds arrival range");
-                restart_anchor = RestartAnchor{blocks, hash_from_hex(std::string(token.substr(colon + 1)))};
+                restart_anchor = parse_restart_anchor(argv[index++]);
             } else if (option == "--passphrase-fd") {
                 if (passphrase_fd >= 0 || ++index >= argc) throw Error("--passphrase-fd needs one descriptor");
                 const auto fd = integer(argv[index++]);

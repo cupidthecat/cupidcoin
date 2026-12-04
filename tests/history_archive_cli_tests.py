@@ -172,26 +172,56 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     def body_rows():
         with closing(sqlite3.connect(db_path)) as db:
             return db.execute("SELECT arrival,body,omitted FROM block_bodies ORDER BY arrival").fetchall()
-    def omit_bodies(*arrivals, database=db_path):
-        tag = b"CupidCoin/chainstate-body-omission/v1"
-        with closing(sqlite3.connect(database)) as db, db:
-            for arrival in arrivals:
-                block_id, body_hash = db.execute("SELECT id,body_hash FROM blocks WHERE arrival=?", (arrival,)).fetchone()
-                marker = sha3_384(len(tag).to_bytes(4, "little") + tag + arrival.to_bytes(8, "little") +
-                                  block_id + body_hash).digest()
-                db.execute("UPDATE block_bodies SET body=NULL,omitted=? WHERE arrival=?", (marker, arrival))
+    with closing(sqlite3.connect(db_path)) as db:
+        identities = db.execute("SELECT id,body_hash FROM blocks ORDER BY arrival").fetchall()
+    ids = [block_id.hex() for block_id, _ in identities]
     original_rows = body_rows()
     restart = run(core, "--datadir", target, "restart-anchor")
+    damaged_archive = root / "damaged-footer.archive"
+    damaged_archive.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+    omit_args = ("omit-bodies", "regtest", output, target, commitment, restart)
+    run(archive, *omit_args, ids[0], ids[0], success=False, reason="duplicate body omission")
+    run(archive, "omit-bodies", "regtest", prefix, target, prefix_report["commitment"], restart, ids[0], ids[2],
+        success=False, reason="archive lacks a requested block")
+    run(archive, *omit_args[:4], "00" * 48, restart, ids[0], ids[2], success=False,
+        reason="expected export commitment")
+    run(archive, *omit_args[:2], damaged_archive, *omit_args[3:], ids[0], ids[2], success=False,
+        reason="final commitment failed")
+    check(body_rows() == original_rows, "failed omission leaves every body in place")
+    with closing(sqlite3.connect(db_path)) as db, db:
+        damaged_body = original_rows[2][1][:-1] + bytes([original_rows[2][1][-1] ^ 1])
+        db.execute("UPDATE block_bodies SET body=? WHERE arrival=3", (damaged_body,))
+    damaged_rows = body_rows()
+    run(archive, *omit_args, ids[0], ids[2], success=False, reason="retained body differs")
+    check(body_rows() == damaged_rows, "body omission cannot mask damage or publish a partial batch")
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE block_bodies SET body=? WHERE arrival=3", (original_rows[2][1],))
+
+    def omit_bodies(*arrivals, directory=target):
+        report = json.loads(run(archive, *omit_args[:3], directory, *omit_args[4:],
+                                *(ids[arrival - 1] for arrival in arrivals)))
+        check(report == {"omitted_bodies": len(arrivals), "archive_commitment": commitment},
+              "bound archive replaces the requested bodies")
+
     target_pending.write_bytes(b"unread pending policy")
     omit_bodies(1, 3)
     omitted_rows = body_rows()
+    check(target_pending.read_bytes() == b"unread pending policy" and output.read_bytes() == original,
+          "body omission preserves the archive and pending policy")
+    check(json.loads(run(archive, *omit_args, ids[0], ids[2])) ==
+          {"omitted_bodies": 0, "archive_commitment": commitment}, "omission retries without rewrites")
+    tag = b"CupidCoin/chainstate-body-omission/v1"
+    for arrival in (1, 3):
+        block_id, body_hash = identities[arrival - 1]
+        marker = sha3_384(len(tag).to_bytes(4, "little") + tag + arrival.to_bytes(8, "little") +
+                          block_id + body_hash).digest()
+        check(omitted_rows[arrival - 1] == (arrival, None, marker), "omission matches independent marker encoding")
+    check(omitted_rows[1] == original_rows[1], "unrequested body is retained")
     run(archive, "restore-omissions", "regtest", prefix, target, prefix_report["commitment"],
         success=False, reason="block body is explicitly omitted")
     check(body_rows() == omitted_rows, "a valid but incomplete archive leaves both omissions in place")
     run(archive, *restore_omissions[:-1], "00" * 48, success=False, reason="expected export commitment")
     check(body_rows() == omitted_rows, "a wrong export commitment rolls back all replacements")
-    damaged_archive = root / "damaged-footer.archive"
-    damaged_archive.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
     run(archive, "restore-omissions", "regtest", damaged_archive, target, commitment,
         success=False, reason="final commitment failed")
     check(body_rows() == omitted_rows, "a damaged archive footer rolls back all replacements")
@@ -273,7 +303,7 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     run(core, "--datadir", full_peer, "enable-block-metadata")
     run(core, "--datadir", full_peer, "separate-block-bodies")
     peer_db = full_peer / "chainstate.sqlite"
-    omit_bodies(1, database=peer_db)
+    omit_bodies(1, directory=full_peer)
     with closing(sqlite3.connect(db_path)) as db:
         blocked = db.execute("SELECT hex(id) FROM blocks WHERE arrival=2").fetchone()[0].lower()
     fork_owner = run(core, "--network", "regtest", "owner-address", "cd" * 48)
@@ -284,7 +314,7 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
         run(archive, "restore-peer", "regtest", full_peer, partial, success=False, reason="reports the body unavailable")
         with closing(sqlite3.connect(peer_db)) as db, db:
             db.execute("UPDATE block_bodies SET body=?,omitted=NULL WHERE arrival=1", (original_rows[0][1],))
-        omit_bodies(3, database=peer_db)
+        omit_bodies(3, directory=full_peer)
         check(json.loads(run(archive, "restore-peer", "regtest", full_peer, partial))["restored_bodies"] == 1,
               "a node with an omission stays up and serves retained history by ID")
     extended = json.loads(run(core, "--datadir", target, *runtime, "mine", 1, owner))
@@ -325,6 +355,14 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     retained_bodies = body_rows()
     retained_state = derived_rows()
     fork_anchor = run(core, "--datadir", target, "restart-anchor")
+    fork_archive = root / "after-fork.archive"
+    fork_commitment = json.loads(run(archive, "export", "regtest", target, fork_archive))["commitment"]
+    with closing(sqlite3.connect(db_path)) as db:
+        suffix_id = db.execute("SELECT hex(id) FROM blocks WHERE arrival=4").fetchone()[0].lower()
+    run(archive, "omit-bodies", "regtest", fork_archive, target, fork_commitment, restart, ids[0], suffix_id,
+        success=False, reason="outside the restart anchor")
+    check(derived_rows() == retained_state and body_rows() == retained_bodies,
+          "a body outside the anchor rolls back earlier omissions")
     omit_bodies(1, 3)
     with closing(sqlite3.connect(db_path)) as db, db:
         db.execute("UPDATE blocks SET state_hash=zeroblob(48) WHERE arrival=3")

@@ -20,6 +20,7 @@ void usage() {
         "  cupidcoin-history locate-disk PROFILE ARCHIVE SCRATCH-PARENT EXPECTED-COMMITMENT BLOCK-ID\n"
         "  cupidcoin-history recover-body PROFILE ARCHIVE OFFSET BLOCK-ID BODY-HASH NEW-FILE\n"
         "  cupidcoin-history repair-body PROFILE STOPPED-DIRECTORY BLOCK-ID BODY-HASH BODY-FILE\n"
+        "  cupidcoin-history omit-bodies PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT BLOCKS:DIGEST BLOCK-ID [BLOCK-ID...]\n"
         "  cupidcoin-history restore-omissions PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT [--reindex]\n"
         "  cupidcoin-history restore-peer PROFILE STOPPED-DIRECTORY [--reindex] [--limits REQUESTS BYTES MS] PEER [PEER...]\n"
         "Profiles: regtest, private-test, testnet-v1\n"
@@ -28,10 +29,11 @@ void usage() {
         "Disk variants replay into a disposable store inside an owner-controlled parent.\n"
         "Recover-body checks one record against an independently retained ID and checksum.\n"
         "Repair-body checks those same values and validates the full v4, v5 or v6 history.\n"
+        "Omit-bodies replaces selected v5 or v6 block bodies with checked markers.\n"
+        "Keep the source archive and restart anchor outside the node directory.\n"
         "Restore-omissions fills body omissions in a v5 or v6 store from a bound archive.\n"
         "Restore-peer uses explicit numeric endpoints and shares its limits across all requests.\n"
-        "With --reindex, either omission restore command rebuilds derived state in the same transaction.\n"
-        "No operation prunes history.\n";
+        "With --reindex, either omission restore command rebuilds derived state in the same transaction.\n";
 }
 std::uint64_t parse_number(std::string_view value, const char* message) {
     std::uint64_t number = 0;
@@ -127,6 +129,15 @@ int main(int argc, char** argv) {
             Chainstate::repair_block_body(argv[3], *profile, id, hash, body);
             std::cout << "{\"id\":\"" << hex(id) << "\",\"body_hash\":\"" << hex(hash)
                       << "\",\"body_bytes\":" << body.size() << "}\n";
+        } else if (command == "omit-bodies" && argc >= 8) {
+            const auto expected = hash_from_hex(argv[5]);
+            const auto anchor = parse_restart_anchor(argv[6]);
+            std::vector<Hash> blocks;
+            blocks.reserve(static_cast<std::size_t>(argc - 7));
+            for (int index = 7; index < argc; ++index) blocks.push_back(hash_from_hex(argv[index]));
+            const auto omitted = omit_history_archive_bodies(argv[3], argv[4], *profile, expected, anchor, blocks);
+            std::cout << "{\"omitted_bodies\":" << omitted << ",\"archive_commitment\":\""
+                      << hex(expected) << "\"}\n";
         } else if (command == "restore-omissions" &&
                    (argc == 6 || (argc == 7 && std::string_view(argv[6]) == "--reindex"))) {
             const auto expected = hash_from_hex(argv[5]);
