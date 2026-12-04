@@ -316,3 +316,8 @@ speedup. The [retained evidence](research/data/metadata-shadow-2026-12-04/README
 includes the failed development and qualification attempts. The authority
 decision remains a proposal: these files supply no startup shortcut, persisted
 authority or production guarantee.
+
+The [startup attribution study](research/startup-attribution.md) measures
+validation and private index construction during the existing startup path.
+It retains paired raw samples across four signed histories, both indexed
+state layouts, and three anchor choices.

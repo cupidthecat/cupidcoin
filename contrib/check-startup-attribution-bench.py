@@ -125,11 +125,11 @@ def check_workspaces(values, catalog, disk_selected):
     require(values[0]["rows"] == catalog["records"], "root authority omitted a stored arrival")
 
 
-def check_report(report, directory, catalog, selected, anchor, profiled, observed):
+def check_report(report, directory, catalog, selected, anchor, profiled, observed, workload=None):
     require(report["benchmark"] == "block_body_residency_v1" and report["mode"] == "startup-open" and
             report["allocation_observation"] is False and report["state_checks_passed"] is True,
             "startup benchmark mode, allocation instrumentation or state validation differs")
-    common.check_fixture(report, directory, catalog)
+    common.check_fixture(report, directory, catalog, workload)
     common.check_phases(report, ["cached_constructor" if anchor == "none" else "anchored_constructor", "close_node"], False)
     expected = {**fixture_suffix(directory, anchor), "tip": catalog["tip"], "selected_coins": catalog["coins"],
                 "selected_transaction_ids": catalog["history"]}
