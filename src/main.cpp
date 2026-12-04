@@ -231,6 +231,7 @@ void usage() {
         "enable-branch-state               Validate history and enable persistent branch roots\n"
         "enable-block-metadata             Validate history and persist independent block metadata\n"
         "separate-block-bodies             Move retained bodies into a separate table in schema v5\n"
+        "enable-undo-omissions             Enable checked undo markers in schema v6\n"
         "restart-anchor                    Print a local validated-prefix commitment\n"
         "collect-branch-garbage            Verify all branch roots and remove unreachable nodes\n"
         "--version                         Print the core and dependency versions\n\n"
@@ -239,7 +240,8 @@ void usage() {
         "detect loss of its unanchored suffix. A mismatch fails; omit --restart-anchor\n"
         "for ordinary startup validation.\n"
         "--allow-omitted-bodies accepts checked omissions inside a supplied local\n"
-        "restart anchor on schema v5. Full verification still needs every body.\n"
+        "restart anchor on schema v5 or v6. Full verification still needs every body.\n"
+        "On schema v6 an anchor also allows checked undo omissions inside its prefix.\n"
         "--disk-selected-state is experimental and requires an activated schema-v3 database.\n"
         "--indexed-chain-metadata uses an experimental authenticated metadata index on an\n"
         "existing activated schema-v3 database; it can combine with both startup options.\n"
@@ -1112,6 +1114,7 @@ int main(int argc, char** argv) {
                        command != "chain-anchors" &&
                        command != "verify" && command != "reindex" && command != "enable-branch-state" &&
                        command != "enable-block-metadata" && command != "separate-block-bodies" &&
+                       command != "enable-undo-omissions" &&
                        command != "restart-anchor" && command != "collect-branch-garbage" &&
                        command != "run" && command != "serve" && command != "sync" && command != "mine-worker" &&
                        command != "relay" && command != "submit" &&
@@ -1771,7 +1774,8 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (command == "reindex" || command == "enable-branch-state" || command == "enable-block-metadata" ||
-            command == "separate-block-bodies" || command == "restart-anchor" || command == "collect-branch-garbage")
+            command == "separate-block-bodies" || command == "enable-undo-omissions" ||
+            command == "restart-anchor" || command == "collect-branch-garbage")
             need(0,0);
         if (directory.empty()) directory = default_directory(params.network);
         if (command == "restart-anchor" && !std::filesystem::is_regular_file(directory / "chainstate.required"))
@@ -1908,7 +1912,8 @@ int main(int argc, char** argv) {
         const auto mode = command == "reindex" ? ChainstateMode::reindex :
             command == "enable-branch-state" ? ChainstateMode::persistent_branches :
             command == "enable-block-metadata" ? ChainstateMode::block_metadata :
-            command == "separate-block-bodies" ? ChainstateMode::separate_bodies : startup_mode;
+            command == "separate-block-bodies" ? ChainstateMode::separate_bodies :
+            command == "enable-undo-omissions" ? ChainstateMode::undo_omissions : startup_mode;
         Node node(directory, params, mode, {}, unix_time, restart_anchor, disk_selected, body_policy);
         const auto load_wallet = [&]() {
             const wallet_file::Lock lock(directory);
@@ -1918,7 +1923,8 @@ int main(int argc, char** argv) {
             const auto anchor = node.restart_anchor();
             std::cout << anchor.blocks << ':' << hex(anchor.digest) << '\n';
         } else if (command == "info" || command == "verify" || command == "reindex" || command == "enable-branch-state" ||
-                   command == "enable-block-metadata" || command == "separate-block-bodies") {
+                   command == "enable-block-metadata" || command == "separate-block-bodies" ||
+                   command == "enable-undo-omissions") {
             need(0,0);
             if (command == "verify") node.verify();
             print_info(node);

@@ -107,3 +107,39 @@ test simulated an omission at arrival 14, recovered and checked the canonical
 body from the archive, and repeated the repair. Archive export,
 reindex, the selected tip and the restart commitment agreed with the
 original copy.
+
+## Checked undo omissions in schema v6
+
+`cupidcoin --datadir <directory> enable-undo-omissions` upgrades a fully
+validated schema v5 store to v6. Activation preserves all canonical bodies,
+undo bytes, roots and restart commitments. Older binaries reject v6.
+
+An omitted `blocks.undo` value holds a 60-byte marker. It contains `UND1`,
+the original undo item count as a little-endian `uint64`, and a SHA3-384
+tagged checksum over the little-endian arrival ordinal, block ID, stored undo
+digest and encoded item count. The tag is
+`CupidCoin/chainstate-undo-omission/v1`. A canonical delta has a 16-byte
+framing total plus 119 bytes per coin record and 48 bytes per transaction
+identifier. Its length cannot equal 60 bytes. The existing undo digest
+and restart transcript still commit to the canonical delta; the transcript
+also commits to the item count and the parent root through the accepted
+ancestry. Only a checked marker within an independently anchored prefix can
+trigger reconstruction.
+
+The recovery path loads the exact accepted block, opens the authenticated
+parent view in the owned SQLite snapshot and runs normal block validation.
+It checks the computed delta against the anchored undo digest and item
+count. A reorganization applies that delta through the same disconnect and
+connect paths used for retained undo. Missing or corrupt parent state causes
+a storage failure. A checked body omission requests the exact body through
+the existing recovery scheduler. Network I/O ends before the candidate is
+retried in the owning write transaction.
+
+On-demand replay keeps the marker and can repeat work if an operation reads
+the same delta more than once. The command `reindex` materializes the exact
+undo rows when all bodies are local. When bodies and undo are both omitted,
+the archive and peer restore commands can do this in one transaction with
+`--reindex`. Signed tests cover active and inactive omissions, corrupt
+markers and parent roots, and a network retry that fetches two bodies before
+replaying the fork. Retention rules and deletion remain tracked in
+[issue #164](https://github.com/cupidthecat/cupidcoin/issues/164).

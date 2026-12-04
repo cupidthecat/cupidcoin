@@ -196,6 +196,82 @@ void omitted_bodies(const std::filesystem::path& path, const Forks& fixture, boo
         node.verify();
     }
 }
+
+void omitted_undo(const std::filesystem::path& path, const Forks& fixture, bool indexed) {
+    const auto active = id(fixture.a3);
+    const auto inactive = id(fixture.b3);
+    const auto active_row = " WHERE id=" + blob(active);
+    const auto inactive_row = " WHERE id=" + blob(inactive);
+    const auto reference = fixture.before_win();
+    RestartAnchor short_prefix, prefix, final_anchor;
+    {
+        Node node(path, params, ChainstateMode::persistent_branches);
+        node.accept_block(fixture.funding, now);
+        short_prefix = node.restart_anchor();
+        fixture.before_win(node);
+        prefix = node.restart_anchor();
+    }
+    { Node node(path, params, ChainstateMode::block_metadata); }
+    rejects("v4 cannot enable undo omissions", [&] { Node node(path, params, ChainstateMode::undo_omissions); }, "v5");
+    { Node node(path, params, ChainstateMode::separate_bodies); }
+    auto db = Database(path);
+    const auto active_undo = db.bytes("SELECT undo FROM blocks" + active_row);
+    const auto inactive_undo = db.bytes("SELECT undo FROM blocks" + inactive_row);
+    {
+        Node node(path, params, ChainstateMode::undo_omissions);
+        require(db.scalar("PRAGMA user_version") == 6 && node.restart_anchor() == prefix &&
+                db.bytes("SELECT undo FROM blocks" + active_row) == active_undo,
+                "activation preserves the restart anchor and canonical undo");
+    }
+    const auto active_items = reference.entry(active).undo_items();
+    const auto inactive_items = reference.entry(inactive).undo_items();
+    const auto active_marker = mark_undo_omitted(db, active, active_items);
+    (void)mark_undo_omitted(db, inactive, inactive_items);
+    const auto open = [&](const RestartAnchor& anchor) {
+        return Node(path, params, indexed ? ChainstateMode::indexed_metadata : ChainstateMode::normal,
+                    {}, unix_time, anchor, indexed);
+    };
+    rejects("ordinary open requires retained undo", [&] { Node node(path, params); }, "undo is explicitly omitted");
+    rejects("omissions outside the prefix are not used", [&] { (void)open(short_prefix); }, "undo is explicitly omitted");
+    auto damaged = active_marker;
+    damaged.back() ^= 1;
+    db.execute("UPDATE blocks SET undo=" + blob(damaged) + active_row);
+    rejects("invalid undo marker is storage damage", [&] { (void)open(prefix); }, "marker differs");
+    (void)mark_undo_omitted(db, active, active_items + 1);
+    rejects("recomputed marker cannot alter anchored undo count", [&] { (void)open(prefix); }, "anchor");
+    db.execute("UPDATE blocks SET undo=" + blob(active_marker) + active_row);
+    {
+        auto node = open(prefix);
+        require(node.restart_anchor() == prefix && *node.chain().delta(active) == *reference.delta(active) &&
+                *node.chain().delta(inactive) == *reference.delta(inactive),
+                "both branches reproduce exact decoded undo and the original restart anchor");
+        const auto parent_row = " WHERE block_id=" + blob(id(fixture.a2));
+        const auto parent_root = db.bytes("SELECT root FROM branch_roots" + parent_row);
+        db.execute("UPDATE branch_roots SET root=(SELECT root FROM branch_roots WHERE block_id=" +
+                   blob(id(fixture.b2)) + ")" + parent_row);
+        rejects("undo replay cannot use a substituted parent root", [&] { (void)node.chain().delta(active); },
+                "root differs");
+        rejects("failed parent authentication cannot publish the winner", [&] { node.accept_block(fixture.b5, now); });
+        require(db.tip() == id(fixture.a4) && !node.chain().contains(id(fixture.b5)),
+                "failed recovery leaves the prior tip and arrivals in place");
+        db.execute("UPDATE branch_roots SET root=" + blob(parent_root) + parent_row);
+        require(node.accept_block(fixture.b5, now).tip_changed, "winning fork uses reconstructed undo on both branches");
+        pending_is(node.pending(), {transaction_id(fixture.t), transaction_id(fixture.s)});
+        db.ledger(fixture.states.at(id(fixture.b5)));
+        node.verify();
+        final_anchor = node.restart_anchor();
+        require(db.bytes("SELECT undo FROM blocks" + active_row) == active_marker,
+                "replaying an omitted delta on demand does not rewrite the marker");
+    }
+    {
+        Node node(path, params, ChainstateMode::reindex);
+        require(db.scalar("PRAGMA user_version") == 6 && node.restart_anchor() == final_anchor &&
+                db.bytes("SELECT undo FROM blocks" + active_row) == active_undo &&
+                db.bytes("SELECT undo FROM blocks" + inactive_row) == inactive_undo,
+                "full reindex materializes the original undo bytes without changing the anchor");
+        node.verify();
+    }
+}
 } // namespace
 
 int main() {
@@ -209,6 +285,8 @@ int main() {
         deferred_and_suffix_damage(temp.path / "damage", fixture);
         omitted_bodies(temp.path / "omitted", fixture, false);
         omitted_bodies(temp.path / "indexed-omitted", fixture, true);
+        omitted_undo(temp.path / "omitted-undo", fixture, false);
+        omitted_undo(temp.path / "indexed-omitted-undo", fixture, true);
         const auto empty_path = temp.path / "empty";
         RestartAnchor empty;
         { Node node(empty_path, params, ChainstateMode::persistent_branches); empty = node.restart_anchor(); }

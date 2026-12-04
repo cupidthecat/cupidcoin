@@ -342,6 +342,22 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
           derived_rows() == retained_state and body_rows() == retained_bodies,
           "archive recovery rebuilds derived state from both branches, including the local suffix")
 
+    run(core, "--datadir", target, "enable-undo-omissions")
+    with closing(sqlite3.connect(db_path)) as db, db:
+        check(db.execute("PRAGMA user_version").fetchone() == (6,), "undo omission migration enables schema v6")
+        block_id, state_hash, undo = db.execute("SELECT id,state_hash,undo FROM blocks WHERE arrival=2").fetchone()
+        spent = int.from_bytes(undo[4:8], "little")
+        created_at = 8 + spent * 119
+        created = int.from_bytes(undo[created_at:created_at + 4], "little")
+        history_at = created_at + 4 + created * 119
+        history = int.from_bytes(undo[history_at:history_at + 4], "little")
+        items = (spent + created + history).to_bytes(8, "little")
+        tag = b"CupidCoin/chainstate-undo-omission/v1"
+        digest = sha3_384(len(tag).to_bytes(4, "little") + tag + (2).to_bytes(8, "little") +
+                          block_id + state_hash + items).digest()
+        db.execute("UPDATE blocks SET undo=? WHERE arrival=2", (b"UND1" + items + digest,))
+    check(json.loads(run(core, "--datadir", target, "--restart-anchor", fork_anchor, "verify")) == after_recovery,
+          "anchored verification can reproduce omitted undo from a retained block body")
     omit_bodies(2)
     with closing(sqlite3.connect(db_path)) as db, db:
         db.execute("UPDATE metadata SET value=X'01' WHERE key='tip'")

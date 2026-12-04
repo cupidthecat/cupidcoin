@@ -110,7 +110,7 @@ insert a block into a live node or recover missing parent state.
 
 ### Repair one stored body
 
-For an existing schema v4 or v5 node with a damaged body and intact metadata,
+For an existing schema v4, v5 or v6 node with a damaged body and intact metadata,
 stop the node and make a complete backup of its directory, including any
 SQLite sidecars. Schema v5 also accepts repair of a checked omission.
 Recover the canonical body as described above. Run the repair on a stopped
@@ -142,7 +142,7 @@ directory. A complete body set is required before the node can reopen.
 
 ### Restore all omitted bodies
 
-For several omissions in a stopped schema v5 node, restore them in one
+For several body omissions in a stopped schema v5 or v6 node, restore them in one
 operation from a local archive that contains every required body. Use the
 complete backup procedure above before repairing the node directory.
 
@@ -168,7 +168,8 @@ body. A repeat after successful recovery validates the store and reports
 zero replacements. [SQLite transaction handling](https://www.sqlite.org/lang_transaction.html)
 
 If the store has checked omissions and damaged derived state, add
-`--reindex` to the restore command.
+`--reindex` to the restore command. In schema v6 this also materializes
+checked undo omissions.
 
 ```sh
 cupidcoin-history restore-omissions regtest ./history-archive.bin ./node-copy EXPECTED-COMMITMENT --reindex

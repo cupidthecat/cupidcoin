@@ -1042,17 +1042,20 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
         fixture.before_win(node);
     }
     { Node node(directory, rules, ChainstateMode::block_metadata); }
+    { Node node(directory, rules, ChainstateMode::separate_bodies); }
     RestartAnchor anchor;
     {
-        Node node(directory, rules, ChainstateMode::separate_bodies);
+        Node node(directory, rules, ChainstateMode::undo_omissions);
         anchor = node.restart_anchor();
     }
     const std::array omitted{&fixture.a2, &fixture.a3};
+    const auto reference = fixture.before_win();
     {
         persistent_test::Database db(directory);
         std::uint64_t arrival = 2;
         for (const auto* block : omitted) {
             const auto key = id(*block);
+            (void)branch_test::mark_undo_omitted(db, key, reference.entry(key).undo_items());
             const auto body_hash = block_body_checksum(encode_block(*block));
             Bytes position;
             persistent_test::append_integer(position, arrival, 8);
@@ -1060,6 +1063,8 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
             db.execute("UPDATE block_bodies SET body=NULL,omitted=" + persistent_test::blob(marker) +
                        " WHERE arrival=" + std::to_string(arrival++));
         }
+        const auto inactive = id(fixture.b3);
+        (void)branch_test::mark_undo_omitted(db, inactive, reference.entry(inactive).undo_items());
     }
     persistent_test::ConnectionCapture capture;
     Node node(directory, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
@@ -1172,7 +1177,7 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
         }
     }}, threads, probe);
     require(won && needed_first && needed_second && unavailable >= 2 && recovery_requests == 4 && winner_downloads >= 3,
-            "the runtime falls back, rejects damaged and over-budget replies, and retries the same winner");
+            "the runtime fetches bodies needed to rebuild undo, then retries the same winner");
     require(probe.max_active_sockets <= 3, "one outbound slot covers both sync and by-ID recovery");
     branch_test::pending_is(node.pending(), {transaction_id(fixture.t), transaction_id(fixture.s)});
     verify(node, fixture.states.at(id(fixture.b5)), id(fixture.b5));

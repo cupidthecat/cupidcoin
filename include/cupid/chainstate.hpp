@@ -19,10 +19,12 @@ struct MetadataShadowBinding;
  * It uses authenticated temporary entry, arrival and active-height indexes.
  * The selected ledger can use the independent disk_selected option on the same open.
  */
-/** block_metadata explicitly upgrades an activated v3 database to v4 after
- * full validation. separate_bodies upgrades v4 to v5 and moves canonical
- * bodies into a dedicated table in the same database. */
-enum class ChainstateMode { normal, reindex, persistent_branches, indexed_metadata, block_metadata, separate_bodies };
+/** block_metadata upgrades an activated v3 database to v4. separate_bodies
+ * moves canonical bodies into a dedicated table in v5. undo_omissions enables
+ * checked undo omissions in v6. All upgrades require full validation. */
+enum class ChainstateMode {
+    normal, reindex, persistent_branches, indexed_metadata, block_metadata, separate_bodies, undo_omissions
+};
 
 enum class OmittedBodyPolicy { require_all, allow_anchored };
 enum class HistoryRecoveryMode { verify, reindex };
@@ -90,7 +92,7 @@ public:
     void load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
               std::optional<RestartAnchor> anchor = std::nullopt, bool disk_selected = false,
               OmittedBodyPolicy body_policy = OmittedBodyPolicy::require_all);
-    /** Repair one body in a stopped v4 or v5 store. The ID and checksum
+    /** Repair one body in a stopped v4, v5 or v6 store. The ID and checksum
      * must come from independently retained, validated history. Readback and
      * unanchored startup validation run in the write transaction. An exact
      * repeat validates the store without rewriting the body. */
@@ -98,7 +100,7 @@ public:
                                   const Hash& id, const Hash& expected_body_hash, const Bytes& canonical);
     using BodyConsumer = std::function<void(const Block&, const Hash&)>;
     using BodySource = std::function<void(const BodyConsumer&)>;
-    /** Stream candidate bodies into a stopped v5 store. Only checked omissions
+    /** Stream candidate bodies into a stopped v5 or v6 store. Only checked omissions
      * can be replaced. The source runs synchronously in the write transaction
      * and must finish checking its input before returning. It must use local
      * data and must not retain the consumer or reenter the store.
@@ -110,7 +112,7 @@ public:
     /** Fill a checked omission using the authenticated entry of this open chain.
      * Return true when a body was written, or false for an exact retry. */
     bool restore_omitted_body(const Chain& chain, const Block& block);
-    /** Read checked omission records from a stopped v5 store. A later repair
+    /** Read checked omission records from a stopped v5 or v6 store. A later repair
      * must match these identities against its own write snapshot and validate
      * the complete history. The directory lock and snapshot end on return. */
     static std::vector<OmittedBodyIdentity> omitted_bodies(const std::filesystem::path& directory,

@@ -128,7 +128,7 @@ struct PeerBodyRecoveryReport {
     std::size_t charged_bytes = 0;
 };
 
-/** Recover every omission in a stopped v5 store from explicit numeric peers.
+/** Recover every body omission in a stopped v5 or v6 store from explicit numeric peers.
  * All connections share one request, byte and time budget. Candidates are
  * staged on local disk before the repair transaction starts. That transaction
  * matches the current accepted identities and validates all local history.

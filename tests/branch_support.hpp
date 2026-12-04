@@ -13,6 +13,23 @@ inline const ConsensusParams params = [] {
 inline const auto now = params.genesis_timestamp + 1'000'000;
 
 inline Hash id(const Block& block) { return block_id(block.header); }
+
+// Tests stage markers directly. The migration itself preserves all undo bytes.
+inline Bytes mark_undo_omitted(Database& db, const Hash& block, std::size_t items) {
+    const auto condition = " WHERE id=" + blob(block);
+    const auto arrival = db.scalar("SELECT arrival FROM blocks" + condition);
+    const auto state_hash = db.bytes("SELECT state_hash FROM blocks" + condition);
+    Bytes position, count;
+    append_integer(position, static_cast<std::uint64_t>(arrival), 8);
+    append_integer(count, items, 8);
+    const auto digest = tagged_hash_parts("CupidCoin/chainstate-undo-omission/v1", {position, block, state_hash, count});
+    Bytes marker{'U', 'N', 'D', '1'};
+    marker.insert(marker.end(), count.begin(), count.end());
+    marker.insert(marker.end(), digest.begin(), digest.end());
+    db.execute("UPDATE blocks SET undo=" + blob(marker) + condition);
+    return marker;
+}
+
 inline OutPoint point(const Transaction& transaction, std::uint32_t index = 0) {
     return {transaction_id(transaction), index};
 }

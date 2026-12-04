@@ -8,6 +8,7 @@
 #include "chainstate_sqlite.hpp"
 #include "chainstate_snapshot.hpp"
 #include "chainstate_reorg.hpp"
+#include "chainstate_undo_omission.hpp"
 #include "persistent_branch_tree.hpp"
 #include "persistent_undo.hpp"
 #include "root_authority.hpp"
@@ -30,6 +31,7 @@ namespace {
 namespace codec = chainstate_codec;
 namespace block_metadata = chainstate_block_metadata;
 namespace block_bodies = chainstate_bodies;
+namespace undo_omission = chainstate_undo_omission;
 using block_metadata::checked_block;
 using chainstate_sqlite::database_error;
 using chainstate_sqlite::execute;
@@ -44,9 +46,10 @@ using chainstate_snapshot::ReadTransactionScope;
 using chainstate_snapshot::RestartCommitment;
 constexpr int SCHEMA_VERSION = 2;
 constexpr int BRANCH_SCHEMA_VERSION = 3;
-bool metadata_version(sqlite3_int64 version) {
-    return version == block_metadata::VERSION || version == block_bodies::VERSION;
+bool detached_body_version(sqlite3_int64 version) {
+    return version == block_bodies::VERSION || version == undo_omission::VERSION;
 }
+bool metadata_version(sqlite3_int64 version) { return version == block_metadata::VERSION || detached_body_version(version); }
 bool branch_version(sqlite3_int64 version) { return version == BRANCH_SCHEMA_VERSION || metadata_version(version); }
 // A stored coin starts with its eight-byte amount and two-byte scheme.
 // SQLite numbers BLOB positions from one. Keep the query expression identical.
@@ -450,6 +453,8 @@ struct Chainstate::Impl {
     bool durable_metadata = false;
     bool separate_bodies = false;
     std::shared_ptr<const detail::UndoSource> undo_source;
+    bool supports_undo_omissions = false;
+    std::optional<std::uint64_t> undo_omission_prefix;
 
     Impl(const std::filesystem::path& directory, const ConsensusParams& parameters)
         : params(parameters), genesis(block_id(genesis_block(params).header)),
@@ -520,7 +525,10 @@ struct Chainstate::Impl {
             if (sqlite3_wal_autocheckpoint(database, 1000) != SQLITE_OK)
                 database_error(database, "configure chainstate checkpointing");
             if (initialize_database) initialize();
-            undo_source = detail::make_undo_source(database, loaded, operation_active, failed);
+            undo_source = detail::make_undo_source(database, loaded, operation_active, failed, undo_omission_prefix,
+                [this](const Chain& chain, const Hash& id, std::size_t items) {
+                    return replay_omitted_undo(chain, id, items);
+                });
         } catch (...) {
             sqlite3_close(database);
             database = nullptr;
@@ -601,13 +609,13 @@ struct Chainstate::Impl {
             scalar(database, "PRAGMA application_id") != APPLICATION_ID)
             throw Error("unsupported chainstate database version");
         block_metadata::check_definition(database, metadata_version(version));
-        block_bodies::check_definition(database, version == block_bodies::VERSION);
+        block_bodies::check_definition(database, detached_body_version(version));
         if (!branch_version(version) &&
             scalar(database, "SELECT count(*) FROM sqlite_schema WHERE name IN ('branch_nodes','branch_roots')") != 0)
             throw Error("authenticated branch tables require their schema version");
         // Resolve required tables and columns without reading derived cache rows;
         // reindex must still be able to repair corrupt values in those rows.
-        execute(database, version == block_bodies::VERSION
+        execute(database, detached_body_version(version)
             ? "SELECT arrival,id,body_hash,work,undo,state_hash FROM blocks LIMIT 0"
             : "SELECT arrival,id,body,body_hash,work,undo,state_hash FROM blocks LIMIT 0");
         execute(database,
@@ -745,8 +753,8 @@ struct Chainstate::Impl {
     }
 
     void check_branch_tables() const {
-        const auto expected_version = separate_bodies ? block_bodies::VERSION
-            : (durable_metadata ? block_metadata::VERSION : BRANCH_SCHEMA_VERSION);
+        const auto expected_version = supports_undo_omissions ? undo_omission::VERSION :
+            (separate_bodies ? block_bodies::VERSION : (durable_metadata ? block_metadata::VERSION : BRANCH_SCHEMA_VERSION));
         if (scalar(database, "PRAGMA user_version") != expected_version)
             throw Error("authenticated branch schema version differs; reindex required");
         block_metadata::check_definition(database, durable_metadata);
@@ -874,7 +882,7 @@ struct Chainstate::Impl {
         return verified;
     }
 
-    void check_history(const Chain& chain, bool include_state) const {
+    void check_history(const Chain& chain, bool include_state, bool verify_omitted_undo = false) const {
         std::size_t seen = 0;
         entries(include_state, [&](CachedBlock record) {
             if (seen >= chain.arrival_count())
@@ -885,7 +893,7 @@ struct Chainstate::Impl {
                 block_body_checksum(encode_block(record.block)) != expected.body_hash ||
                 (include_state && (record.work != expected.work || record.delta != *chain.delta(id))))
                 throw Error("stored history differs from validated block or delta");
-        });
+        }, nullptr, 0, verify_omitted_undo ? &chain : nullptr);
         if (seen != chain.arrival_count())
             throw Error("stored history differs from validated arrival order");
     }
@@ -954,6 +962,19 @@ struct Chainstate::Impl {
         transaction.commit();
     }
 
+    void activate_undo_omissions(const Chain& chain) {
+        WriteTransactionScope transaction(database, operation_active, failed);
+        require_tip(chain.tip());
+        check_branch_tables();
+        check_history(chain, true);
+        transaction.begin_apply();
+        execute(database, "PRAGMA user_version=6");
+        supports_undo_omissions = true;
+        transaction.begin_selected();
+        check_branch_tables();
+        transaction.commit();
+    }
+
     void require_changes(sqlite3_int64 before, std::size_t expected) {
         if (before < 0 ||
             expected > static_cast<std::uint64_t>(std::numeric_limits<sqlite3_int64>::max() - before) ||
@@ -1011,6 +1032,28 @@ struct Chainstate::Impl {
         return block;
     }
 
+    LedgerDelta replay_omitted_undo(const Chain& chain, const Hash& id, std::size_t items) {
+        const auto entry = chain.entry(id);
+        if (items != entry.undo_items())
+            throw CoinViewError("undo omission count differs from the loaded chain index");
+        const auto replay = [&](const CoinViewScope* scope) {
+            // Preserve the typed absence so the peer runtime can fetch this
+            // body before trying the reorganization again.
+            const auto block = read_block(id, entry.body_hash);
+            return coin_view_read([&] {
+                const auto parent = require_root(entry.header.previous);
+                const SqliteBranchNodes nodes(database, false, scope);
+                const detail::PersistentBranchView view(nodes, parent);
+                const auto headers = chain.validation_ancestry(entry.header.previous);
+                return validate_block_delta(block, headers, view, params, std::max(unix_time(), block.header.timestamp));
+            });
+        };
+        if (operation_active) return replay(nullptr);
+        LedgerDelta result;
+        read_snapshot(std::nullopt, [&](const ReadTransactionScope& snapshot) { result = replay(&snapshot); });
+        return result;
+    }
+
     bool replace_body(const BodyRepair& repair, bool omissions_only = false) {
         Statement query(database, separate_bodies
             ? "SELECT b.arrival,b.body_hash,p.body IS ?2,p.body IS NOT NULL,p.omitted FROM blocks b "
@@ -1046,7 +1089,7 @@ struct Chainstate::Impl {
     }
 
     std::uint64_t restore_omissions(const BodySource& read) {
-        if (!separate_bodies) throw Error("restoring omitted bodies requires schema v5");
+        if (!separate_bodies) throw Error("restoring omitted bodies requires schema v5 or v6");
         Statement lookup(database, "SELECT b.arrival,b.body_hash,p.omitted FROM blocks b "
                                    "JOIN block_bodies p ON p.arrival=b.arrival "
                                    "WHERE b.id=?1 AND p.body IS NULL");
@@ -1086,7 +1129,8 @@ struct Chainstate::Impl {
      * before a reindex can begin writing repaired derived state.
      */
     void entries(bool include_state, const CachedBlockConsumer& consume,
-                 StartupStorageReport* report = nullptr, std::uint64_t skip = 0) const {
+                 StartupStorageReport* report = nullptr, std::uint64_t skip = 0,
+                 const Chain* independently_replayed = nullptr) const {
         if (skip > static_cast<std::uint64_t>(std::numeric_limits<sqlite3_int64>::max()))
             throw Error("anchored prefix count exceeds arrival range");
         if (durable_metadata) block_metadata::check_count(database);
@@ -1118,9 +1162,21 @@ struct Chainstate::Impl {
                 value.work = fixed<64>(query.bytes(4, 64));
                 const auto undo = query.bytes(5, codec::MAX_DELTA_BYTES);
                 value.state_hash = fixed<48>(query.bytes(6, 48));
-                if (codec::state_hash(id, value.work, undo) != value.state_hash)
-                    throw Error("chainstate undo checksum failed");
-                value.delta = codec::delta(undo);
+                if (supports_undo_omissions && undo.size() == undo_omission::SIZE) {
+                    const auto position = static_cast<std::uint64_t>(arrival);
+                    const auto items = undo_omission::check(undo, position, id, value.state_hash);
+                    if (!independently_replayed || !undo_omission_prefix || position > *undo_omission_prefix)
+                        throw Error("block undo is explicitly omitted: " + hex(id) + ". Use an anchored open or reindex.");
+                    const auto entry = independently_replayed->entry(id);
+                    const auto delta = independently_replayed->delta(id);
+                    if (items != entry.undo_items() || detail::undo_commitment(id, value.work, *delta) != value.state_hash)
+                        throw CoinViewError("undo omission differs from independent replay");
+                    value.delta = *delta;
+                } else {
+                    if (codec::state_hash(id, value.work, undo) != value.state_hash)
+                        throw Error("chainstate undo checksum failed");
+                    value.delta = codec::delta(undo);
+                }
                 if (report) {
                     // SQLite's maximum database size is less than 2^64 bytes;
                     // each stored payload is counted once in this ordered scan.
@@ -1175,11 +1231,18 @@ struct Chainstate::Impl {
                 if (durable_metadata) block_metadata::check_record(database, arrival, id, encoded, checksum);
                 return decode_header(encoded);
             }();
+            const auto state_hash = fixed<48>(query.bytes(4, 48));
             ReadBlob undo(database, "undo", arrival);
-            const auto items = anchored_undo_items(undo);
+            const auto items = [&] {
+                if (!supports_undo_omissions || undo.size() != static_cast<int>(undo_omission::SIZE))
+                    return anchored_undo_items(undo);
+                std::array<Byte, undo_omission::SIZE> marker{};
+                undo.read(marker, 0);
+                return undo_omission::check(marker, static_cast<std::uint64_t>(arrival), id, state_hash);
+            }();
             undo.close();
             const AnchoredIndexRecord record{id, header, checksum,
-                fixed<64>(query.bytes(3, 64)), fixed<48>(query.bytes(4, 48)), items};
+                fixed<64>(query.bytes(3, 64)), state_hash, items};
             consume(record);
             const auto root = stored_root(id);
             commitment.add(record, root);
@@ -1278,8 +1341,9 @@ struct Chainstate::Impl {
             execute(database, "DROP TABLE IF EXISTS branch_roots; DROP TABLE IF EXISTS branch_nodes");
             create_branch_tables();
             verified = derive_roots(chain, true, false);
-            execute(database, separate_bodies ? "PRAGMA user_version=5"
-                : (durable_metadata ? "PRAGMA user_version=4" : "PRAGMA user_version=3"));
+            execute(database, supports_undo_omissions ? "PRAGMA user_version=6" :
+                (separate_bodies ? "PRAGMA user_version=5" :
+                (durable_metadata ? "PRAGMA user_version=4" : "PRAGMA user_version=3")));
             check_branch_tables();
         }
         // Verify every repaired row against the independently replayed history
@@ -1367,16 +1431,19 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     const auto version = scalar(state.database, "PRAGMA user_version");
     const auto ready = state.metadata("ready", 1);
     state.durable_metadata = metadata_version(version);
-    state.separate_bodies = version == block_bodies::VERSION;
+    state.separate_bodies = detached_body_version(version);
+    state.supports_undo_omissions = version == undo_omission::VERSION;
     const bool allow_anchored_omissions = body_policy == OmittedBodyPolicy::allow_anchored;
     if (allow_anchored_omissions && (!anchor || !state.separate_bodies))
-        throw Error("allowing omitted bodies requires schema v5 and a local restart anchor");
+        throw Error("allowing omitted bodies requires schema v5 or v6 and a local restart anchor");
     if (repair && (!state.durable_metadata || ready != Bytes{1} || !state.marker_present))
-        throw Error("body repair requires an existing schema v4 or v5 chainstate");
+        throw Error("body repair requires an existing schema v4, v5 or v6 chainstate");
     if (mode == ChainstateMode::block_metadata && (!branch_version(version) || ready != Bytes{1} || !state.marker_present))
         throw Error("block metadata requires an existing activated branch-state database");
     if (mode == ChainstateMode::separate_bodies && (!state.durable_metadata || ready != Bytes{1} || !state.marker_present))
-        throw Error("separate block bodies require an existing v4 or v5 chainstate");
+        throw Error("separate block bodies require an existing v4 or later chainstate");
+    if (mode == ChainstateMode::undo_omissions && (!state.separate_bodies || ready != Bytes{1} || !state.marker_present))
+        throw Error("undo omission support requires an existing v5 or v6 chainstate");
     const bool indexed_metadata = mode == ChainstateMode::indexed_metadata;
     if (indexed_metadata && (!branch_version(version) || ready != Bytes{1} || !state.marker_present))
         throw Error("indexed metadata requires an existing activated branch-state database");
@@ -1516,6 +1583,8 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
         state.activate_block_metadata(*restored);
     if (mode == ChainstateMode::separate_bodies && !state.separate_bodies)
         state.activate_separate_bodies(*restored);
+    if (mode == ChainstateMode::undo_omissions && !state.supports_undo_omissions)
+        state.activate_undo_omissions(*restored);
     // Publish this before accepting new blocks. Once the frozen legacy source
     // is no longer current, a missing database must never trigger silent replay
     // of that older source. An interrupted first import still has its journal.
@@ -1536,6 +1605,7 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     }
     state.loaded = true;
     state.allow_anchored_omissions = allow_anchored_omissions;
+    if (state.supports_undo_omissions && anchor) state.undo_omission_prefix = anchor->blocks;
     state.metadata_shadow_eligible = restored_cache && state.persistent && indexed_metadata && !anchor;
 }
 
@@ -1876,9 +1946,10 @@ std::vector<OmittedBodyIdentity> Chainstate::omitted_bodies(const std::filesyste
     BlockLog legacy(directory, block_id(genesis_block(params).header), params.network);
     Chainstate store(directory, params);
     auto& state = *store.impl_;
-    if (scalar(state.database, "PRAGMA user_version") != block_bodies::VERSION)
-        throw Error("peer body recovery requires schema v5");
+    const auto version = scalar(state.database, "PRAGMA user_version");
+    if (!detached_body_version(version)) throw Error("peer body recovery requires schema v5 or v6");
     state.durable_metadata = state.separate_bodies = true;
+    state.supports_undo_omissions = version == undo_omission::VERSION;
     std::vector<OmittedBodyIdentity> result;
     const bool reindex = mode == HistoryRecoveryMode::reindex;
     const auto tip = reindex ? std::nullopt : std::optional<Hash>(fixed<48>(state.metadata("tip", 48)));
@@ -2017,7 +2088,7 @@ bool Chainstate::restore_omitted_body(const Chain& chain, const Block& block) {
     auto& state = *impl_;
     require_usable();
     if (!state.allow_anchored_omissions || chain.undo_source_.lock() != state.undo_source)
-        throw Error("live omission recovery requires this node's anchored schema-v5 state");
+        throw Error("live omission recovery requires this node's anchored detached body store");
     const auto id = block_id(block.header);
     if (id == state.genesis || !chain.contains(id))
         throw Error("live omission recovery requires an accepted non-genesis block");
@@ -2146,7 +2217,7 @@ void Chainstate::verify_branch_state(const Chain& verified) const {
         impl_->check_branch_tables();
         if (impl_->durable_metadata) block_metadata::check_integrity(impl_->database);
         impl_->check_ledger(verified.ledger());
-        impl_->check_history(verified, true);
+        impl_->check_history(verified, true, true);
         const auto derived = impl_->derive_roots(verified, false, false);
         if (!impl_->roots || derived->size() != impl_->roots->size())
             throw CoinViewError("authenticated branch root count differs from independent replay");

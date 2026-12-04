@@ -63,7 +63,7 @@ change the selected chain or publish recovered bytes.
 The [schema v5 layout](durable-block-metadata.md#separate-storage-in-schema-v5)
 distinguishes a checked omission from a missing or damaged record.
 `restore-peer` uses the one-shot
-request to fill omissions in a stopped v5 directory. Work on a copy of the
+request to fill body omissions in a stopped v5 or v6 directory. Work on a copy of the
 complete closed directory, as in the [archive recovery guide](verified-history-archive.md#restore-all-omitted-bodies).
 
 ```sh
@@ -128,7 +128,8 @@ IPv6 loopback replicated the recovery.
 
 The [anchored runtime option](local-restart-anchor.md#running-with-omitted-bodies)
 can continue serving retained bodies while a checked omission is outstanding.
-When a winning fork needs a disconnected body, the interrupted sync reports
+When a winning fork needs a disconnected body or a body for reconstructing
+schema v6 undo, the interrupted sync reports
 its block ID and keeps the previous selected chain. With outbound routes
 configured, `run` queues that ID for a separate historical request. It
 tries the sync peer first when available and rotates among eligible routes
@@ -151,7 +152,9 @@ disconnected body is needed, recovery repeats with that ID. An inbound
 offer that needs an omitted body can trigger recovery too. Its sender
 retries the offer through the existing backoff.
 
-The regtest runtime tests cover a signed reorganization with two omissions,
-an unavailable source, a changed body, an over-budget reply, and inbound
-serving during a stalled transfer. The CLI test also reopens the recovered
-store and verifies the selected chain through ordinary replay.
+The signed regtest runtime test restores two old-branch bodies needed for
+undo replay. It also reconstructs competing-branch undo from a retained
+body. The test covers an unavailable source, a changed body, an over-budget
+reply and inbound serving during a stalled transfer. The CLI test reindexes
+the restored schema v6 store and checks that it reopens normally at the same
+tip.
