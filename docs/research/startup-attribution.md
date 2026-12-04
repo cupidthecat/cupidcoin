@@ -42,8 +42,9 @@ memory. SQLite structure checks still run. [Connection counters](https://www.sql
 ## Matched measurements
 
 GCC 13.3 Release, OpenSSL 3.5.10 and SQLite 3.54.1 under WSL2 x86-64.
-Four signed regtest histories isolate different sources of growth. Each
-has two funding records followed by blocks with two signed spends.
+Four signed regtest histories vary separate sources of growth. Each
+has a funding block and a maturity block, followed by blocks with two
+signed spends.
 The growing-UTXO case adds a retained output per spend, so it also
 changes body size and state-transition work.
 
@@ -60,8 +61,8 @@ and made no attempt to evict file caches. It independently checked the
 retained rows, fixture hashes, work, tip and anchor coverage. The smoke
 checker also exercised traced opens, rejected anchors and malformed
 observations. Its original forked workload checks still apply. The first
-two scale attempts stopped at fixture-format checks before yielding any
-timing samples. The collector and checker now handle all three fixture
+two scale attempts stopped at fixture-format checks before collecting
+startup timing samples. The collector and checker now handle all three fixture
 formats.
 
 Selected disk-backed results in milliseconds, shown as medians of three.
@@ -113,3 +114,9 @@ on the original inputs.
 The [qualification record](data/startup-attribution-2026-12-04/qualification.json.gz)
 retains both compilers' acceptance and rejection commands, output hashes,
 the observed errors, and the two earlier fixture-checker rejections.
+
+A separate compatibility rehearsal used a standard-regtest schema-v6
+copy with 3,000 accepted blocks. The profiled core opened both indexed
+layouts under a full anchor before and after 2,700 bodies and undo records
+were omitted. Archive restoration and reindex reproduced the original
+archive bytes. The attribution figures above come from schema v3.
