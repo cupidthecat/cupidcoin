@@ -1773,8 +1773,12 @@ the connection after the response. The client requires a previously validated
 local entry and verifies the returned ID and body checksum against it.
 Byte, time and buffer limits bound the exchange. An older peer may reject
 the request while still supporting ordinary synchronization. A successful
-lookup returns owned bytes to the caller. Runtime recovery of missing bodies
-and pruning require additional storage work. See
+lookup returns owned bytes to the caller. A stopped v5 node can collect
+omitted bodies from explicit peers under shared request, byte and time
+allowances. The command stages verified bytes on local disk before opening
+its write transaction. It then checks the current accepted identities and
+revalidates the complete local history before committing. Runtime recovery
+of missing bodies and pruning require additional storage work. See
 \path{docs/research/historical-body-requests.md}.
 
 Message-specific lengths are checked before payload allocation. Each

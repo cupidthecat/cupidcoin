@@ -87,6 +87,8 @@ Repair checks the replacement against independently retained identity, clears
 the omission in the same transaction, and publishes it only after the entire
 history validates. [Archive recovery](verified-history-archive.md#restore-all-omitted-bodies)
 can restore several omissions in one transaction before the node reopens.
+[Peer recovery](historical-body-requests.md#recover-a-stopped-node-from-peers)
+can supply those bodies within a bounded network exchange.
 Scheduled recovery, recovery during a deep reorganization, and retention
 policy are tracked in [issue #164](https://github.com/cupidthecat/cupidcoin/issues/164).
 

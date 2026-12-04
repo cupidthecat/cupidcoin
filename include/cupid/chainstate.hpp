@@ -67,6 +67,11 @@ struct StartupStorageReport {
     bool operator==(const StartupStorageReport&) const = default;
 };
 
+struct OmittedBodyIdentity {
+    Hash id{};
+    Hash body_hash{};
+};
+
 /** Durable local validation cache. Blocks and every selected-state change share
  * one SQLite transaction. The caller serializes operations and holds the BlockLog
  * directory lock.
@@ -96,6 +101,11 @@ public:
      * The count is published after complete unanchored validation and commit. */
     static std::uint64_t restore_omitted_bodies(const std::filesystem::path& directory,
                                                const ConsensusParams& params, const BodySource& read);
+    /** Read checked omission records from a stopped v5 store. A later repair
+     * must match these identities against its own write snapshot and validate
+     * the complete history. The directory lock and snapshot end on return. */
+    static std::vector<OmittedBodyIdentity> omitted_bodies(const std::filesystem::path& directory,
+                                                          const ConsensusParams& params, std::size_t max_bodies);
     /** Validate, persist and publish one block using the store's parameter set.
      * Direct extensions and winning forks compare the selected base in one
      * owned SQLite write transaction. In persistent mode, losing forks read
