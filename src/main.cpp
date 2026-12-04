@@ -679,7 +679,7 @@ void print_info(const Node& node, std::ostream& output = std::cout) {
               << ",\"tip\":\"" << hex(node.chain().tip())
               << "\",\"chainwork\":\"" << hex(node.chain().work())
               << "\",\"utxos\":" << node.chain().selected_counts().coins
-              << ",\"stored_blocks\":" << node.chain().arrival_order().size()
+              << ",\"stored_blocks\":" << node.chain().arrival_count()
               << ",\"mempool\":" << node.pending().size()
               << ",\"indexed_chain_metadata\":" << (node.chain().indexed_metadata() ? "true" : "false")
               << ",\"recovered_tail\":" << (node.recovered_tail() ? "true" : "false") << "}\n";

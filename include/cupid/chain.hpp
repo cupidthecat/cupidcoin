@@ -5,7 +5,18 @@
 #include <memory>
 
 namespace cupid {
-namespace detail { class BranchState; class UndoSource; class ChainMetadataIndex; }
+namespace detail {
+class BranchState;
+class UndoSource;
+class ChainMetadataIndex;
+/** Trusted roots and cardinalities published together after durable commit. */
+struct MetadataSnapshot {
+    Hash entries{}, arrivals{}, active{};
+    std::size_t arrival_count = 0;
+    std::uint64_t active_height = 0;
+    bool operator==(const MetadataSnapshot&) const = default;
+};
+}
 
 /** Optional staged-import resource bounds. They are not consensus limits:
  * callers use ordinary single-block acceptance when a batch is ineligible.
@@ -110,9 +121,9 @@ public:
     const ConsensusParams& params() const { return params_; }
     bool contains(const Hash& id) const;
     /** Return the configured genesis identifier without traversing ancestry. */
-    Hash genesis_id() const { return active_.front(); }
-    /** Return an active-chain identifier in constant time; reject heights above the tip.
-     * The value remains valid after a later index resize or reorganization.
+    Hash genesis_id() const { return genesis_; }
+    /** Return an owned active-chain identifier; reject heights above the tip.
+     * Indexed mode authenticates the height binding in its snapshot root.
      */
     Hash active_id(std::uint64_t height) const;
     /** Check active membership using the entry's height, without walking ancestors. */
@@ -127,7 +138,19 @@ public:
      * needs its original store for historical reads until the handle is acquired.
      */
     std::shared_ptr<const LedgerDelta> delta(const Hash& id) const;
-    const std::vector<Hash>& arrival_order() const { return arrival_order_; }
+    /** Reference-mode arrival storage. Indexed callers use count, ID or visitor APIs. */
+    const std::vector<Hash>& arrival_order() const {
+        if (metadata_index_) throw Error("arrival order is disk-backed; use indexed access");
+        return arrival_order_;
+    }
+    std::size_t arrival_count() const;
+    /** Zero-based arrival ordinal, excluding genesis. Out-of-range access throws. */
+    Hash arrival_id(std::size_t ordinal) const;
+    /** Stream one owned ID at a time in arrival order. Borrowed callback values
+     * expire on return; callbacks must not mutate this Chain or its store. */
+    void visit_arrivals(const std::function<void(const Hash&)>& visit) const;
+    /** Compare complete arrival sequences without materializing either one. */
+    bool same_arrivals(const Chain& other) const;
     std::vector<Hash> path(const Hash& tip) const;
     std::vector<BlockHeader> ancestry(const Hash& tip) const;
     /** Only the headers needed for the next block's difficulty and median time. */
@@ -199,9 +222,10 @@ private:
     // A copied Chain holds an immutable authenticated root of the shared
     // workspace. In indexed mode entries_ retains genesis only.
     std::shared_ptr<detail::ChainMetadataIndex> metadata_index_;
-    Hash metadata_root_{};
+    detail::MetadataSnapshot metadata_;
     std::vector<Hash> arrival_order_;
     std::vector<Hash> active_; // Genesis through selected tip, indexed by height.
+    Hash genesis_{};
     Hash tip_{};
     Ledger ledger_;
     bool disk_selected_ = false;

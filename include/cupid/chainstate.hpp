@@ -10,9 +10,8 @@ namespace cupid {
  * validating all canonical history. Subsequent normal opens use the new format.
  */
 /** indexed_metadata is an opt-in open of an existing activated v3 store.
- * It uses an authenticated temporary entry index; arrival and active-height
- * vectors retain their ordinary representation. The selected ledger can use
- * the independent disk_selected option on the same open.
+ * It uses authenticated temporary entry, arrival and active-height indexes.
+ * The selected ledger can use the independent disk_selected option on the same open.
  */
 enum class ChainstateMode { normal, reindex, persistent_branches, indexed_metadata };
 

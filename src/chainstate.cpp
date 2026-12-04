@@ -905,7 +905,7 @@ struct Chainstate::Impl {
     void update(const Chain& chain, const ChainUpdate& change) {
         if (fixed<48>(metadata("tip", 48)) != change.previous_tip)
             throw Error("persistent tip differs from the validated chain");
-        insert_entry(change.id, change.entry, change.body, chain.arrival_order().size() + 1);
+        insert_entry(change.id, change.entry, change.body, chain.arrival_count() + 1);
         if (change.tip_changed) {
             for (const auto& id : change.disconnect) apply_delta(*chain.delta(id), false);
             for (const auto& id : change.connect) apply_delta(*chain.delta(id), true);
@@ -1025,7 +1025,7 @@ struct Chainstate::Impl {
         verified->begin();
         const auto before = sqlite3_total_changes64(database);
         SqliteBranchNodes nodes(database, writing);
-        for (const auto& id : chain.arrival_order()) {
+        chain.visit_arrivals([&](const Hash& id) {
             const auto& entry = chain.entry(id);
             const auto delta = chain.delta(id);
             if (replay) {
@@ -1034,7 +1034,7 @@ struct Chainstate::Impl {
                 replay_root(*verified, nodes, id, block, headers, *delta, writing);
             } else derive_root(*verified, nodes, id, require_root(*verified, entry.header.previous),
                                *delta, writing);
-        }
+        });
         check_root_count(*verified);
         if (writing) {
             if (nodes.inserted() > std::numeric_limits<std::size_t>::max() - verified->size())
@@ -1048,16 +1048,16 @@ struct Chainstate::Impl {
     void check_history(const Chain& chain, bool include_state) const {
         std::size_t seen = 0;
         entries(include_state, [&](CachedBlock record) {
-            if (seen >= chain.arrival_order().size())
+            if (seen >= chain.arrival_count())
                 throw Error("stored history differs from validated arrival order");
-            const auto& id = chain.arrival_order()[seen++];
+            const auto id = chain.arrival_id(seen++);
             const auto& expected = chain.entry(id);
             if (block_id(record.block.header) != id ||
                 block_body_checksum(encode_block(record.block)) != expected.body_hash ||
                 (include_state && (record.work != expected.work || record.delta != *chain.delta(id))))
                 throw Error("stored history differs from validated block or delta");
         });
-        if (seen != chain.arrival_order().size())
+        if (seen != chain.arrival_count())
             throw Error("stored history differs from validated arrival order");
     }
 
@@ -1253,12 +1253,12 @@ struct Chainstate::Impl {
         };
         charge(static_cast<std::uint64_t>(scalar(database, "SELECT count(*) FROM coins")));
         charge(static_cast<std::uint64_t>(scalar(database, "SELECT count(*) FROM transaction_ids")));
-        charge(chain.arrival_order().size());
+        charge(chain.arrival_count());
         charge(chain.ledger().coins.size());
         charge(chain.ledger().transaction_ids.size());
         execute(database, "DROP INDEX IF EXISTS coins_by_owner");
         execute(database, "DELETE FROM coins; DELETE FROM transaction_ids");
-        for (const auto& id : chain.arrival_order()) {
+        chain.visit_arrivals([&](const Hash& id) {
             const auto& entry = chain.entry(id);
             const auto undo = codec::delta(*chain.delta(id));
             Statement query(database, "UPDATE blocks SET work=?1,undo=?2,state_hash=?3 WHERE id=?4");
@@ -1268,7 +1268,7 @@ struct Chainstate::Impl {
             query.bytes(4, id);
             query.done();
             if (sqlite3_changes(database) != 1) throw Error("reindex lost a stored block");
-        }
+        });
         for (const auto& [point, coin] : chain.ledger().coins) insert_coin(point, coin);
         for (const auto& id : chain.ledger().transaction_ids) transaction_id(id, true);
         install_owner_index();
@@ -1312,7 +1312,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     auto& state = *impl_;
     if (state.operation_active) throw CoinViewError("cannot load chainstate while an operation is active");
     if (state.failed) throw CoinViewError("chainstate is unavailable; reopen the node");
-    if (state.loaded || !chain.arrival_order().empty() || chain.tip() != state.genesis)
+    if (state.loaded || chain.arrival_count() != 0 || chain.tip() != state.genesis)
         throw Error("chainstate load requires a new chain");
     if (codec::parameters(chain.params()) != codec::parameters(state.params))
         throw Error("chain consensus parameters differ from the persistent store");
@@ -1655,7 +1655,7 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
                 if (parent_nodes) parent_nodes->release_statements();
                 if (disk_parent_nodes) disk_parent_nodes->release_statements();
                 transaction.begin_apply();
-                auto arrival = chain.arrival_order().size();
+                auto arrival = chain.arrival_count();
                 std::size_t expected_writes = bodies.size();
                 {
                     const WriteViewScope applying_scope(transaction, WritePhase::applying);
@@ -1869,12 +1869,12 @@ RestartAnchor Chainstate::restart_anchor(const Chain& chain) const {
     impl_->read_snapshot(chain.tip(), [&](const ReadTransactionScope&) {
         impl_->check_branch_tables();
         impl_->check_root_count(*impl_->roots);
-        for (const auto& id : chain.arrival_order()) {
+        chain.visit_arrivals([&](const Hash& id) {
             const auto& entry = chain.entry(id);
             if (!entry.undo_hash()) throw Error("validated entry lacks persistent undo commitment");
             commitment.add({id, entry.header, entry.body_hash, entry.work, *entry.undo_hash(), entry.undo_items()},
                            impl_->require_root(id));
-        }
+        });
     });
     return commitment.finish();
 }
@@ -1888,9 +1888,10 @@ void Chainstate::verify_branch_state(const Chain& verified) const {
         const auto derived = impl_->derive_roots(verified, false, false);
         if (!impl_->roots || derived->size() != impl_->roots->size())
             throw CoinViewError("authenticated branch root count differs from independent replay");
-        for (const auto& id : verified.arrival_order())
+        verified.visit_arrivals([&](const Hash& id) {
             if (derived->require(id) != impl_->roots->require(id))
                 throw CoinViewError("authenticated branch roots differ from independent replay");
+        });
     });
 }
 BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
@@ -1945,7 +1946,7 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
             std::size_t seen = 0;
             state.entries(true, [&](CachedBlock record) {
                 const auto id = block_id(record.block.header);
-                if (seen >= chain.arrival_order().size() || chain.arrival_order()[seen++] != id)
+                if (seen >= chain.arrival_count() || chain.arrival_id(seen++) != id)
                     throw CoinViewError("branch collection history differs from loaded arrival order");
                 const auto& entry = chain.entry(id);
                 if (block_body_checksum(encode_block(record.block)) != entry.body_hash ||
@@ -1976,7 +1977,7 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
                 root.done();
                 root.reset();
             });
-            if (seen != chain.arrival_order().size() ||
+            if (seen != chain.arrival_count() ||
                 scalar(state.database, "SELECT count(*) FROM branch_roots") != static_cast<sqlite3_int64>(seen))
                 throw CoinViewError("branch collection root set differs from accepted history");
             report.roots_verified = seen;

@@ -17,6 +17,8 @@ def main():
     parser.add_argument("--spends", type=int, default=8)
     parser.add_argument("--revision", help="source revision for cross-host worktree builds")
     parser.add_argument("--disk-selected", action="store_true", help="include experimental disk-selected startup")
+    parser.add_argument("--indexed-metadata", action="store_true",
+                        help="include indexed entry, arrival and active metadata with disk-selected state and controls")
     parser.add_argument("--grow-state", action="store_true", help="retain one extra output per signed spend")
     args = parser.parse_args()
     if args.repeats < 1 or not 1 <= args.spends <= 16 or any(not 1 <= n <= 16384 for n in args.blocks):
@@ -42,8 +44,10 @@ def main():
             run("prepare-authenticated", ("--blocks", str(count), "--spends", str(args.spends),
                                          "--grow-state", "1" if args.grow_state else "0"))
             modes = ["open", "open-half-anchor", "open-anchored"]
-            if args.disk_selected:
+            if args.disk_selected or args.indexed_metadata:
                 modes += ["open-disk-selected", "open-disk-selected-anchor"]
+            if args.indexed_metadata:
+                modes += ["open-indexed-metadata", "open-indexed-metadata-anchor"]
             for _ in range(args.repeats):
                 for mode in modes:
                     run(mode)

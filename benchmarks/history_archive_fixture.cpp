@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
                     }
                 }
             }
-            if (confirmed != payments || node.chain().arrival_order().size() != blocks)
+            if (confirmed != payments || node.chain().arrival_count() != blocks)
                 throw Error("fixture did not confirm expected transactions");
             tip = node.chain().tip();
         }

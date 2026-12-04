@@ -13,8 +13,10 @@ struct MetadataIndexStats {
     std::uint64_t nodes = 0;
 };
 
-/** Local content-addressed index for independently validated entry metadata.
- * Each Chain owns its trusted root; the shared workspace retains immutable
+enum class OrderedMetadata : Byte { arrival = 2, active = 3 };
+
+/** Local content-addressed index for validated entries and ordered bindings.
+ * Each Chain owns its trusted roots; the shared workspace retains immutable
  * nodes for copied Chain snapshots. Absence is established by the authenticated
  * search path, not by a failed SQL lookup. No workspace survives reopen.
  */
@@ -29,15 +31,27 @@ public:
      * Live appends retain old roots, including on a later main commit failure.
      */
     Hash insert(const Hash& root, const AnchoredIndexRecord& entry, bool private_build = false);
+    /** Insert an absent ordinal binding. Each domain has its own trusted root. */
+    Hash insert_ordered(const Hash& root, OrderedMetadata domain, std::uint64_t ordinal,
+                        const Hash& id, bool private_build = false);
+    /** Remove the exact authenticated binding, retaining nodes for older snapshots. */
+    Hash erase_ordered(const Hash& root, OrderedMetadata domain, std::uint64_t ordinal,
+                       const Hash& expected);
     void commit();
     std::optional<AnchoredIndexRecord> find(const Hash& root, const Hash& id) const;
+    Hash ordered(const Hash& root, OrderedMetadata domain, std::uint64_t ordinal) const;
+    void visit_ordered(const Hash& root, OrderedMetadata domain,
+        const std::function<void(std::uint64_t, const Hash&)>& visit) const;
     void require_usable() const;
-    const Hash& published_root() const noexcept { return published_; }
-    void publish(const Hash& root) noexcept { published_ = root; }
+    const MetadataSnapshot& published() const noexcept { return published_; }
+    void publish(const MetadataSnapshot& snapshot) noexcept { published_ = snapshot; published_once_ = true; }
     MetadataIndexStats stats() const;
 private:
+    friend class cupid::Chain;
+    void invalidate() noexcept;
     struct Impl;
     std::unique_ptr<Impl> impl_;
-    Hash published_{};
+    MetadataSnapshot published_;
+    bool published_once_ = false;
 };
 } // namespace cupid::detail
