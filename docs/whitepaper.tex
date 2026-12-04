@@ -1338,13 +1338,29 @@ reorganizations outside the combined mode still retain suffix vectors and
 distinct touched records. The combined mode removes that history-proportional
 C++ state, while retaining traversal work, private scratch disk and shared
 paths during the preparation itself. It does not add cancellation or a total-work budget
-for deep forks. Full verification, reindex and archive export still construct
-an independent resident reference replay.
+for deep forks. Full node verification, reindex and archive export still
+assemble an independent resident reference replay.
 Even anchored startup scans retained metadata and SQLite checks database rows~\cite{sqlitepragma}.
 Production qualification requires measured long-history operation, bounded
 resident state, a recoverable pruning or archival design, migration recovery
 and independent review. SQLite's transaction policy establishes an atomic
 update boundary; it does not establish superiority to another engine.
+
+The offline \texttt{cupidcoin-history} tool exports canonical bodies in
+accepted arrival order, including losing branches. Verification independently
+replays each block under its test profile and checks the archive's final
+record count, selected tip and cumulative work. Comparing the final
+commitment with a value retained independently from the source export also
+binds the replay to that export. Disk verification uses a disposable indexed
+chainstate and authenticates each block against its replayed parent. It
+requires scratch storage for the replay.
+
+A verified location can later supply an offset for recovering one body.
+Recovery checks canonical encoding and compares both the block identifier
+and the full-body checksum with independently retained values. The offset
+only locates the candidate bytes. Whole-archive restore replays into a fresh
+node directory. Live chainstate still requires retained bodies. See
+\path{docs/research/verified-history-archive.md}.
 
 The owner can serve a nonce-zero header over a same-user Unix socket while
 continuing to synchronize peers. The worker searches in batches of at most
@@ -1704,8 +1720,8 @@ file. Transport diagnostics identify the normalized endpoint. The legacy
 \texttt{serve} banner names its requested listener before binding. In contrast,
 \texttt{run} emits readiness only after every requested listener binds, before
 accepts or outbound dials; a later bind failure releases earlier listeners.
-These rules permit manual reachability without supplying
-peer discovery or address-manager diversity.
+These rules let manual peers connect independently of the optional address
+exchange.
 
 Peers exchange protocol, network, and genesis identifiers; framed messages carry checksums,
 size limits, timeouts, and a connection budget. Wire version 2 sends a locator
@@ -1732,6 +1748,20 @@ This cache supplies restart convenience; it does not learn addresses from other
 peers, authenticate endpoints or retain validation cursors. If the server reorganizes away from a continuation anchor, the
 request fails while retaining accepted progress; a later synchronization
 finds the new common ancestor.
+
+Ordinary \texttt{GETBLOCK} requests remain scoped to the preceding header
+page. A one-shot historical lookup sends \texttt{GET\_BODY\_BY\_ID} (type 13)
+as the first request after the version 2 greeting on a separate connection.
+Its 48-byte identifier can name a retained block on either the selected
+chain or an inactive branch. The server returns its canonical body, or
+\texttt{BODY\_UNAVAILABLE} (type 14) echoing an unknown identifier, and closes
+the connection after the response. The client requires a previously validated
+local entry and verifies the returned ID and body checksum against it.
+Byte, time and buffer limits bound the exchange. An older peer may reject
+the request while still supporting ordinary synchronization. A successful
+lookup returns owned bytes to the caller. Durable recovery and pruning still
+require additional storage work. See
+\path{docs/research/historical-body-requests.md}.
 
 Message-specific lengths are checked before payload allocation. Each
 connection permits at most 128 MiB of combined traffic and one header page.
