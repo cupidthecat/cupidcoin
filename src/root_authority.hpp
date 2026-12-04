@@ -9,8 +9,8 @@ inline constexpr int ROOT_AUTHORITY_CACHE_KIB = 1024;
 struct RootAuthorityStats {
     std::size_t records = 0;
     std::uint64_t file_bytes = 0;
-    std::size_t cache_bytes = 0;
-    std::size_t cache_writes = 0;
+    std::uint64_t cache_bytes = 0;
+    std::uint64_t cache_writes = 0;
 };
 
 /** Process-local authority for immutable, already validated branch roots.

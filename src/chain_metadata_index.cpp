@@ -4,6 +4,9 @@
 #if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
 #include "private_index_collection_timing.hpp"
 #endif
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+#include "startup_timing.hpp"
+#endif
 #include <sqlite3.h>
 #include <algorithm>
 #include <array>
@@ -284,8 +287,16 @@ struct ChainMetadataIndex::Impl : metadata_tree::NodeSource {
     }
 };
 
-ChainMetadataIndex::ChainMetadataIndex() : impl_(std::make_unique<Impl>()) {}
-ChainMetadataIndex::~ChainMetadataIndex() = default;
+ChainMetadataIndex::ChainMetadataIndex() : impl_(std::make_unique<Impl>()) {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+    startup_timing::register_workspace(startup_timing::Workspace::metadata, impl_->db());
+#endif
+}
+ChainMetadataIndex::~ChainMetadataIndex() {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+    startup_timing::unregister_workspace(startup_timing::Workspace::metadata, impl_->db());
+#endif
+}
 ChainMetadataIndex::Preparation::Preparation(Preparation&& other) noexcept
     : owner_(std::exchange(other.owner_, nullptr)) {}
 ChainMetadataIndex::Preparation::~Preparation() noexcept {
@@ -835,15 +846,15 @@ MetadataIndexStats ChainMetadataIndex::stats() const {
     if (state.writing) corrupt("metadata statistics require an idle index");
     const auto pages = number(state.db(), "PRAGMA page_count");
     const auto page_size = number(state.db(), "PRAGMA page_size");
-    int cache = 0, writes = 0, unused = 0;
+    sqlite3_int64 cache = 0, writes = 0, unused = 0;
     if (page_size == 0 || pages > std::numeric_limits<std::uint64_t>::max() / page_size ||
-        sqlite3_db_status(state.db(), SQLITE_DBSTATUS_CACHE_USED, &cache, &unused, 0) != SQLITE_OK ||
-        sqlite3_db_status(state.db(), SQLITE_DBSTATUS_CACHE_WRITE, &writes, &unused, 0) != SQLITE_OK ||
+        sqlite3_db_status64(state.db(), SQLITE_DBSTATUS_CACHE_USED, &cache, &unused, 0) != SQLITE_OK ||
+        sqlite3_db_status64(state.db(), SQLITE_DBSTATUS_CACHE_WRITE, &writes, &unused, 0) != SQLITE_OK ||
         cache < 0 || writes < 0)
         corrupt("cannot measure metadata index");
     const auto live = static_cast<std::size_t>(std::ranges::count_if(state.leases,
         [](const auto& lease) { return !lease.expired(); }));
-    return {pages * page_size, static_cast<std::size_t>(cache), static_cast<std::size_t>(writes),
+    return {pages * page_size, static_cast<std::uint64_t>(cache), static_cast<std::uint64_t>(writes),
             number(state.db(), "SELECT count(*) FROM metadata_nodes"), live, state.leases.size(), state.leases.capacity()};
 }
 } // namespace cupid::detail

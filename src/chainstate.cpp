@@ -2,6 +2,7 @@
 #include "cupid/chainstate.hpp"
 #include "cupid/crypto.hpp"
 #include "branch_state.hpp"
+#include "chainstate_branch_nodes.hpp"
 #include "chainstate_codec.hpp"
 #include "chainstate_block_metadata.hpp"
 #include "chainstate_bodies.hpp"
@@ -15,6 +16,9 @@
 #include "chain_metadata_index.hpp"
 #include "restart_metadata_shadow.hpp"
 #include "owner_coin_index.hpp"
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+#include "startup_timing.hpp"
+#endif
 #include <sqlite3.h>
 #include <algorithm>
 #include <cerrno>
@@ -45,6 +49,7 @@ using chainstate_snapshot::CoinViewScope;
 using chainstate_snapshot::encode_size;
 using chainstate_snapshot::ReadTransactionScope;
 using chainstate_snapshot::RestartCommitment;
+using detail::SqliteBranchNodes;
 constexpr int SCHEMA_VERSION = 2;
 constexpr int BRANCH_SCHEMA_VERSION = 3;
 bool detached_body_version(sqlite3_int64 version) {
@@ -215,72 +220,6 @@ std::pair<OutPoint, Coin> checked_coin_row(const Statement& row) {
         throw Error("chainstate coin checksum failed");
     return {codec::outpoint(key), codec::coin(bytes)};
 }
-
-/** A tree operation owns at most two prepared statements and retains no
- * decoded node cache. Every lookup checks the pinned transaction and every
- * existing content-addressed row is compared byte-for-byte on deduplication.
- */
-class SqliteBranchNodes final : public detail::BranchNodeStore {
-public:
-    SqliteBranchNodes(sqlite3* database, bool writing, const CoinViewScope* scope = nullptr)
-        : database_(database), writing_(writing), scope_(scope) {}
-
-    void require_readable() const override { require_transaction(); }
-
-    Bytes read(const Hash& id) const override {
-        require_transaction();
-        return coin_view_read([&] {
-            try {
-                if (!read_) read_.emplace(database_, "SELECT node FROM branch_nodes WHERE hash=?1");
-                read_->bytes(1, id);
-                if (!read_->row()) throw Error("authenticated branch node is missing");
-                auto bytes = read_->bytes(0, detail::MAX_BRANCH_NODE_BYTES);
-                if (read_->row()) throw Error("duplicate authenticated branch node");
-                read_->reset();
-                return bytes;
-            } catch (...) { read_.reset(); throw; }
-        });
-    }
-
-    void put(const Hash& id, std::span<const Byte> bytes) override {
-        require_transaction();
-        if (writing_) {
-            coin_view_read([&] {
-                try {
-                    if (!write_) write_.emplace(database_,
-                        "INSERT INTO branch_nodes(hash,node) VALUES(?1,?2) ON CONFLICT(hash) DO NOTHING");
-                    write_->bytes(1, id);
-                    write_->bytes(2, bytes);
-                    write_->done();
-                    const auto count = sqlite3_changes(database_);
-                    write_->reset();
-                    if (count != 0 && count != 1) throw Error("unexpected branch node insertion count");
-                    inserted_ += static_cast<std::size_t>(count);
-                } catch (...) { write_.reset(); throw; }
-            });
-        }
-        // Even a new row is reread: an unexpected trigger or conflicting
-        // content cannot stand in for the computed canonical bytes.
-        if (!std::ranges::equal(read(id), bytes))
-            throw CoinViewError("stored branch node differs from computed content");
-    }
-
-    std::size_t inserted() const noexcept { return inserted_; }
-    void release_statements() const noexcept { read_.reset(); write_.reset(); }
-private:
-    void require_transaction() const {
-        if (scope_) scope_->require_pinned();
-        if (sqlite3_get_autocommit(database_) != 0 ||
-            sqlite3_txn_state(database_, "main") == SQLITE_TXN_NONE ||
-            (writing_ && sqlite3_txn_state(database_, "main") != SQLITE_TXN_WRITE))
-            throw CoinViewError("authenticated branch state requires a pinned transaction");
-    }
-    sqlite3* database_;
-    bool writing_;
-    const CoinViewScope* scope_;
-    mutable std::optional<Statement> read_, write_;
-    std::size_t inserted_ = 0;
-};
 
 /** Indexed, owning lookups within an already pinned snapshot. Reuse only the
  * two point-query programs, never their results. Each lookup steps to completion
@@ -556,6 +495,9 @@ struct Chainstate::Impl {
     }
 
     void check_integrity() const {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        startup_timing::PhaseScope timing(startup_timing::Phase::primary_checks);
+#endif
         Statement integrity(database, "PRAGMA quick_check(1)");
         if (!integrity.row() || integrity.text(0) != "ok" || integrity.row())
             throw Error("chainstate database integrity check failed");
@@ -563,6 +505,9 @@ struct Chainstate::Impl {
     }
 
     void check_owner_index() const {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        startup_timing::PhaseScope timing(startup_timing::Phase::primary_checks);
+#endif
         Statement definition(database, "SELECT sql FROM sqlite_schema WHERE type='index' AND name='coins_by_owner'");
         if (!definition.row() || definition.text(0) != OWNER_INDEX || definition.row())
             throw Error("chainstate owner index definition is inconsistent; reindex required");
@@ -768,6 +713,9 @@ struct Chainstate::Impl {
     }
 
     void check_branch_tables() const {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        startup_timing::PhaseScope timing(startup_timing::Phase::primary_checks);
+#endif
         const auto expected_version = supports_undo_omissions ? undo_omission::VERSION :
             (separate_bodies ? block_bodies::VERSION : (durable_metadata ? block_metadata::VERSION : BRANCH_SCHEMA_VERSION));
         if (scalar(database, "PRAGMA user_version") != expected_version)
@@ -862,6 +810,9 @@ struct Chainstate::Impl {
     }
 
     void check_root_count(const detail::RootAuthority& verified) const {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        startup_timing::PhaseScope timing(startup_timing::Phase::primary_checks);
+#endif
         if (scalar(database, "SELECT count(*) FROM branch_roots") !=
             static_cast<sqlite3_int64>(verified.size()))
             throw CoinViewError("authenticated branch root set is incomplete or contains extra entries");
@@ -1307,6 +1258,9 @@ struct Chainstate::Impl {
             throw CoinViewError("local restart anchor does not match the stored history prefix");
     }
     void check_ledger(const Ledger& expected) const {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        startup_timing::PhaseScope timing(startup_timing::Phase::selected_state);
+#endif
         // Outpoint keys end in a four-byte little-endian index. For valid
         // indexes below 256, byte order agrees with the map's numeric order.
         static_assert(MAX_OUTPUTS <= 256, "revisit the chainstate outpoint scan order for wider indexes");
@@ -1331,6 +1285,9 @@ struct Chainstate::Impl {
     SelectedStateCounts check_streamed_ledger(const detail::BranchNodeStore& nodes, const Hash& root,
         const std::function<void(const OutPoint&, const Coin&)>& visit_coin = {},
         const std::function<void(const Hash&)>& visit_id = {}) const {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        startup_timing::PhaseScope timing(startup_timing::Phase::selected_state);
+#endif
         static_assert(MAX_OUTPUTS <= 256);
         Statement coins(database, "SELECT outpoint,value,checksum FROM coins ORDER BY outpoint");
         Statement ids(database, "SELECT id FROM transaction_ids ORDER BY id");
@@ -1468,6 +1425,9 @@ void Chainstate::repair_history(const std::filesystem::path& directory, const Co
 void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                           std::optional<RestartAnchor> anchor, bool disk_selected, OmittedBodyPolicy body_policy,
                           const RepairStage& repair) {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+    startup_timing::LoadScope timing;
+#endif
     auto& state = *impl_;
     if (state.operation_active) throw CoinViewError("cannot load chainstate while an operation is active");
     if (state.failed) throw CoinViewError("chainstate is unavailable; reopen the node");
@@ -1558,7 +1518,12 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
             std::function<Ledger(const Hash&)> selected;
             if (branch_version(version)) {
                 state.check_branch_tables();
-                verified = std::make_unique<detail::RootAuthority>();
+                {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+                    startup_timing::PhaseScope build(startup_timing::Phase::root_authority_build);
+#endif
+                    verified = std::make_unique<detail::RootAuthority>();
+                }
                 verified->begin();
                 verify = [&](const Hash& id, const CachedBlock& record,
                              const std::vector<BlockHeader>& headers) {
@@ -1571,8 +1536,14 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                     report.anchored_blocks = anchor->blocks;
                 }
                 selected = [&](const Hash& selected_tip) {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+                    startup_timing::PhaseScope selected_timing(startup_timing::Phase::selected_state);
+#endif
                     const auto root = state.require_root(*verified, selected_tip);
                     if (!disk_selected) return detail::read_branch_ledger(nodes, root);
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+                    startup_timing::PhaseScope owner_timing(startup_timing::Phase::owner_build);
+#endif
                     state.owner_index = std::make_unique<detail::OwnerCoinIndex>();
                     SelectedStateCounts counts;
                     state.owner_index->build(selected_tip, root, [&](const auto& consume) {
@@ -1662,6 +1633,9 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     state.allow_anchored_omissions = allow_anchored_omissions;
     if (state.supports_undo_omissions && anchor) state.undo_omission_prefix = anchor->blocks;
     state.metadata_shadow_eligible = restored_cache && state.persistent && indexed_metadata && !anchor;
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+    timing.success();
+#endif
 }
 
 ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint64_t now,

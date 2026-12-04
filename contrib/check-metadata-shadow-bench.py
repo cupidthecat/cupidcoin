@@ -98,20 +98,36 @@ def tree_files(directory):
     return result
 
 
-def manifest(directory):
+def manifest(directory, workload=None):
     raw = (directory / MANIFEST).read_bytes()
     require(len(raw) <= 4096, "manifest exceeds its parser bound")
     lines = raw.decode("ascii").splitlines()
-    names = ["growing", "inactive_branches", "inactive_depth", "blocks", "spends", "body_bytes", "tip", "work",
-             "coin_txid", "coin_amount", "owner", "history_count", "history_hash", "bodies_hash", "coins_hash", "arrivals_hash"]
-    require(lines and lines[0] == "CUPID-BLOCK-BODY-BENCH-3", "smoke fixture must retain inactive branches")
+    forked = workload is None or workload["inactive_branches"] > 0
+    growing = workload is None or workload["growing"]
+    version = 3 if forked else (2 if growing else 1)
+    require(lines and lines[0] == f"CUPID-BLOCK-BODY-BENCH-{version}", "fixture manifest version differs")
+    names = ["growing", "inactive_branches", "inactive_depth"] if forked else []
+    names += ["blocks", "spends", "body_bytes", "tip", "work", "coin_txid", "coin_amount", "owner",
+              "history_count", "history_hash", "bodies_hash"]
+    if growing or forked:
+        names.append("coins_hash")
+    if forked:
+        names.append("arrivals_hash")
     pairs = [line.split(" ") for line in lines[1:]]
     require(all(len(pair) == 2 for pair in pairs) and [pair[0] for pair in pairs] == names,
             "manifest fields are missing, duplicated or reordered")
     values = dict(pairs)
-    require(values["growing"] == "1" and values["blocks"] == str(BLOCKS) and values["spends"] == str(SPENDS) and
-            values["inactive_depth"] == str(DEPTH) and values["inactive_branches"] in ("1", "2"),
-            "manifest does not describe the finite smoke workload")
+    if workload is None:
+        require(values["growing"] == "1" and values["blocks"] == str(BLOCKS) and values["spends"] == str(SPENDS) and
+                values["inactive_depth"] == str(DEPTH) and values["inactive_branches"] in ("1", "2"),
+                "manifest does not describe the finite smoke workload")
+    else:
+        require(values["blocks"] == str(workload["blocks"]) and values["spends"] == str(workload["spends"]),
+                "manifest does not describe the requested history")
+        if forked:
+            require(values["growing"] == str(int(growing)) and
+                    all(values[key] == str(workload[key]) for key in ("inactive_branches", "inactive_depth")),
+                    "manifest does not describe the requested branches")
     return values, tagged("CupidCoin/benchmark-manifest/v1", raw).hex()
 
 
@@ -248,23 +264,30 @@ def earlier_generation(directory):
     (directory / "benchmark-half-anchor.txt").write_text(anchor(metadata, records[:half], roots), encoding="ascii")
 
 
-def check_fixture(report, directory, catalog):
-    values, commitment = manifest(directory)
+def check_fixture(report, directory, catalog, workload=None):
+    values, commitment = manifest(directory, workload)
     fixture = report["fixture"]
-    regular = BLOCKS + int(values["inactive_branches"]) * DEPTH
-    body_bytes = 181 + SPENDS * (5428 + 58)
-    expected = {"regular_blocks": BLOCKS, "initial_blocks": 2, "spends_per_regular_block": SPENDS,
-                "signatures": regular * SPENDS, "regular_body_bytes": body_bytes,
-                "regular_witness_payload_bytes": SPENDS * (1952 + 3309),
+    blocks, spends = int(values["blocks"]), int(values["spends"])
+    branches, depth = int(values.get("inactive_branches", "0")), int(values.get("inactive_depth", "0"))
+    growing = workload is None or workload["growing"]
+    regular = blocks + branches * depth
+    retained = blocks * spends if growing else 0
+    body_bytes = 181 + spends * (5428 + (58 if growing else 0))
+    expected = {"regular_blocks": blocks, "initial_blocks": 2, "spends_per_regular_block": spends,
+                "signatures": regular * spends, "regular_body_bytes": body_bytes,
+                "regular_witness_payload_bytes": spends * (1952 + 3309),
                 "all_non_genesis_encoded_bytes": 239 + 181 + regular * body_bytes,
-                "live_utxos": 1 + BLOCKS * SPENDS, "growing_live_state": True,
-                "transaction_history_entries": 2 + BLOCKS * (SPENDS + 1),
-                "regular_delta_spent_coins": 1, "regular_delta_created_coins": 1 + SPENDS,
-                "manifest_sha3_commitment": commitment, "tip": values["tip"], "work": values["work"],
-                "inactive_branches": int(values["inactive_branches"]), "inactive_depth": DEPTH,
-                "all_non_genesis_blocks": 2 + regular}
+                "live_utxos": 1 + retained, "growing_live_state": growing,
+                "transaction_history_entries": 2 + blocks * (spends + 1),
+                "regular_delta_spent_coins": 1, "regular_delta_created_coins": 1 + (spends if growing else 0),
+                "manifest_sha3_commitment": commitment, "tip": values["tip"], "work": values["work"]}
+    if branches:
+        expected.update(inactive_branches=branches, inactive_depth=depth, all_non_genesis_blocks=2 + regular)
     for name in ("arrivals", "bodies", "coins", "history"):
-        expected[name + "_sha3_commitment"] = values[name + "_hash"]
+        if name + "_hash" not in values:
+            continue
+        if branches:
+            expected[name + "_sha3_commitment"] = values[name + "_hash"]
         require(values[name + "_hash"] == catalog[name + "_hash"], "manifest commitment differs from retained rows")
     require(fixture == expected and all(type(fixture[key]) is type(value) for key, value in expected.items()),
             "reported fixture identity differs")
@@ -293,11 +316,11 @@ def check_phases(report, names, allocated):
                             "C++ peak is below an endpoint")
 
 
-def check_report(report, directory, catalog, mode, selected, allocated):
+def check_report(report, directory, catalog, mode, selected, allocated, workload=None):
     require(report["benchmark"] == "block_body_residency_v1" and report["mode"] == mode and
             report["allocation_observation"] is allocated and report["state_checks_passed"] is True,
             "benchmark mode, executable or state validation differs")
-    check_fixture(report, directory, catalog)
+    check_fixture(report, directory, catalog, workload)
     artifact_mode = mode in ("shadow-export", "shadow-compare")
     names = ["prepare_fixture"] if mode == "prepare-authenticated" else ["cached_constructor"] + (
         ["metadata_shadow_call"] if artifact_mode else []) + ["close_node"]

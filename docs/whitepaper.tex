@@ -2523,6 +2523,13 @@ retained state identities, restart transcripts, metadata contents and timing
 accounting without running archived executables; it is not an independent
 consensus implementation or security audit.
 
+A separate profiling build partitions startup into exclusive validation and
+private index phases. In a signed 514-record disk-selected fixture with a
+full local anchor, median history verification was 136.803 ms and private
+index construction totaled 82.045 ms. These measurements describe the
+current startup path. A cache prototype requires its own performance and
+recovery tests. See \path{docs/research/startup-attribution.md}.
+
 \subsection*{Winning-reorganization allocation comparison}
 
 The combined-mode implementation at
