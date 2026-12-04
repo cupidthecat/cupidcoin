@@ -1138,6 +1138,22 @@ rejects indexed mode, so callers cannot silently materialize complete history.
 Metadata, owner and verified-root workspaces are rebuilt after every reopen.
 See \path{docs/research/indexed-chain-metadata.md}.
 
+An implemented internal experiment exports the metadata nodes reachable from
+\(M\) after a successful unanchored version-3 indexed open. A pinned primary
+read snapshot binds the artifact to network and parameters, genesis, accepted
+arrival count and recomputed restart commitment, selected tip, height and
+cumulative work, selected root and counts, and all three metadata roots.
+A disposable import authenticates the complete reachable node set, then
+compares entry and ordered-binding streams through exhaustion with the rebuilt
+live index. It publishes no imported lease or root authority. Both selected
+state modes retain the existing cached-history, structural and selected-state
+checks. These unanchored version-3 opens reverify input signatures in every
+retained block, including losing branches, before the shadow operation.
+Matching an older valid database and artifact does not establish freshness.
+The experiment supplies neither a startup shortcut nor independently retained
+recovery authority. See \path{docs/research/restart-metadata-shadow.md} for its
+framing, failure policy and benchmark boundaries.
+
 \subsection*{Collection of obsolete private paths}
 
 Private-index maintenance runs synchronously on the serialized node owner.
@@ -2373,6 +2389,73 @@ reported times. Complete raw samples, ranges, allocation and SQLite counters,
 fixture bytes and qualification evidence are retained under
 \path{docs/research/data/selected-root-restart-2026-12-04}.
 
+\subsection*{Metadata shadow export and comparison}
+
+The internal experiment at
+\path{ec5117a4d357bffe94ae7b7906f75f7c60425722} measures serialized metadata
+only after ordinary unanchored version-3 indexed startup succeeds. Startup
+reverifies input signatures on all retained branches. The artifact does not
+authorize an imported cache or replace any startup check.
+
+Two signed fixtures contain 64 or 256 regular blocks, two spends per regular
+block and two initial blocks. The larger adds two inactive branches of depth
+32. Accepted arrival counts are therefore 66 and 322; selected heights are 66
+and 258. Both retain one live UTXO, with 194 and 770 selected historical
+transaction identifiers. Every command uses a fresh process and a byte-identical
+closed clone, with equal-length clone and artifact basenames. Three ordinary
+rounds rotate the six operation/state combinations; a separate allocation
+round follows. Two preparations, two seed exports, 36 ordinary observations
+and 12 allocation observations make 52 commands.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}rlrrr@{}}
+\toprule
+Arrivals & Selected state & Open ms & Export ms & Compare ms\\
+\midrule
+66 & Resident & 54.361 & 8.619 & 4.701\\
+66 & Disk-selected & 56.502 & 7.182 & 5.780\\
+322 & Resident & 312.010 & 34.605 & 25.932\\
+322 & Disk-selected & 331.295 & 34.606 & 26.940\\
+\bottomrule
+\end{tabular}
+\caption{Medians of three ordinary observations on GCC 13.3 Release,
+OpenSSL 3.5.10 and SQLite 3.54.1 under WSL2 x86-64. Open is the ordinary
+constructor in the open-only control. Export and comparison are additional
+whole calls after their own ordinary constructors. These columns are not
+components of one measured end-to-end sample.}
+\label{tab:metadata-shadow}
+\end{table}
+
+The artifacts contain 395 nodes in 80,487 bytes and 1,803 nodes in 372,071
+bytes, including their 520-byte headers. All 34 artifact operations succeed.
+Exported artifacts are byte-identical per fixture across repetitions,
+executables and selected-state modes; comparisons consume existing files.
+Native clock intervals divide each call into capture, the complete
+operation, and final checks plus snapshot/session release; their integer sum
+equals the whole call. The final interval is not SQL rollback alone.
+
+Separate allocation observations report 930/926 export/comparison requests
+at 66 arrivals and 4,004/4,000 at 322, identical across selected-state modes.
+In those eight observations, peak live C++ bytes exceed each call's initial
+live bytes by 80,856 and return to the original level afterward. This is an
+instrumented allocation observation, not a bound on total memory. Global
+SQLite peaks during ordinary shadow calls range from 1,982,072 to 7,937,240
+bytes and include the already-open Node. Every ordinary constructor and
+shadow call reports zero kernel-attributed read bytes. Preparation, copying
+and hashing warm caches; no cold-cache latency or physical device-write
+amplification is established.
+
+These small fixed-UTXO fixtures measure added work. They do not measure
+avoided reconstruction, establish a faster restart or qualify long histories.
+The complete samples, ranges, sources and a separately implemented checker
+are retained under
+\path{docs/research/data/metadata-shadow-2026-12-04}. The checker recomputes
+retained state identities, restart transcripts, metadata contents and timing
+accounting without running archived executables; it is not an independent
+consensus implementation or security audit.
+
 \subsection*{Winning-reorganization allocation comparison}
 
 The combined-mode implementation at
@@ -2950,6 +3033,19 @@ The ordinary and dedicated cores retain the original storage failure
 semantics. These local gates exclude Qt, optional independent cryptographic
 interoperability and fuzzing; reused dependency libraries are not themselves
 sanitizer-instrumented.
+
+The metadata shadow revision
+\path{ec5117a4d357bffe94ae7b7906f75f7c60425722} passes all 56 selected suites
+in fresh GCC Release and Clang Debug builds in 102.25 and 212.73 seconds.
+Clang enables address and undefined-behavior sanitizers with leak detection.
+Both configurations also complete 58 startup commands, a signed collection
+record plus four replays, and a 39-command metadata observer with 12 expected
+rejections followed by normal reopens. The same 266 catalogued source hashes
+and 51 binary artifacts per build are rechecked. Earlier fixture pathname
+failures and record-checker failures remain labelled in the retained evidence;
+no failing assertion is removed. These local gates exclude Qt, optional
+independent cryptographic interoperability and fuzzing, and do not instrument
+the reused cryptographic and database archives.
 
 The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of

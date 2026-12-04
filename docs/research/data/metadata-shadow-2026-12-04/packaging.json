@@ -1,0 +1,63 @@
+{
+  "configuration_rechecked": true,
+  "configuration_sha256": "032e3c4055288c9b946aeb1ade4b3d7216cb2a6b5c213b2fc7e5f9675143ac08",
+  "counts": {
+    "archive_directories": 809,
+    "archive_hardlinks": 2920,
+    "archive_logical_file_bytes": 366635244,
+    "archive_logical_files": 4991,
+    "archive_members": 5800,
+    "archive_regular_files": 2071,
+    "archive_stored_payload_bytes": 109479874,
+    "archive_unique_content_bytes": 101428601,
+    "archive_unique_contents": 2020,
+    "extra_payload_bytes_to_preserve_modes": 8051273,
+    "input_directories": 799,
+    "input_files": 4989,
+    "input_logical_bytes": 365811600,
+    "input_unique_content_bytes": 100604957,
+    "input_unique_contents": 2018
+  },
+  "limits": [
+    "Before/after catalogs and per-file checks detect observed mutation; they are not an atomic filesystem snapshot.",
+    "SHA-256 equality is the content-deduplication assumption.",
+    "Hardlinks share normalized permissions; identical content with different modes is stored separately.",
+    "Unique content bytes and stored payload bytes exclude tar headers, PAX records, padding and gzip overhead.",
+    "The archive is deterministic for the same logical input bytes, paths, normalized modes, source epoch and Python/zlib environment.",
+    "Successful packaging establishes preservation and archive consistency, not the scientific validity of measurements."
+  ],
+  "manifests": {
+    "SHA256SUMS": "All logical archive files, including measurements/SHA256SUMS, excluding this root manifest.",
+    "measurements/SHA256SUMS": "All logical files below measurements, excluding this manifest."
+  },
+  "outputs": {
+    "inventory.json": {
+      "bytes": 5316706,
+      "sha256": "88c22533cbfad1941e800a2504d6fae5d0468d873a830247354e04723a35cc88"
+    },
+    "packaging-input.json": {
+      "bytes": 1774,
+      "sha256": "032e3c4055288c9b946aeb1ade4b3d7216cb2a6b5c213b2fc7e5f9675143ac08"
+    },
+    "raw-evidence.tar.gz": {
+      "bytes": 49298993,
+      "sha256": "3ceb98433adb9230e64d7c6f7a00f623b2743b1b0abd55cf176ede1378787655"
+    }
+  },
+  "packager_rechecked": true,
+  "packager_sha256": "ecff55448d6f5b8a49c524888edcac9da2b9398c5de976478ded5b64c816818b",
+  "schema": "metadata-shadow-evidence-package-v1",
+  "single_output_limit_bytes_exclusive": 99614720,
+  "source_catalogs_equal": true,
+  "source_epoch": 1796342400,
+  "status": "passed",
+  "verification": {
+    "complete_gzip_stream_verified": true,
+    "members_verified": 5800,
+    "regular_payloads_verified": 2071,
+    "uncompressed_tar": {
+      "bytes": 114309120,
+      "sha256": "53ac20062c27ca4c03e776ad1e38d65e7343ea2b22672ca296cf389541ce171d"
+    }
+  }
+}

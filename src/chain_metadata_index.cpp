@@ -14,14 +14,8 @@
 
 namespace cupid::detail {
 namespace {
-constexpr std::size_t HASH_BYTES = Hash{}.size(), KEY_BITS = HASH_BYTES * 8;
-constexpr std::size_t LEAF_BYTES = 1 + HASH_BYTES + BLOCK_HEADER_BYTES + HASH_BYTES +
-                                   Work{}.size() + HASH_BYTES + 8;
-constexpr std::size_t BRANCH_BYTES = 3 + 3 * HASH_BYTES;
-constexpr std::size_t ORDERED_BYTES = 1 + 8 + HASH_BYTES;
-constexpr std::string_view NODE_TAG = "CupidCoin/entry-index-node/v1";
-constexpr Byte LEAF = 0, BRANCH = 1;
-constexpr std::size_t DESCRIPTOR_BYTES = 1 + HASH_BYTES + 8 + HASH_BYTES;
+using namespace metadata_tree;
+using CollectionBuffers = WalkBuffers;
 constexpr std::string_view ROOT_LIST_TAG = "CupidCoin/metadata-collection-roots/v1";
 
 [[noreturn]] void corrupt(const char* message) { throw CoinViewError(message); }
@@ -72,183 +66,22 @@ std::uint64_t allocated_bytes(sqlite3* db, const char* count) {
         corrupt("metadata page accounting overflows");
     return pages * size;
 }
-std::array<Byte, 8> ordinal_bytes(std::uint64_t value) noexcept {
-    std::array<Byte, 8> bytes{};
-    for (std::size_t i = 0; i < bytes.size(); ++i)
-        bytes[i] = static_cast<Byte>(value >> (56 - 8 * i));
-    return bytes;
-}
-std::uint64_t ordinal_value(std::span<const Byte> bytes) {
-    if (bytes.size() != 8) corrupt("invalid metadata collection ordinal");
-    std::uint64_t result = 0;
-    for (const auto byte : bytes) result = (result << 8) | byte;
-    return result;
-}
-struct TreeDescriptor {
-    Byte kind = LEAF;
-    Hash root{};
-    std::uint64_t leaves = 0;
-    Hash genesis{};
-};
-using DescriptorBytes = std::array<Byte, DESCRIPTOR_BYTES>;
-DescriptorBytes encode_descriptor(const TreeDescriptor& value) noexcept {
-    DescriptorBytes bytes{};
-    bytes[0] = value.kind;
-    std::copy(value.root.begin(), value.root.end(), bytes.begin() + 1);
-    const auto count = ordinal_bytes(value.leaves);
-    std::copy(count.begin(), count.end(), bytes.begin() + 1 + HASH_BYTES);
-    std::copy(value.genesis.begin(), value.genesis.end(), bytes.end() - HASH_BYTES);
-    return bytes;
-}
-TreeDescriptor decode_descriptor(std::span<const Byte> bytes) {
-    if (bytes.size() != DESCRIPTOR_BYTES ||
-        (bytes[0] != LEAF && bytes[0] != static_cast<Byte>(OrderedMetadata::arrival) &&
-         bytes[0] != static_cast<Byte>(OrderedMetadata::active)))
-        corrupt("invalid metadata collection descriptor");
-    TreeDescriptor value;
-    value.kind = bytes[0];
-    std::copy_n(bytes.begin() + 1, HASH_BYTES, value.root.begin());
-    value.leaves = ordinal_value(bytes.subspan(1 + HASH_BYTES, 8));
-    std::copy_n(bytes.end() - HASH_BYTES, HASH_BYTES, value.genesis.begin());
-    if (is_zero(value.root) != (value.leaves == 0) ||
-        (value.kind == static_cast<Byte>(OrderedMetadata::active) && value.leaves == 0) ||
-        (value.kind != static_cast<Byte>(OrderedMetadata::active) && !is_zero(value.genesis)))
-        corrupt("metadata collection root and cardinality disagree");
-    return value;
-}
 Hash root_list_step(const Hash& prior, std::uint64_t ordinal, const DescriptorBytes& descriptor) {
     const auto position = ordinal_bytes(ordinal);
     return tagged_hash_parts(ROOT_LIST_TAG, {prior, position, descriptor});
 }
 
-bool bit(const Hash& key, std::size_t position) noexcept {
-    return (key[position / 8] & (0x80U >> (position % 8))) != 0;
-}
-std::size_t common(const Hash& left, const Hash& right, std::size_t limit) noexcept {
-    std::size_t position = 0;
-    while (position + 8 <= limit && left[position / 8] == right[position / 8]) position += 8;
-    while (position < limit && bit(left, position) == bit(right, position)) ++position;
-    return position;
-}
-Hash prefix(Hash key, std::size_t length) noexcept {
-    if (length == KEY_BITS) return key;
-    const auto byte = length / 8;
-    key[byte] = static_cast<Byte>(key[byte] & (0xffU << (8 - length % 8)));
-    std::fill(key.begin() + static_cast<std::ptrdiff_t>(byte + 1), key.end(), Byte{0});
-    return key;
-}
-template<std::size_t N>
-std::array<Byte, N> fixed(std::span<const Byte> bytes) {
-    if (bytes.size() != N) corrupt("invalid metadata node field");
-    std::array<Byte, N> result{};
-    std::copy(bytes.begin(), bytes.end(), result.begin());
-    return result;
-}
 template<class Array>
 void append(Bytes& bytes, const Array& field) { bytes.insert(bytes.end(), field.begin(), field.end()); }
-
-struct Bound {
-    Hash key{};
-    std::size_t length = 0;
-};
-struct WalkFrame { Hash root{}; Bound bound; };
-/** Fixed working memory is allocated before maintenance makes any SQL change. */
-struct CollectionBuffers {
-    std::array<WalkFrame, KEY_BITS + 1> stack{};
-    std::array<Byte, LEAF_BYTES> node{};
-};
-struct Node {
-    Hash key{}, left{}, right{};
-    std::size_t length = KEY_BITS;
-    Byte kind = BRANCH;
-    std::uint64_t ordinal = 0;
-    std::optional<AnchoredIndexRecord> record;
-    std::optional<Hash> binding;
-    bool leaf() const noexcept { return kind != BRANCH; }
-};
-Bound child_bound(const Node& parent, bool right) noexcept {
-    auto key = parent.key;
-    if (right) key[parent.length / 8] |= static_cast<Byte>(0x80U >> (parent.length % 8));
-    return {key, parent.length + 1};
-}
-Hash ordered_key(OrderedMetadata domain, std::uint64_t ordinal) {
-    if (domain != OrderedMetadata::arrival && domain != OrderedMetadata::active)
-        corrupt("invalid ordered metadata domain");
-    Hash key{};
-    key[0] = static_cast<Byte>(domain);
-    for (std::size_t i = 0; i < 8; ++i)
-        key[i + 1] = static_cast<Byte>(ordinal >> (56 - 8 * i));
-    return key;
-}
-Bytes encode_ordered(OrderedMetadata domain, std::uint64_t ordinal, const Hash& id) {
-    const auto key = ordered_key(domain, ordinal);
-    Bytes bytes(key.begin(), key.begin() + 9);
-    append(bytes, id);
-    return bytes;
-}
-Bytes encode_leaf(const AnchoredIndexRecord& entry) {
-    if (block_id(entry.header) != entry.id || entry.header.height == 0)
-        corrupt("invalid metadata leaf identity");
-    Bytes bytes{LEAF};
-    bytes.reserve(LEAF_BYTES);
-    append(bytes, entry.id);
-    append(bytes, encode_header(entry.header));
-    append(bytes, entry.body_hash);
-    append(bytes, entry.work);
-    append(bytes, entry.undo_hash);
-    const auto items = static_cast<std::uint64_t>(entry.undo_items);
-    for (unsigned i = 0; i < 8; ++i) bytes.push_back(static_cast<Byte>(items >> (8 * i)));
-    return bytes;
-}
-Node decode_node(const Hash& id, std::span<const Byte> bytes, const Bound& bound) {
-    if (bytes.empty() || tagged_hash(NODE_TAG, bytes) != id)
-        corrupt("metadata node content hash mismatch");
-    Node node;
-    node.kind = bytes.front();
-    if (bytes.front() == LEAF && bytes.size() == LEAF_BYTES) {
-        node.key = fixed<HASH_BYTES>(bytes.subspan(1, HASH_BYTES));
-        bytes = bytes.subspan(1 + HASH_BYTES);
-        const auto header_bytes = bytes.first(BLOCK_HEADER_BYTES);
-        const auto header = decode_header(header_bytes);
-        bytes = bytes.subspan(BLOCK_HEADER_BYTES);
-        const auto body = fixed<HASH_BYTES>(bytes.first(HASH_BYTES));
-        const auto work = fixed<Work{}.size()>(bytes.subspan(HASH_BYTES, Work{}.size()));
-        const auto undo = fixed<HASH_BYTES>(bytes.subspan(HASH_BYTES + Work{}.size(), HASH_BYTES));
-        std::uint64_t items = 0;
-        for (std::size_t i = 0; i < 8; ++i) items |= std::uint64_t{bytes[bytes.size() - 8 + i]} << (8 * i);
-        // The strict fixed-width decoder consumes the canonical header bytes.
-        // Hash those bytes directly so collection never allocates an encoding.
-        if (tagged_hash("CupidCoin/block/v1", header_bytes) != node.key || header.height == 0 ||
-            items > std::numeric_limits<std::size_t>::max())
-            corrupt("invalid authenticated metadata leaf");
-        node.record = AnchoredIndexRecord{node.key, header, body, work, undo, static_cast<std::size_t>(items)};
-    } else if ((node.kind == static_cast<Byte>(OrderedMetadata::arrival) ||
-                node.kind == static_cast<Byte>(OrderedMetadata::active)) && bytes.size() == ORDERED_BYTES) {
-        for (std::size_t i = 0; i < 8; ++i) node.ordinal = (node.ordinal << 8) | bytes[i + 1];
-        node.key = ordered_key(static_cast<OrderedMetadata>(node.kind), node.ordinal);
-        node.binding = fixed<HASH_BYTES>(bytes.last(HASH_BYTES));
-    } else if (bytes.front() == BRANCH && bytes.size() == BRANCH_BYTES) {
-        node.length = static_cast<std::size_t>(bytes[1]) | (static_cast<std::size_t>(bytes[2]) << 8);
-        node.key = fixed<HASH_BYTES>(bytes.subspan(3, HASH_BYTES));
-        node.left = fixed<HASH_BYTES>(bytes.subspan(3 + HASH_BYTES, HASH_BYTES));
-        node.right = fixed<HASH_BYTES>(bytes.last(HASH_BYTES));
-        if (node.length >= KEY_BITS || prefix(node.key, node.length) != node.key ||
-            is_zero(node.left) || is_zero(node.right) || node.left == node.right)
-            corrupt("invalid authenticated metadata branch");
-    } else corrupt("invalid metadata node encoding");
-    if (node.length < bound.length || common(node.key, bound.key, bound.length) != bound.length)
-        corrupt("metadata node violates authenticated prefix");
-    return node;
-}
 } // namespace
 
 struct MetadataLeaseIdentity {};
 
-struct ChainMetadataIndex::Impl {
+struct ChainMetadataIndex::Impl : metadata_tree::NodeSource {
     std::unique_ptr<sqlite3, Close> database;
     Statement read, write, remove;
     bool writing = false, failed = false;
-    bool preparing = false, private_build = false, collecting = false;
+    bool preparing = false, private_build = false, collecting = false, shadowing = false;
     std::size_t readers = 0, paths = 0;
     const std::shared_ptr<const MetadataLeaseIdentity> identity = std::make_shared<MetadataLeaseIdentity>();
     std::vector<std::weak_ptr<const MetadataLease>> leases;
@@ -256,7 +89,7 @@ struct ChainMetadataIndex::Impl {
     struct Reader {
         Impl& state;
         explicit Reader(Impl& value) : state(value) {
-            if (state.collecting || state.readers == std::numeric_limits<std::size_t>::max())
+            if (state.collecting || state.shadowing || state.readers == std::numeric_limits<std::size_t>::max())
                 throw Error("metadata reader cannot enter maintenance");
             ++state.readers;
         }
@@ -336,55 +169,24 @@ struct ChainMetadataIndex::Impl {
         return result;
     }
     Node node(const Hash& id, const Bound& bound) { return decode_node(id, bytes(id), bound); }
-    Node collection_node(const Hash& id, const Bound& bound, CollectionBuffers& buffers) {
+    std::size_t read_node(const Hash& id, std::span<Byte> destination) override {
         auto* statement = read.get();
         bind_blob(db(), statement, 1, id);
         if (sqlite3_step(statement) != SQLITE_ROW || sqlite3_column_type(statement, 0) != SQLITE_BLOB)
             corrupt("collected metadata node is missing");
         const auto size = sqlite3_column_bytes(statement, 0);
         const auto* data = static_cast<const Byte*>(sqlite3_column_blob(statement, 0));
-        if (!data || size < 0 || static_cast<std::size_t>(size) > buffers.node.size())
+        if (!data || size < 0 || static_cast<std::size_t>(size) > destination.size())
             corrupt("collected metadata node length is invalid");
-        std::copy_n(data, static_cast<std::size_t>(size), buffers.node.begin());
+        std::copy_n(data, static_cast<std::size_t>(size), destination.begin());
         if (sqlite3_step(statement) != SQLITE_DONE) sql_error(db(), "finish collected metadata lookup");
         reset(db(), statement);
-        return decode_node(id, std::span<const Byte>(buffers.node).first(static_cast<std::size_t>(size)), bound);
+        return static_cast<std::size_t>(size);
     }
     template<class Visit>
     void walk(const TreeDescriptor& descriptor, CollectionBuffers& buffers, const Visit& visit) {
-        std::size_t pending = 0;
-        std::uint64_t leaves = 0, nodes = 0;
-        if (!is_zero(descriptor.root)) buffers.stack[pending++] = {descriptor.root, {}};
-        while (pending != 0) {
-            const auto frame = buffers.stack[--pending];
-            const auto value = collection_node(frame.root, frame.bound, buffers);
-            if (nodes == std::numeric_limits<std::uint64_t>::max())
-                corrupt("metadata collection node count overflows");
-            ++nodes;
-            visit(frame.root);
-            if (value.leaf()) {
-                if (value.kind != descriptor.kind || leaves >= descriptor.leaves)
-                    corrupt("metadata collection leaf domain or count differs");
-                if (descriptor.kind == LEAF) {
-                    if (!value.record) corrupt("metadata collection entry is missing");
-                } else if (!value.binding || value.ordinal != leaves ||
-                           (descriptor.kind == static_cast<Byte>(OrderedMetadata::active) && leaves == 0 &&
-                            *value.binding != descriptor.genesis)) {
-                    corrupt("metadata collection ordinal or genesis differs");
-                }
-                ++leaves;
-            } else {
-                if (pending + 2 > buffers.stack.size())
-                    corrupt("metadata collection traversal exceeds key width");
-                buffers.stack[pending++] = {value.right, child_bound(value, true)};
-                buffers.stack[pending++] = {value.left, child_bound(value, false)};
-            }
-        }
-        if (leaves != descriptor.leaves ||
-            (leaves != 0 && (leaves > std::numeric_limits<std::uint64_t>::max() / 2 + 1 ||
-                             nodes != (leaves - 1) * 2 + 1)) ||
-            (leaves == 0 && nodes != 0))
-            corrupt("metadata collection tree is incomplete");
+        metadata_tree::walk(*this, descriptor, buffers,
+            [&](const Hash& id, const Node&, std::span<const Byte>) { visit(id); });
     }
     Hash emit(std::span<const Byte> encoded) {
         const auto id = tagged_hash(NODE_TAG, encoded);
@@ -505,14 +307,152 @@ static_assert(std::is_nothrow_destructible_v<ChainMetadataIndex::Preparation>);
 static_assert(std::is_nothrow_destructible_v<ChainMetadataIndex::PathGuard>);
 static_assert(std::is_nothrow_move_assignable_v<MetadataLeasePtr>);
 
+MetadataShadowSession ChainMetadataIndex::shadow(std::shared_ptr<ChainMetadataIndex> owner,
+                                                const MetadataLeasePtr& lease) {
+    if (!owner || !lease || lease->identity_ != owner->impl_->identity)
+        throw Error("metadata shadow requires a lease from its owning index");
+    auto& state = *owner->impl_;
+    if (state.preparing || state.private_build || state.writing || state.readers != 0 ||
+        state.paths != 0 || state.collecting || state.shadowing)
+        throw Error("metadata shadow requires an idle index");
+    if (!owner->published_once_ || lease->snapshot() != owner->published_ ||
+        lease->genesis() != owner->published_genesis_)
+        throw Error("metadata shadow requires the current published generation");
+    state.check();
+    state.shadowing = true;
+    ++state.readers;
+    return MetadataShadowSession(std::move(owner), lease);
+}
+MetadataShadowSession::MetadataShadowSession(std::shared_ptr<ChainMetadataIndex> owner,
+                                             MetadataLeasePtr lease) noexcept
+    : owner_(std::move(owner)), lease_(std::move(lease)) {}
+MetadataShadowSession::MetadataShadowSession(MetadataShadowSession&& other) noexcept
+    : owner_(std::move(other.owner_)), lease_(std::move(other.lease_)) {}
+MetadataShadowSession::~MetadataShadowSession() noexcept {
+    if (owner_) {
+        --owner_->impl_->readers;
+        owner_->impl_->shadowing = false;
+    }
+}
+static_assert(std::is_nothrow_move_constructible_v<MetadataShadowSession>);
+static_assert(std::is_nothrow_destructible_v<MetadataShadowSession>);
+
+void MetadataShadowSession::require_active() const {
+    if (!owner_ || !lease_ || !owner_->impl_->shadowing || owner_->impl_->readers != 1)
+        throw Error("metadata shadow session is inactive");
+    auto& state = *owner_->impl_;
+    try {
+        state.check();
+        if (state.preparing || state.private_build || state.writing || state.collecting ||
+            state.paths != 0 || !owner_->published_once_ || owner_->published_ != lease_->snapshot() ||
+            owner_->published_genesis_ != lease_->genesis())
+            corrupt("metadata shadow source changed during its session");
+    } catch (...) { state.invalidate(); throw; }
+}
+const MetadataSnapshot& MetadataShadowSession::snapshot() const {
+    require_active();
+    return lease_->snapshot();
+}
+const Hash& MetadataShadowSession::genesis() const {
+    require_active();
+    return lease_->genesis();
+}
+void MetadataShadowSession::visit_tree(const TreeDescriptor& descriptor,
+    const std::function<void(const Hash&, const Node&, std::span<const Byte>)>& visit) const {
+    require_active();
+    // Working allocation and callback construction are outside source-failure
+    // handling. Every SQL statement is reset before the consumer receives data.
+    auto buffers = std::make_unique<WalkBuffers>();
+    auto& state = *owner_->impl_;
+    bool caller_failed = false;
+    try {
+        Cursor cursor(state, descriptor, *buffers);
+        while (cursor.next()) {
+            try { visit(cursor.id(), cursor.node(), cursor.bytes()); }
+            catch (...) { caller_failed = true; throw; }
+        }
+        state.check();
+    } catch (...) {
+        if (!caller_failed) state.invalidate();
+        throw;
+    }
+}
+void MetadataShadowSession::visit_nodes(
+    const std::function<void(const Hash&, std::span<const Byte>)>& visit) const {
+    require_active();
+    const auto& selected = lease_->snapshot();
+    std::array<TreeDescriptor, 3> trees;
+    auto& state = *owner_->impl_;
+    try {
+        if (selected.active_height == std::numeric_limits<std::uint64_t>::max())
+            corrupt("active metadata cardinality overflows");
+        const auto count = static_cast<std::uint64_t>(selected.arrival_count);
+        trees = {{{LEAF, selected.entries, count, {}},
+                  {static_cast<Byte>(OrderedMetadata::arrival), selected.arrivals, count, {}},
+                  {static_cast<Byte>(OrderedMetadata::active), selected.active,
+                   selected.active_height + 1, lease_->genesis()}}};
+        for (const auto& tree : trees) (void)decode_descriptor(encode_descriptor(tree));
+    } catch (...) { state.invalidate(); throw; }
+    for (const auto& tree : trees)
+        visit_tree(tree, [&](const Hash& id, const Node&, std::span<const Byte> bytes) { visit(id, bytes); });
+}
+void MetadataShadowSession::visit_entries(
+    const std::function<void(const AnchoredIndexRecord&)>& visit) const {
+    require_active();
+    const auto& selected = lease_->snapshot();
+    visit_tree({LEAF, selected.entries, static_cast<std::uint64_t>(selected.arrival_count), {}},
+        [&](const Hash&, const Node& value, std::span<const Byte>) {
+            if (value.leaf()) visit(*value.record);
+        });
+}
+void MetadataShadowSession::visit_ordered(OrderedMetadata domain,
+    const std::function<void(std::uint64_t, const Hash&)>& visit) const {
+    require_active();
+    if (domain != OrderedMetadata::arrival && domain != OrderedMetadata::active)
+        throw Error("invalid shadow metadata domain");
+    const auto& selected = lease_->snapshot();
+    if (domain == OrderedMetadata::active && selected.active_height == std::numeric_limits<std::uint64_t>::max()) {
+        owner_->impl_->invalidate();
+        corrupt("active metadata cardinality overflows");
+    }
+    const auto tree = domain == OrderedMetadata::arrival
+        ? TreeDescriptor{static_cast<Byte>(domain), selected.arrivals,
+                         static_cast<std::uint64_t>(selected.arrival_count), {}}
+        : TreeDescriptor{static_cast<Byte>(domain), selected.active, selected.active_height + 1, lease_->genesis()};
+    visit_tree(tree, [&](const Hash&, const Node& value, std::span<const Byte>) {
+        if (value.leaf()) visit(value.ordinal, *value.binding);
+    });
+}
+std::optional<AnchoredIndexRecord> MetadataShadowSession::find(const Hash& id) const {
+    require_active();
+    auto& state = *owner_->impl_;
+    std::array<Byte, LEAF_BYTES> bytes{};
+    try {
+        auto current = lease_->snapshot().entries;
+        Bound bound;
+        while (!is_zero(current)) {
+            const auto size = state.read_node(current, bytes);
+            const auto value = decode_node(current, std::span<const Byte>(bytes).first(size), bound);
+            if (value.leaf() && value.kind != LEAF) corrupt("metadata leaf belongs to another domain");
+            if (common(value.key, id, value.length) != value.length) return std::nullopt;
+            if (value.leaf()) return value.record;
+            const bool right = bit(id, value.length);
+            bound = child_bound(value, right);
+            current = right ? value.right : value.left;
+        }
+        return std::nullopt;
+    } catch (...) { state.invalidate(); throw; }
+}
+
 void ChainMetadataIndex::require_usable() const {
-    if (impl_->collecting) throw Error("metadata collection excludes other index operations");
+    if (impl_->collecting || impl_->shadowing)
+        throw Error("metadata maintenance or shadow session excludes other index operations");
     impl_->check();
 }
 void ChainMetadataIndex::invalidate() noexcept { impl_->invalidate(); }
 ChainMetadataIndex::Preparation ChainMetadataIndex::prepare(bool private_build) {
     auto& state = *impl_;
-    if (state.preparing || state.writing || state.readers != 0 || state.collecting ||
+    if (state.preparing || state.writing || state.readers != 0 || state.collecting || state.shadowing ||
         (private_build && published_once_))
         throw Error("metadata preparation requires an idle index");
     state.check();
@@ -523,7 +463,7 @@ ChainMetadataIndex::Preparation ChainMetadataIndex::prepare(bool private_build) 
 }
 MetadataLeasePtr ChainMetadataIndex::pin(const MetadataSnapshot& snapshot, const Hash& genesis) {
     auto& state = *impl_;
-    if (!state.preparing || state.writing || state.readers != 0 || state.collecting)
+    if (!state.preparing || state.writing || state.readers != 0 || state.collecting || state.shadowing)
         throw Error("metadata lease requires completed private preparation");
     state.check();
     for (const auto& weak : state.leases) {
@@ -549,7 +489,7 @@ ChainMetadataIndex::PathGuard ChainMetadataIndex::hold_path(const MetadataLeaseP
     return PathGuard(*this);
 }
 void ChainMetadataIndex::require_private_builder() const {
-    if (!impl_->preparing || !impl_->private_build || published_once_ || impl_->collecting)
+    if (!impl_->preparing || !impl_->private_build || published_once_ || impl_->collecting || impl_->shadowing)
         throw Error("raw metadata roots require an exclusive private builder");
     impl_->check();
 }
@@ -557,7 +497,7 @@ void ChainMetadataIndex::publish(const MetadataLeasePtr& lease) noexcept {
     // Only Preparation exposes publication. Its lifetime excludes collection,
     // and pin() completed all allocation and registration before persistence.
     if (!lease || lease->identity_ != impl_->identity || !impl_->preparing ||
-        impl_->writing || impl_->collecting)
+        impl_->writing || impl_->collecting || impl_->shadowing)
         std::terminate();
     published_ = lease->snapshot();
     published_genesis_ = lease->genesis();
@@ -566,13 +506,13 @@ void ChainMetadataIndex::publish(const MetadataLeasePtr& lease) noexcept {
 void ChainMetadataIndex::require_collectable() const {
     const auto& state = *impl_;
     if (state.preparing || state.private_build || state.writing || state.readers != 0 ||
-        state.paths != 0 || state.collecting || !published_once_)
+        state.paths != 0 || state.collecting || state.shadowing || !published_once_)
         throw Error("metadata collection requires an idle published index");
     state.check();
 }
 void ChainMetadataIndex::begin() {
     auto& state = *impl_;
-    if (!state.preparing || state.writing || state.readers != 0 || state.collecting)
+    if (!state.preparing || state.writing || state.readers != 0 || state.collecting || state.shadowing)
         throw Error("metadata writer requires exclusive preparation");
     try {
         state.check();
@@ -583,7 +523,7 @@ void ChainMetadataIndex::begin() {
 }
 Hash ChainMetadataIndex::insert(const Hash& root, const AnchoredIndexRecord& entry, bool private_build) {
     auto& state = *impl_;
-    if (!state.preparing || !state.writing || state.readers != 0 || state.collecting ||
+    if (!state.preparing || !state.writing || state.readers != 0 || state.collecting || state.shadowing ||
         (private_build && (!state.private_build || published_once_ || state.has_live_leases())))
         throw Error("invalid metadata index writer");
     try {
@@ -597,7 +537,7 @@ Hash ChainMetadataIndex::insert(const Hash& root, const AnchoredIndexRecord& ent
 Hash ChainMetadataIndex::insert_ordered(const Hash& root, OrderedMetadata domain, std::uint64_t ordinal,
                                         const Hash& id, bool private_build) {
     auto& state = *impl_;
-    if (!state.preparing || !state.writing || state.readers != 0 || state.collecting ||
+    if (!state.preparing || !state.writing || state.readers != 0 || state.collecting || state.shadowing ||
         (private_build && (!state.private_build || published_once_ || state.has_live_leases())))
         throw Error("invalid ordered metadata writer");
     try {
@@ -612,7 +552,7 @@ Hash ChainMetadataIndex::insert_ordered(const Hash& root, OrderedMetadata domain
 Hash ChainMetadataIndex::erase_ordered(const Hash& root, OrderedMetadata domain, std::uint64_t ordinal,
                                        const Hash& expected) {
     auto& state = *impl_;
-    if (!state.preparing || !state.writing || state.readers != 0 || state.collecting)
+    if (!state.preparing || !state.writing || state.readers != 0 || state.collecting || state.shadowing)
         throw Error("ordered metadata removal requires exclusive preparation");
     try {
         state.check();
@@ -623,7 +563,7 @@ Hash ChainMetadataIndex::erase_ordered(const Hash& root, OrderedMetadata domain,
 }
 void ChainMetadataIndex::commit() {
     auto& state = *impl_;
-    if (!state.preparing || !state.writing || state.readers != 0 || state.collecting)
+    if (!state.preparing || !state.writing || state.readers != 0 || state.collecting || state.shadowing)
         throw Error("metadata commit requires exclusive preparation");
     try {
         state.check();

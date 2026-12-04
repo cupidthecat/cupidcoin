@@ -4,11 +4,13 @@
 #include "branch_state.hpp"
 #include "chainstate_codec.hpp"
 #include "chainstate_sqlite.hpp"
+#include "chainstate_snapshot.hpp"
 #include "chainstate_reorg.hpp"
 #include "persistent_branch_tree.hpp"
 #include "persistent_undo.hpp"
 #include "root_authority.hpp"
 #include "chain_metadata_index.hpp"
+#include "restart_metadata_shadow.hpp"
 #include "owner_coin_index.hpp"
 #include <sqlite3.h>
 #include <algorithm>
@@ -17,6 +19,7 @@
 #include <limits>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -29,6 +32,11 @@ using chainstate_sqlite::MAX_SQL_BLOB;
 using chainstate_sqlite::ReadBlob;
 using chainstate_sqlite::Statement;
 using chainstate_sqlite::TransactionScope;
+using chainstate_snapshot::coin_view_read;
+using chainstate_snapshot::CoinViewScope;
+using chainstate_snapshot::encode_size;
+using chainstate_snapshot::ReadTransactionScope;
+using chainstate_snapshot::RestartCommitment;
 constexpr int SCHEMA_VERSION = 2;
 constexpr int BRANCH_SCHEMA_VERSION = 3;
 // A stored coin starts with its eight-byte amount and two-byte scheme.
@@ -44,12 +52,6 @@ constexpr char BRANCH_ROOTS_TABLE[] =
 constexpr int APPLICATION_ID = 0x43555043;
 constexpr std::size_t MARKER_PREFIX_BYTES = 8 + 2 * Hash{}.size();
 
-Bytes encode_size(std::uint64_t value) {
-    Bytes result;
-    for (unsigned index = 0; index < 8; ++index)
-        result.push_back(static_cast<Byte>(value >> (index * 8)));
-    return result;
-}
 std::uint64_t decode_size(std::span<const Byte> bytes) {
     if (bytes.size() != 8) throw Error("invalid frozen legacy journal length");
     std::uint64_t value = 0;
@@ -57,36 +59,6 @@ std::uint64_t decode_size(std::span<const Byte> bytes) {
         value |= static_cast<std::uint64_t>(bytes[index]) << (index * 8);
     return value;
 }
-
-// The commitment is computed only from locally validated index entries when
-// exported. During restoration it authenticates the ordered prefix before any
-// suffix validation can use its roots. Every record has fixed-width fields.
-class RestartCommitment {
-public:
-    explicit RestartCommitment(const ConsensusParams& params) {
-        const auto genesis = genesis_block(params);
-        tip_ = block_id(genesis.header);
-        work_ = block_work(genesis.header.bits);
-        const auto encoded = codec::parameters(params);
-        digest_ = tagged_hash_parts("CupidCoin/restart-prefix/start/v1", {encoded, tip_});
-    }
-    void add(const AnchoredIndexRecord& record, const Hash& root) {
-        const auto header = encode_header(record.header);
-        const auto items = encode_size(record.undo_items);
-        digest_ = tagged_hash_parts("CupidCoin/restart-prefix/record/v1",
-            {digest_, record.id, header, record.body_hash, record.work, record.undo_hash, items, root});
-        ++count_;
-        if (record.work > work_) { tip_ = record.id; work_ = record.work; }
-    }
-    RestartAnchor finish() const {
-        const auto count = encode_size(count_);
-        return {count_, tagged_hash_parts("CupidCoin/restart-prefix/end/v1", {digest_, count, tip_})};
-    }
-private:
-    Hash digest_{}, tip_{};
-    Work work_{};
-    std::uint64_t count_ = 0;
-};
 
 std::size_t anchored_undo_items(const ReadBlob& blob) {
     if (blob.size() < 16 || static_cast<std::size_t>(blob.size()) > codec::MAX_DELTA_BYTES || blob.integer(0) != 1)
@@ -102,79 +74,6 @@ std::size_t anchored_undo_items(const ReadBlob& blob) {
         throw Error("anchored undo length or history count differs");
     return static_cast<std::size_t>(spent) + created + history;
 }
-// Translate only storage work. The consumer's consensus errors and allocation
-// failures must keep their original types.
-template<class Read> decltype(auto) coin_view_read(Read&& read) {
-    try {
-        return read();
-    } catch (const CoinViewError&) {
-        throw;
-    } catch (const Error& error) {
-        throw CoinViewError(error.what());
-    }
-}
-
-class CoinViewScope {
-public:
-    virtual ~CoinViewScope() = default;
-    virtual void require_pinned() const = 0;
-};
-
-/** Own the connection's read transaction for one synchronous callback. No write
- * is allowed on this connection until every lookup statement has finished.
- */
-class ReadTransactionScope final : public CoinViewScope {
-public:
-    ReadTransactionScope(sqlite3* database, bool& active, bool& failed)
-        : database_(database), active_(active), failed_(failed) {
-        if (active_) throw CoinViewError("a chainstate coin view is already active");
-        if (!idle()) {
-            failed_ = true;
-            throw CoinViewError("chainstate has an unexpected transaction; reopen the node");
-        }
-        active_ = true;
-        try {
-            coin_view_read([&] { execute(database_, "BEGIN"); });
-        } catch (...) {
-            close();
-            throw;
-        }
-    }
-    ~ReadTransactionScope() override { close(); }
-    ReadTransactionScope(const ReadTransactionScope&) = delete;
-    ReadTransactionScope& operator=(const ReadTransactionScope&) = delete;
-
-    bool pinned() const noexcept {
-        return !closed_ && sqlite3_get_autocommit(database_) == 0 &&
-               sqlite3_txn_state(database_, "main") == SQLITE_TXN_READ;
-    }
-    void require_pinned() const override {
-        if (!pinned()) throw CoinViewError("chainstate coin snapshot is no longer active");
-    }
-    bool close() noexcept {
-        if (closed_) return cleanup_ok_;
-        int result = SQLITE_OK;
-        if (sqlite3_get_autocommit(database_) == 0)
-            result = sqlite3_exec(database_, "ROLLBACK", nullptr, nullptr, nullptr);
-        const bool ended = idle();
-        if (!ended) failed_ = true;
-        cleanup_ok_ = result == SQLITE_OK && ended;
-        active_ = false;
-        closed_ = true;
-        return cleanup_ok_;
-    }
-private:
-    bool idle() const noexcept {
-        return sqlite3_get_autocommit(database_) != 0 &&
-               sqlite3_txn_state(database_, nullptr) == SQLITE_TXN_NONE;
-    }
-    sqlite3* database_;
-    bool& active_;
-    bool& failed_;
-    bool closed_ = false;
-    bool cleanup_ok_ = false;
-};
-
 enum class WritePhase { parent, applying, selected, committing, closed };
 
 /** Own a direct extension from parent reads through commit acknowledgement.
@@ -519,6 +418,7 @@ struct Chainstate::Impl {
     bool cached = false;
     bool failed = false;
     bool operation_active = false;
+    bool metadata_shadow_eligible = false;
     std::size_t replayed = 0;
     std::optional<StartupStorageReport> startup_report;
     // Each root is derived from validated history. A database row is never
@@ -1188,6 +1088,15 @@ struct Chainstate::Impl {
             persistent = true;
         }
     }
+    /** Append only locally validated records while the caller owns a read snapshot. */
+    template<class Records>
+    void commit_restart_snapshot(RestartCommitment& commitment, Records&& records) {
+        check_branch_tables();
+        check_root_count(*roots);
+        records([&](const AnchoredIndexRecord& record) {
+            commitment.add(record, require_root(record.id));
+        });
+    }
     template<class Consumer> void read_snapshot(const Hash& expected_tip, Consumer&& consume);
 };
 
@@ -1344,6 +1253,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
         }
     }
     state.loaded = true;
+    state.metadata_shadow_eligible = restored_cache && state.persistent && indexed_metadata && !anchor;
 }
 
 ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint64_t now,
@@ -1778,16 +1688,96 @@ RestartAnchor Chainstate::restart_anchor(const Chain& chain) const {
     if (!impl_->persistent) throw Error("local restart anchors require activated branch state");
     RestartCommitment commitment(chain.params());
     impl_->read_snapshot(chain.tip(), [&](const ReadTransactionScope&) {
-        impl_->check_branch_tables();
-        impl_->check_root_count(*impl_->roots);
-        chain.visit_arrivals([&](const Hash& id) {
-            const auto& entry = chain.entry(id);
-            if (!entry.undo_hash()) throw Error("validated entry lacks persistent undo commitment");
-            commitment.add({id, entry.header, entry.body_hash, entry.work, *entry.undo_hash(), entry.undo_items()},
-                           impl_->require_root(id));
+        impl_->commit_restart_snapshot(commitment, [&](const auto& append) {
+            chain.visit_arrivals([&](const Hash& id) {
+                const auto& entry = chain.entry(id);
+                if (!entry.undo_hash()) throw Error("validated entry lacks persistent undo commitment");
+                append(AnchoredIndexRecord{id, entry.header, entry.body_hash, entry.work,
+                                           *entry.undo_hash(), entry.undo_items()});
+            });
         });
     });
     return commitment.finish();
+}
+void Chainstate::with_metadata_shadow(const Chain& selected,
+    const std::function<void(const detail::MetadataShadowBinding&,
+                             const detail::MetadataShadowSession&)>& consume) const {
+    auto& state = *impl_;
+    if (state.operation_active)
+        throw CoinViewError("metadata shadow requires an idle owning chainstate");
+    if (!state.metadata_shadow_eligible || !state.metadata_index)
+        throw Error("metadata shadow requires a successful unanchored indexed open");
+    state.metadata_index->require_collectable();
+    require_usable();
+    if (selected.undo_source_.lock() != state.undo_source ||
+        selected.metadata_index_ != state.metadata_index ||
+        selected.disk_selected() != static_cast<bool>(state.owner_index))
+        throw CoinViewError("chain does not own these shadow metadata sources");
+    if (codec::parameters(selected.params()) != codec::parameters(state.params))
+        throw Error("chain consensus parameters differ from the persistent store");
+    selected.require_current_metadata();
+    const auto lease = selected.metadata_;
+    const auto snapshot = lease->snapshot();
+    const auto counts = selected.selected_counts();
+    const auto tip_entry = selected.entry(selected.tip());
+    if (!std::in_range<std::uint64_t>(snapshot.arrival_count) ||
+        !std::in_range<std::uint64_t>(counts.coins) || !std::in_range<std::uint64_t>(counts.transaction_ids) ||
+        snapshot.active_height == std::numeric_limits<std::uint64_t>::max() ||
+        snapshot.active_height > snapshot.arrival_count || tip_entry.header.height != snapshot.active_height)
+        throw CoinViewError("metadata shadow generation counts are inconsistent");
+    detail::MetadataShadowBinding binding;
+    binding.network = static_cast<std::uint32_t>(state.params.network);
+    binding.parameters = tagged_hash("CupidCoin/chainstate-parameters/v1", codec::parameters(state.params));
+    binding.genesis = state.genesis;
+    binding.arrivals = static_cast<std::uint64_t>(snapshot.arrival_count);
+    binding.tip = selected.tip();
+    binding.height = snapshot.active_height;
+    binding.work = tip_entry.work;
+    binding.coins = static_cast<std::uint64_t>(counts.coins);
+    binding.transaction_ids = static_cast<std::uint64_t>(counts.transaction_ids);
+    binding.entries = snapshot.entries;
+    binding.arrival_root = snapshot.arrivals;
+    binding.active = snapshot.active;
+    auto source = detail::ChainMetadataIndex::shadow(state.metadata_index, lease);
+    if (source.genesis() != binding.genesis)
+        throw CoinViewError("metadata shadow genesis differs from its owning store");
+    state.read_snapshot(binding.tip, [&](const ReadTransactionScope& scope) {
+        const auto before = sqlite3_total_changes64(state.database);
+        const auto unchanged = [&] {
+            return sqlite3_total_changes64(state.database) == before && selected.metadata_ == lease &&
+                selected.tip() == binding.tip && selected.selected_counts() == counts &&
+                state.metadata_index->published() == snapshot;
+        };
+        try {
+            RestartCommitment commitment(state.params);
+            state.commit_restart_snapshot(commitment, [&](const auto& append) {
+                source.visit_ordered(detail::OrderedMetadata::arrival, [&](std::uint64_t, const Hash& id) {
+                    const auto record = source.find(id);
+                    if (!record) {
+                        state.failed = true;
+                        throw CoinViewError("shadow arrival lacks a verified metadata entry; reopen the node");
+                    }
+                    append(*record);
+                });
+            });
+            const auto anchor = commitment.finish();
+            if (anchor.blocks != binding.arrivals)
+                throw CoinViewError("metadata shadow restart count differs from its captured generation");
+            binding.anchor = anchor.digest;
+            binding.selected_root = state.require_root(binding.tip);
+            scope.require_pinned();
+            consume(binding, source);
+            scope.require_pinned();
+            (void)source.snapshot();
+            if (!unchanged()) {
+                state.failed = true;
+                throw CoinViewError("metadata shadow changed live state; reopen the node");
+            }
+        } catch (...) {
+            if (!unchanged()) state.failed = true;
+            throw;
+        }
+    });
 }
 void Chainstate::verify_branch_state(const Chain& verified) const {
     require_usable();

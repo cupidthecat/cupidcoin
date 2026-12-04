@@ -2,6 +2,7 @@
 #pragma once
 #include "cupid/chain.hpp"
 #include "cupid/index_maintenance.hpp"
+#include "chain_metadata_tree.hpp"
 #include <utility>
 
 namespace cupid::detail {
@@ -18,8 +19,7 @@ struct MetadataIndexStats {
     std::size_t lease_capacity = 0;
 };
 
-enum class OrderedMetadata : Byte { arrival = 2, active = 3 };
-
+class MetadataShadowSession;
 struct MetadataLeaseIdentity;
 /** One immutable version. Copies share its registration; destruction only
  * releases fixed-size C++ ownership and never accesses the index database.
@@ -81,6 +81,11 @@ public:
     ~ChainMetadataIndex();
     ChainMetadataIndex(const ChainMetadataIndex&) = delete;
     ChainMetadataIndex& operator=(const ChainMetadataIndex&) = delete;
+    /** Borrow only the published generation. The session excludes all ordinary
+     * index operations and retains the existing lease without registering one.
+     */
+    static MetadataShadowSession shadow(std::shared_ptr<ChainMetadataIndex> owner,
+                                        const MetadataLeasePtr& lease);
     Preparation prepare(bool private_build = false);
     MetadataLeasePtr pin(const MetadataSnapshot& snapshot, const Hash& genesis);
     void require_lease(const MetadataLeasePtr& lease) const;
@@ -106,6 +111,7 @@ public:
     std::optional<AnchoredIndexRecord> find_private(const Hash& root, const Hash& id) const;
     Hash ordered_private(const Hash& root, OrderedMetadata domain, std::uint64_t ordinal) const;
     void require_usable() const;
+    /** Reading this already-owned descriptor is the scalar shadow-session exemption. */
     const MetadataSnapshot& published() const noexcept { return published_; }
     /** Reject healthy reentry without SQL mutation or authority invalidation. */
     void require_collectable() const;
@@ -114,6 +120,7 @@ public:
     MetadataIndexStats stats() const;
 private:
     friend class cupid::Chain;
+    friend class MetadataShadowSession;
     void publish(const MetadataLeasePtr& lease) noexcept;
     void invalidate() noexcept;
     struct Impl;
@@ -121,5 +128,33 @@ private:
     MetadataSnapshot published_;
     Hash published_genesis_{};
     bool published_once_ = false;
+};
+
+/** Exclusive source access for a disposable shadow comparison. Token reads
+ * authenticate live nodes; callback exceptions do not invalidate the source.
+ * A session never publishes imported roots or changes lease registration.
+ */
+class MetadataShadowSession {
+public:
+    MetadataShadowSession(const MetadataShadowSession&) = delete;
+    MetadataShadowSession& operator=(const MetadataShadowSession&) = delete;
+    MetadataShadowSession(MetadataShadowSession&& other) noexcept;
+    MetadataShadowSession& operator=(MetadataShadowSession&&) = delete;
+    ~MetadataShadowSession() noexcept;
+    const MetadataSnapshot& snapshot() const;
+    const Hash& genesis() const;
+    void visit_nodes(const std::function<void(const Hash&, std::span<const Byte>)>& visit) const;
+    void visit_entries(const std::function<void(const AnchoredIndexRecord&)>& visit) const;
+    void visit_ordered(OrderedMetadata domain,
+        const std::function<void(std::uint64_t, const Hash&)>& visit) const;
+    std::optional<AnchoredIndexRecord> find(const Hash& id) const;
+private:
+    friend class ChainMetadataIndex;
+    MetadataShadowSession(std::shared_ptr<ChainMetadataIndex> owner, MetadataLeasePtr lease) noexcept;
+    void require_active() const;
+    void visit_tree(const metadata_tree::TreeDescriptor& descriptor,
+        const std::function<void(const Hash&, const metadata_tree::Node&, std::span<const Byte>)>& visit) const;
+    std::shared_ptr<ChainMetadataIndex> owner_;
+    MetadataLeasePtr lease_;
 };
 } // namespace cupid::detail

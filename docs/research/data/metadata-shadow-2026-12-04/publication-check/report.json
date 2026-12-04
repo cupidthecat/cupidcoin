@@ -1,0 +1,122 @@
+{
+  "complete_single_gzip_member_checked": true,
+  "counts": {
+    "archive_directories": 809,
+    "archive_hardlinks": 2920,
+    "archive_logical_file_bytes": 366635244,
+    "archive_logical_files": 4991,
+    "archive_members": 5800,
+    "archive_regular_files": 2071,
+    "archive_stored_payload_bytes": 109479874,
+    "archive_unique_content_bytes": 101428601,
+    "archive_unique_contents": 2020,
+    "extra_payload_bytes_to_preserve_modes": 8051273,
+    "input_directories": 799,
+    "input_files": 4989,
+    "input_logical_bytes": 365811600,
+    "input_unique_content_bytes": 100604957,
+    "input_unique_contents": 2018
+  },
+  "extracted": {
+    "distinct_file_inodes_hashed": 2071,
+    "logical_members_checked": 5800,
+    "measurement_manifest_complete": true,
+    "root_manifest_complete": true
+  },
+  "extraction_filesystem": "ext4",
+  "extraction_mount": "/",
+  "limits": [
+    "Checks complete package preservation against its retained catalogs; it does not recreate an atomic source snapshot.",
+    "Independent reconciliation checks all 52 commands, two seed exports, 36 ordinary observations and 12 allocation observations.",
+    "The two measured executables are checked at external/<original absolute path without its leading slash>. Other pinned source/build files are checked through retained provenance copies.",
+    "No archived helper, Node, benchmark or compiler executes. SQLite is opened read-only to compare retained state and commitments.",
+    "Qualification logs and catalogs are preserved as evidence; not every qualification executable is archived, and qualification is not rerun.",
+    "Retained receipts do not independently attest historical measurements or every compiler and system dependency."
+  ],
+  "measurement_verification": {
+    "allocation_samples": 12,
+    "archived_code_executed": false,
+    "artifact_calls": 34,
+    "commands": 52,
+    "comparison_groups": 24,
+    "distinct_artifact_contents": 2,
+    "distinct_database_contents_checked": 2,
+    "fixtures": 2,
+    "independent_restart_transcripts_checked": 2,
+    "limits": [
+      "Checks retained bytes and internal consistency; supplied revision labels and receipts do not attest compilation ancestry.",
+      "Fixed read-only SQL queries check retained logical state and commitments. This is not an independent consensus or ML-DSA implementation.",
+      "Literal unanchored schema-v3 opens validate retained block transactions, including input signatures on losing branches.",
+      "Command outcomes and past before/after observations are retained evidence, not rerun measurements or atomic-snapshot proofs.",
+      "Native ticks are compared only within each call; process clock epochs and independent memory peaks are not combined.",
+      "Both measured GCC executables are hashed as data. Other qualification binaries need not be archived; no local qualification rerun is claimed."
+    ],
+    "mapped_measured_binaries": [
+      {
+        "archive_path": "external/home/imike/ms3/gcc/build/block_body_bench",
+        "bytes": 8810880,
+        "path": "/home/imike/ms3/gcc/build/block_body_bench",
+        "sha256": "5b8418e46fba1a18017942576b02c0c22a0e6374e2d457101fdea41c2f3df986",
+        "variant": "ordinary"
+      },
+      {
+        "archive_path": "external/home/imike/ms3/gcc/build/block_body_alloc_bench",
+        "bytes": 8816280,
+        "path": "/home/imike/ms3/gcc/build/block_body_alloc_bench",
+        "sha256": "22a9af2206341558db6b57e0ad297a508729b23a3e1c5ad6d53c336171ca24f6",
+        "variant": "allocation"
+      }
+    ],
+    "native_clock_period": {
+      "denominator": 1000000000,
+      "numerator": 1
+    },
+    "ordinary_groups": 12,
+    "ordinary_repetitions_per_group": 3,
+    "ordinary_samples": 36,
+    "preparations": 2,
+    "qualification_reexecuted": false,
+    "runner_sha256": "9998282a948ef480a08f144d6a92ed255610d16ce773316ed71e6537c9aee5fc",
+    "runtime": {
+      "build_type": "Release",
+      "compiler": "13.3.0",
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "sanitizers": false,
+      "sqlite": "3.54.1",
+      "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64"
+    },
+    "schema": "metadata-shadow-independent-reconciliation-v1",
+    "seed_exports": 2,
+    "source_revision": "ec5117a4d357bffe94ae7b7906f75f7c60425722",
+    "status": "passed"
+  },
+  "outer_manifest_checked": false,
+  "package_files": {
+    "inventory.json": {
+      "bytes": 5316706,
+      "sha256": "88c22533cbfad1941e800a2504d6fae5d0468d873a830247354e04723a35cc88"
+    },
+    "packaging-input.json": {
+      "bytes": 1774,
+      "sha256": "032e3c4055288c9b946aeb1ade4b3d7216cb2a6b5c213b2fc7e5f9675143ac08"
+    },
+    "packaging.json": {
+      "bytes": 2656,
+      "sha256": "b6adf6c0e394ff89f751b873f754327b67daa93566df2566c3d0440649df4585"
+    },
+    "raw-evidence.tar.gz": {
+      "bytes": 49298993,
+      "sha256": "3ceb98433adb9230e64d7c6f7a00f623b2743b1b0abd55cf176ede1378787655"
+    }
+  },
+  "package_form": "bare",
+  "published_files": {},
+  "schema": "metadata-shadow-evidence-publication-check-v1",
+  "source_epoch": 1796342400,
+  "status": "passed",
+  "uncompressed_tar": {
+    "bytes": 114309120,
+    "sha256": "53ac20062c27ca4c03e776ad1e38d65e7343ea2b22672ca296cf389541ce171d"
+  },
+  "verifier_sha256": "b202be0c67a7caf1cd16592fb208c39222039688d319821e2030275e72f4c9a7"
+}

@@ -1210,3 +1210,124 @@ and new experiment text and table. No layout correction was needed.
 
 These internal checks do not replace independent cryptographic or consensus
 review, sustained public-network validation, or production release approval.
+
+## Isolated metadata shadow files
+
+Source `ec5117a4d357bffe94ae7b7906f75f7c60425722` adds an internal export and
+comparison experiment after ordinary unanchored v3 indexed startup succeeds.
+The constructor still validates retained blocks and their input signatures,
+including losing branches. A shadow file never authorizes startup, publishes a
+live generation or replaces the primary ledger. The
+[format and lifetime contract](research/restart-metadata-shadow.md) describe the
+520-byte header, canonical node frames, complete generation binding, isolated
+SQLite spool and owning session.
+
+The frozen Git source archive has SHA-256
+`4efec4a70f7d36ff9d26e6f921bafb3b27782b8e3e69eb0ce088998d2081a1c1`.
+It contains the explicit implementation, tests, benchmarks, contribution tools
+and build inputs used for qualification; documentation is captured separately.
+The builds use the same 266 catalogued source files and pinned OpenSSL 3.5.10
+and SQLite 3.54.1 static libraries.
+
+| Configuration | Result | CTest elapsed |
+| --- | --- | ---: |
+| GCC 13.3.0, Release | 56/56 selected suites passed | 102.25 s |
+| Clang 18.1.3, Debug, ASan/UBSan with leak checks | 56/56 selected suites passed | 212.73 s |
+
+Both builds also pass the 58-command startup smoke: three preparations, 48
+ordinary or anchored opens across selected-state and metadata modes, and seven
+expected command rejections. Each records a signed 16-block collection fixture
+and passes four control/profiling and collection-off/on replays. The metadata
+observer completes 39 commands per compiler: 27 successes, 12 expected artifact
+rejections and a normal reopen after every rejection. Source, dependency and
+binary identities match after qualification. The separate record checker
+reconciles 4,330 input files, including 51 binary artifacts per build, and scans
+328 captured diagnostic streams per compiler.
+
+The component tests construct the literal header and genesis file independently
+of the writer. They reach framing and resource-limit rejection, missing and
+extra dependencies, malformed prefixes, incorrect domains and ordinals, stale
+leases, reentry, allocation failure, partial scratch commits, checked file close
+and scratch cleanup. The wrapped `fread` fault returns zero with `errno=EIO`
+without setting the stream's error indicator. It proves short-read rejection;
+it does not exercise `ferror` or establish physical-device error handling.
+
+The owning-Node tests exercise both selected-state modes, forward and reverse
+reorganizations, shorter higher-work branches, same-tip generations with newer
+losing arrivals, equal-count conflicting histories, foreign and copied Chains,
+and supplied zero-record anchors. They distinguish clean primary-read rollback
+and retry from live metadata failure or unresolved cleanup that requires
+reopening. Separate SQLite connections observe a pinned WAL read snapshot and
+accepted commits outside the checkpointed main file. These are local fault
+fixtures, not power-loss or sustained-network tests.
+
+Earlier failures remain visible. The first GCC qualification passed 52 of 56
+suites; the second passed 55 of 56. Unix-domain socket pathname limits stopped
+CLI fixtures. The final run uses a shorter owned temporary directory and an
+explicit byte budget, without changing production code or assertions. An
+earlier development observer expected the wrong content-hash error substring;
+the corrected assertion passed against the same compiled binaries. Two record
+checker attempts failed after qualification: one formatted an integer
+checkpoint key as text incorrectly, and one treated binary ledger files as
+diagnostic streams. Both failed records and helper versions are retained. The
+corrected checker reads the existing records without rerunning tests.
+
+The first publication-check command stopped before opening the archive because
+two Python list expressions lacked their closing brackets. The original helper
+and command failure are retained. After the syntax correction, the checker
+reconciled the complete initial archive and all 52 measurement commands. This
+correction changed no implementation, test result or measurement.
+
+A focused verifier review passed five positive controls and 40 expected
+rejections. Rehashed artifact mutations reach tree closure, prefix, domain,
+ordinal and generation checks. Other controls cover command/receipt tampering,
+native timing arithmetic and gzip boundaries. These in-memory controls do not
+test consensus, signatures, filesystem extraction or crash durability; the
+complete package check separately validates actual extraction and manifests.
+
+The measurement capture uses two signed fixed-UTXO fixtures with 66 and 322
+accepted arrivals at selected heights 66 and 258. Each command starts a fresh
+process from a complete, byte-identical closed clone. Two preparations, two
+seed exports, 36 ordinary observations and 12 separate allocation observations
+make 52 successful commands. All 34 artifact operations succeed. Exported
+artifacts are byte-identical for each fixture across both selected-state modes,
+both executables and all repetitions; comparisons consume existing files.
+The files contain 395 nodes in 80,487 bytes and 1,803 nodes in 372,071 bytes,
+respectively.
+
+Every export or comparison follows its own ordinary constructor. Three native
+clock intervals cover capture, the complete callback, and final checks plus
+snapshot/session release; they sum exactly within each call. Aggregates from
+different invocations need not add. Fixture copying, hashing and checks outside
+the timers warm caches. The published
+[results](research/restart-metadata-shadow.md#measured-costs) distinguish ordinary
+timing, cumulative allocation traffic, live C++ bytes, global SQLite peaks and
+process-attributed I/O. They measure added work; they do not demonstrate avoided
+reconstruction, a restart speedup, cold-cache latency or a complete memory bound.
+
+The [evidence package](research/data/metadata-shadow-2026-12-04/README.md)
+retains complete measurement, qualification, observer, development and paper
+records, with source identities and notices. Its separately implemented checker
+reconciles the command schedule, SQL contents, restart transcripts, metadata
+trees, generation bindings and timing arithmetic without executing archived
+programs. Hash agreement is evidence consistency, not a compilation attestation
+or independent consensus verification. Identical archive content may use tar
+hardlinks; copy a fixture into a fresh directory before any new Node operation.
+
+The final 51-page paper was compiled twice with cached Tectonic 0.17.0 and
+`SOURCE_DATE_EPOCH=1796342400`. Both builds completed without warnings and
+produced the same 313,365-byte PDF, SHA-256
+`304f5f7eeb8bac8302945b2672ed8e24d1af2f515526e24a82768f1d9245e1e9`.
+The LaTeX source hash is
+`4c51fd269e806cca34c91bf488dac7f59f169b3021c19e224f9fde52f05ebcd4`.
+Poppler rendered all 51 pages at 90 dpi. The 34 changed pages were reviewed on
+contact sheets; full-page review covered the added storage contract,
+measurement text and table, and qualification paragraph. No layout correction
+was needed. The installed PDF matches the reviewed build.
+
+These local configurations exclude Qt, optional independent cryptographic
+interoperability and fuzzing. Reused OpenSSL and SQLite libraries are not
+sanitizer-instrumented. Internal review, deterministic tests and finite
+measurements leave independent security review, authoritative-cache design,
+large-history performance, sustained public-network validation and production
+release approval outstanding.
