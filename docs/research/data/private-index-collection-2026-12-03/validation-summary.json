@@ -1,0 +1,675 @@
+{
+  "archive_verification": {
+    "binary_catalogs_verified": [
+      "bench-clang-binary-sha256.txt",
+      "bench-gcc-binary-sha256.txt",
+      "core-clang-binary-sha256.txt",
+      "core-gcc-binary-sha256.txt",
+      "measurement-binary-sha256.txt",
+      "paper-binary-sha256.txt"
+    ],
+    "command": "python3 -B verify.py --require-observed-metrics with explicit source/binary roots and --check-dependencies",
+    "dependency_catalogs_verified": true,
+    "result": "passed",
+    "result_evidence": "archive-verifier.log",
+    "scope": "Checks retained evidence and supplied file hashes; it does not independently execute consensus or cryptographic verification.",
+    "self_test_negative_controls": 52,
+    "self_test_result": "passed",
+    "source_catalogs_verified": [
+      "bench-clang-source-archive-sha256.txt",
+      "bench-clang-source-sha256.txt",
+      "bench-gcc-source-archive-sha256.txt",
+      "bench-gcc-source-sha256.txt",
+      "core-clang-source-archive-sha256.txt",
+      "core-clang-source-sha256.txt",
+      "core-gcc-source-archive-sha256.txt",
+      "core-gcc-source-sha256.txt",
+      "paper-source-sha256.txt"
+    ]
+  },
+  "benchmark_revision": "40916c19b984c8654da11f1278bba14a51fc35f1",
+  "core_revision": "1faee1546e511a0e518fd0f0726521a15dfeac64",
+  "earlier_attempts": {
+    "core_gcc_initial_preflight": {
+      "compiled": false,
+      "exit_code": 1,
+      "reason": "The initial launcher looked for OpenSSL in lib64; the qualifying run used the existing lib/libcrypto.a."
+    },
+    "development_observer": {
+      "observer-01": {
+        "failure": "Initial VFS fixture could not open a raw handle; its source catalog, CTest XML and failure log are retained.",
+        "failures": 1,
+        "source_catalog_status": "Recorded historical hashes; no claim of verification against the final source.",
+        "source_snapshot_available": false,
+        "tests": 1
+      },
+      "observer-02": {
+        "failures": 0,
+        "result": "Corrected development fixture passed its observer test, standalone self-check and signed 16-block smoke before the frozen benchmark qualification.",
+        "source_catalog_status": "Recorded historical hashes; no claim of verification against the final source.",
+        "source_snapshot_available": false,
+        "tests": 1
+      }
+    }
+  },
+  "measurement": {
+    "all_exit_codes_zero": true,
+    "all_stderr_empty": true,
+    "cases": [
+      256,
+      1024
+    ],
+    "completed_commands": 7,
+    "strict_case_checks": "passed"
+  },
+  "qualifications": {
+    "bench-clang": {
+      "configuration": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
+        "CMAKE_CXX_FLAGS": "",
+        "CMAKE_CXX_FLAGS_DEBUG": "-g",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "CUPID_BENCHMARKS": "ON",
+        "CUPID_CRYPTO_INTEROP": "OFF",
+        "CUPID_FUZZING": "OFF",
+        "CUPID_QT_WALLET": "OFF",
+        "CUPID_SANITIZERS": "ON",
+        "OPENSSL_CRYPTO_LIBRARY": "/mnt/c/Users/imike/cupidcoin/.deps/openssl/lib/libcrypto.a",
+        "SQLite3_LIBRARY": "/mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/lib/libsqlite3.a"
+      },
+      "ctest": {
+        "ctest_wall_seconds": 0.05,
+        "ctest_wall_seconds_as_printed": "0.05",
+        "failures": 0,
+        "junit_suite_seconds": "0",
+        "junit_timestamp_as_recorded": "2026-12-03T22:19:23",
+        "test_cases": [
+          {
+            "name": "private_index_collection_observer",
+            "seconds": 0.044488
+          }
+        ],
+        "tests": 1
+      },
+      "exit_code": 0,
+      "revision": "40916c19b984c8654da11f1278bba14a51fc35f1",
+      "smoke": {
+        "blocks": 16,
+        "process_status_scope": "The successful qualification script ran all smoke commands under set -e; no separate smoke exit sidecars were captured.",
+        "sha256": "a56bdcb7059502fcdf480be04b3ea09005d80bc48a373009c45c85a2fca8bcfa",
+        "shared_checkpoints": 5,
+        "strict_case_validation": "passed",
+        "vfs_self_check": "passed"
+      },
+      "source_archive": {
+        "bytes": 17111040,
+        "included_in_archive": false,
+        "normalized_catalog": "bench-clang-source-archive-sha256.txt",
+        "recorded_path": "/mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/private-benchmark-40916c19b984.tar",
+        "sha256": "b517e6f1facc5ab1917ed99ef05e6944e28c2f1d135c2d4dd4c814ab1d791682"
+      },
+      "source_files": 252,
+      "source_recheck": "passed",
+      "timestamps_utc": [
+        "2026-12-04T03:18:47Z",
+        "2026-12-04T03:19:23Z"
+      ]
+    },
+    "bench-gcc": {
+      "configuration": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_COMPILER": "/usr/bin/g++",
+        "CMAKE_CXX_FLAGS": "",
+        "CMAKE_CXX_FLAGS_DEBUG": "-g",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "CUPID_BENCHMARKS": "ON",
+        "CUPID_CRYPTO_INTEROP": "OFF",
+        "CUPID_FUZZING": "OFF",
+        "CUPID_QT_WALLET": "OFF",
+        "CUPID_SANITIZERS": "OFF",
+        "OPENSSL_CRYPTO_LIBRARY": "/mnt/c/Users/imike/cupidcoin/.deps/openssl/lib/libcrypto.a",
+        "SQLite3_LIBRARY": "/mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/lib/libsqlite3.a"
+      },
+      "ctest": {
+        "ctest_wall_seconds": 0.03,
+        "ctest_wall_seconds_as_printed": "0.03",
+        "failures": 0,
+        "junit_suite_seconds": "0",
+        "junit_timestamp_as_recorded": "2026-12-03T22:16:47",
+        "test_cases": [
+          {
+            "name": "private_index_collection_observer",
+            "seconds": 0.0316227
+          }
+        ],
+        "tests": 1
+      },
+      "exit_code": 0,
+      "revision": "40916c19b984c8654da11f1278bba14a51fc35f1",
+      "smoke": {
+        "blocks": 16,
+        "process_status_scope": "The successful qualification script ran all smoke commands under set -e; no separate smoke exit sidecars were captured.",
+        "sha256": "c492cd6749f3ea2f22a93451a3199d6c6c834f1d6848c7dca3733f80597efc75",
+        "shared_checkpoints": 5,
+        "strict_case_validation": "passed",
+        "vfs_self_check": "passed"
+      },
+      "source_archive": {
+        "bytes": 17111040,
+        "included_in_archive": false,
+        "normalized_catalog": "bench-gcc-source-archive-sha256.txt",
+        "recorded_path": "/mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/private-benchmark-40916c19b984.tar",
+        "sha256": "b517e6f1facc5ab1917ed99ef05e6944e28c2f1d135c2d4dd4c814ab1d791682"
+      },
+      "source_files": 252,
+      "source_recheck": "passed",
+      "timestamps_utc": [
+        "2026-12-04T03:15:34Z",
+        "2026-12-04T03:16:47Z"
+      ]
+    },
+    "core-clang": {
+      "configuration": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
+        "CMAKE_CXX_FLAGS": "",
+        "CMAKE_CXX_FLAGS_DEBUG": "-g",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "CUPID_BENCHMARKS": "ON",
+        "CUPID_CRYPTO_INTEROP": "OFF",
+        "CUPID_FUZZING": "OFF",
+        "CUPID_QT_WALLET": "OFF",
+        "CUPID_SANITIZERS": "ON",
+        "OPENSSL_CRYPTO_LIBRARY": "/mnt/c/Users/imike/cupidcoin/.deps/openssl/lib/libcrypto.a",
+        "SQLite3_LIBRARY": "/mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/lib/libsqlite3.a"
+      },
+      "ctest": {
+        "ctest_wall_seconds": 204.99,
+        "ctest_wall_seconds_as_printed": "204.99",
+        "failures": 0,
+        "junit_suite_seconds": "204",
+        "junit_timestamp_as_recorded": "2026-12-03T22:07:02",
+        "test_cases": [
+          {
+            "name": "consensus",
+            "seconds": 0.928688
+          },
+          {
+            "name": "node",
+            "seconds": 1.08115
+          },
+          {
+            "name": "network",
+            "seconds": 25.2296
+          },
+          {
+            "name": "storage",
+            "seconds": 1.79855
+          },
+          {
+            "name": "history_archive",
+            "seconds": 1.2978
+          },
+          {
+            "name": "lazy_undo",
+            "seconds": 0.404734
+          },
+          {
+            "name": "history_archive_cli",
+            "seconds": 0.526879
+          },
+          {
+            "name": "cli",
+            "seconds": 8.5422
+          },
+          {
+            "name": "network_server",
+            "seconds": 4.83816
+          },
+          {
+            "name": "endpoint_cli",
+            "seconds": 3.33835
+          },
+          {
+            "name": "network_runtime",
+            "seconds": 10.4585
+          },
+          {
+            "name": "network_relay",
+            "seconds": 8.81835
+          },
+          {
+            "name": "network_download",
+            "seconds": 3.25415
+          },
+          {
+            "name": "persistent_tip",
+            "seconds": 1.94605
+          },
+          {
+            "name": "owner_balance",
+            "seconds": 3.125
+          },
+          {
+            "name": "wallet_history",
+            "seconds": 0.47735
+          },
+          {
+            "name": "wallet_history_index",
+            "seconds": 3.15505
+          },
+          {
+            "name": "local_rpc",
+            "seconds": 4.23942
+          },
+          {
+            "name": "local_rpc_collection",
+            "seconds": 5.57871
+          },
+          {
+            "name": "local_rpc_cli",
+            "seconds": 2.18738
+          },
+          {
+            "name": "local_rpc_runtime",
+            "seconds": 29.0377
+          },
+          {
+            "name": "private_index_collection_cli",
+            "seconds": 17.9127
+          },
+          {
+            "name": "watch_cli",
+            "seconds": 0.960805
+          },
+          {
+            "name": "fee_estimate",
+            "seconds": 0.327537
+          },
+          {
+            "name": "wallet_economics",
+            "seconds": 0.256426
+          },
+          {
+            "name": "confirmation_fee",
+            "seconds": 4.59761
+          },
+          {
+            "name": "branch",
+            "seconds": 24.6372
+          },
+          {
+            "name": "staged_fork",
+            "seconds": 17.8906
+          },
+          {
+            "name": "persistent_branch",
+            "seconds": 4.08456
+          },
+          {
+            "name": "persistent_branch_cli",
+            "seconds": 0.599992
+          },
+          {
+            "name": "restart_anchor",
+            "seconds": 0.375117
+          },
+          {
+            "name": "restart_anchor_cli",
+            "seconds": 0.583485
+          },
+          {
+            "name": "indexed_metadata_cli",
+            "seconds": 2.47014
+          },
+          {
+            "name": "disk_selected",
+            "seconds": 2.30567
+          },
+          {
+            "name": "root_authority",
+            "seconds": 2.21718
+          },
+          {
+            "name": "chain_metadata_index",
+            "seconds": 47.8014
+          },
+          {
+            "name": "owner_coin_index",
+            "seconds": 5.72743
+          },
+          {
+            "name": "owner_collection",
+            "seconds": 6.19364
+          },
+          {
+            "name": "metadata_collection",
+            "seconds": 0.38723
+          },
+          {
+            "name": "private_index_collection",
+            "seconds": 1.92413
+          },
+          {
+            "name": "reorg_tree",
+            "seconds": 0.384143
+          },
+          {
+            "name": "reorg_workspace",
+            "seconds": 0.697431
+          },
+          {
+            "name": "reorg_preparation",
+            "seconds": 1.33066
+          },
+          {
+            "name": "reorg_memory",
+            "seconds": 73.51
+          },
+          {
+            "name": "staged_sync",
+            "seconds": 11.2426
+          },
+          {
+            "name": "mining",
+            "seconds": 8.95649
+          },
+          {
+            "name": "mining_work_cli",
+            "seconds": 3.13322
+          },
+          {
+            "name": "pending_recovery",
+            "seconds": 0.103823
+          },
+          {
+            "name": "hd_submission_cli",
+            "seconds": 11.8629
+          }
+        ],
+        "tests": 49
+      },
+      "exit_code": 0,
+      "revision": "1faee1546e511a0e518fd0f0726521a15dfeac64",
+      "source_archive": {
+        "bytes": 17059840,
+        "included_in_archive": false,
+        "normalized_catalog": "core-clang-source-archive-sha256.txt",
+        "recorded_path": "/mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/private-core-1faee15.tar",
+        "sha256": "a774229ce51287764aed5d5d96903ed63c86c1e1c51856175881f601f4284839"
+      },
+      "source_files": 251,
+      "source_recheck": "passed",
+      "timestamps_utc": [
+        "2026-12-04T03:04:41Z",
+        "2026-12-04T03:10:37Z"
+      ]
+    },
+    "core-gcc": {
+      "configuration": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_COMPILER": "/usr/bin/g++",
+        "CMAKE_CXX_FLAGS": "",
+        "CMAKE_CXX_FLAGS_DEBUG": "-g",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "CUPID_BENCHMARKS": "ON",
+        "CUPID_CRYPTO_INTEROP": "OFF",
+        "CUPID_FUZZING": "OFF",
+        "CUPID_QT_WALLET": "OFF",
+        "CUPID_SANITIZERS": "OFF",
+        "OPENSSL_CRYPTO_LIBRARY": "/mnt/c/Users/imike/cupidcoin/.deps/openssl/lib/libcrypto.a",
+        "SQLite3_LIBRARY": "/mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/lib/libsqlite3.a"
+      },
+      "ctest": {
+        "ctest_wall_seconds": 99.7,
+        "ctest_wall_seconds_as_printed": "99.70",
+        "failures": 0,
+        "junit_suite_seconds": "99",
+        "junit_timestamp_as_recorded": "2026-12-03T22:02:34",
+        "test_cases": [
+          {
+            "name": "consensus",
+            "seconds": 0.0915436
+          },
+          {
+            "name": "node",
+            "seconds": 0.720843
+          },
+          {
+            "name": "network",
+            "seconds": 23.9123
+          },
+          {
+            "name": "storage",
+            "seconds": 1.35843
+          },
+          {
+            "name": "history_archive",
+            "seconds": 0.716858
+          },
+          {
+            "name": "lazy_undo",
+            "seconds": 0.247202
+          },
+          {
+            "name": "history_archive_cli",
+            "seconds": 0.240379
+          },
+          {
+            "name": "cli",
+            "seconds": 4.33366
+          },
+          {
+            "name": "network_server",
+            "seconds": 4.41175
+          },
+          {
+            "name": "endpoint_cli",
+            "seconds": 1.50002
+          },
+          {
+            "name": "network_runtime",
+            "seconds": 10.2163
+          },
+          {
+            "name": "network_relay",
+            "seconds": 8.76382
+          },
+          {
+            "name": "network_download",
+            "seconds": 3.3612
+          },
+          {
+            "name": "persistent_tip",
+            "seconds": 1.65623
+          },
+          {
+            "name": "owner_balance",
+            "seconds": 0.723815
+          },
+          {
+            "name": "wallet_history",
+            "seconds": 0.331257
+          },
+          {
+            "name": "wallet_history_index",
+            "seconds": 2.45979
+          },
+          {
+            "name": "local_rpc",
+            "seconds": 2.3413
+          },
+          {
+            "name": "local_rpc_collection",
+            "seconds": 5.50731
+          },
+          {
+            "name": "local_rpc_cli",
+            "seconds": 1.20103
+          },
+          {
+            "name": "local_rpc_runtime",
+            "seconds": 25.511
+          },
+          {
+            "name": "private_index_collection_cli",
+            "seconds": 16.3674
+          },
+          {
+            "name": "watch_cli",
+            "seconds": 0.268197
+          },
+          {
+            "name": "fee_estimate",
+            "seconds": 0.170509
+          },
+          {
+            "name": "wallet_economics",
+            "seconds": 0.115911
+          },
+          {
+            "name": "confirmation_fee",
+            "seconds": 2.4321
+          },
+          {
+            "name": "branch",
+            "seconds": 4.76163
+          },
+          {
+            "name": "staged_fork",
+            "seconds": 2.85225
+          },
+          {
+            "name": "persistent_branch",
+            "seconds": 1.50494
+          },
+          {
+            "name": "persistent_branch_cli",
+            "seconds": 0.175471
+          },
+          {
+            "name": "restart_anchor",
+            "seconds": 0.201476
+          },
+          {
+            "name": "restart_anchor_cli",
+            "seconds": 0.164882
+          },
+          {
+            "name": "indexed_metadata_cli",
+            "seconds": 1.22407
+          },
+          {
+            "name": "disk_selected",
+            "seconds": 0.995646
+          },
+          {
+            "name": "root_authority",
+            "seconds": 0.9154
+          },
+          {
+            "name": "chain_metadata_index",
+            "seconds": 12.2097
+          },
+          {
+            "name": "owner_coin_index",
+            "seconds": 2.13738
+          },
+          {
+            "name": "owner_collection",
+            "seconds": 1.75921
+          },
+          {
+            "name": "metadata_collection",
+            "seconds": 0.0558437
+          },
+          {
+            "name": "private_index_collection",
+            "seconds": 0.708456
+          },
+          {
+            "name": "reorg_tree",
+            "seconds": 0.0376098
+          },
+          {
+            "name": "reorg_workspace",
+            "seconds": 0.120789
+          },
+          {
+            "name": "reorg_preparation",
+            "seconds": 0.475988
+          },
+          {
+            "name": "reorg_memory",
+            "seconds": 27.1649
+          },
+          {
+            "name": "staged_sync",
+            "seconds": 7.89603
+          },
+          {
+            "name": "mining",
+            "seconds": 2.35146
+          },
+          {
+            "name": "mining_work_cli",
+            "seconds": 0.885027
+          },
+          {
+            "name": "pending_recovery",
+            "seconds": 0.0691301
+          },
+          {
+            "name": "hd_submission_cli",
+            "seconds": 9.05028
+          }
+        ],
+        "tests": 49
+      },
+      "exit_code": 0,
+      "revision": "1faee1546e511a0e518fd0f0726521a15dfeac64",
+      "source_archive": {
+        "bytes": 17059840,
+        "included_in_archive": false,
+        "normalized_catalog": "core-gcc-source-archive-sha256.txt",
+        "recorded_path": "/mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/private-core-1faee15.tar",
+        "sha256": "a774229ce51287764aed5d5d96903ed63c86c1e1c51856175881f601f4284839"
+      },
+      "source_files": 251,
+      "source_recheck": "passed",
+      "timestamps_utc": [
+        "2026-12-04T02:58:31Z",
+        "2026-12-04T03:04:19Z"
+      ]
+    }
+  },
+  "schema": "cupid.private-index-collection.validation.v1",
+  "source_agreement": {
+    "benchmark_gcc_clang_files": 252,
+    "core_benchmark_differences": [
+      "CMakeLists.txt",
+      "benchmarks/private_index_collection_bench.cpp",
+      "benchmarks/private_index_collection_vfs.hpp"
+    ],
+    "core_gcc_clang_files": 251,
+    "src_include_tests_unchanged": true
+  },
+  "whitepaper": {
+    "changed_pages_reviewed": 37,
+    "only_cached_resources": true,
+    "overfull_underfull_boxes": 0,
+    "pages": 47,
+    "pdf_sha256": "46cd0f3f672ddab3423891a454daa065976d8cf67a572657a9e09983706e82de",
+    "provenance": "paper/provenance.json",
+    "published_pdf_matches": true,
+    "reproducibility_scope": "Two builds in the same cached toolchain environment with the fixed epoch.",
+    "source_date_epoch": 1796256000,
+    "source_unchanged": true,
+    "tectonic_version": "Tectonic 0.17.0",
+    "tex_sha256": "b9f9761a77785d6008a7d1aa7f187a482965b1aecbbfde85ddf71964a768e3fb",
+    "two_builds_byte_identical": true,
+    "visual_blocking_defects_reported": 0,
+    "warnings_errors_undefined_references_or_citations": 0
+  }
+}

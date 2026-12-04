@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #pragma once
+#include "cupid/index_maintenance.hpp"
 #include "cupid/storage.hpp"
 #include <functional>
 #include <memory>
@@ -150,6 +151,10 @@ public:
      * authenticate every reachable node, then atomically remove unreachable
      * nodes. No accepted root or block is removed. */
     BranchGcReport collect_branch_garbage(const Chain& chain);
+    /** Reclaim obsolete nodes in the enabled private indexes while the owning
+     * chainstate is idle. Copied metadata snapshots remain readable. Each
+     * private file commits independently; the durable store is only read. */
+    PrivateIndexCollectionReport collect_private_indexes(const Chain& chain);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

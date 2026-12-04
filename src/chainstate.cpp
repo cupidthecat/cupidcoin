@@ -1920,6 +1920,39 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
         throw;
     }
 }
+PrivateIndexCollectionReport Chainstate::collect_private_indexes(const Chain& chain) {
+    auto& state = *impl_;
+    if (state.operation_active)
+        throw CoinViewError("private index collection requires an idle owning chainstate");
+    if (!state.owner_index && !state.metadata_index)
+        throw Error("private index collection requires an enabled index");
+    // Preflight both shared indexes before either can change. An old Chain's
+    // metadata visitor also owns a read scope on the current shared index.
+    if (state.owner_index) state.owner_index->require_collectable();
+    if (state.metadata_index) state.metadata_index->require_collectable();
+    require_usable();
+    if (chain.undo_source_.lock() != state.undo_source ||
+        chain.metadata_index_ != state.metadata_index ||
+        chain.disk_selected() != static_cast<bool>(state.owner_index))
+        throw CoinViewError("chain does not own these private indexes");
+    if (codec::parameters(chain.params()) != codec::parameters(state.params))
+        throw Error("chain consensus parameters differ from the persistent store");
+    chain.require_current_metadata();
+    PrivateIndexCollectionReport report;
+    state.read_snapshot(chain.tip(), [&](const ReadTransactionScope& scope) {
+        const auto before = sqlite3_total_changes64(state.database);
+        if (state.owner_index)
+            report.owner = state.owner_index->collect(chain.tip(), state.require_root(chain.tip()),
+                                                       chain.selected_counts().coins);
+        if (state.metadata_index) report.metadata = state.metadata_index->collect();
+        scope.require_pinned();
+        if (sqlite3_total_changes64(state.database) != before) {
+            state.failed = true;
+            throw CoinViewError("private index collection changed the durable store; reopen the node");
+        }
+    });
+    return report;
+}
 std::optional<StartupStorageReport> Chainstate::startup_storage_report() const {
     require_usable();
     return impl_->startup_report;

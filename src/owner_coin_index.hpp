@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #pragma once
 #include "cupid/consensus.hpp"
+#include "cupid/index_maintenance.hpp"
 #include <functional>
 #include <memory>
 
@@ -14,12 +15,15 @@ struct OwnerIndexStats {
     std::size_t cache_bytes = 0;
     std::size_t cache_writes = 0;
     std::uint64_t nodes = 0;
+    /** Main-database page accounting; reusable pages need not shrink the file. */
+    std::uint64_t reusable_bytes = 0;
+    int auto_vacuum = 0;
 };
 
 /** Authenticated owner ranges derived from the verified selected coin tree.
  * The private file-backed workspace is rebuilt on every open. Its trusted
  * root binds complete owner ranges, including absence, to one selected tip
- * and primary root. Unreachable live-update nodes remain until reopen.
+ * and primary root. Idle collection can reclaim unreachable live-update nodes.
  */
 class OwnerCoinIndex {
 public:
@@ -48,6 +52,16 @@ public:
                const std::function<bool(const OutPoint&, const Coin&)>& consume,
                const std::function<void()>& charge = {}) const;
     void require_usable() const;
+    /** Reject a busy or unbuilt index without issuing SQL or disturbing its
+     * active operation. Call before collecting either shared-store index. */
+    void require_collectable() const;
+    /** Authenticate the published tree and remove unreachable private nodes.
+     * Requires an idle index with no borrowed reader or prepared publication.
+     * File-backed marking requests a separate bounded temporary page cache.
+     * A node-buffer allocation failure before sweep permits retry only after
+     * verified rollback. Internal storage or authentication failures invalidate.
+     * The report describes reusable pages, not guaranteed physical file shrink. */
+    IndexCollectionReport collect(const Hash& tip, const Hash& primary, std::size_t coins);
     OwnerIndexStats stats() const;
 private:
     struct Impl;

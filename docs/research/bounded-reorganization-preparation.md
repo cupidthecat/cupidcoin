@@ -27,6 +27,15 @@ identical-input comparison below cover that source. A subsequent test-only
 change adds a shorter higher-work case; the fresh Clang sanitizer
 qualification covers that later revision.
 
+**Subsequent implementation — issue #151.** Commit
+`1faee1546e511a0e518fd0f0726521a15dfeac64` adds explicit idle collection of
+obsolete owner and metadata paths. Captured metadata versions now have shared
+leases and preparation/path guards, preserving copied and unpublished parent
+roots through collection. [Private index collection](private-index-collection.md)
+describes this later work and tracks its qualification. The source identities,
+suite results and memory comparison below remain attributed to the original
+reorganization implementation and its test-only follow-up.
+
 ## Captured suffixes
 
 The chain finds the common ancestor with two header cursors. Each retreat
@@ -44,11 +53,14 @@ existing ancestor-to-tip priority for reconsidering disconnected payments.
 
 The descriptors never consult a changing published active root. Copied Chains
 keep their earlier metadata roots, and the shared index rejects writes from a
-superseded snapshot. The unpublished parent path commits to private scratch
-storage before reconstruction or a later policy callback can fail. Its
-publication still waits for the primary commit. Unreachable metadata paths may
-remain after an unsuccessful attempt; reclamation of that shared index remains
-separate work.
+superseded snapshot. The current indexed path holds a snapshot lease and a
+borrowed-path guard. An exclusive preparation guard protects raw intermediate
+roots. The unpublished parent path commits to private scratch storage before
+reconstruction or a later policy callback can fail; both parent and final
+snapshots acquire leases before the durable callback. Only the final snapshot
+is published after primary acknowledgement. Unreachable metadata paths left
+by an unsuccessful attempt can be reclaimed once the indexes are idle, while
+all live leases remain protected.
 
 The candidate is validated against its authenticated parent before this
 speculative path is built. A rejected candidate body therefore does not cause
@@ -171,7 +183,7 @@ database's actual durable outcome.
 | Trust candidate-parent validation alone and remove selected-state reconstruction | Declined. It would discard the independent check connecting the old selected state, retained undo and candidate-parent authority. |
 | Split a winning reorganization across primary commits | Declined. It would change the existing atomic selected-state boundary and its failure/retry semantics. |
 | Impose a consensus reorganization-depth cutoff | Declined. The resource problem is addressed in local storage and traversal without changing which valid higher-work branch may win. |
-| Reclaim shared metadata/owner history or prune accepted blocks in this change | Deferred. Snapshot lifetimes, data availability and network recovery need their own implementation and qualification. |
+| Reclaim shared metadata/owner history or prune accepted blocks in this change | Deferred from the measured reorganization change. Issue #151 subsequently adds collection of obsolete private paths; accepted-history pruning and network recovery remain separate work. |
 
 Bitcoin Core is a useful comparison, not a drop-in transaction model. At
 revision [`2f3f6397bb92beccaccce16742f0574d1617fb3e`](https://github.com/bitcoin/bitcoin/blob/2f3f6397bb92beccaccce16742f0574d1617fb3e/src/validation.cpp#L3278),
@@ -201,14 +213,18 @@ Private disk use grows with the work done during a fork, and a large attempt
 can leave a high-water file allocation. Clearing rows at the next preparation
 does not establish physical file shrink. If no later reorganization starts,
 the sealed workspace remains until the store closes. Metadata and owner
-indexes also retain immutable old paths during their process lifetime. This
-change does not establish bounded long-running scratch disk use.
+indexes retain obsolete paths until explicit idle collection or reopen.
+Live snapshot leases remain protected, and collection does not run inside a
+single deep preparation. Collection does not guarantee physical file shrink
+or bounded long-running scratch disk use.
 
 Time and I/O remain proportional to the histories and keys traversed, with
 additional repeated proof and SQL reads. The design does not add a total-work
 limit, cancellation protocol or scheduler for a very deep valid fork. Ordinary
-restart, shared-index reclamation, accepted-history pruning, network redownload
-and the resident full verify/reindex paths remain separate concerns.
+restart still rebuilds the private indexes. Explicit private-index collection
+is a separate idle operation, with no automatic trigger. Accepted-history
+pruning, network redownload and the resident full verify/reindex paths remain
+separate concerns.
 
 ## Qualification
 

@@ -1,0 +1,67 @@
++ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-04T03:18:14Z
++ sha256sum /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench
++ capture vfs-self-check /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench vfs-self-check
++ local label=vfs-self-check
++ shift
++ local result=0
++ /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench vfs-self-check
++ printf '%s\n' 0
++ test 0 -eq 0
++ test '!' -s /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/runs/vfs-self-check.stderr.txt
++ for blocks in 256 1024
++ capture 256-record /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench record /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/fixtures/256.bin 256
++ local label=256-record
++ shift
++ local result=0
++ /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench record /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/fixtures/256.bin 256
++ printf '%s\n' 0
++ test 0 -eq 0
++ test '!' -s /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/runs/256-record.stderr.txt
++ capture 256-off /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/fixtures/256.bin off 64
++ local label=256-off
++ shift
++ local result=0
++ /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/fixtures/256.bin off 64
++ printf '%s\n' 0
++ test 0 -eq 0
++ test '!' -s /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/runs/256-off.stderr.txt
++ capture 256-collect /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/fixtures/256.bin collect 64
++ local label=256-collect
++ shift
++ local result=0
++ /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/fixtures/256.bin collect 64
++ printf '%s\n' 0
++ test 0 -eq 0
++ test '!' -s /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/runs/256-collect.stderr.txt
++ for blocks in 256 1024
++ capture 1024-record /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench record /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/fixtures/1024.bin 1024
++ local label=1024-record
++ shift
++ local result=0
++ /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench record /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/fixtures/1024.bin 1024
++ printf '%s\n' 0
++ test 0 -eq 0
++ test '!' -s /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/runs/1024-record.stderr.txt
++ capture 1024-off /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/fixtures/1024.bin off 64
++ local label=1024-off
++ shift
++ local result=0
++ /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/fixtures/1024.bin off 64
++ printf '%s\n' 0
++ test 0 -eq 0
++ test '!' -s /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/runs/1024-off.stderr.txt
++ capture 1024-collect /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/fixtures/1024.bin collect 64
++ local label=1024-collect
++ shift
++ local result=0
++ /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/fixtures/1024.bin collect 64
++ printf '%s\n' 0
++ test 0 -eq 0
++ test '!' -s /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1/runs/1024-collect.stderr.txt
++ cd /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/measurements/40916c19b984c8654da11f1278bba14a51fc35f1
++ sha256sum fixtures/256.bin fixtures/1024.bin
++ printf '%s\n' 40916c19b984c8654da11f1278bba14a51fc35f1
++ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-04T03:18:34Z
++ printf '0\n'

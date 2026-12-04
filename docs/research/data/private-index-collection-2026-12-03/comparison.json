@@ -1,0 +1,1480 @@
+{
+  "benchmark_revision": "40916c19b984c8654da11f1278bba14a51fc35f1",
+  "cases": [
+    {
+      "blocks": 256,
+      "collect": {
+        "checkpoint_vfs_ranges": {
+          "all_tracked": {
+            "max": 8446632,
+            "min": 69856
+          },
+          "main_database": {
+            "max": 4116480,
+            "min": 36864
+          },
+          "rollback_journal": {
+            "max": 0,
+            "min": 0
+          },
+          "temporary_and_journal": {
+            "max": 0,
+            "min": 0
+          },
+          "temporary_database": {
+            "max": 0,
+            "min": 0
+          },
+          "wal": {
+            "max": 4330152,
+            "min": 32992
+          }
+        },
+        "checkpoints": 5,
+        "collection_ranges": {
+          "combined_pause_ns": {
+            "max": 7672537,
+            "min": 263427
+          },
+          "cpp_allocation_calls": {
+            "max": 27,
+            "min": 23
+          },
+          "cpp_requested_bytes": {
+            "max": 42580,
+            "min": 41846
+          },
+          "journal_peak_bytes": {
+            "max": 562760,
+            "min": 0
+          },
+          "own_cpp_bytes_live_at_return": {
+            "max": 0,
+            "min": 0
+          },
+          "peak_live_requested_cpp_bytes": {
+            "max": 40392,
+            "min": 40392
+          },
+          "process_lifetime_peak_rss_bytes_after_call": {
+            "max": 18677760,
+            "min": 12378112
+          },
+          "sqlite_heap_bytes_after": {
+            "max": 6062272,
+            "min": 732080
+          },
+          "sqlite_heap_bytes_before": {
+            "max": 6062272,
+            "min": 632672
+          },
+          "sqlite_heap_peak_bytes": {
+            "max": 6294768,
+            "min": 964536
+          },
+          "sqlite_pagecache_overflow_bytes_after": {
+            "max": 5365328,
+            "min": 49472
+          },
+          "sqlite_pagecache_overflow_bytes_before": {
+            "max": 5365328,
+            "min": 41272
+          },
+          "sqlite_pagecache_overflow_peak_bytes": {
+            "max": 5381720,
+            "min": 57672
+          },
+          "sqlite_pagecache_used_pages_after": {
+            "max": 0,
+            "min": 0
+          },
+          "sqlite_pagecache_used_pages_before": {
+            "max": 0,
+            "min": 0
+          },
+          "sqlite_pagecache_used_peak_pages": {
+            "max": 0,
+            "min": 0
+          },
+          "temp_file_peak_bytes": {
+            "max": 0,
+            "min": 0
+          }
+        },
+        "collections": 10,
+        "final_checkpoint_vfs_logical_extents": {
+          "all_tracked": 8446632,
+          "main_database": 4116480,
+          "rollback_journal": 0,
+          "temporary_and_journal": 0,
+          "temporary_database": 0,
+          "wal": 4330152
+        },
+        "final_first_collection_page_changes": {
+          "metadata": {
+            "after_free_pages": 40,
+            "after_pages": 175,
+            "before_free_pages": 0,
+            "before_pages": 152
+          },
+          "owner": {
+            "after_free_pages": 13,
+            "after_pages": 15,
+            "before_free_pages": 0,
+            "before_pages": 15
+          }
+        },
+        "final_identity": {
+          "active_commitment": "85cacfb93da73f7ba33ab028afc954a1c168c8882104fa417e7471f0e9c8dadd5822c244c53d2219c4c0f0e5b79b94c5",
+          "active_count": 257,
+          "arrival_count": 256,
+          "arrivals_commitment": "e65809814a5d45a989b9111b6d58a43c4baacb68930a2e10a35c4c3b6fd24e0a68b4e647afeff8f2ef1126d048ea2318",
+          "coins_commitment": "ff7f0aabc6881f9d7714be2bab8e84bf2f1b9d5272d5656e0e4ad6ef0f237edfbbbd5335f31d27f827111280c4117c4b",
+          "entries_commitment": "bf4f9b83778787509b22af5bf1faab0e5e46332d2551eb0e0efac6780739665f6804a16e0273f0f4715c7cc24864052a",
+          "entry_count": 256,
+          "height": 256,
+          "history_commitment": "05d234eab2ec9fd0924f1680255709e5890cdb5b665a6cc763fabc046d6b3214c695cca0070348382e833f0726630048",
+          "selected_coins": 2,
+          "selected_history": 511,
+          "state_commitment": "391acaa856a0eb3f27e67d9b4692c3d9c21f2b278b550b89a69625a1c31a5a253537a14df3f28cea6a561ea4029866cd",
+          "tip": "065e75d6cb7b134a62e7e488fb5ee696b0ab4481078e083755ffe827525c86ca41c3b31d0f649bd05d1b18f5033c958f",
+          "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001010"
+        },
+        "final_indexes": {
+          "metadata": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 767056,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 40,
+            "logical_file_bytes": 716800,
+            "main_cache_size_setting": -1024,
+            "nodes": 1535,
+            "page_count": 175,
+            "page_size": 4096,
+            "reusable_bytes": 163840
+          },
+          "owner": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 84896,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 13,
+            "logical_file_bytes": 61440,
+            "main_cache_size_setting": -1024,
+            "nodes": 3,
+            "page_count": 15,
+            "page_size": 4096,
+            "reusable_bytes": 53248
+          }
+        },
+        "final_process_lifetime_peak_rss_bytes": 18677760,
+        "free_page_reuse": {
+          "metadata": {
+            "events": [
+              {
+                "freelist_count_change": -28,
+                "height": 128,
+                "page_count_change": 32,
+                "reusable_pages_decrease": 28
+              },
+              {
+                "freelist_count_change": -37,
+                "height": 192,
+                "page_count_change": 17,
+                "reusable_pages_decrease": 37
+              },
+              {
+                "freelist_count_change": -38,
+                "height": 256,
+                "page_count_change": 11,
+                "reusable_pages_decrease": 38
+              }
+            ],
+            "events_without_logical_page_growth": 0,
+            "net_decrease_events": 3,
+            "sum_net_freelist_decrease_pages": 103
+          },
+          "owner": {
+            "events": [
+              {
+                "freelist_count_change": -12,
+                "height": 128,
+                "page_count_change": 1,
+                "reusable_pages_decrease": 12
+              },
+              {
+                "freelist_count_change": -13,
+                "height": 192,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 13
+              },
+              {
+                "freelist_count_change": -13,
+                "height": 256,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 13
+              }
+            ],
+            "events_without_logical_page_growth": 2,
+            "net_decrease_events": 3,
+            "sum_net_freelist_decrease_pages": 38
+          }
+        },
+        "index_observation_ranges": {
+          "metadata": {
+            "auto_vacuum": {
+              "max": 0,
+              "min": 0
+            },
+            "connection_cache_bytes_current": {
+              "max": 767056,
+              "min": 27216
+            },
+            "connection_cache_writes_cumulative": {
+              "max": 0,
+              "min": 0
+            },
+            "freelist_count": {
+              "max": 40,
+              "min": 0
+            },
+            "logical_file_bytes": {
+              "max": 716800,
+              "min": 20480
+            },
+            "main_cache_size_setting": {
+              "max": -1024,
+              "min": -1024
+            },
+            "nodes": {
+              "max": 2498,
+              "min": 5
+            },
+            "page_count": {
+              "max": 175,
+              "min": 5
+            },
+            "page_size": {
+              "max": 4096,
+              "min": 4096
+            },
+            "reusable_bytes": {
+              "max": 163840,
+              "min": 0
+            }
+          },
+          "owner": {
+            "auto_vacuum": {
+              "max": 0,
+              "min": 0
+            },
+            "connection_cache_bytes_current": {
+              "max": 84896,
+              "min": 14160
+            },
+            "connection_cache_writes_cumulative": {
+              "max": 0,
+              "min": 0
+            },
+            "freelist_count": {
+              "max": 13,
+              "min": 0
+            },
+            "logical_file_bytes": {
+              "max": 61440,
+              "min": 8192
+            },
+            "main_cache_size_setting": {
+              "max": -1024,
+              "min": -1024
+            },
+            "nodes": {
+              "max": 195,
+              "min": 1
+            },
+            "page_count": {
+              "max": 15,
+              "min": 2
+            },
+            "page_size": {
+              "max": 4096,
+              "min": 4096
+            },
+            "reusable_bytes": {
+              "max": 53248,
+              "min": 0
+            }
+          }
+        },
+        "largest_pauses": [
+          {
+            "combined_pause_ns": 7672537,
+            "height": 256,
+            "phase": "after"
+          },
+          {
+            "combined_pause_ns": 6708128,
+            "height": 256,
+            "phase": "repeat"
+          },
+          {
+            "combined_pause_ns": 6160904,
+            "height": 192,
+            "phase": "after"
+          },
+          {
+            "combined_pause_ns": 5580302,
+            "height": 192,
+            "phase": "repeat"
+          },
+          {
+            "combined_pause_ns": 4348916,
+            "height": 128,
+            "phase": "after"
+          }
+        ],
+        "pause_ranges_by_phase": {
+          "after": {
+            "max": 7672537,
+            "min": 327606
+          },
+          "repeat": {
+            "max": 6708128,
+            "min": 263427
+          }
+        },
+        "sqlite_peak_above_entry_ranges": {
+          "sqlite_heap_peak_bytes": {
+            "max": 331864,
+            "min": 232496
+          },
+          "sqlite_pagecache_overflow_peak_bytes": {
+            "max": 116856,
+            "min": 8200
+          },
+          "sqlite_pagecache_used_peak_pages": {
+            "max": 0,
+            "min": 0
+          }
+        },
+        "total_nodes_removed": {
+          "metadata": 3033,
+          "owner": 763
+        },
+        "vfs_collection_ranges": {
+          "all_tracked": {
+            "after_bytes": {
+              "max": 8446632,
+              "min": 69856
+            },
+            "before_bytes": {
+              "max": 8446632,
+              "min": 69856
+            },
+            "peak_bytes": {
+              "max": 9009392,
+              "min": 69856
+            }
+          },
+          "main_database": {
+            "after_bytes": {
+              "max": 4116480,
+              "min": 36864
+            },
+            "before_bytes": {
+              "max": 4116480,
+              "min": 36864
+            },
+            "peak_bytes": {
+              "max": 4116480,
+              "min": 36864
+            }
+          },
+          "rollback_journal": {
+            "after_bytes": {
+              "max": 0,
+              "min": 0
+            },
+            "before_bytes": {
+              "max": 0,
+              "min": 0
+            },
+            "peak_bytes": {
+              "max": 562760,
+              "min": 0
+            }
+          },
+          "temporary_and_journal": {
+            "after_bytes": {
+              "max": 0,
+              "min": 0
+            },
+            "before_bytes": {
+              "max": 0,
+              "min": 0
+            },
+            "peak_bytes": {
+              "max": 562760,
+              "min": 0
+            }
+          },
+          "temporary_database": {
+            "after_bytes": {
+              "max": 0,
+              "min": 0
+            },
+            "before_bytes": {
+              "max": 0,
+              "min": 0
+            },
+            "peak_bytes": {
+              "max": 0,
+              "min": 0
+            }
+          },
+          "wal": {
+            "after_bytes": {
+              "max": 4330152,
+              "min": 32992
+            },
+            "before_bytes": {
+              "max": 4330152,
+              "min": 32992
+            },
+            "peak_bytes": {
+              "max": 4330152,
+              "min": 32992
+            }
+          }
+        },
+        "vfs_peak_above_entry_ranges": {
+          "all_tracked": {
+            "max": 562760,
+            "min": 0
+          },
+          "main_database": {
+            "max": 0,
+            "min": 0
+          },
+          "rollback_journal": {
+            "max": 562760,
+            "min": 0
+          },
+          "temporary_and_journal": {
+            "max": 562760,
+            "min": 0
+          },
+          "temporary_database": {
+            "max": 0,
+            "min": 0
+          },
+          "wal": {
+            "max": 0,
+            "min": 0
+          }
+        }
+      },
+      "consumed_frame_commitment": "215985c6f5a8fbb59f65cafc49d47dce0a5b24ebf6eca4ab1f9599a0ac455d3b5568190c8d42cca668a53360a1eaa573",
+      "fixture_sha256": "c150d889a14aec36d8f9b7799d70081bc9724721ace9ab36978e188a8dc7286a",
+      "interval": 64,
+      "off": {
+        "checkpoint_vfs_ranges": {
+          "all_tracked": {
+            "max": 9577128,
+            "min": 69856
+          },
+          "main_database": {
+            "max": 4116480,
+            "min": 36864
+          },
+          "rollback_journal": {
+            "max": 0,
+            "min": 0
+          },
+          "temporary_and_journal": {
+            "max": 1130496,
+            "min": 0
+          },
+          "temporary_database": {
+            "max": 1130496,
+            "min": 0
+          },
+          "wal": {
+            "max": 4330152,
+            "min": 32992
+          }
+        },
+        "checkpoints": 5,
+        "collections": 0,
+        "final_checkpoint_vfs_logical_extents": {
+          "all_tracked": 9577128,
+          "main_database": 4116480,
+          "rollback_journal": 0,
+          "temporary_and_journal": 1130496,
+          "temporary_database": 1130496,
+          "wal": 4330152
+        },
+        "final_identity": {
+          "active_commitment": "85cacfb93da73f7ba33ab028afc954a1c168c8882104fa417e7471f0e9c8dadd5822c244c53d2219c4c0f0e5b79b94c5",
+          "active_count": 257,
+          "arrival_count": 256,
+          "arrivals_commitment": "e65809814a5d45a989b9111b6d58a43c4baacb68930a2e10a35c4c3b6fd24e0a68b4e647afeff8f2ef1126d048ea2318",
+          "coins_commitment": "ff7f0aabc6881f9d7714be2bab8e84bf2f1b9d5272d5656e0e4ad6ef0f237edfbbbd5335f31d27f827111280c4117c4b",
+          "entries_commitment": "bf4f9b83778787509b22af5bf1faab0e5e46332d2551eb0e0efac6780739665f6804a16e0273f0f4715c7cc24864052a",
+          "entry_count": 256,
+          "height": 256,
+          "history_commitment": "05d234eab2ec9fd0924f1680255709e5890cdb5b665a6cc763fabc046d6b3214c695cca0070348382e833f0726630048",
+          "selected_coins": 2,
+          "selected_history": 511,
+          "state_commitment": "391acaa856a0eb3f27e67d9b4692c3d9c21f2b278b550b89a69625a1c31a5a253537a14df3f28cea6a561ea4029866cd",
+          "tip": "065e75d6cb7b134a62e7e488fb5ee696b0ab4481078e083755ffe827525c86ca41c3b31d0f649bd05d1b18f5033c958f",
+          "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001010"
+        },
+        "final_indexes": {
+          "metadata": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 1076048,
+            "connection_cache_writes_cumulative": 1634,
+            "freelist_count": 0,
+            "logical_file_bytes": 1130496,
+            "main_cache_size_setting": -1024,
+            "nodes": 4568,
+            "page_count": 276,
+            "page_size": 4096,
+            "reusable_bytes": 0
+          },
+          "owner": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 236112,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 0,
+            "logical_file_bytes": 217088,
+            "main_cache_size_setting": -1024,
+            "nodes": 766,
+            "page_count": 53,
+            "page_size": 4096,
+            "reusable_bytes": 0
+          }
+        },
+        "final_process_lifetime_peak_rss_bytes": 18329600,
+        "free_page_reuse": {
+          "metadata": {
+            "events": [],
+            "events_without_logical_page_growth": 0,
+            "net_decrease_events": 0,
+            "sum_net_freelist_decrease_pages": 0
+          },
+          "owner": {
+            "events": [],
+            "events_without_logical_page_growth": 0,
+            "net_decrease_events": 0,
+            "sum_net_freelist_decrease_pages": 0
+          }
+        },
+        "index_observation_ranges": {
+          "metadata": {
+            "auto_vacuum": {
+              "max": 0,
+              "min": 0
+            },
+            "connection_cache_bytes_current": {
+              "max": 1076048,
+              "min": 27216
+            },
+            "connection_cache_writes_cumulative": {
+              "max": 1634,
+              "min": 0
+            },
+            "freelist_count": {
+              "max": 0,
+              "min": 0
+            },
+            "logical_file_bytes": {
+              "max": 1130496,
+              "min": 20480
+            },
+            "main_cache_size_setting": {
+              "max": -1024,
+              "min": -1024
+            },
+            "nodes": {
+              "max": 4568,
+              "min": 5
+            },
+            "page_count": {
+              "max": 276,
+              "min": 5
+            },
+            "page_size": {
+              "max": 4096,
+              "min": 4096
+            },
+            "reusable_bytes": {
+              "max": 0,
+              "min": 0
+            }
+          },
+          "owner": {
+            "auto_vacuum": {
+              "max": 0,
+              "min": 0
+            },
+            "connection_cache_bytes_current": {
+              "max": 236112,
+              "min": 14160
+            },
+            "connection_cache_writes_cumulative": {
+              "max": 0,
+              "min": 0
+            },
+            "freelist_count": {
+              "max": 0,
+              "min": 0
+            },
+            "logical_file_bytes": {
+              "max": 217088,
+              "min": 8192
+            },
+            "main_cache_size_setting": {
+              "max": -1024,
+              "min": -1024
+            },
+            "nodes": {
+              "max": 766,
+              "min": 1
+            },
+            "page_count": {
+              "max": 53,
+              "min": 2
+            },
+            "page_size": {
+              "max": 4096,
+              "min": 4096
+            },
+            "reusable_bytes": {
+              "max": 0,
+              "min": 0
+            }
+          }
+        }
+      },
+      "shared_checkpoints": 5
+    },
+    {
+      "blocks": 1024,
+      "collect": {
+        "checkpoint_vfs_ranges": {
+          "all_tracked": {
+            "max": 25072704,
+            "min": 69856
+          },
+          "main_database": {
+            "max": 18432000,
+            "min": 36864
+          },
+          "rollback_journal": {
+            "max": 0,
+            "min": 0
+          },
+          "temporary_and_journal": {
+            "max": 2240512,
+            "min": 0
+          },
+          "temporary_database": {
+            "max": 2240512,
+            "min": 0
+          },
+          "wal": {
+            "max": 4400192,
+            "min": 32992
+          }
+        },
+        "checkpoints": 17,
+        "collection_ranges": {
+          "combined_pause_ns": {
+            "max": 36794599,
+            "min": 274889
+          },
+          "cpp_allocation_calls": {
+            "max": 27,
+            "min": 23
+          },
+          "cpp_requested_bytes": {
+            "max": 42580,
+            "min": 41846
+          },
+          "journal_peak_bytes": {
+            "max": 1765232,
+            "min": 0
+          },
+          "own_cpp_bytes_live_at_return": {
+            "max": 0,
+            "min": 0
+          },
+          "peak_live_requested_cpp_bytes": {
+            "max": 40392,
+            "min": 40392
+          },
+          "process_lifetime_peak_rss_bytes_after_call": {
+            "max": 24780800,
+            "min": 12070912
+          },
+          "sqlite_heap_bytes_after": {
+            "max": 10417168,
+            "min": 732080
+          },
+          "sqlite_heap_bytes_before": {
+            "max": 10417168,
+            "min": 632672
+          },
+          "sqlite_heap_peak_bytes": {
+            "max": 10716232,
+            "min": 964536
+          },
+          "sqlite_pagecache_overflow_bytes_after": {
+            "max": 9720224,
+            "min": 49472
+          },
+          "sqlite_pagecache_overflow_bytes_before": {
+            "max": 9720224,
+            "min": 41272
+          },
+          "sqlite_pagecache_overflow_peak_bytes": {
+            "max": 9741256,
+            "min": 57672
+          },
+          "sqlite_pagecache_used_pages_after": {
+            "max": 0,
+            "min": 0
+          },
+          "sqlite_pagecache_used_pages_before": {
+            "max": 0,
+            "min": 0
+          },
+          "sqlite_pagecache_used_peak_pages": {
+            "max": 0,
+            "min": 0
+          },
+          "temp_file_peak_bytes": {
+            "max": 2240512,
+            "min": 0
+          }
+        },
+        "collections": 34,
+        "final_checkpoint_vfs_logical_extents": {
+          "all_tracked": 25072704,
+          "main_database": 18432000,
+          "rollback_journal": 0,
+          "temporary_and_journal": 2240512,
+          "temporary_database": 2240512,
+          "wal": 4400192
+        },
+        "final_first_collection_page_changes": {
+          "metadata": {
+            "after_free_pages": 99,
+            "after_pages": 547,
+            "before_free_pages": 57,
+            "before_pages": 512
+          },
+          "owner": {
+            "after_free_pages": 13,
+            "after_pages": 15,
+            "before_free_pages": 1,
+            "before_pages": 15
+          }
+        },
+        "final_identity": {
+          "active_commitment": "376c317b88d30f7259309b227b3556003dcae02ac625b15c878cbc92a756a9bca657893c65e04144038b058e6c578fa8",
+          "active_count": 1025,
+          "arrival_count": 1024,
+          "arrivals_commitment": "96055528fced9669d9108ab924daef700be6bbabe1491752d41a2f341576ba45963bc3a912f9ba58071083d86ce5f804",
+          "coins_commitment": "5cc7821e4841dfc69c8226ce1bc3ca1825f5d29c8eb415820485c28e7c30ba8524e604dbe5af40f197eac48498d67d91",
+          "entries_commitment": "d9d2948e2e65557825affb5b4255e0396ef9534b0e7c7622a27f4854e90b280267e0034e8d43aaaeee79b3726be84304",
+          "entry_count": 1024,
+          "height": 1024,
+          "history_commitment": "3d286fcf7338a191611eb926489e103c15f8b42c40203ffac5886601a38e32c1faed13e2a1b15f4374f0a5e7e4bc7fa4",
+          "selected_coins": 2,
+          "selected_history": 2047,
+          "state_commitment": "49252b964b639ed831cc9cda8d467177e09bff04d36990204f1ffef89fddf90d8b9d08792915ea8d240cd8f882453e69",
+          "tip": "0c701d3a7608f6ba6c77c2b74d977049c6a32f7906619988b917c37da1ed9b3987c9719e861ca734579c474bb271ac23",
+          "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004010"
+        },
+        "final_indexes": {
+          "metadata": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 1076048,
+            "connection_cache_writes_cumulative": 29751,
+            "freelist_count": 99,
+            "logical_file_bytes": 2240512,
+            "main_cache_size_setting": -1024,
+            "nodes": 6143,
+            "page_count": 547,
+            "page_size": 4096,
+            "reusable_bytes": 405504
+          },
+          "owner": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 84896,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 13,
+            "logical_file_bytes": 61440,
+            "main_cache_size_setting": -1024,
+            "nodes": 3,
+            "page_count": 15,
+            "page_size": 4096,
+            "reusable_bytes": 53248
+          }
+        },
+        "final_process_lifetime_peak_rss_bytes": 24780800,
+        "free_page_reuse": {
+          "metadata": {
+            "events": [
+              {
+                "freelist_count_change": -32,
+                "height": 128,
+                "page_count_change": 33,
+                "reusable_pages_decrease": 32
+              },
+              {
+                "freelist_count_change": -41,
+                "height": 192,
+                "page_count_change": 9,
+                "reusable_pages_decrease": 41
+              },
+              {
+                "freelist_count_change": -35,
+                "height": 256,
+                "page_count_change": 16,
+                "reusable_pages_decrease": 35
+              },
+              {
+                "freelist_count_change": -25,
+                "height": 320,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 25
+              },
+              {
+                "freelist_count_change": -34,
+                "height": 384,
+                "page_count_change": 5,
+                "reusable_pages_decrease": 34
+              },
+              {
+                "freelist_count_change": -37,
+                "height": 448,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 37
+              },
+              {
+                "freelist_count_change": -42,
+                "height": 512,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 42
+              },
+              {
+                "freelist_count_change": -20,
+                "height": 576,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 20
+              },
+              {
+                "freelist_count_change": -33,
+                "height": 640,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 33
+              },
+              {
+                "freelist_count_change": -30,
+                "height": 704,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 30
+              },
+              {
+                "freelist_count_change": -35,
+                "height": 768,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 35
+              },
+              {
+                "freelist_count_change": -18,
+                "height": 832,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 18
+              },
+              {
+                "freelist_count_change": -40,
+                "height": 896,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 40
+              },
+              {
+                "freelist_count_change": -32,
+                "height": 960,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 32
+              },
+              {
+                "freelist_count_change": -36,
+                "height": 1024,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 36
+              }
+            ],
+            "events_without_logical_page_growth": 11,
+            "net_decrease_events": 15,
+            "sum_net_freelist_decrease_pages": 490
+          },
+          "owner": {
+            "events": [
+              {
+                "freelist_count_change": -12,
+                "height": 128,
+                "page_count_change": 1,
+                "reusable_pages_decrease": 12
+              },
+              {
+                "freelist_count_change": -13,
+                "height": 192,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 13
+              },
+              {
+                "freelist_count_change": -13,
+                "height": 256,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 13
+              },
+              {
+                "freelist_count_change": -12,
+                "height": 320,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 12
+              },
+              {
+                "freelist_count_change": -12,
+                "height": 384,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 12
+              },
+              {
+                "freelist_count_change": -13,
+                "height": 448,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 13
+              },
+              {
+                "freelist_count_change": -13,
+                "height": 512,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 13
+              },
+              {
+                "freelist_count_change": -12,
+                "height": 576,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 12
+              },
+              {
+                "freelist_count_change": -12,
+                "height": 640,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 12
+              },
+              {
+                "freelist_count_change": -13,
+                "height": 704,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 13
+              },
+              {
+                "freelist_count_change": -12,
+                "height": 768,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 12
+              },
+              {
+                "freelist_count_change": -13,
+                "height": 832,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 13
+              },
+              {
+                "freelist_count_change": -12,
+                "height": 896,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 12
+              },
+              {
+                "freelist_count_change": -13,
+                "height": 960,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 13
+              },
+              {
+                "freelist_count_change": -12,
+                "height": 1024,
+                "page_count_change": 0,
+                "reusable_pages_decrease": 12
+              }
+            ],
+            "events_without_logical_page_growth": 14,
+            "net_decrease_events": 15,
+            "sum_net_freelist_decrease_pages": 187
+          }
+        },
+        "index_observation_ranges": {
+          "metadata": {
+            "auto_vacuum": {
+              "max": 0,
+              "min": 0
+            },
+            "connection_cache_bytes_current": {
+              "max": 1076048,
+              "min": 27216
+            },
+            "connection_cache_writes_cumulative": {
+              "max": 29751,
+              "min": 0
+            },
+            "freelist_count": {
+              "max": 99,
+              "min": 0
+            },
+            "logical_file_bytes": {
+              "max": 2240512,
+              "min": 20480
+            },
+            "main_cache_size_setting": {
+              "max": -1024,
+              "min": -1024
+            },
+            "nodes": {
+              "max": 7497,
+              "min": 5
+            },
+            "page_count": {
+              "max": 547,
+              "min": 5
+            },
+            "page_size": {
+              "max": 4096,
+              "min": 4096
+            },
+            "reusable_bytes": {
+              "max": 405504,
+              "min": 0
+            }
+          },
+          "owner": {
+            "auto_vacuum": {
+              "max": 0,
+              "min": 0
+            },
+            "connection_cache_bytes_current": {
+              "max": 84896,
+              "min": 14160
+            },
+            "connection_cache_writes_cumulative": {
+              "max": 0,
+              "min": 0
+            },
+            "freelist_count": {
+              "max": 13,
+              "min": 0
+            },
+            "logical_file_bytes": {
+              "max": 61440,
+              "min": 8192
+            },
+            "main_cache_size_setting": {
+              "max": -1024,
+              "min": -1024
+            },
+            "nodes": {
+              "max": 195,
+              "min": 1
+            },
+            "page_count": {
+              "max": 15,
+              "min": 2
+            },
+            "page_size": {
+              "max": 4096,
+              "min": 4096
+            },
+            "reusable_bytes": {
+              "max": 53248,
+              "min": 0
+            }
+          }
+        },
+        "largest_pauses": [
+          {
+            "combined_pause_ns": 36794599,
+            "height": 960,
+            "phase": "after"
+          },
+          {
+            "combined_pause_ns": 35102744,
+            "height": 1024,
+            "phase": "after"
+          },
+          {
+            "combined_pause_ns": 34349027,
+            "height": 960,
+            "phase": "repeat"
+          },
+          {
+            "combined_pause_ns": 32841090,
+            "height": 832,
+            "phase": "after"
+          },
+          {
+            "combined_pause_ns": 32112102,
+            "height": 896,
+            "phase": "after"
+          }
+        ],
+        "pause_ranges_by_phase": {
+          "after": {
+            "max": 36794599,
+            "min": 342951
+          },
+          "repeat": {
+            "max": 34349027,
+            "min": 274889
+          }
+        },
+        "sqlite_peak_above_entry_ranges": {
+          "sqlite_heap_peak_bytes": {
+            "max": 331864,
+            "min": 232496
+          },
+          "sqlite_pagecache_overflow_peak_bytes": {
+            "max": 160536,
+            "min": 8200
+          },
+          "sqlite_pagecache_used_peak_pages": {
+            "max": 0,
+            "min": 0
+          }
+        },
+        "total_nodes_removed": {
+          "metadata": 16264,
+          "owner": 3067
+        },
+        "vfs_collection_ranges": {
+          "all_tracked": {
+            "after_bytes": {
+              "max": 25072704,
+              "min": 69856
+            },
+            "before_bytes": {
+              "max": 25072704,
+              "min": 69856
+            },
+            "peak_bytes": {
+              "max": 26837936,
+              "min": 69856
+            }
+          },
+          "main_database": {
+            "after_bytes": {
+              "max": 18432000,
+              "min": 36864
+            },
+            "before_bytes": {
+              "max": 18432000,
+              "min": 36864
+            },
+            "peak_bytes": {
+              "max": 18432000,
+              "min": 36864
+            }
+          },
+          "rollback_journal": {
+            "after_bytes": {
+              "max": 0,
+              "min": 0
+            },
+            "before_bytes": {
+              "max": 0,
+              "min": 0
+            },
+            "peak_bytes": {
+              "max": 1765232,
+              "min": 0
+            }
+          },
+          "temporary_and_journal": {
+            "after_bytes": {
+              "max": 2240512,
+              "min": 0
+            },
+            "before_bytes": {
+              "max": 2240512,
+              "min": 0
+            },
+            "peak_bytes": {
+              "max": 4005744,
+              "min": 0
+            }
+          },
+          "temporary_database": {
+            "after_bytes": {
+              "max": 2240512,
+              "min": 0
+            },
+            "before_bytes": {
+              "max": 2240512,
+              "min": 0
+            },
+            "peak_bytes": {
+              "max": 2240512,
+              "min": 0
+            }
+          },
+          "wal": {
+            "after_bytes": {
+              "max": 4400192,
+              "min": 32992
+            },
+            "before_bytes": {
+              "max": 4400192,
+              "min": 32992
+            },
+            "peak_bytes": {
+              "max": 4400192,
+              "min": 32992
+            }
+          }
+        },
+        "vfs_peak_above_entry_ranges": {
+          "all_tracked": {
+            "max": 1908592,
+            "min": 0
+          },
+          "main_database": {
+            "max": 0,
+            "min": 0
+          },
+          "rollback_journal": {
+            "max": 1765232,
+            "min": 0
+          },
+          "temporary_and_journal": {
+            "max": 1908592,
+            "min": 0
+          },
+          "temporary_database": {
+            "max": 958464,
+            "min": 0
+          },
+          "wal": {
+            "max": 0,
+            "min": 0
+          }
+        }
+      },
+      "consumed_frame_commitment": "2d26ffd6d6dc0dd37347dc0fa8eca1c851bee77e300941b165556bfab770ba886cf6b6bd22e76ea896162fd90f02b5da",
+      "fixture_sha256": "346fa27b05e4421aa97fb37143298a6639b58db3318cfcc440745b364c683e27",
+      "interval": 64,
+      "off": {
+        "checkpoint_vfs_ranges": {
+          "all_tracked": {
+            "max": 28193856,
+            "min": 69856
+          },
+          "main_database": {
+            "max": 18432000,
+            "min": 36864
+          },
+          "rollback_journal": {
+            "max": 0,
+            "min": 0
+          },
+          "temporary_and_journal": {
+            "max": 5361664,
+            "min": 0
+          },
+          "temporary_database": {
+            "max": 5361664,
+            "min": 0
+          },
+          "wal": {
+            "max": 4400192,
+            "min": 32992
+          }
+        },
+        "checkpoints": 17,
+        "collections": 0,
+        "final_checkpoint_vfs_logical_extents": {
+          "all_tracked": 28193856,
+          "main_database": 18432000,
+          "rollback_journal": 0,
+          "temporary_and_journal": 5361664,
+          "temporary_database": 5361664,
+          "wal": 4400192
+        },
+        "final_identity": {
+          "active_commitment": "376c317b88d30f7259309b227b3556003dcae02ac625b15c878cbc92a756a9bca657893c65e04144038b058e6c578fa8",
+          "active_count": 1025,
+          "arrival_count": 1024,
+          "arrivals_commitment": "96055528fced9669d9108ab924daef700be6bbabe1491752d41a2f341576ba45963bc3a912f9ba58071083d86ce5f804",
+          "coins_commitment": "5cc7821e4841dfc69c8226ce1bc3ca1825f5d29c8eb415820485c28e7c30ba8524e604dbe5af40f197eac48498d67d91",
+          "entries_commitment": "d9d2948e2e65557825affb5b4255e0396ef9534b0e7c7622a27f4854e90b280267e0034e8d43aaaeee79b3726be84304",
+          "entry_count": 1024,
+          "height": 1024,
+          "history_commitment": "3d286fcf7338a191611eb926489e103c15f8b42c40203ffac5886601a38e32c1faed13e2a1b15f4374f0a5e7e4bc7fa4",
+          "selected_coins": 2,
+          "selected_history": 2047,
+          "state_commitment": "49252b964b639ed831cc9cda8d467177e09bff04d36990204f1ffef89fddf90d8b9d08792915ea8d240cd8f882453e69",
+          "tip": "0c701d3a7608f6ba6c77c2b74d977049c6a32f7906619988b917c37da1ed9b3987c9719e861ca734579c474bb271ac23",
+          "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004010"
+        },
+        "final_indexes": {
+          "metadata": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 1076048,
+            "connection_cache_writes_cumulative": 34780,
+            "freelist_count": 0,
+            "logical_file_bytes": 5378048,
+            "main_cache_size_setting": -1024,
+            "nodes": 22407,
+            "page_count": 1313,
+            "page_size": 4096,
+            "reusable_bytes": 0
+          },
+          "owner": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 932432,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 0,
+            "logical_file_bytes": 872448,
+            "main_cache_size_setting": -1024,
+            "nodes": 3070,
+            "page_count": 213,
+            "page_size": 4096,
+            "reusable_bytes": 0
+          }
+        },
+        "final_process_lifetime_peak_rss_bytes": 25571328,
+        "free_page_reuse": {
+          "metadata": {
+            "events": [],
+            "events_without_logical_page_growth": 0,
+            "net_decrease_events": 0,
+            "sum_net_freelist_decrease_pages": 0
+          },
+          "owner": {
+            "events": [],
+            "events_without_logical_page_growth": 0,
+            "net_decrease_events": 0,
+            "sum_net_freelist_decrease_pages": 0
+          }
+        },
+        "index_observation_ranges": {
+          "metadata": {
+            "auto_vacuum": {
+              "max": 0,
+              "min": 0
+            },
+            "connection_cache_bytes_current": {
+              "max": 1076048,
+              "min": 27216
+            },
+            "connection_cache_writes_cumulative": {
+              "max": 34780,
+              "min": 0
+            },
+            "freelist_count": {
+              "max": 0,
+              "min": 0
+            },
+            "logical_file_bytes": {
+              "max": 5378048,
+              "min": 20480
+            },
+            "main_cache_size_setting": {
+              "max": -1024,
+              "min": -1024
+            },
+            "nodes": {
+              "max": 22407,
+              "min": 5
+            },
+            "page_count": {
+              "max": 1313,
+              "min": 5
+            },
+            "page_size": {
+              "max": 4096,
+              "min": 4096
+            },
+            "reusable_bytes": {
+              "max": 0,
+              "min": 0
+            }
+          },
+          "owner": {
+            "auto_vacuum": {
+              "max": 0,
+              "min": 0
+            },
+            "connection_cache_bytes_current": {
+              "max": 932432,
+              "min": 14160
+            },
+            "connection_cache_writes_cumulative": {
+              "max": 0,
+              "min": 0
+            },
+            "freelist_count": {
+              "max": 0,
+              "min": 0
+            },
+            "logical_file_bytes": {
+              "max": 872448,
+              "min": 8192
+            },
+            "main_cache_size_setting": {
+              "max": -1024,
+              "min": -1024
+            },
+            "nodes": {
+              "max": 3070,
+              "min": 1
+            },
+            "page_count": {
+              "max": 213,
+              "min": 2
+            },
+            "page_size": {
+              "max": 4096,
+              "min": 4096
+            },
+            "reusable_bytes": {
+              "max": 0,
+              "min": 0
+            }
+          }
+        }
+      },
+      "shared_checkpoints": 17
+    }
+  ],
+  "core_revision": "1faee1546e511a0e518fd0f0726521a15dfeac64",
+  "limits": [
+    "One recorded signed fixture and one fresh replay per mode at each size; pause values are observations, not a statistical performance comparison.",
+    "The workload keeps one coin at height one and two thereafter, but transaction history and accepted metadata remain live and grow.",
+    "Owner 2n-1 and metadata 6N-1 counts apply to the current roots of this straight-chain workload; retained copied Chains and forks are covered by separate correctness tests.",
+    "SQL page_count times page_size is the logical database page extent, not a VFS file-length measurement or filesystem allocated-block count.",
+    "A collection can free rows while increasing SQL page_count to hold its marking workspace; no immediate file-shrink behavior is inferred.",
+    "Freelist decreases between checkpoints show net reuse; their sum may count the same page repeatedly and does not identify unique physical pages.",
+    "VFS current extents and simultaneous peaks cover tracked logical files. RAM journals, shared-memory regions, filesystem allocated blocks and physical device writes are excluded.",
+    "C++ requested-byte peaks cover successful scoped C++ allocations, not total heap. SQLite counters are process-global and their independent peaks must not be added.",
+    "Process-lifetime peak RSS includes the input, resident oracle, manual ledger, observer, validation and reopen work; it does not isolate Node or collector memory.",
+    "Full reconciliation warms the indexes before collection. There is no automatic collection scheduler, physical compaction, pruning, cache eviction or concurrent-workload measurement."
+  ],
+  "measurement_binary_sha256": "85f0d4e96b1e719021567b3843202a6802b177097c2fdc851859b9b914733c67",
+  "schema": "cupid.private-index-collection.comparison.v1"
+}

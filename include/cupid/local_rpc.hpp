@@ -8,6 +8,7 @@
 namespace cupid {
 inline constexpr char LOCAL_RPC_SOCKET[] = "local-rpc.sock";
 inline constexpr std::chrono::milliseconds LOCAL_RPC_TIMEOUT{5000};
+inline constexpr std::chrono::milliseconds LOCAL_RPC_COLLECTION_TIMEOUT{300000};
 inline constexpr std::size_t MAX_LOCAL_RPC_REQUEST = MAX_TX_BYTES + 2 + Hash{}.size();
 inline constexpr std::size_t MAX_LOCAL_RPC_REPLY = MAX_PAYMENT_REQUEST_BYTES + 3;
 /** Independent, deliberately finite limits for operation 10. */
@@ -56,6 +57,11 @@ public:
     LocalRpcClient(std::filesystem::path directory, const ConsensusParams& params,
                    std::chrono::milliseconds timeout = LOCAL_RPC_TIMEOUT);
     LocalRpcInfo info() const;
+    /** Collect the running node's enabled private indexes. Work pauses the
+     * serialized node owner. The finite client deadline does not cancel work;
+     * an interrupted reply can follow a completed private-file commit. */
+    PrivateIndexCollectionReport collect_private_indexes(
+        std::chrono::milliseconds timeout = LOCAL_RPC_COLLECTION_TIMEOUT) const;
     TransactionObservation transaction_status(const Hash& id) const;
     WatchBalance watch_balance(const WatchOwners& owners) const;
     PendingHistory watch_pending(const WatchOwners& owners) const;
@@ -109,6 +115,8 @@ private:
         const Hash& change_owner, const Hash& recipient, Amount amount, Amount fee_or_rate,
         bool rate_based, const EconomicalPaymentPolicy* policy = nullptr) const;
     Bytes exchange(Byte operation, std::span<const Byte> body) const;
+    Bytes exchange(Byte operation, std::span<const Byte> body,
+                   std::chrono::milliseconds timeout) const;
     std::filesystem::path directory_;
     std::chrono::milliseconds timeout_;
     std::uint32_t network_ = REGTEST_NETWORK;

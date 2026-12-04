@@ -897,3 +897,126 @@ The LaTeX source SHA-256 is
 Poppler rendered all pages at 90 dpi. Pages 1-10 match the preceding PDF;
 changed pages 11-45 were visually checked, including the reconstructed-root
 equations, allocation table, qualification record and references.
+
+## Private owner and metadata index collection, December 3, 2026
+
+Implementation `1faee1546e511a0e518fd0f0726521a15dfeac64` passed 49 selected
+CTest suites in fresh builds from an immutable Git archive. Both builds
+used two build and test jobs on WSL x86-64 with OpenSSL 3.5.10 and SQLite
+3.54.1. Their 251-file source manifests match and were checked again after
+qualification.
+
+| Configuration | Selected suites | Result | CTest elapsed time |
+| --- | ---: | --- | ---: |
+| GCC 13.3.0, Release | 49 | All passed | 99.70 s |
+| Clang 18.1.3, Debug, ASan/UBSan | 49 | All passed | 204.99 s |
+
+The Clang run used `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1` and
+`UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1`. Qt, optional independent
+cryptographic interoperability and fuzz targets were disabled in these
+local builds. These results cover the selected suites, not the whole
+project or a production release.
+
+The five new suites exercise owner collection, metadata ownership and
+collection, store integration, local RPC and CLI framing. They check
+complete state against independent ledgers and resident Chains; preserve
+copied versions across publication and Node closure; and release leases
+in controlled order. One parent-active lease holds nodes absent from
+every other retained tree, so its survival and eventual reclamation are
+tested directly.
+
+Fault cases include missing or corrupt nodes, incomplete or excessive
+marks, overbroad deletion, page exhaustion, SQL denial, commit veto and
+rollback failure. The integration fixtures cover collection after abandoned
+preparation, clean allocation retry, primary veto and lost acknowledgment.
+Guards deny SQL and ordinary or aligned C++ allocation after WAL
+acknowledgment through core publication. The separate pending-file write
+occurs later and is outside that guard. RPC tests delay actual collection
+beyond five seconds, exercise a shorter client timeout without canceling
+maintenance, and prove that a clean allocation failure closes only that
+connection while a healthy owner continues serving requests.
+
+Benchmark revision `40916c19b984c8654da11f1278bba14a51fc35f1` adds a
+forwarding SQLite VFS observer and process-global SQLite allocation
+counters. Fresh GCC Release and Clang ASan/UBSan builds each passed the
+observer CTest, standalone self-check, a signed 16-block recording and
+both replay modes. Observer CTest elapsed times were 0.03 and 0.05
+seconds. Both 252-file manifests match; relative to the core qualification,
+only `CMakeLists.txt`, the benchmark source and its new VFS header differ.
+Files under `src`, `include` and `tests` are unchanged.
+
+The retained 256- and 1,024-block experiments each replay the same signed
+fixture with collection disabled and with collection every 64 blocks.
+The two workload sizes were recorded separately; their blocks are not
+identical prefixes of one recording. All 22 shared checkpoint identities
+match across modes, including ledger, history, metadata and selected-chain
+commitments. Both reopens match the recorded final state. Every immediate
+repeat collection removes zero additional nodes.
+
+| Blocks | Mode | Final owner nodes | Final metadata nodes | Owner logical page bytes | Metadata logical page bytes |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 256 | Off | 766 | 4,568 | 217,088 | 1,130,496 |
+| 256 | Collect | 3 | 1,535 | 61,440 | 716,800 |
+| 1,024 | Off | 3,070 | 22,407 | 872,448 | 5,378,048 |
+| 1,024 | Collect | 3 | 6,143 | 61,440 | 2,240,512 |
+
+Both final selected states contain two coins. The three retained owner
+nodes and `6*N-1` metadata nodes are the compact trees for this workload's
+sole current snapshot. Copied historical snapshots or forks change the
+live-root union. Accepted metadata still grows with history.
+
+Collection made pages reusable but did not shrink the logical page range
+during any measured call. Scratch marking can extend that range: the final
+metadata collections grew from 152 to 175 pages and from 512 to 547 pages.
+Later acceptance consumed freelist space in three and fifteen intervals
+per index. These observations establish reuse, not physical compaction or
+a total storage bound.
+
+All 44 collection calls recorded a peak of 40,392 simultaneously live
+requested C++ bytes, with zero owned bytes left at return. This scoped
+counter excludes existing allocations, allocator overhead, C allocators
+and stack space. The maximum absolute SQLite heap high-water values were
+6,294,768 and 10,716,232 bytes across all connections. The simultaneous
+temporary-file and journal peaks were 562,760 and 4,005,744 bytes.
+Every checkpoint journal endpoint was zero, demonstrating why endpoint
+samples alone cannot measure the journal cost.
+
+Maximum first/repeat pauses were 7.672537/6.708128 ms and
+36.794599/34.349027 ms. These are single observations from instrumented
+calls with warmed caches on an uncontrolled host. They establish no
+latency bound or speed improvement. SQL page accounting and observed VFS
+file lengths differ; RAM journals, shared memory, physical allocated
+blocks and device traffic are outside the VFS measurements. Process RSS
+also includes the reference Chain, input, observer and allocator retention.
+
+The [research note](research/private-index-collection.md) explains the
+authority and failure boundaries, the live-node command and the complete
+measurement method. The [archive](research/data/private-index-collection-2026-12-03/README.md)
+retains signed fixtures, raw logs, process sidecars, JUnit records,
+configurations and source, binary and dependency catalogs. Its strict
+verifier passed both workloads, all collection calls and all supplied
+catalog mappings; all 52 negative controls passed. This verifier checks
+retained evidence and accounting. It does not independently execute
+consensus or signature verification.
+
+Two earlier failed attempts are retained with their corrections. The first
+core qualification stopped before configuration because the launcher used
+`lib64/libcrypto.a` instead of the installed `lib/libcrypto.a`. The first
+observer development fixture failed to open a raw journal because it had
+not created the parent database required by the Unix VFS permission check.
+Neither failure is omitted or represented as a passing qualification.
+
+The updated 47-page whitepaper was compiled twice with cached Tectonic
+0.17.0 resources and `SOURCE_DATE_EPOCH=1796256000`. Both builds completed
+without warnings and produced byte-identical PDFs with SHA-256
+`46cd0f3f672ddab3423891a454daa065976d8cf67a572657a9e09983706e82de`.
+The LaTeX source SHA-256 is
+`b9f9761a77785d6008a7d1aa7f187a482965b1aecbbfde85ddf71964a768e3fb`.
+Poppler rendered all 47 pages at 90 dpi. The 37 changed pages were visually
+reviewed, including the live-root equation, collection method, measurement
+table, qualifications, footnote and references. No layout correction was
+needed.
+
+These are internal regression, measurement and review results. Independent
+security review, sustained public testing and production release approval
+remain outstanding.

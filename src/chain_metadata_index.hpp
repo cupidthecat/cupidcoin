@@ -1,6 +1,8 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #pragma once
 #include "cupid/chain.hpp"
+#include "cupid/index_maintenance.hpp"
+#include <utility>
 
 namespace cupid::detail {
 
@@ -11,10 +13,33 @@ struct MetadataIndexStats {
     std::size_t cache_bytes = 0;
     std::size_t cache_writes = 0;
     std::uint64_t nodes = 0;
+    std::size_t live_leases = 0;
+    std::size_t lease_registrations = 0;
+    std::size_t lease_capacity = 0;
 };
 
 enum class OrderedMetadata : Byte { arrival = 2, active = 3 };
 
+struct MetadataLeaseIdentity;
+/** One immutable version. Copies share its registration; destruction only
+ * releases fixed-size C++ ownership and never accesses the index database.
+ */
+class MetadataLease {
+public:
+    MetadataLease(const MetadataLease&) = delete;
+    MetadataLease& operator=(const MetadataLease&) = delete;
+    ~MetadataLease() = default;
+    const MetadataSnapshot& snapshot() const noexcept { return snapshot_; }
+    const Hash& genesis() const noexcept { return genesis_; }
+private:
+    friend class ChainMetadataIndex;
+    MetadataLease(const MetadataSnapshot& snapshot, const Hash& genesis,
+                  std::shared_ptr<const MetadataLeaseIdentity> identity)
+        : snapshot_(snapshot), genesis_(genesis), identity_(std::move(identity)) {}
+    const MetadataSnapshot snapshot_;
+    const Hash genesis_;
+    const std::shared_ptr<const MetadataLeaseIdentity> identity_;
+};
 /** Local content-addressed index for validated entries and ordered bindings.
  * Each Chain owns its trusted roots; the shared workspace retains immutable
  * nodes for copied Chain snapshots. Absence is established by the authenticated
@@ -22,10 +47,45 @@ enum class OrderedMetadata : Byte { arrival = 2, active = 3 };
  */
 class ChainMetadataIndex {
 public:
+    /** Exclude collection across every raw intermediate root and callback.
+     * The guard releases only scalar state, including after acknowledgement.
+     */
+    class Preparation {
+    public:
+        Preparation(const Preparation&) = delete;
+        Preparation& operator=(const Preparation&) = delete;
+        Preparation(Preparation&& other) noexcept;
+        Preparation& operator=(Preparation&&) = delete;
+        ~Preparation() noexcept;
+        /** Only a lease prepared by this index may cross the publication boundary. */
+        void publish(const MetadataLeasePtr& lease) noexcept;
+    private:
+        friend class ChainMetadataIndex;
+        explicit Preparation(ChainMetadataIndex& owner) noexcept : owner_(&owner) {}
+        ChainMetadataIndex* owner_;
+    };
+    /** Keep a borrowed path outside maintenance while its caller can read it. */
+    class PathGuard {
+    public:
+        PathGuard(const PathGuard&) = delete;
+        PathGuard& operator=(const PathGuard&) = delete;
+        PathGuard(PathGuard&& other) noexcept;
+        PathGuard& operator=(PathGuard&&) = delete;
+        ~PathGuard() noexcept;
+    private:
+        friend class ChainMetadataIndex;
+        explicit PathGuard(const ChainMetadataIndex& owner) noexcept : owner_(&owner) {}
+        const ChainMetadataIndex* owner_;
+    };
     ChainMetadataIndex();
     ~ChainMetadataIndex();
     ChainMetadataIndex(const ChainMetadataIndex&) = delete;
     ChainMetadataIndex& operator=(const ChainMetadataIndex&) = delete;
+    Preparation prepare(bool private_build = false);
+    MetadataLeasePtr pin(const MetadataSnapshot& snapshot, const Hash& genesis);
+    void require_lease(const MetadataLeasePtr& lease) const;
+    PathGuard hold_path(const MetadataLeasePtr& lease) const;
+    void require_private_builder() const;
     void begin();
     /** Only a private startup builder may reclaim superseded path nodes.
      * Live appends retain old roots, including on a later main commit failure.
@@ -38,20 +98,28 @@ public:
     Hash erase_ordered(const Hash& root, OrderedMetadata domain, std::uint64_t ordinal,
                        const Hash& expected);
     void commit();
-    std::optional<AnchoredIndexRecord> find(const Hash& root, const Hash& id) const;
-    Hash ordered(const Hash& root, OrderedMetadata domain, std::uint64_t ordinal) const;
-    void visit_ordered(const Hash& root, OrderedMetadata domain,
+    std::optional<AnchoredIndexRecord> find(const MetadataLeasePtr& lease, const Hash& id) const;
+    Hash ordered(const MetadataLeasePtr& lease, OrderedMetadata domain, std::uint64_t ordinal) const;
+    void visit_ordered(const MetadataLeasePtr& lease, OrderedMetadata domain,
         const std::function<void(std::uint64_t, const Hash&)>& visit) const;
+    /** Raw roots are readable only while a private startup builder excludes GC. */
+    std::optional<AnchoredIndexRecord> find_private(const Hash& root, const Hash& id) const;
+    Hash ordered_private(const Hash& root, OrderedMetadata domain, std::uint64_t ordinal) const;
     void require_usable() const;
     const MetadataSnapshot& published() const noexcept { return published_; }
-    void publish(const MetadataSnapshot& snapshot) noexcept { published_ = snapshot; published_once_ = true; }
+    /** Reject healthy reentry without SQL mutation or authority invalidation. */
+    void require_collectable() const;
+    /** Reclaim only nodes outside every current, copied and prepared lease. */
+    IndexCollectionReport collect();
     MetadataIndexStats stats() const;
 private:
     friend class cupid::Chain;
+    void publish(const MetadataLeasePtr& lease) noexcept;
     void invalidate() noexcept;
     struct Impl;
     std::unique_ptr<Impl> impl_;
     MetadataSnapshot published_;
+    Hash published_genesis_{};
     bool published_once_ = false;
 };
 } // namespace cupid::detail

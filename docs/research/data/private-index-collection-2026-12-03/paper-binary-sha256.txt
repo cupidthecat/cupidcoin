@@ -1,0 +1,3 @@
+46cd0f3f672ddab3423891a454daa065976d8cf67a572657a9e09983706e82de  docs/whitepaper.pdf
+46cd0f3f672ddab3423891a454daa065976d8cf67a572657a9e09983706e82de  build/paper/final-a/whitepaper.pdf
+46cd0f3f672ddab3423891a454daa065976d8cf67a572657a9e09983706e82de  build/paper/final-b/whitepaper.pdf

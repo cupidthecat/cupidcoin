@@ -1,0 +1,21 @@
+{
+  "binary": {
+    "bench-clang-binary-sha256.txt": "/home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/clang",
+    "bench-gcc-binary-sha256.txt": "/home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc",
+    "core-clang-binary-sha256.txt": "/home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/clang",
+    "core-gcc-binary-sha256.txt": "/home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/gcc",
+    "measurement-binary-sha256.txt": "/home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc",
+    "paper-binary-sha256.txt": "/mnt/c/Users/imike/cupidcoin/build/private-index-reclamation"
+  },
+  "source": {
+    "bench-clang-source-archive-sha256.txt": "/mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build",
+    "bench-clang-source-sha256.txt": "/home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/src",
+    "bench-gcc-source-archive-sha256.txt": "/mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build",
+    "bench-gcc-source-sha256.txt": "/home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/src",
+    "core-clang-source-archive-sha256.txt": "/mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build",
+    "core-clang-source-sha256.txt": "/home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/src",
+    "core-gcc-source-archive-sha256.txt": "/mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build",
+    "core-gcc-source-sha256.txt": "/home/imike/.local/state/cupidcoin-validation/private-index-final-1faee1546e51/src",
+    "paper-source-sha256.txt": "/mnt/c/Users/imike/cupidcoin/build/private-index-reclamation"
+  }
+}

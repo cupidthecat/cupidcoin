@@ -213,6 +213,7 @@ void usage() {
         "relay ENDPOINT FILE [TXID]        Send a transaction to a numeric peer\n"
         "rpc-serve                         Own the local node and serve same-UID Unix RPC until SIGINT/SIGTERM\n"
         "rpc-info                          Query the running local node\n"
+        "rpc-collect-private-indexes [SECONDS]  Reclaim private index nodes; wait 1..300 seconds (default 300)\n"
         "rpc-transaction-status TXID       Check an exact ID on the running node\n"
         "rpc-watch-balance|rpc-watch-history|rpc-watch-pending|rpc-watch-utxos|rpc-watch-utxos-economical\n"
         "                                  Same arguments and output as corresponding watch commands\n"
@@ -1124,6 +1125,25 @@ int main(int argc, char** argv) {
                 const auto info = client.info();
                 std::cout << "{\"tip\":\"" << hex(info.tip) << "\",\"tip_height\":" << info.tip_height
                           << ",\"pending_count\":" << info.pending_count << "}\n";
+            } else if (command == "rpc-collect-private-indexes") {
+                need(0,1);
+                const auto seconds = index < argc ? integer(argv[index]) : 300;
+                if (seconds == 0 || seconds > 300) throw Error("collection wait must be in 1..300 seconds");
+                const auto report = client.collect_private_indexes(
+                    std::chrono::milliseconds{static_cast<std::int64_t>(seconds * 1000)});
+                const auto print = [](const std::optional<IndexCollectionReport>& value) {
+                    if (!value) { std::cout << "null"; return; }
+                    std::cout << "{\"roots_verified\":" << value->roots_verified
+                              << ",\"nodes_retained\":" << value->nodes_retained
+                              << ",\"nodes_removed\":" << value->nodes_removed
+                              << ",\"file_bytes_before\":" << value->file_bytes_before
+                              << ",\"file_bytes_after\":" << value->file_bytes_after
+                              << ",\"reusable_bytes_before\":" << value->reusable_bytes_before
+                              << ",\"reusable_bytes_after\":" << value->reusable_bytes_after << '}';
+                };
+                std::cout << "{\"owner\":"; print(report.owner);
+                std::cout << ",\"metadata\":"; print(report.metadata);
+                std::cout << "}\n";
             } else if (command == "rpc-transaction-status") {
                 need(1,1);
                 const auto id = hash_from_hex(argv[index]);

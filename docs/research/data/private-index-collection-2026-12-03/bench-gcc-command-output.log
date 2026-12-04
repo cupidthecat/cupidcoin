@@ -1,0 +1,113 @@
++ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-04T03:15:34Z
++ g++ --version
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+Copyright (C) 2023 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
++ cmake --version
+cmake version 3.28.3
+
+CMake suite maintained and supported by Kitware (kitware.com/cmake).
++ test '!' -e /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/src
++ mkdir /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/src
++ tar --extract --file=/mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/private-benchmark-40916c19b984.tar --directory=/home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/src --no-same-owner
++ sha256sum /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/private-benchmark-40916c19b984.tar
++ cd /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/src
++ rg --files src include tests benchmarks contrib -g '*.cpp' -g '*.hpp' -g '*.h' -g '*.c' -g '*.py'
++ xargs sha256sum
++ sort
++ printf '%s\n' CMakeLists.txt
++ printf '%s\n' 40916c19b984c8654da11f1278bba14a51fc35f1
++ sha256sum /mnt/c/Users/imike/cupidcoin/.deps/openssl/lib/libcrypto.a /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/lib/libsqlite3.a
++ cmake -S /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/src -B /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DCUPID_SANITIZERS=OFF -DBUILD_TESTING=ON -DCUPID_QT_WALLET=OFF -DCUPID_BENCHMARKS=ON -DCUPID_CRYPTO_INTEROP=OFF -DCUPID_FUZZING=OFF -DOPENSSL_ROOT_DIR=/mnt/c/Users/imike/cupidcoin/.deps/openssl -DOPENSSL_USE_STATIC_LIBS=TRUE -DCMAKE_PREFIX_PATH=/mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE  
+-- Found OpenSSL: /mnt/c/Users/imike/cupidcoin/.deps/openssl/lib/libcrypto.a (found suitable version "3.5.10", minimum required is "3.5") found components: Crypto 
+-- Found SQLite3: /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include (found suitable version "3.54.1", minimum required is "3.51.3") 
+-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter 
+-- Configuring done (2.1s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc
++ cmake --build /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc -j2 --target private_index_collection_bench
+[1/46] Building CXX object CMakeFiles/cupid_core.dir/src/bech32m.cpp.o
+[2/46] Building CXX object CMakeFiles/cupid_core.dir/src/codec.cpp.o
+[3/46] Building CXX object CMakeFiles/cupid_core.dir/src/crypto.cpp.o
+[4/46] Building CXX object CMakeFiles/cupid_core.dir/src/pow.cpp.o
+[5/46] Building CXX object CMakeFiles/cupid_core.dir/src/consensus.cpp.o
+[6/46] Building CXX object CMakeFiles/cupid_core.dir/src/amount.cpp.o
+[7/46] Building CXX object CMakeFiles/cupid_core.dir/src/branch_state.cpp.o
+[8/46] Building CXX object CMakeFiles/cupid_core.dir/src/chain.cpp.o
+[9/46] Building CXX object CMakeFiles/cupid_core.dir/src/persistent_branch_tree.cpp.o
+[10/46] Building CXX object CMakeFiles/cupid_core.dir/src/root_authority.cpp.o
+[11/46] Building CXX object CMakeFiles/cupid_core.dir/src/chain_metadata_index.cpp.o
+[12/46] Building CXX object CMakeFiles/cupid_core.dir/src/owner_coin_index.cpp.o
+[13/46] Building CXX object CMakeFiles/cupid_core.dir/src/reorg_workspace.cpp.o
+[14/46] Building CXX object CMakeFiles/cupid_core.dir/src/storage.cpp.o
+[15/46] Building CXX object CMakeFiles/cupid_core.dir/src/chainstate_codec.cpp.o
+[16/46] Building CXX object CMakeFiles/cupid_core.dir/src/chainstate.cpp.o
+[17/46] Building CXX object CMakeFiles/cupid_core.dir/src/persistent_undo.cpp.o
+[18/46] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_history.cpp.o
+[19/46] Building CXX object CMakeFiles/cupid_core.dir/src/node.cpp.o
+[20/46] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_file.cpp.o
+[21/46] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_history_index.cpp.o
+[22/46] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_derivation.cpp.o
+[23/46] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_payment.cpp.o
+[24/46] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_submission.cpp.o
+[25/46] Building CXX object CMakeFiles/cupid_core.dir/src/hd_wallet.cpp.o
+[26/46] Building CXX object CMakeFiles/cupid_core.dir/src/fee_estimate.cpp.o
+[27/46] Building CXX object CMakeFiles/cupid_core.dir/src/confirmation_fee_estimator.cpp.o
+[28/46] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_economics.cpp.o
+[29/46] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_selection.cpp.o
+[30/46] Building CXX object CMakeFiles/cupid_core.dir/src/history_archive.cpp.o
+[31/46] Building CXX object CMakeFiles/cupid_core.dir/src/watch_cli.cpp.o
+[32/46] Building CXX object CMakeFiles/cupid_core.dir/src/endpoint.cpp.o
+[33/46] Building CXX object CMakeFiles/cupid_core.dir/src/network.cpp.o
+[34/46] Building CXX object CMakeFiles/cupid_core.dir/src/network_wire.cpp.o
+[35/46] Building CXX object CMakeFiles/cupid_core.dir/src/network_io.cpp.o
+[36/46] Building CXX object CMakeFiles/cupid_core.dir/src/network_sync.cpp.o
+[37/46] Building CXX object CMakeFiles/cupid_core.dir/src/network_server.cpp.o
+[38/46] Building CXX object CMakeFiles/cupid_core.dir/src/network_runtime.cpp.o
+[39/46] Building CXX object CMakeFiles/cupid_core.dir/src/network_exchange.cpp.o
+[40/46] Building CXX object CMakeFiles/cupid_core.dir/src/peer_discovery.cpp.o
+[41/46] Building CXX object CMakeFiles/cupid_core.dir/src/peer_cache.cpp.o
+[42/46] Building CXX object CMakeFiles/cupid_core.dir/src/dns_bootstrap.cpp.o
+[43/46] Building CXX object CMakeFiles/cupid_core.dir/src/local_rpc.cpp.o
+[44/46] Linking CXX static library libcupid_core.a
+[45/46] Building CXX object CMakeFiles/private_index_collection_bench.dir/benchmarks/private_index_collection_bench.cpp.o
+[46/46] Linking CXX executable private_index_collection_bench
++ cd /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc
++ sha256sum libcupid_core.a private_index_collection_bench
++ test gcc = clang
++ ctest --test-dir /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc --no-tests=error --output-on-failure --output-junit /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/benchmark-validation/40916c19b984c8654da11f1278bba14a51fc35f1/gcc/ctest.xml -R '^private_index_collection_observer$'
+Internal ctest changing into directory: /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc
+Test project /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc
+    Start 86: private_index_collection_observer
+1/1 Test #86: private_index_collection_observer ...   Passed    0.03 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.03 sec
++ mkdir /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/benchmark-validation/40916c19b984c8654da11f1278bba14a51fc35f1/gcc/smoke
++ /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench vfs-self-check
++ /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench record /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/benchmark-validation/40916c19b984c8654da11f1278bba14a51fc35f1/gcc/smoke/input-16.bin 16
++ /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/benchmark-validation/40916c19b984c8654da11f1278bba14a51fc35f1/gcc/smoke/input-16.bin off 4
++ /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/private_index_collection_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/benchmark-validation/40916c19b984c8654da11f1278bba14a51fc35f1/gcc/smoke/input-16.bin collect 4
++ sha256sum -c /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/benchmark-validation/40916c19b984c8654da11f1278bba14a51fc35f1/gcc/source-sha256.txt
++ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-04T03:16:47Z
++ preserve_results
++ local result=0
++ test -f /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/Testing/Temporary/LastTest.log
++ cp /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/Testing/Temporary/LastTest.log /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/benchmark-validation/40916c19b984c8654da11f1278bba14a51fc35f1/gcc/
++ test -f /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/CMakeCache.txt
++ cp /home/imike/.local/state/cupidcoin-validation/private-index-benchmark-40916c19b984/gcc/CMakeCache.txt /mnt/c/Users/imike/cupidcoin/build/private-index-reclamation/build/benchmark-validation/40916c19b984c8654da11f1278bba14a51fc35f1/gcc/
++ printf '%s\n' 0
