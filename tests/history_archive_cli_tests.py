@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 
 core, archive = (str(Path(path).resolve()) for path in sys.argv[1:3])
 checks = 0
@@ -35,13 +36,13 @@ def run(binary, *args, success=True, reason=None):
 
 
 @contextmanager
-def serving(directory, ipv6=False, startup=(), connect=None, sync_error=None):
+def serving(directory, ipv6=False, startup=(), connect=(), sync_error=None):
     host = "::1" if ipv6 else "127.0.0.1"
     with socket.socket(socket.AF_INET6 if ipv6 else socket.AF_INET) as reservation:
         reservation.bind((host, 0))
         port = reservation.getsockname()[1]
     endpoint = f"[::1]:{port}" if ipv6 else f"127.0.0.1:{port}"
-    peers = ("--connect", connect) if connect else ()
+    peers = [argument for peer in connect for argument in ("--connect", peer)]
     process = subprocess.Popen([core, "--network", "regtest", "--datadir", str(directory),
                                 *startup, "run", "--listen", endpoint, *peers], stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True)
@@ -277,7 +278,7 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
         blocked = db.execute("SELECT hex(id) FROM blocks WHERE arrival=2").fetchone()[0].lower()
     fork_owner = run(core, "--network", "regtest", "owner-address", "cd" * 48)
     run(core, "--datadir", prefix_peer, "mine", 3, fork_owner)
-    with serving(prefix_peer) as winner, serving(target, startup=runtime, connect=winner,
+    with serving(prefix_peer) as winner, serving(target, startup=runtime, connect=(winner,),
                                                 sync_error=f"block body is explicitly omitted: {blocked}") as partial:
         run(core, "--datadir", root / "full-sync", "sync", partial, success=False)
         run(archive, "restore-peer", "regtest", full_peer, partial, success=False, reason="reports the body unavailable")
@@ -292,6 +293,25 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     check(json.loads(run(archive, *restore_omissions))["restored_bodies"] == 2 and
           json.loads(run(core, "--datadir", target, "verify")) == extended,
           "offline repair and ordinary verification preserve the extension")
+
+    higher_fork = json.loads(run(core, "--datadir", prefix_peer, "mine", 1, fork_owner))
+    omit_bodies(2)
+    with serving(prefix_peer) as winner, serving(full_peer, ipv6=True) as fallback:
+        with serving(target, startup=runtime, connect=(winner, fallback),
+                     sync_error=f"block body is explicitly omitted: {blocked}"):
+            deadline = time.monotonic() + 10
+            while True:
+                with closing(sqlite3.connect(db_path)) as db:
+                    tip = db.execute("SELECT hex(value) FROM metadata WHERE key='tip'").fetchone()[0].lower()
+                if tip == higher_fork["tip"]:
+                    break
+                if time.monotonic() >= deadline:
+                    raise AssertionError("running node did not restore the body and publish the winning fork")
+                time.sleep(0.02)
+            check(body_rows()[1] == original_rows[1], "the IPv6 peer supplied the exact accepted bytes")
+    after_recovery = json.loads(run(core, "--datadir", target, "verify"))
+    check(after_recovery["tip"] == higher_fork["tip"] and after_recovery["height"] == 5,
+          "ordinary restart and full replay agree after automatic recovery")
     run(archive, "restore", "regtest", output, target, commitment, success=False)
     run(archive, "export", "regtest", source, output, success=False)
     check(output.read_bytes() == original, "existing source archive is unchanged")

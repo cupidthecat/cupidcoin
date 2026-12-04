@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "network_runtime_io.hpp"
 #include "network_runtime_storage.hpp"
+#include "branch_support.hpp"
 #include "../src/peer_discovery.hpp"
 #include "../src/peer_cache.hpp"
 #include <cstdio>
@@ -1032,6 +1033,151 @@ void continuous_catchup(const std::filesystem::path& directory, const KeyPair& a
     expected_apply(expected, mined); verify(reopened, expected, id(mined));
 }
 
+void automatic_history_recovery(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    constexpr Byte by_id = 13, unavailable_reply = 14;
+    const auto& rules = branch_test::params;
+    const branch_test::Forks fixture(alice, bob);
+    {
+        Node node(directory, rules, ChainstateMode::persistent_branches);
+        fixture.before_win(node);
+    }
+    { Node node(directory, rules, ChainstateMode::block_metadata); }
+    RestartAnchor anchor;
+    {
+        Node node(directory, rules, ChainstateMode::separate_bodies);
+        anchor = node.restart_anchor();
+    }
+    const std::array omitted{&fixture.a2, &fixture.a3};
+    {
+        persistent_test::Database db(directory);
+        std::uint64_t arrival = 2;
+        for (const auto* block : omitted) {
+            const auto key = id(*block);
+            const auto body_hash = block_body_checksum(encode_block(*block));
+            Bytes position;
+            persistent_test::append_integer(position, arrival, 8);
+            const auto marker = tagged_hash_parts("CupidCoin/chainstate-body-omission/v1", {position, key, body_hash});
+            db.execute("UPDATE block_bodies SET body=NULL,omitted=" + persistent_test::blob(marker) +
+                       " WHERE arrival=" + std::to_string(arrival++));
+        }
+    }
+    persistent_test::ConnectionCapture capture;
+    Node node(directory, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
+              OmittedBodyPolicy::allow_anchored);
+    Listener winning_peer("127.0.0.1"), history_peer("::1");
+    auto configuration = options();
+    configuration.max_outbound = 1;
+    configuration.sync.max_bytes = 64 * 1024;
+    configuration.connect = {winning_peer.named(), history_peer.named()};
+    configuration.sync_only = configuration.connect;
+    const auto listening = free_endpoint("127.0.0.1");
+    configuration.listen = {listening};
+    RunControl control;
+    Event finished, transfer_waits, inbound_served;
+    Threads threads([&] { finished.set(); control.request_stop(); });
+    const auto serve_requests = [&](const Listener& listener, const auto& reply) {
+        while (!finished.is_set()) {
+            pollfd descriptor{listener.get(), POLLIN, 0};
+            const auto ready_count = ::poll(&descriptor, 1, 20);
+            if (ready_count < 0 && errno != EINTR) throw Error("history test listener failed");
+            if (ready_count <= 0 || finished.is_set()) continue;
+            auto socket = listener.accept();
+            server_hello(socket.get(), rules);
+            reply(socket.get(), receive(socket.get()));
+        }
+    };
+    std::size_t unavailable = 0, recovery_requests = 0, winner_downloads = 0;
+    const std::array fork{fixture.b2, fixture.b3, fixture.b4, fixture.b5};
+    threads.add([&] {
+        serve_requests(winning_peer, [&](int fd, const Message& message) {
+            if (message.type == by_id) {
+                ++unavailable;
+                send_all(fd, frame(unavailable_reply, message.payload));
+                return;
+            }
+            require(message.type == GETHEADERS, "winning peer receives either sync or a by-ID request");
+            send_all(fd, frame(HEADERS, page(id(fixture.funding), fork)));
+            if (const auto request = receive_or_close(fd); request && request->type != DONE) {
+                require(request->type == GETBLOCK && get_hash(request->payload) == id(fixture.b5),
+                        "the retry requests the same winning candidate");
+                send_all(fd, frame(BLOCK, encode_block(fixture.b5)));
+                ++winner_downloads;
+                (void)receive_or_close(fd);
+            }
+        });
+    });
+    threads.add([&] {
+        serve_requests(history_peer, [&](int fd, const Message& message) {
+            if (message.type == GETHEADERS) {
+                send_all(fd, frame(HEADERS, page(id(fixture.genesis), {})));
+                expect(fd, DONE);
+                return;
+            }
+            require(message.type == by_id, "fallback peer receives an independent historical request");
+            const auto requested = get_hash(message.payload);
+            const auto block = std::ranges::find_if(omitted, [&](const auto* value) { return id(*value) == requested; });
+            require(block != omitted.end(), "the request names an exact omitted block");
+            auto body = encode_block(**block);
+            if (++recovery_requests == 1) {
+                transfer_waits.set();
+                require(inbound_served.wait(), "inbound service progresses while recovery waits for its body");
+                body.back() ^= 1;
+            } else if (recovery_requests == 3) {
+                // The payload alone would use the limit, before the greeting,
+                // request, and frame headers are included in the charge.
+                body.resize(configuration.sync.max_bytes);
+                const auto response = frame(BLOCK, body);
+                const auto deadline = Clock::now() + 3s;
+                send_all(fd, std::span(response).first(FRAME_BYTES), deadline);
+                ready(fd, POLLIN, deadline);
+                Byte unused{};
+                require(::recv(fd, &unused, 1, MSG_DONTWAIT) == 0,
+                        "the cumulative frame allowance closes the request before its body arrives");
+                return;
+            }
+            send_all(fd, frame(BLOCK, body));
+        });
+    });
+    threads.add([&] {
+        require(transfer_waits.wait(Clock::now() + 10s), "runtime reaches the fallback body peer");
+        persistent_test::Database db(directory);
+        db.execute("BEGIN IMMEDIATE");
+        require(db.tip() == id(fixture.a4), "recovery network waits leave the write slot free and tip unchanged");
+        db.execute("ROLLBACK");
+        auto socket = connect(listening);
+        client_hello(socket.get(), rules);
+        send_all(socket.get(), frame(by_id, id(fixture.a4)));
+        require(expect(socket.get(), BLOCK) == encode_block(fixture.a4),
+                "runtime serves exact retained bytes while a recovery request is outstanding");
+        inbound_served.set();
+        require(finished.wait(Clock::now() + 10s), "runtime restores both omissions and retries the winner");
+    });
+    bool needed_first = false, needed_second = false, won = false;
+    Probe probe;
+    probe.database = capture.get();
+    drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+        if (outcome.endpoint != winning_peer.named()) return;
+        if (const auto* failure = std::get_if<std::exception_ptr>(&outcome.outcome)) {
+            try { std::rethrow_exception(*failure); }
+            catch (const BlockBodyUnavailable& missing) {
+                needed_first |= missing.id == id(fixture.a2);
+                needed_second |= missing.id == id(fixture.a3);
+                require(node.chain().tip() == id(fixture.a4) && !node.chain().contains(id(fixture.b5)),
+                        "missing history defers the winning candidate without publishing it");
+            }
+        } else if (node.chain().tip() == id(fixture.b5)) {
+            won = true;
+            finished.set();
+            control.request_stop();
+        }
+    }}, threads, probe);
+    require(won && needed_first && needed_second && unavailable >= 2 && recovery_requests == 4 && winner_downloads >= 3,
+            "the runtime falls back, rejects damaged and over-budget replies, and retries the same winner");
+    require(probe.max_active_sockets <= 3, "one outbound slot covers both sync and by-ID recovery");
+    branch_test::pending_is(node.pending(), {transaction_id(fixture.t), transaction_id(fixture.s)});
+    verify(node, fixture.states.at(id(fixture.b5)), id(fixture.b5));
+}
+
 void per_peer_cursor_and_remote_reorg(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
     persistent_test::ConnectionCapture capture;
     Node node(directory, params);
@@ -1641,6 +1787,7 @@ int main(int argc, char** argv) {
             run_case("body-credit", [&] { independent_body_credit(temporary.path / "body-credit", alice); });
             run_case("oversized", [&] { oversized_body_header(temporary.path / "oversized", alice); });
             run_case("catchup", [&] { continuous_catchup(temporary.path / "catchup", alice, bob); });
+            run_case("history-recovery", [&] { automatic_history_recovery(temporary.path / "history-recovery", alice, bob); });
             run_case("cursors", [&] { per_peer_cursor_and_remote_reorg(temporary.path / "cursors", alice, bob); });
             run_case("read-retry", [&] { recoverable_sql_failure(temporary.path / "read-retry", alice, bob, SqlFailure::read_once); });
             run_case("write-retry", [&] { recoverable_sql_failure(temporary.path / "write-retry", alice, bob, SqlFailure::insert_once); });

@@ -104,10 +104,34 @@ The original seed supplied the same history through ordinary synchronization
 and rejected the by-ID request. A current build serving a testnet copy over
 IPv6 loopback replicated the recovery.
 
-## Remaining recovery work
+## Recover during peer operation
 
 The [anchored runtime option](local-restart-anchor.md#running-with-omitted-bodies)
 can continue serving retained bodies while a checked omission is outstanding.
-Automatic recovery needs to share synchronization's block-download leases
-and outbound slots. It must fetch required historical bodies before retrying
-a blocked reorganization. [Issue #164](https://github.com/cupidthecat/cupidcoin/issues/164)
+When a winning fork needs a disconnected body, the interrupted sync reports
+its block ID and keeps the previous selected chain. With outbound routes
+configured, `run` queues that ID for a separate historical request. It
+tries the sync peer first when available and rotates among eligible routes
+after failures. A peer that supplies the winning fork can lack the particular
+body needed to disconnect the old branch.
+
+Recovery uses one outbound slot and a shared block download lease. Each
+request has the configured sync block, frame byte, and time allowances.
+Frame bytes include the greeting and the request. The runtime coalesces
+duplicate IDs, queues up to 64 IDs, runs one historical request at a time,
+and leaves at least 250 ms after each attempt for ordinary peer work.
+Failed attempts back off and a job retires after twice the current route
+count. Future syncs can report the omission again.
+
+The node checks the response against its validated block ID and canonical
+body checksum before writing the omitted row in an owned transaction. No
+network I/O takes place during that transaction. The blocked sync resumes
+from its last accepted block and validates the candidate again. If another
+disconnected body is needed, recovery repeats with that ID. An inbound
+offer that needs an omitted body can trigger recovery too. Its sender
+retries the offer through the existing backoff.
+
+The regtest runtime tests cover a signed reorganization with two omissions,
+an unavailable source, a changed body, an over-budget reply, and inbound
+serving during a stalled transfer. The CLI test also reopens the recovered
+store and verifies the selected chain through ordinary replay.

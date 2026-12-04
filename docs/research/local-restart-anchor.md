@@ -46,16 +46,16 @@ a checked omission receives a body-unavailable response. A page request
 that needs an omitted body ends that exchange. A reorganization that needs
 an omitted body to reconsider disconnected transactions stops before
 publishing the winner or changing the pending pool. The service stays
-available to other peers. Full verification and archive export require
-the complete bodies.
+available to other peers. With outbound peers configured, `run` requests
+the required body, restores it, and retries the blocked sync through ordinary
+validation. Full verification and archive export require the complete bodies.
 
-Stop the node to fill omissions with
+To recover omissions ahead of demand, stop the node and use
 [`restore-peer`](historical-body-requests.md#recover-a-stopped-node-from-peers)
 or [a bound archive](verified-history-archive.md#restore-all-omitted-bodies),
-then run ordinary verification. The internal live restore method checks
-the candidate against the owning node's validated entry and writes only the
-checked omission in a single transaction. There is no automatic downloader
-or operator command for live recovery yet.
+then run ordinary verification. See
+[runtime recovery limits](historical-body-requests.md#recover-during-peer-operation)
+for the automatic path.
 
 On a disposable public testnet copy, the startup option opened a verified
 14-block prefix after two fixture omissions were staged. Ordinary startup

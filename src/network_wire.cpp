@@ -118,6 +118,19 @@ void check_greeting(Byte type, std::span<const Byte> received,
         throw Error("peer protocol version, network or genesis does not match");
 }
 
+bool check_historical_reply(Byte type, std::span<const Byte> payload, const Hash& id, const Hash& body_hash) {
+    if (type == BODY_UNAVAILABLE) {
+        if (get_hash(payload) != id) throw Error("peer reported a different block unavailable");
+        return false;
+    }
+    if (type != BLOCK || !valid_message_size(type, payload.size()) ||
+        block_id(decode_header(payload.first(BLOCK_HEADER_BYTES))) != id)
+        throw Error("peer returned an unrequested historical block");
+    if (block_body_checksum(payload) != body_hash)
+        throw Error("historical block body checksum differs from validated entry");
+    return true;
+}
+
 Bytes encode_locator(const std::vector<Hash>& locator) {
     if (locator.empty() || locator.size() > MAX_LOCATORS) throw Error("invalid block locator count");
     Bytes payload;

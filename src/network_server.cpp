@@ -196,9 +196,11 @@ void InboundSession::service(short events) {
         const bool node_failure = std::exchange(node_call_, false);
         try { (void)node_.chain(); }
         catch (...) { std::rethrow_exception(failure); }
-        // A page or offered reorganization can need a deliberately omitted
-        // body. End this exchange while keeping the owning node available.
-        if (node_failure && !dynamic_cast<const BlockBodyUnavailable*>(&error)) node_failure_ = failure;
+        if (node_failure) {
+            const auto* unavailable = dynamic_cast<const BlockBodyUnavailable*>(&error);
+            if (!unavailable) node_failure_ = failure;
+            else if (phase_ == Phase::offered_body) missing_body_ = unavailable->id;
+        }
         if (stop_ && stop_->requested()) { stop(); return; }
         reject();
     }

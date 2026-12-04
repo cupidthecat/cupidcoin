@@ -10,6 +10,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <poll.h>
@@ -139,6 +140,7 @@ struct PeerState {
         : endpoint(address), due(now), retry(initial), relay_retry(initial) {}
     PeerEndpoint endpoint;
     std::optional<Hash> cursor;
+    std::optional<Hash> waiting_for_body;
     Clock::time_point due;
     Clock::duration retry;
     bool active = false;
@@ -172,6 +174,13 @@ struct Exchange {
     std::size_t peer;
     std::unique_ptr<PeerExchange> session;
 };
+struct HistoryRecovery {
+    Hash id;
+    std::size_t next_peer;
+    Clock::time_point due;
+    Clock::duration retry;
+    std::size_t attempts = 0;
+};
 struct ReadyPeer {
     InboundSession* inbound;
     SyncSession* outbound;
@@ -181,6 +190,8 @@ struct ReadyPeer {
 constexpr auto RELAY_INTERVAL = std::chrono::milliseconds(250);
 constexpr auto RELAY_REANNOUNCE = std::chrono::minutes(5);
 constexpr auto BLOCK_OFFER_INTERVAL = std::chrono::milliseconds(500);
+constexpr auto RECOVERY_INTERVAL = std::chrono::milliseconds(250);
+constexpr std::size_t MAX_RECOVERY_QUEUE = 64;
 constexpr auto DISCOVERY_INTERVAL = std::chrono::seconds(5);
 constexpr auto DISCOVERY_REFRESH = std::chrono::minutes(5);
 constexpr auto ADDRESS_LIFETIME = std::chrono::minutes(30);
@@ -202,6 +213,7 @@ public:
         inbound_.reserve(options_.service.max_peers);
         outbound_.reserve(slots_);
         exchanges_.reserve(slots_);
+        if (slots_ != 0) recoveries_.reserve(MAX_RECOVERY_QUEUE);
         if (slots_ != 0) pending_ids_.reserve(MAX_MEMPOOL_TXS);
         peers_.reserve(options_.connect.size() + (options_.discovery_port ? MAX_LEARNED_PEERS : 0));
         const auto now = Clock::now();
@@ -411,9 +423,48 @@ private:
         if (!after || *after == chain.tip_header().height) return std::nullopt;
         return chain.active_id(*after + 1);
     }
+    void queue_recovery(const Hash& id, std::size_t first_peer) {
+        if (slots_ == 0 || recoveries_.size() == MAX_RECOVERY_QUEUE ||
+            std::ranges::find(recoveries_, id, &HistoryRecovery::id) != recoveries_.end()) return;
+        recoveries_.push_back({id, first_peer, Clock::now(), retry_initial_});
+    }
+    void finish_recovery(PeerExchange& exchange, const Hash& id, bool reschedule) {
+        recovery_active_ = false;
+        if (!reschedule || stopping()) return;
+        auto job = std::ranges::find(recoveries_, id, &HistoryRecovery::id);
+        if (job == recoveries_.end()) throw Error("historical recovery lost its queued block");
+        const auto now = Clock::now();
+        next_recovery_ = deadline_after(now, RECOVERY_INTERVAL, "block recovery");
+        const auto bytes = exchange.recovered_body();
+        if (bytes.empty()) {
+            // Let a later blocked sync report this omission again after the
+            // current job has had a chance to try the available routes.
+            if (job->attempts >= 2 * peers_.size()) {
+                recoveries_.erase(job);
+                return;
+            }
+            job->due = deadline_after(now, job->retry, "block recovery");
+            job->retry = next_retry(job->retry);
+            std::rotate(job, std::next(job), recoveries_.end());
+            return;
+        }
+        // The exchange has finished all network I/O. Its authenticated
+        // frame and download lease stay held through the storage write.
+        node_.restore_omitted_body(decode_block(bytes));
+        recoveries_.erase(job);
+        for (auto& peer : peers_) {
+            if (peer.waiting_for_body != id) continue;
+            peer.waiting_for_body.reset();
+            peer.due = now;
+        }
+    }
     void finish_exchange(Exchange& slot, bool reschedule) {
         auto& peer = peers_[slot.peer];
         peer.active = false;
+        if (const auto* history = slot.session->historical_request()) {
+            finish_recovery(*slot.session, history->id, reschedule);
+            return;
+        }
         const auto& id = slot.session->id();
         const auto& block = slot.session->offered_block();
         if (!id && !block) discovery_active_ = false;
@@ -458,6 +509,9 @@ private:
         peer.relay_check = now;
     }
     void cleanup(bool reschedule = true) {
+        if (reschedule) for (auto& session : inbound_) {
+            if (const auto id = session->take_missing_body()) queue_recovery(*id, first_candidate_);
+        }
         std::erase_if(inbound_, [](const auto& peer) { return peer->stopped(); });
         for (std::size_t i = 0; i < exchanges_.size();) {
             auto& slot = exchanges_[i];
@@ -479,7 +533,11 @@ private:
             }
             if (reschedule) {
                 const auto now = Clock::now();
-                if (failure) {
+                if (const auto& missing = slot.session->missing_body()) {
+                    queue_recovery(*missing, slot.peer);
+                    peer.waiting_for_body = missing;
+                    peer.due = deadline_after(now, std::max(refresh_, Clock::duration(RECOVERY_INTERVAL)), "run");
+                } else if (failure) {
                     peer.due = deadline_after(now, peer.retry, "run");
                     peer.retry = next_retry(peer.retry);
                     peer.relay_ready = false;
@@ -488,6 +546,7 @@ private:
                     peer.block_acknowledged.reset();
                     peer.verified_until = {};
                 } else {
+                    peer.waiting_for_body.reset();
                     peer.retry = retry_initial_;
                     peer.due = deadline_after(now, result.stop == SyncStop::complete ? refresh_ : limited_, "run");
                     if (!peer.sync_only && options_.discovery_port && result.stop == SyncStop::complete) {
@@ -602,14 +661,41 @@ private:
         });
         return learned < static_cast<std::ptrdiff_t>(slots_ - 1);
     }
+    static bool can_start(const PeerState& peer, Clock::time_point now, bool allow_learned) noexcept {
+        return !peer.active && now < peer.expires && (allow_learned || !peer.reported_by);
+    }
+    bool admit_recovery(Clock::time_point now, bool allow_learned) {
+        if (recovery_active_ || now < next_recovery_) return false;
+        const auto job = std::ranges::find_if(recoveries_, [&](const HistoryRecovery& value) {
+            return now >= value.due;
+        });
+        if (job == recoveries_.end()) return false;
+        for (std::size_t turn = 0; turn < peers_.size(); ++turn) {
+            const auto index = (job->next_peer + turn) % peers_.size();
+            auto& peer = peers_[index];
+            if (!can_start(peer, now, allow_learned)) continue;
+            const auto& chain = node_.chain();
+            const OmittedBodyIdentity body{job->id, chain.entry(job->id).body_hash};
+            auto session = std::make_unique<PeerExchange>(peer.endpoint, body, chain.params().network,
+                chain.genesis_id(), options_.service, options_.sync, downloads_);
+            exchanges_.push_back({index, std::move(session)});
+            peer.active = true;
+            job->next_peer = (index + 1) % peers_.size();
+            ++job->attempts;
+            recovery_active_ = true;
+            return true;
+        }
+        return false;
+    }
     void admit_outbound() {
         if (outbound_.size() + exchanges_.size() >= slots_ || peers_.empty()) return;
         const auto now = Clock::now();
         const bool allow_learned = learned_slot_available();
+        if (admit_recovery(now, allow_learned)) return;
         for (std::size_t turn = 0; turn < peers_.size(); ++turn) {
             const auto index = (first_candidate_ + turn) % peers_.size();
             auto& peer = peers_[index];
-            if (peer.active || now >= peer.expires || (!allow_learned && peer.reported_by)) continue;
+            if (!can_start(peer, now, allow_learned)) continue;
             const bool sync_due = now >= peer.due;
             const bool discovery_due = now >= discovery_deadline(peer);
             const bool exchange_allowed = !discovery_due && (!sync_due || peer.prefer_relay);
@@ -703,8 +789,14 @@ private:
         if (outbound_.size() + exchanges_.size() < slots_) {
             const auto now = Clock::now();
             const bool allow_learned = learned_slot_available();
+            if (!recovery_active_ && !recoveries_.empty() && std::ranges::any_of(peers_, [&](const PeerState& peer) {
+                return can_start(peer, now, allow_learned);
+            })) {
+                for (const auto& job : recoveries_)
+                    nearest = std::min(nearest, std::max(job.due, next_recovery_));
+            }
             for (const auto& peer : peers_) {
-                if (peer.active || now >= peer.expires || (!allow_learned && peer.reported_by)) continue;
+                if (!can_start(peer, now, allow_learned)) continue;
                 nearest = std::min({nearest, peer.due, relay_deadline(peer), discovery_deadline(peer)});
                 if (block_offer_candidate(peer)) nearest = std::min(nearest, peer.block_offer_due);
             }
@@ -743,7 +835,7 @@ private:
     RunCallbacks callbacks_;
     std::size_t slots_;
     BufferBudget inbound_budget_;
-    BlockDownloads downloads_; // Outlives both sets of sessions and their leases.
+    BlockDownloads downloads_; // Outlives every session and its lease.
     Clock::duration refresh_;
     Clock::duration limited_;
     Clock::duration retry_initial_;
@@ -756,6 +848,9 @@ private:
     std::vector<std::unique_ptr<InboundSession>> inbound_;
     std::vector<Outbound> outbound_;
     std::vector<Exchange> exchanges_;
+    std::vector<HistoryRecovery> recoveries_;
+    Clock::time_point next_recovery_{};
+    bool recovery_active_ = false;
     std::vector<Hash> pending_ids_;
     Hash relay_tip_{};
     std::vector<pollfd> events_;

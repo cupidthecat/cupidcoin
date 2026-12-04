@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <poll.h>
 #include <sys/socket.h>
+#include <utility>
 
 namespace cupid::transport {
 using namespace wire;
@@ -52,6 +53,20 @@ PeerExchange::PeerExchange(const PeerEndpoint& endpoint, Node& node, const Hash&
       catch (const Error&) { finish(); }
 }
 
+PeerExchange::PeerExchange(const PeerEndpoint& endpoint, OmittedBodyIdentity body, std::uint32_t network,
+                           const Hash& genesis, const ServeLimits& limits, const SyncLimits& sync,
+                           BlockDownloads& downloads)
+    : PeerExchange(endpoint, network, genesis, limits) {
+    recovery_.emplace(body, sync, downloads);
+    try {
+        recovery_->budget.begin_page();
+        if (recovery_->download.try_acquire(body.id)) connect();
+        else finish();
+    } catch (const LimitReached&) { finish(); }
+      catch (const NoBufferCredit&) { finish(); }
+      catch (const Error&) { finish(); }
+}
+
 void PeerExchange::connect() {
     connecting_ = Socket(::socket(socket_family(endpoint_), SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
     if (connecting_.get() < 0) endpoint_error("create request socket for", endpoint_, errno);
@@ -64,7 +79,8 @@ void PeerExchange::connect() {
 void PeerExchange::connected() {
     io_ = std::make_unique<FrameIO>(std::move(connecting_), endpoint_, memory_, network_,
         checked_duration(limits_.idle_timeout, "peer request"),
-        checked_duration(limits_.max_lifetime, "peer request"));
+        checked_duration(limits_.max_lifetime, "peer request"),
+        recovery_ ? &recovery_->budget : nullptr, recovery_.has_value());
     io_->queue(HELLO, greeting(network_, genesis_));
     phase_ = Phase::send_hello;
 }
@@ -77,14 +93,16 @@ short PeerExchange::events() const noexcept {
 }
 Clock::time_point PeerExchange::deadline() const noexcept {
     if (finished_) return Clock::time_point::max();
-    if (!io_) return connect_deadline_;
-    return id_ || offered_block_ ? io_->deadline() : std::min(io_->deadline(), connect_deadline_);
+    if (!io_) return recovery_ ? std::min(connect_deadline_, recovery_->budget.deadline()) : connect_deadline_;
+    return id_ || offered_block_ || recovery_ ? io_->deadline() : std::min(io_->deadline(), connect_deadline_);
 }
 void PeerExchange::finish(bool succeeded) noexcept {
     finished_ = true;
     succeeded_ = succeeded;
     encoded_.clear();
-    if (io_) io_->clear();
+    // A verified historical reply remains charged until the owner consumes
+    // it. The lease outlives the write that restores those bytes.
+    if (io_ && (!recovery_ || !succeeded)) io_->clear();
     // The owner retires the descriptors after consuming the readiness snapshot.
 }
 void PeerExchange::cancel() noexcept { cancelled_ = true; finish(); }
@@ -92,12 +110,23 @@ void PeerExchange::maintain() {
     if (!finished_ && Clock::now() >= deadline()) finish();
 }
 
+std::span<const Byte> PeerExchange::recovered_body() const noexcept {
+    if (!recovery_ || !succeeded_) return {};
+    return std::as_const(*io_).incoming().bytes();
+}
+
 void PeerExchange::read_reply(std::size_t& bytes, std::size_t& attempts) {
-    if (offered_block_ && phase_ == Phase::reply) io_->receive({ACK, GETBLOCK, DEFER_BLOCK}, bytes, attempts);
+    if (recovery_) io_->receive({BLOCK, BODY_UNAVAILABLE}, bytes, attempts);
+    else if (offered_block_ && phase_ == Phase::reply) io_->receive({ACK, GETBLOCK, DEFER_BLOCK}, bytes, attempts);
     else io_->receive({id_ || offered_block_ ? ACK : PEERS}, bytes, attempts);
     if (!io_->complete()) return;
     io_->verify();
     const auto response = io_->message_type();
+    if (recovery_) {
+        finish(check_historical_reply(response, io_->incoming().bytes(),
+                                      recovery_->body.id, recovery_->body.body_hash));
+        return;
+    }
     if (response == DEFER_BLOCK) { finish(); return; }
     if (offered_block_) {
         if (get_hash(io_->incoming().bytes()) != *offered_block_)
@@ -143,13 +172,20 @@ void PeerExchange::service(short events) {
             io_->verify();
             check_greeting(io_->message_type(), io_->incoming().bytes(), greeting(network_, genesis_));
             io_->reset_input();
-            const auto request = offered_block_ ? OFFER_BLOCK : (id_ ? TX : GETPEERS);
-            io_->queue(request, encoded_.bytes());
-            encoded_.clear();
+            if (recovery_) {
+                recovery_->budget.begin_block();
+                io_->incoming().reserve(MAX_BLOCK_BYTES);
+                io_->queue(GET_BODY_BY_ID, recovery_->body.id);
+            } else {
+                const auto request = offered_block_ ? OFFER_BLOCK : (id_ ? TX : GETPEERS);
+                io_->queue(request, encoded_.bytes());
+                encoded_.clear();
+            }
             phase_ = Phase::send_request;
         } else if (phase_ == Phase::reply || phase_ == Phase::body_ack) read_reply(bytes, attempts);
         else throw Error("invalid peer request state");
-    } catch (const NoBufferCredit&) { finish(); }
+    } catch (const LimitReached&) { finish(); }
+      catch (const NoBufferCredit&) { finish(); }
       catch (const Error&) { finish(); }
 }
 } // namespace cupid::transport

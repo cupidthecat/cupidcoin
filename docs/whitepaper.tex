@@ -1912,20 +1912,20 @@ provides no proof of propagation beyond that connection. The method sends the
 complete transaction over a configured or learned outbound route.
 See \path{docs/research/runtime-tx-relay.md}.
 
-An optional block offer lets a node that accepts no inbound connections
-publish an accepted block to an outbound destination after a complete sync.
-It offers the next active header after the destination's reported or
-acknowledged position. The receiver can acknowledge a known block, defer an
-offer for a missing parent or busy download slot, or request one body after
-checking the header against known ancestry. A solicited body uses ordinary
-block validation and durable acceptance before the receiver sends its
-acknowledgement. Both directions use their existing frame allowances and
-connection deadlines. One inbound request slot shares duplicate detection
-with outbound sync. Older peers can reject the offer without changing
-synchronization or transaction relay. Header-first announcements draw on
-the comparison in BIP 130~\cite{peerbips}. Short forks use a bounded search
-for a common ancestor. Historical catch-up on long divergent branches uses
-the ordinary pull path through reachable peers.
+After a complete sync an optional block offer can advertise the next
+active header after the outbound peer's reported or acknowledged position.
+The receiver acknowledges known blocks, defers offers whose parent or
+download slot is unavailable, and requests a body after validating its header.
+It acknowledges a newly received block after ordinary validation and durable
+acceptance. The offer slot shares duplicate detection with outbound sync.
+Frame limits and deadlines still apply. Older peers can reject offers and
+continue synchronizing and relaying transactions. Header-first announcements
+draw on BIP 130~\cite{peerbips}. Offers search a bounded ancestor window.
+Longer forks use pull sync. When a winning fork needs an omitted body, the
+node keeps its selected chain and requests the body by validated ID within
+the shared outbound and download allowances. It checks the body digest and
+commits the replacement before retrying ordinary validation. See
+\path{docs/research/historical-body-requests.md}.
 
 An optional address exchange uses the same version-two greeting. A dedicated
 connection sends an empty type-9 request and reads a type-10 reply. The reply
