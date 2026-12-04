@@ -291,3 +291,20 @@ leaving large selected-state and cache-pressure costs unresolved. The
 raw commands, signed fixtures, clone comparisons, component identities and
 independent evidence checks. Reusable authority across process restarts remains
 the separate design question in [issue #155](https://github.com/cupidthecat/cupidcoin/issues/155).
+
+## Reusable restart authority
+
+The [proposed authority and recovery decision](research/restart-cache-authority.md)
+separates a cache's authenticated contents from evidence that they represent
+the latest independently retained generation. It keeps full ordinary
+verification as the default and treats primary commits, disposable cache state
+and external descriptor retention as separate durability events. A stale
+independent descriptor can authenticate its retained prefix without proving
+that no later accepted records were lost.
+
+The [metadata shadow proposal](research/restart-metadata-shadow.md) is the first
+bounded experiment: capture one fully verified generation, export reachable
+metadata nodes, reopen normally and compare an isolated import with the rebuilt
+index. It specifies canonical framing, complete dependency checks, ownership
+and failure cases. These documents describe proposed work. They introduce no
+startup shortcut, persisted authority, new measurement or production guarantee.
