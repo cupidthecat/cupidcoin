@@ -171,11 +171,11 @@ void owner_work(const std::filesystem::path& path, const KeyPair& alice, const K
             seed.accept_block(candidate(seed.chain().tip_header(), alice.owner(), i), now);
     }
     auto node = open_disk(path);
-    require(node.balance(bob.owner()) == 0, "absent owner in a small authenticated tree");
+    require(node.balance(bob.owner()) == 0, "authenticated absent owner");
     const auto before = node.chain().selected_counts();
     const auto pending_before = encoded(node.pending());
     PaymentPreparationLimits budget;
-    budget.coin_rows = 1;
+    budget.coin_rows = 0;
     const auto pages = [&] {
         return [&, sent = false]() mutable -> std::optional<WatchOwners> {
             if (std::exchange(sent, true)) return std::nullopt;
@@ -184,16 +184,27 @@ void owner_work(const std::filesystem::path& path, const KeyPair& alice, const K
         };
     };
     const auto missing = bob.owner();
-    rejects("fixed payment charges unrelated tree nodes", [&] {
+    rejects("fixed payment charges the owner absence proof", [&] {
         (void)node.prepare_payment_batches(pages(), missing, alice.owner(), COIN, 1000, budget);
     }, "payment preparation coin-row budget exceeded");
-    rejects("rate payment charges unrelated tree nodes", [&] {
+    rejects("rate payment charges the owner absence proof", [&] {
         (void)node.prepare_payment_batches_at_rate(pages(), missing, alice.owner(), COIN, 1000, budget);
     }, "payment preparation coin-row budget exceeded");
-    rejects("economical payment charges unrelated tree nodes", [&] {
+    rejects("economical payment charges the owner absence proof", [&] {
         (void)node.prepare_payment_batches_economical(pages(), missing, alice.owner(), COIN,
             EconomicalPaymentPolicy{1000, 2000, 100000, 0, 2, false}, budget);
     }, "payment preparation coin-row budget exceeded");
+    budget.coin_rows = 1;
+    rejects("fixed payment proves absent funds with exactly one source read", [&] {
+        (void)node.prepare_payment_batches(pages(), missing, alice.owner(), COIN, 1000, budget);
+    }, "insufficient mature, unreserved funds");
+    rejects("rate payment proves absent funds with exactly one source read", [&] {
+        (void)node.prepare_payment_batches_at_rate(pages(), missing, alice.owner(), COIN, 1000, budget);
+    }, "no exact fee-rate payment found");
+    rejects("economical payment proves absent funds with exactly one source read", [&] {
+        (void)node.prepare_payment_batches_economical(pages(), missing, alice.owner(), COIN,
+            EconomicalPaymentPolicy{1000, 2000, 100000, 0, 2, false}, budget);
+    }, "no economical payment found");
     std::vector<Hash> owners;
     for (std::size_t i = 0; i < MAX_WATCH_OWNERS; ++i) {
         Hash owner{};
@@ -203,14 +214,13 @@ void owner_work(const std::filesystem::path& path, const KeyPair& alice, const K
         owners.push_back(owner);
     }
     const WatchOwners watched(owners);
-    rejects("watch balance shares its work limit across absent owners", [&] {
-        (void)node.watch_balance(watched);
-    }, "disk-selected owner scan budget exceeded");
-    rejects("watch pagination shares its work limit across absent owners", [&] {
-        (void)node.watch_utxos(watched, 1);
-    }, "disk-selected owner scan budget exceeded");
+    require(node.watch_balance(watched).confirmed == 0,
+            "all watched absent owners fit the shared authenticated-query budget");
+    const auto empty_page = node.watch_utxos(watched, 1);
+    require(empty_page.entries.empty() && !empty_page.cursor,
+            "watch pagination proves a complete empty owner range without unrelated scans");
     require(node.chain().selected_counts() == before && encoded(node.pending()) == pending_before,
-            "work-limit refusal leaves selected state and pending pool usable and unchanged");
+            "budget refusal and absent-owner queries leave selected state and pending pool usable and unchanged");
     node.verify();
 }
 
