@@ -41,7 +41,7 @@ On Ubuntu 24.04, install the build prerequisites, including `qt6-base-dev` and `
 python3 contrib/check-node-rebuild.py --rebuild-dependencies --wallet-package-dir build/wallet-package
 ```
 
-The hosted workflow uses native amd64 and arm64 runners. Each package is installed through APT in a separate Ubuntu job. Qualification checks the installed files and per-binary runtime, all three genesis identities, a disposable regtest history export, commitment verification and restoration followed by full node verification, the testnet transaction-status RPC, and a visible testnet Qt window under Xvfb using the desktop launcher. These checks cover the X11 launch path. The package recommends Ubuntu's Qt Wayland plugin for Wayland sessions. Default-branch attestations follow both installation checks. [Ubuntu wallet package workflow](https://github.com/cupidthecat/cupidcoin/actions/workflows/testnet-wallet-packages.yml)
+The hosted workflow uses native amd64 and arm64 runners. Each package is installed through APT in a separate Ubuntu job. Qualification checks the installed files and per-binary runtime, all three genesis identities, a disposable regtest history export, commitment verification and restoration followed by full node verification. It also compares disk and resident archive verification, checks scratch cleanup and recovers a block against bytes exported by the installed node. The installation job checks the testnet transaction-status RPC and a visible testnet Qt window under Xvfb using the desktop launcher. These checks cover the X11 launch path. The package recommends Ubuntu's Qt Wayland plugin for Wayland sessions. Default-branch attestations follow both installation checks. [Ubuntu wallet package workflow](https://github.com/cupidthecat/cupidcoin/actions/workflows/testnet-wallet-packages.yml)
 
 The package records its binary digests, ELF dependencies, symbol requirements and Qt source version in `/usr/share/doc/cupidcoin-testnet-wallet/BUILD-INFO.json`. Dependencies on system libraries come from `dpkg-shlibdeps`. The package uses a timestamp from the source commit and root-owned archive entries. Ubuntu supplies the Qt shared libraries through APT. The license texts and the Qt source notice are included in the package. [Debian package tool documentation](https://manpages.debian.org/unstable/dpkg/dpkg-deb.1.en.html) · [Qt Linux deployment documentation](https://doc.qt.io/qt-6/linux-deployment.html)
 
@@ -50,5 +50,7 @@ all three executables. For older two-binary wallet releases, pass
 `--layout 1` explicitly to `contrib/wallet_package.py` with the original
 revision and source date epoch. That layout has no layout field and cannot
 qualify history restoration. The default verifier does not accept a missing
-history utility as a legacy package. To use the utility, close the node and
-follow the [offline archive instructions](testnet-v1-linux.md#export-and-restore-chain-history).
+history utility as a legacy package. With `--installed-root`, use
+`--require-disk-history` to require disk replay, location and recovery checks.
+Older layout 2 packages can still be checked without this flag. To use the
+utility, close the node and follow the [offline archive instructions](testnet-v1-linux.md#export-and-restore-chain-history).

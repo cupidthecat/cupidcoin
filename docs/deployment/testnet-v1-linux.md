@@ -34,8 +34,12 @@ candidates on Ubuntu 22.04. Each job compares two clean builds, checks the
 archive inventory and both executable architectures and ELF runtimes. It runs the packaged node
 against the pinned genesis of each test profile, then exports, verifies and restores
 three disposable regtest blocks using the packaged archive utility. The ordinary
-node fully verifies the restored chain. Qualification records per-binary SHA-256
-and runtime requirements, the archive commitment and the restored tip.
+node fully verifies the restored chain. The workflow also checks disk replay
+against the resident verifier, rejects a wrong commitment and checks scratch
+cleanup. It locates the selected block and recovers it using the checksum of
+canonical bytes exported independently by the packaged node. Qualification
+records per-binary SHA-256 and runtime requirements, the archive commitment,
+the restored tip and the recovery checks.
 Download the architecture
 artifact for its archive, `SHA256SUMS` and the qualification result.
 
@@ -47,6 +51,9 @@ Layout 1 has no layout field and its ELF inventory describes only the node.
 The verifier still checks its original exact member list, digests, runtime and
 genesis identities; it cannot qualify history archive operations. Use the default
 layout for new release candidates, never fall back to layout 1 because a binary is missing.
+To require the new disk replay and recovery checks locally, pass
+`--require-disk-history`. Older layout 2 packages that predate these commands
+can still be checked without this flag; their reports omit the disk recovery results.
 
 Run the workflow against the approved default-branch revision when preparing
 a preview. The final job signs a GitHub build provenance attestation for both

@@ -235,7 +235,9 @@ def _stop(process):
             process.wait()
 
 
-def verify_installed(root, info, *, layout=PACKAGE_LAYOUT):
+def verify_installed(root, info, *, layout=PACKAGE_LAYOUT, require_disk_history=False):
+    if require_disk_history and layout != PACKAGE_LAYOUT:
+        raise ValueError("disk history qualification requires an installed history utility")
     _check_layout(info, layout)
     binaries = LEGACY_BINARIES if layout == 1 else BINARIES
     env = dict(os.environ, LC_ALL="C.UTF-8", QT_QPA_PLATFORM="xcb")
@@ -260,7 +262,8 @@ def verify_installed(root, info, *, layout=PACKAGE_LAYOUT):
                 text=True, timeout=20))
             if (state["network"], state["height"], state["tip"]) != (profile, 0, genesis):
                 raise ValueError(f"unexpected installed {profile} genesis")
-        history = (qualify_history(root / BINARIES[0], root / BINARIES[2], scratch)
+        history = (qualify_history(root / BINARIES[0], root / BINARIES[2], scratch,
+                                   require_disk_history=require_disk_history)
                    if layout == PACKAGE_LAYOUT else None)
         node_dir = scratch / "rpc-node"
         node = [root / BINARIES[0], "--network", "testnet-v1", "--datadir", node_dir]
@@ -304,12 +307,17 @@ if __name__ == "__main__":
     parser.add_argument("--layout", type=int, choices=(1, PACKAGE_LAYOUT), default=PACKAGE_LAYOUT,
                         help="explicitly select layout 1 for older two-binary releases (default: 2)")
     parser.add_argument("--installed-root", type=Path, help="also qualify an installed package under Xvfb")
+    parser.add_argument("--require-disk-history", action="store_true",
+                        help="also require disk archive verification, location and body recovery during installation qualification")
     args = parser.parse_args()
+    if args.require_disk_history and (args.installed_root is None or args.layout != PACKAGE_LAYOUT):
+        parser.error("--require-disk-history requires --installed-root and layout 2")
     info = verify_package(args.package, args.revision, args.source_date_epoch, layout=args.layout)
     binaries = LEGACY_BINARIES if args.layout == 1 else BINARIES
     result = {"source_revision": info["source_revision"], "architecture": info["architecture"],
               "package_layout": args.layout, "elf_runtime": info["elf_runtime"],
               "binary_sha256": {name: info["sha256"][name] for name in binaries}}
     if args.installed_root:
-        result.update(verify_installed(args.installed_root, info, layout=args.layout))
+        result.update(verify_installed(args.installed_root, info, layout=args.layout,
+                                       require_disk_history=args.require_disk_history))
     print(json.dumps(result, sort_keys=True))

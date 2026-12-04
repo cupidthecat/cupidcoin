@@ -55,14 +55,14 @@ jobs:
           target=$("$CXX" -dumpmachine)
           test "${target%%-*}" = "$MACHINE"
           python3 contrib/check-node-rebuild.py --rebuild-dependencies --package-dir build/packages --jobs 4
-      - name: Verify both native executables, genesis identities and history restore
+      - name: Verify native executables, genesis identities and history recovery
         env:
           MACHINE: ${{ matrix.machine }}
         run: |
           archive="cupidcoin-testnet-v1-linux-${MACHINE}-${GITHUB_SHA:0:12}.tar.gz"
           epoch=$(git show -s --format=%ct "$GITHUB_SHA")
           python3 contrib/testnet_package.py "build/packages/$archive" --revision "$GITHUB_SHA" \
-            --source-date-epoch "$epoch" | tee build/packages/qualification.json
+            --source-date-epoch "$epoch" --require-disk-history | tee build/packages/qualification.json
           if python3 contrib/testnet_package.py "build/packages/$archive" --revision "$GITHUB_SHA" \
             --source-date-epoch "$epoch" --layout 1 >/dev/null 2>&1; then
             echo 'The legacy verifier accepted a layout 2 package' >&2
