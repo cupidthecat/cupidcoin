@@ -21,7 +21,8 @@ Bytes application_context() {
 /** The test oracle uses its own polynomial arithmetic and SHAKE implementation. */
 Bytes native_sign(std::span<const Byte> private_key, std::span<const Byte> message,
                   std::span<const Byte> context, std::span<const Byte> randomness) {
-    check(private_key.size() == PRIVATE_KEY_BYTES && randomness.size() == 32 && context.size() <= 255,
+    check(private_key.size() == PRIVATE_KEY_BYTES && randomness.size() == 32 &&
+              context.size() <= MAX_CONTEXT_BYTES,
           "invalid native test signing input");
     // FIPS 204 Algorithm 2: pure ML-DSA encodes 0 || len(ctx) || ctx || message.
     Bytes prefix{0, static_cast<Byte>(context.size())};
@@ -76,6 +77,22 @@ void native_known_answers(const Vectors& vectors) {
         check(native_verify(vector) == vector.valid, case_name("native NIST sigver", vector.id));
     for (const auto& vector : vectors.wycheproof)
         check(native_verify(vector) == vector.valid, case_name("native Wycheproof sigver", vector.id));
+}
+
+void context_boundary_interoperability(const KeygenVector& key_vector) {
+    const auto vector = context_boundary_vector(key_vector);
+    auto key = import_private_key(vector.public_key, vector.private_key);
+    const auto provider_signature = sign_vector(key.get(), vector);
+    const auto native_signature = native_sign(vector.private_key, vector.message,
+                                              vector.context, vector.randomness);
+    check(provider_signature == native_signature, "deterministic signatures differ at the context limit");
+    VerificationVector verification{
+        vector.id, true, vector.public_key, vector.message, vector.context, provider_signature};
+    check(native_verify(verification), "mldsa-native rejected OpenSSL's 255-byte context signature");
+    verification.signature = native_signature;
+    check(openssl_verify(verification), "OpenSSL rejected mldsa-native's 255-byte context signature");
+    verification.context.push_back(0xff);
+    check(!native_verify(verification), "mldsa-native accepted a 256-byte context");
 }
 
 void production_interoperability(const KeygenVector& vector) {
@@ -210,11 +227,13 @@ int main(int argc, char** argv) {
         cupid::require_crypto();
         const auto vectors = mldsa_test::load_vectors(argv[1]);
         native_known_answers(vectors);
+        context_boundary_interoperability(vectors.keygen.front());
         production_interoperability(vectors.keygen.front());
         derived_seed_interoperability();
         transaction_interoperability(vectors.keygen.front());
         std::cout << "ML-DSA-65 independent tests: 70 NIST and 210 Wycheproof cases, "
-                     "25 production seed imports, two derived-key imports, 11 bidirectional message lengths and consensus transcript; "
+                     "25 production seed imports, two derived-key imports, 11 bidirectional message lengths, "
+                     "context boundary and consensus transcript; "
                   << mldsa_test::checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

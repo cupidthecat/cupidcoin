@@ -2730,6 +2730,10 @@ official vectors. Actual CupidCoin signatures are independently verified at
 eleven message lengths, and independent signatures must pass the production
 verifier under the fixed application context. Wrong or empty contexts,
 modified messages and selected noncanonical signature encodings must fail.
+For a fixed test key and message, both implementations produce the same
+deterministic signature and verify it with a 255-byte binary context.
+OpenSSL's signing and verification initializers reject a 256-byte context.
+The independent verifier also rejects that length.
 An independently signed transaction must pass consensus; altered outputs,
 previous-output amounts and network-bound transcripts must fail. These checks
 do not constitute exhaustive conformance, FIPS validation, side-channel

@@ -122,7 +122,7 @@ Vectors load_vectors(const std::filesystem::path& path) {
         value.private_key = reader.take(PRIVATE_KEY_BYTES);
         value.message = reader.blob();
         value.context = reader.blob();
-        if (value.context.size() > 255) throw Error("invalid NIST signing context length");
+        if (value.context.size() > MAX_CONTEXT_BYTES) throw Error("invalid NIST signing context length");
         value.randomness = reader.take(32);
         value.signature = reader.take(SIGNATURE_BYTES);
         result.signing.push_back(std::move(value));
@@ -200,9 +200,31 @@ Bytes sign_vector(EVP_PKEY* key, const SigningVector& vector) {
     return signature;
 }
 
+SigningVector context_boundary_vector(const KeygenVector& key) {
+    Bytes context(MAX_CONTEXT_BYTES);
+    for (std::size_t i = 0; i < context.size(); ++i)
+        context[i] = static_cast<Byte>(i);
+    return {key.id, true, key.public_key, key.private_key, {'c', 't', 'x', 0, 0xff},
+            std::move(context), Bytes(32, 0), {}};
+}
+
+void check_oversized_signing_context(EVP_PKEY* key, std::span<const Byte> bytes) {
+    check(bytes.size() > MAX_CONTEXT_BYTES, "oversized signing test needs an oversized context");
+    Context context(EVP_PKEY_CTX_new_from_pkey(nullptr, key, nullptr), EVP_PKEY_CTX_free);
+    Algorithm algorithm(EVP_SIGNATURE_fetch(nullptr, "ML-DSA-65", nullptr), EVP_SIGNATURE_free);
+    check(context && algorithm, "oversized signing test setup failed");
+    OSSL_PARAM parameters[] = {
+        OSSL_PARAM_construct_octet_string(OSSL_SIGNATURE_PARAM_CONTEXT_STRING,
+            const_cast<Byte*>(bytes.data()), bytes.size()),
+        OSSL_PARAM_construct_end()
+    };
+    check(EVP_PKEY_sign_message_init(context.get(), algorithm.get(), parameters) == 0,
+          "OpenSSL signing initialization must reject an oversized context");
+    ERR_clear_error();
+}
+
 bool openssl_verify(const VerificationVector& vector) {
-    if (vector.public_key.size() != PUBLIC_KEY_BYTES || vector.signature.size() != SIGNATURE_BYTES ||
-        vector.context.size() > 255) return false;
+    if (vector.public_key.size() != PUBLIC_KEY_BYTES || vector.signature.size() != SIGNATURE_BYTES) return false;
     Context import(EVP_PKEY_CTX_new_from_name(nullptr, "ML-DSA-65", nullptr), EVP_PKEY_CTX_free);
     check(import && EVP_PKEY_fromdata_init(import.get()) == 1, "verification key import setup");
     OSSL_PARAM key_parameters[] = {
@@ -221,9 +243,14 @@ bool openssl_verify(const VerificationVector& vector) {
             const_cast<Byte*>(message_data(vector.context)), vector.context.size()),
         OSSL_PARAM_construct_end()
     };
-    check(context && algorithm &&
-          EVP_PKEY_verify_message_init(context.get(), algorithm.get(), parameters) == 1,
-          case_name("known-answer verification initialization", vector.id));
+    check(context && algorithm, case_name("known-answer verification setup", vector.id));
+    const auto initialized = EVP_PKEY_verify_message_init(context.get(), algorithm.get(), parameters);
+    if (vector.context.size() > MAX_CONTEXT_BYTES) {
+        check(initialized == 0, case_name("OpenSSL verification must reject an oversized context", vector.id));
+        ERR_clear_error();
+        return false;
+    }
+    check(initialized == 1, case_name("known-answer verification initialization", vector.id));
     const auto result = EVP_PKEY_verify(context.get(), vector.signature.data(), vector.signature.size(),
                                        message_data(vector.message), vector.message.size());
     ERR_clear_error();
