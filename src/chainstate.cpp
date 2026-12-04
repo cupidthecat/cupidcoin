@@ -8,6 +8,7 @@
 #include "persistent_undo.hpp"
 #include "root_authority.hpp"
 #include "chain_metadata_index.hpp"
+#include "owner_coin_index.hpp"
 #include <sqlite3.h>
 #include <algorithm>
 #include <cerrno>
@@ -522,6 +523,7 @@ struct Chainstate::Impl {
     using PreparedRoots = std::map<Hash, Hash>;
     std::unique_ptr<detail::RootAuthority> roots;
     std::shared_ptr<detail::ChainMetadataIndex> metadata_index;
+    std::unique_ptr<detail::OwnerCoinIndex> owner_index;
     bool persistent = false;
     std::shared_ptr<const detail::UndoSource> undo_source;
 
@@ -1265,7 +1267,12 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                 if (anchor || disk_selected) selected = [&](const Hash& selected_tip) {
                     const auto root = state.require_root(*verified, selected_tip);
                     if (!disk_selected) return detail::read_branch_ledger(nodes, root);
-                    const auto counts = state.check_streamed_ledger(nodes, root);
+                    state.owner_index = std::make_unique<detail::OwnerCoinIndex>();
+                    SelectedStateCounts counts;
+                    state.owner_index->build(selected_tip, root, [&](const auto& consume) {
+                        counts = state.check_streamed_ledger(nodes, root, consume);
+                        return counts.coins;
+                    });
                     report.selected_coins = counts.coins;
                     report.selected_transaction_ids = counts.transaction_ids;
                     return Ledger{};
@@ -1465,9 +1472,17 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                 if (state.persistent) {
                     (void)state.require_root(prepared_roots, update.id);
                     state.require_changes(before, expected_writes);
-                    state.publish_roots(prepared_roots);
                 }
+                if (chain.disk_selected() && update.tip_changed)
+                    state.owner_index->prepare(expected_tip, state.require_root(expected_tip),
+                        selected_tip, state.require_root(prepared_roots, selected_tip), [&](const auto& apply) {
+                            for (const auto& id : update.disconnect) apply(*chain.delta(id), true);
+                            for (const auto& id : update.connect) apply(*chain.delta(id), false);
+                            apply(update.entry.resident_delta(), false);
+                        });
+                if (state.persistent) state.publish_roots(prepared_roots);
                 transaction.commit();
+                if (chain.disk_selected() && update.tip_changed) state.owner_index->publish();
             }, authenticated_parent ? &*authenticated_parent : nullptr, &state.failed,
             old_selected ? &*old_selected : nullptr);
         // A defensive known-block return cannot leave an outer transaction open.
@@ -1695,22 +1710,19 @@ void Chainstate::visit_owner_coins_while(const Chain& selected, const Hash& owne
         });
         coin_view_read([&] { query.bytes(1, owner); });
         if (selected.disk_selected()) {
-            // The owner SQL index does not prove completeness. Until an
-            // authenticated owner index exists, enumerate the coin domain of
-            // the independently verified selected tree; never omit a coin
-            // merely because the SQL owner index failed to return it.
+            // The independently built owner root proves range completeness;
+            // SQL rows are still compared one by one, including the final gap.
             const auto root = impl_->require_root(selected.tip());
-            const SqliteBranchNodes nodes(impl_->database, false, &scope);
-            const bool complete = detail::visit_branch_ledger(nodes, root, [&](const OutPoint& point, const Coin& value) {
+            const bool complete = impl_->owner_index->visit(selected.tip(), root, selected.selected_counts().coins,
+                owner, [&](const OutPoint& point, const Coin& value) {
                 scope.require_pinned();
-                if (value.output.owner != owner) return true;
                 if (!coin_view_read([&] { return query.row(); })) mirror_disagreement(impl_->failed);
                 const auto row = coin_view_read([&] { return checked_coin_row(query); });
                 if (row.first != point || row.second != value) mirror_disagreement(impl_->failed);
                 const bool more = visit(point, value);
                 scope.require_pinned();
                 return more;
-            }, {}, charge);
+            }, charge);
             if (complete && coin_view_read([&] { return query.row(); })) mirror_disagreement(impl_->failed);
             return;
         }
@@ -1894,6 +1906,7 @@ std::optional<StartupStorageReport> Chainstate::startup_storage_report() const {
 void Chainstate::require_usable() const {
     if (!impl_->loaded || impl_->failed) throw Error("chainstate is unavailable; reopen the node");
     if (impl_->metadata_index) impl_->metadata_index->require_usable();
+    if (impl_->owner_index) impl_->owner_index->require_usable();
     if (impl_->persistent) {
         if (!impl_->roots) throw CoinViewError("verified root authority is unavailable");
         // A failed scratch lookup invalidates its authority even if main SQL
