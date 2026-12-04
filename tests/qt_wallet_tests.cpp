@@ -34,8 +34,9 @@ extern "C" ssize_t __wrap_send(int fd, const void* data, size_t size, int flags)
     const auto* bytes = static_cast<const unsigned char*>(data);
     // The real service has already dispatched the submit before writing the
     // success payload. Drop just that payload, leaving its frame prefix intact.
-    if (server_thread && size == 3 + cupid::Hash{}.size() &&
-        bytes[0] == 1 && bytes[1] == 6 && bytes[2] == 0) {
+    const bool legacy_submit = size == 3 + cupid::Hash{}.size() && bytes[0] == 1;
+    const bool scoped_submit = size == 3 + sizeof(std::uint32_t) + 2 * cupid::Hash{}.size() && bytes[0] == 2;
+    if (server_thread && (legacy_submit || scoped_submit) && bytes[1] == 6 && bytes[2] == 0) {
         const auto submitter = interrupt_submitter.exchange(0);
         if (submitter > 0) {
             if (::kill(submitter, SIGKILL) != 0) interrupt_submitter = -1;
@@ -798,11 +799,16 @@ void submission_child(const std::filesystem::path& root) {
 
 void check_killed_submitter(const std::filesystem::path& root) {
     const auto vault = root / "crash.hd";
+    const auto backup = root / "crash-backup.hd";
+    const auto stale = root / "crash-restored.hd";
     const auto directory = root / "crash-node";
     {
         Controller wallet;
         wallet.create_vault(vault, bytes(pass));
         const auto address = wallet.receive(bytes(pass));
+        wallet.backup(backup, bytes(pass), bytes(replacement));
+        (void)wallet.receive(bytes(pass)); // Issued but never funded.
+        (void)wallet.reserve_change(bytes(pass)); // Issued but never used.
         Node node(directory, params);
         node.mine(address.owner, now);
     }
@@ -835,13 +841,68 @@ void check_killed_submitter(const std::filesystem::path& root) {
             "checksum mismatch");
     require(!recovered.has_vault() && read_file(record_path, damaged.size()) == damaged,
             "failed recovery preserves the record bytes");
+    constexpr auto counts_offset = 8 + 4 * Hash{}.size() + sizeof(std::uint32_t) + sizeof(Amount);
+    for (const auto offset : {counts_offset, counts_offset + sizeof(std::uint32_t)}) {
+        auto invalid = record;
+        // A valid checksum cannot excuse an out-of-range receive count or a
+        // change count excluding the reservation.
+        std::fill_n(invalid.begin() + offset, sizeof(std::uint32_t), offset == counts_offset ? 0xff : 0);
+        invalid.resize(invalid.size() - Hash{}.size());
+        const auto checksum = tagged_hash("CupidCoin/wallet-submission/v2", invalid);
+        invalid.insert(invalid.end(), checksum.begin(), checksum.end());
+        write_file_atomic(record_path, invalid);
+        rejects("invalid recorded issuance bound", [&] { recovered.open_vault(vault, bytes(pass)); },
+                "Invalid issuance bounds");
+        require(!recovered.has_vault() && read_file(record_path, invalid.size()) == invalid,
+                "invalid bounds leave the recovery record intact");
+    }
+    // Convert the actual saved transaction to the previous record format.
+    // V1 retains the change reservation, but cannot establish receive bounds.
+    auto legacy = record;
+    require(legacy.at(6) == 2, "new submissions use record version two");
+    legacy[6] = 1;
+    legacy.erase(legacy.begin() + counts_offset,
+                 legacy.begin() + counts_offset + 2 * sizeof(std::uint32_t));
+    legacy.resize(legacy.size() - Hash{}.size());
+    const auto legacy_checksum = tagged_hash("CupidCoin/wallet-submission/v1", legacy);
+    legacy.insert(legacy.end(), legacy_checksum.begin(), legacy_checksum.end());
+    write_file_atomic(record_path, legacy);
+    {
+        Controller older;
+        older.restore(backup, bytes(replacement), stale, bytes(pass));
+        require(older.submission_uncertain() && older.state() == HdWalletState{1, 0} &&
+                older.minimum_recovery_counts() == HdWalletState{1, 2} &&
+                older.review()->change.index == 1, "legacy record establishes only the saved change reservation");
+        rejects("legacy record cannot be abandoned before recording change", [&] { older.forget_uncertain(); },
+                "Advance recovery counts");
+        older.export_payment(older.review()->txid, root / "legacy-crash-copy.tx");
+    }
     write_file_atomic(record_path, record);
+    {
+        Controller older;
+        older.open_vault(stale, bytes(pass));
+        require(older.submission_uncertain() && older.state() == HdWalletState{1, 0} &&
+                older.minimum_recovery_counts() == HdWalletState{2, 2} &&
+                older.review()->change.index == 1, "stale backup recovers both saved issuance counters");
+        rejects("cannot abandon the only record of issued change", [&] { older.forget_uncertain(); },
+                "Advance recovery counts");
+        rejects("cannot advance below the saved change reservation",
+                [&] { older.advance_recovery({2, 1}, bytes(pass)); });
+        rejects("cannot advance below the unfunded receive reservation",
+                [&] { older.advance_recovery({1, 2}, bytes(pass)); });
+        rejects("cannot issue while recovery is unresolved", [&] { older.reserve_change(bytes(pass)); });
+        require(older.submission_uncertain() && read_file(record_path, record.size()) == record &&
+                RegtestHdWallet::load(stale, bytes(pass)).change_count == 0,
+                "rejected recovery preserves both encrypted counters and the exact signed record");
+    }
     recovered.open_vault(vault, bytes(pass));
     require(recovered.submission_uncertain() && !recovered.has_node() && recovered.review()->amount == COIN,
             "a new offline wallet recovers the saved payment after process loss");
     const auto id = recovered.review()->txid;
     const auto saved = root / "crash-copy.tx";
     recovered.export_payment(id, saved);
+    require(read_file(saved, MAX_TX_BYTES) == read_file(root / "legacy-crash-copy.tx", MAX_TX_BYTES),
+            "both submission record versions export identical signed bytes");
     const auto empty_node = root / "empty-crash-observer";
     std::filesystem::create_directory(empty_node);
     recovered.attach_node(empty_node);
@@ -865,7 +926,46 @@ void check_killed_submitter(const std::filesystem::path& root) {
         WalletWindow window;
         window.show();
         QApplication::processEvents();
-        widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString(vault.string()));
+        widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString(stale.string()));
+        password_click(window, widget<QPushButton>(window, "vaultOpen"));
+        require(widget<QPushButton>(window, "recoveryAdvance").isEnabled() &&
+                !widget<QPushButton>(window, "paymentDiscard").isEnabled() &&
+                !widget<QPushButton>(window, "receiveNew").isEnabled() &&
+                widget<QPlainTextEdit>(window, "paymentReview").toPlainText().contains(
+                    QStringLiteral("at least 2 receiving and 2 change addresses")),
+                "Qt exposes the recorded bounds while blocking abandonment and issuance");
+        widget<QLineEdit>(window, "nodePath").setText(QString::fromStdString(directory.string()));
+        widget<QPushButton>(window, "rpcConnect").click();
+        auto& check = widget<QPushButton>(window, "paymentCheck");
+        check.click();
+        require(check.isEnabled() && widget<QLabel>(window, "walletStatus").text().contains(
+                    QStringLiteral("Advance recovery counts")) &&
+                read_file(record_path, record.size()) == record,
+                "Qt reports confirmation without deleting missing issuance evidence");
+        server.stop();
+    }
+    {
+        Controller older(params);
+        older.open_vault(stale, bytes(pass));
+        older.attach_node(directory);
+        require(older.check_submission(id) == SubmissionStatus::confirmed && older.submission_uncertain() &&
+                read_file(record_path, record.size()) == record,
+                "confirmed transaction does not erase the stale vault's later issuance evidence");
+        const auto prior = read_file(stale, 4096);
+        rejects("wrong passphrase cannot advance recovery", [&] { older.advance_recovery({2, 2}, bytes(replacement)); });
+        require(read_file(stale, 4096) == prior && read_file(record_path, record.size()) == record,
+                "failed authenticated advance preserves both files");
+        older.advance_recovery({2, 2}, bytes(pass));
+        require(older.submission_uncertain() && RegtestHdWallet::load(stale, bytes(pass)) == HdWalletState{2, 2} &&
+                read_file(record_path, record.size()) == record,
+                "recovery durably records the reserved index without removing the signed bytes");
+    }
+    {
+        Service server(directory);
+        WalletWindow window;
+        window.show();
+        QApplication::processEvents();
+        widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString(stale.string()));
         password_click(window, widget<QPushButton>(window, "vaultOpen"));
         auto& check = widget<QPushButton>(window, "paymentCheck");
         require(!check.isEnabled() && widget<QPlainTextEdit>(window, "paymentReview").toPlainText()
@@ -881,6 +981,60 @@ void check_killed_submitter(const std::filesystem::path& root) {
     }
     recovered.open_vault(vault, bytes(pass));
     require(!recovered.has_review(), "confirmed reconciliation survives another vault open");
+    recovered.close_vault();
+    recovered.open_vault(stale, bytes(pass));
+    require(!recovered.has_review() && recovered.reserve_change(bytes(pass)).index == 2 &&
+            recovered.receive(bytes(pass)).index == 2,
+            "reconciled stale backup cannot reissue either branch's saved indices");
+}
+
+void check_suspended_submission_recovery(const std::filesystem::path& root) {
+    const auto profile = testnet_v1_params();
+    const auto vault = root / "suspended-submission.hd";
+    const auto backup = root / "suspended-submission-backup.hd";
+    const auto restored = root / "suspended-submission-restored.hd";
+    const auto directory = root / "suspended-submission-node";
+    Controller original(profile);
+    original.create_vault(vault, bytes(pass));
+    const auto funding = original.receive(bytes(pass));
+    original.backup(backup, bytes(pass), bytes(replacement));
+    (void)original.receive(bytes(pass));
+    {
+        Node miner(directory, profile);
+        for (std::uint64_t i = 0; i <= profile.coinbase_maturity; ++i) miner.mine(funding.owner);
+    }
+    require(::chmod(directory.c_str(), 0700) == 0, "private suspended recovery fixture directory");
+    Service server(directory, profile);
+    original.attach_rpc(directory);
+    const auto payment = original.prepare(Hash{0xa7}, COIN, 100'000, bytes(pass));
+    drop_submit_ack = true;
+    rejects("lost testnet submission acknowledgement", [&] { original.submit(payment.txid); }, "unresolved");
+    require(!drop_submit_ack && original.submission_uncertain(), "testnet submission saved before acknowledgement");
+    original.close_vault();
+    original.detach_node();
+    Controller recovered(profile);
+    recovered.restore(backup, bytes(replacement), restored, bytes(pass));
+    require(recovered.state() == HdWalletState{1, 0, true} &&
+            recovered.minimum_recovery_counts() == HdWalletState{2, 1, true},
+            "testnet restore preserves suspension and exposes saved bounds");
+    rejects("cannot resume while tracking a submission",
+            [&] { recovered.resume_issuance({2, 1}, bytes(pass)); });
+    recovered.attach_rpc(directory);
+    require(recovered.check_submission(payment.txid) == SubmissionStatus::pending &&
+            recovered.submission_uncertain(), "positive pending status retains missing issuance bounds");
+    recovered.advance_recovery({2, 1}, bytes(pass));
+    require(recovered.state() == HdWalletState{2, 1, true} && recovered.submission_uncertain(),
+            "recording recovered issuance bounds does not resume testnet issuance");
+    recovered.forget_uncertain();
+    recovered.close_vault();
+    recovered.open_vault(restored, bytes(pass));
+    require(!recovered.has_review() && recovered.state() == HdWalletState{2, 1, true} &&
+            !recovered.can_prepare(), "abandonment after recording bounds preserves suspension across reopen");
+    rejects("suspended recovery remains unable to issue", [&] { recovered.receive(bytes(pass)); });
+    recovered.resume_issuance({2, 1}, bytes(pass));
+    require(recovered.receive(bytes(pass)).index == 2 && recovered.reserve_change(bytes(pass)).index == 1,
+            "explicit resumption skips previously issued receive and change indices");
+    server.stop();
 }
 
 void check_testnet_wallet(const std::filesystem::path& root) {
@@ -1027,6 +1181,7 @@ int main(int argc, char** argv) {
         check_rpc_controller(temporary.path);
         check_rpc_widgets(temporary.path);
         check_killed_submitter(temporary.path);
+        check_suspended_submission_recovery(temporary.path);
         check_testnet_wallet(temporary.path);
         check_offline_controller(temporary.path);
         check_large_controller(temporary.path);

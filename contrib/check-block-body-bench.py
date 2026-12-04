@@ -16,7 +16,7 @@ TIMEOUT_SECONDS = 90
 MAX_JSON_BYTES = 128 * 1024
 MODES = ("prepare", "open", "verify", "reindex", "retain-control")
 PHASES = {
-    "prepare": [],
+    "prepare": ["prepare_fixture"],
     "open": ["cached_constructor", "close_node"],
     "verify": ["cached_constructor", "full_verify", "close_node"],
     "reindex": ["reindex_constructor", "close_node"],
@@ -92,6 +92,12 @@ def check_report(report, mode, observed, expected_fixture):
             for name, value in phase[point].items():
                 require(value is None or type(value) is int and value >= 0,
                         f"invalid process-memory observation: {name}")
+        for name in ("kernel_read_bytes", "kernel_write_bytes", "kernel_cancelled_write_bytes"):
+            value = phase[name]
+            require(value is None or type(value) is int and value >= 0,
+                    f"invalid process I/O observation: {name}")
+    require(type(report["checkpointed_database_bytes"]) is int and report["checkpointed_database_bytes"] > 0,
+            "missing checkpointed database size")
     return fixture
 
 

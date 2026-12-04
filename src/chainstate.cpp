@@ -5,6 +5,7 @@
 #include "chainstate_codec.hpp"
 #include "persistent_branch_tree.hpp"
 #include "persistent_undo.hpp"
+#include "root_authority.hpp"
 #include <sqlite3.h>
 #include <algorithm>
 #include <cerrno>
@@ -639,8 +640,8 @@ struct Chainstate::Impl {
     std::optional<StartupStorageReport> startup_report;
     // Each root is derived from validated history. A database row is never
     // itself an authority for choosing a parent root.
-    using Roots = std::map<Hash, Hash>;
-    Roots roots;
+    using PreparedRoots = std::map<Hash, Hash>;
+    std::unique_ptr<detail::RootAuthority> roots;
     bool persistent = false;
     std::shared_ptr<const detail::UndoSource> undo_source;
 
@@ -940,13 +941,41 @@ struct Chainstate::Impl {
         });
     }
 
-    Hash require_root(const Roots& verified, const Hash& id) const {
+    Hash compare_root(const Hash& id, const Hash& expected) const {
+        if (stored_root(id) != expected)
+            throw CoinViewError("stored branch root differs from verified history");
+        return expected;
+    }
+    Hash require_root(const detail::RootAuthority& verified, const Hash& id) const {
+        if (id == genesis) return {};
+        return compare_root(id, verified.require(id));
+    }
+    Hash require_root(const PreparedRoots& verified, const Hash& id) const {
         if (id == genesis) return {};
         const auto found = verified.find(id);
         if (found == verified.end()) throw CoinViewError("authenticated parent root was not verified");
-        if (stored_root(id) != found->second)
-            throw CoinViewError("stored branch root differs from verified history");
-        return found->second;
+        return compare_root(id, found->second);
+    }
+    Hash require_root(const Hash& id) const {
+        if (!roots) throw CoinViewError("verified root authority is unavailable");
+        return require_root(*roots, id);
+    }
+    void publish_roots(const PreparedRoots& prepared) {
+        if (!persistent) return;
+        try {
+            if (!roots || prepared.empty() || prepared.size() > MAX_STAGED_FORK_BLOCKS)
+                throw CoinViewError("invalid prepared root publication");
+            // Finish the scratch publication immediately before the main
+            // COMMIT. No authority write can fail after its acknowledgement.
+            // An uncertain scratch or main commit requires reopening; the
+            // scratch database is never recovered as durable state.
+            roots->begin();
+            for (const auto& [id, root] : prepared) roots->insert(id, root);
+            roots->commit();
+        } catch (...) {
+            failed = true;
+            throw;
+        }
     }
 
     void insert_root(const Hash& id, const Hash& root) {
@@ -958,17 +987,16 @@ struct Chainstate::Impl {
             throw CoinViewError("failed to publish exact authenticated branch root");
     }
 
-    void derive_root(Roots& verified, SqliteBranchNodes& nodes, const Hash& id,
+    void derive_root(detail::RootAuthority& verified, SqliteBranchNodes& nodes, const Hash& id,
                      const Hash& parent, const LedgerDelta& delta, bool writing) {
         const auto root = detail::apply_branch_delta(nodes, parent, delta);
         if (writing) insert_root(id, root);
         else if (stored_root(id) != root)
             throw CoinViewError("stored branch root differs from canonical replay");
-        if (!verified.emplace(id, root).second)
-            throw CoinViewError("duplicate derived branch root");
+        verified.insert(id, root);
     }
 
-    void replay_root(Roots& verified, SqliteBranchNodes& nodes, const Hash& id,
+    void replay_root(detail::RootAuthority& verified, SqliteBranchNodes& nodes, const Hash& id,
                      const Block& block, const std::vector<BlockHeader>& headers,
                      const LedgerDelta& delta, bool writing) {
         const auto parent = require_root(verified, block.header.previous);
@@ -979,7 +1007,7 @@ struct Chainstate::Impl {
         derive_root(verified, nodes, id, parent, delta, writing);
     }
 
-    void check_root_count(const Roots& verified) const {
+    void check_root_count(const detail::RootAuthority& verified) const {
         if (scalar(database, "SELECT count(*) FROM branch_roots") !=
             static_cast<sqlite3_int64>(verified.size()))
             throw CoinViewError("authenticated branch root set is incomplete or contains extra entries");
@@ -990,8 +1018,9 @@ struct Chainstate::Impl {
      * canonical body and its already-derived parent, then compare the cached
      * delta. Explicit reindex/verify has independently replayed those bodies.
      */
-    Roots derive_roots(const Chain& chain, bool writing, bool replay) {
-        Roots verified;
+    std::unique_ptr<detail::RootAuthority> derive_roots(const Chain& chain, bool writing, bool replay) {
+        auto verified = std::make_unique<detail::RootAuthority>();
+        verified->begin();
         const auto before = sqlite3_total_changes64(database);
         SqliteBranchNodes nodes(database, writing);
         for (const auto& id : chain.arrival_order()) {
@@ -1000,16 +1029,17 @@ struct Chainstate::Impl {
             if (replay) {
                 const auto block = read_block(id, entry.body_hash);
                 const auto headers = chain.validation_ancestry(entry.header.previous);
-                replay_root(verified, nodes, id, block, headers, *delta, writing);
-            } else derive_root(verified, nodes, id, require_root(verified, entry.header.previous),
+                replay_root(*verified, nodes, id, block, headers, *delta, writing);
+            } else derive_root(*verified, nodes, id, require_root(*verified, entry.header.previous),
                                *delta, writing);
         }
-        check_root_count(verified);
+        check_root_count(*verified);
         if (writing) {
-            if (nodes.inserted() > std::numeric_limits<std::size_t>::max() - verified.size())
+            if (nodes.inserted() > std::numeric_limits<std::size_t>::max() - verified->size())
                 throw Error("branch rebuild row count overflow");
-            require_changes(before, nodes.inserted() + verified.size());
+            require_changes(before, nodes.inserted() + verified->size());
         }
+        verified->commit();
         return verified;
     }
 
@@ -1039,7 +1069,7 @@ struct Chainstate::Impl {
         execute(database, "PRAGMA user_version=3");
         check_branch_tables();
         transaction.commit();
-        roots.swap(verified);
+        roots = std::move(verified);
         persistent = true;
     }
 
@@ -1127,7 +1157,7 @@ struct Chainstate::Impl {
     }
     /** Read the bounded metadata fields of the prefix. Its roots cannot be used
      * until the complete commitment matches the independently retained anchor. */
-    void anchored_entries(const RestartAnchor& anchor, Roots& verified,
+    void anchored_entries(const RestartAnchor& anchor, detail::RootAuthority& verified,
                           const std::function<void(const AnchoredIndexRecord&)>& consume) const {
         if (anchor.blocks > static_cast<std::uint64_t>(std::numeric_limits<sqlite3_int64>::max()))
             throw Error("anchored prefix count exceeds arrival range");
@@ -1156,7 +1186,7 @@ struct Chainstate::Impl {
             consume(record);
             const auto root = stored_root(id);
             commitment.add(record, root);
-            if (!verified.emplace(id, root).second) throw Error("duplicate anchored branch root");
+            verified.insert(id, root);
         }
         if (commitment.finish() != anchor)
             throw CoinViewError("local restart anchor does not match the stored history prefix");
@@ -1244,7 +1274,7 @@ struct Chainstate::Impl {
         require_changes(before, expected_writes);
         // Reindex may repair values that violate derived-table CHECK constraints.
         // Check the repaired database before making any of those repairs durable.
-        Roots verified;
+        std::unique_ptr<detail::RootAuthority> verified;
         if (rebuild_branches) {
             // Only derived tree data is replaced. Canonical block records and
             // their arrival order remain intact. Rollback preserves old roots.
@@ -1264,7 +1294,7 @@ struct Chainstate::Impl {
         check_owner_index();
         transaction.commit();
         if (rebuild_branches) {
-            roots.swap(verified);
+            roots = std::move(verified);
             persistent = true;
         }
     }
@@ -1332,23 +1362,25 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     } else {
         const auto restore = [&](const Hash& tip) {
             state.check_integrity();
-            Impl::Roots verified;
+            std::unique_ptr<detail::RootAuthority> verified;
             SqliteBranchNodes nodes(state.database, false);
             Chain::CachedRecordVerifier verify;
             Chain::AnchoredIndexSource prefix;
             std::function<Ledger(const Hash&)> selected;
             if (version == BRANCH_SCHEMA_VERSION) {
                 state.check_branch_tables();
+                verified = std::make_unique<detail::RootAuthority>();
+                verified->begin();
                 verify = [&](const Hash& id, const CachedBlock& record,
                              const std::vector<BlockHeader>& headers) {
-                    state.replay_root(verified, nodes, id, record.block, headers, record.delta, false);
+                    state.replay_root(*verified, nodes, id, record.block, headers, record.delta, false);
                 };
                 if (anchor) {
-                    prefix = [&](const auto& consume) { state.anchored_entries(*anchor, verified, consume); };
+                    prefix = [&](const auto& consume) { state.anchored_entries(*anchor, *verified, consume); };
                     report.anchored_blocks = anchor->blocks;
                 }
                 if (anchor || disk_selected) selected = [&](const Hash& selected_tip) {
-                    const auto root = state.require_root(verified, selected_tip);
+                    const auto root = state.require_root(*verified, selected_tip);
                     if (!disk_selected) return detail::read_branch_ledger(nodes, root);
                     const auto counts = state.check_streamed_ledger(nodes, root);
                     report.selected_coins = counts.coins;
@@ -1366,8 +1398,9 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                 restored->disk_selected_ = true;
             } else state.check_ledger(restored->ledger());
             if (version == BRANCH_SCHEMA_VERSION) {
-                state.check_root_count(verified);
-                state.roots.swap(verified);
+                state.check_root_count(*verified);
+                verified->commit();
+                state.roots = std::move(verified);
                 state.persistent = true;
             }
             report.tip = tip;
@@ -1435,7 +1468,7 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
     try {
         state.require_tip(expected_tip);
         const auto before = sqlite3_total_changes64(state.database);
-        Impl::Roots prepared_roots;
+        Impl::PreparedRoots prepared_roots;
         std::optional<LedgerCoinView> resident_parent;
         std::optional<SqliteBranchNodes> old_selected_nodes;
         std::optional<detail::PersistentBranchView> old_selected;
@@ -1444,7 +1477,7 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
             // its statements before SQL mutation, then use the same root to
             // check the prospective selected view independently.
             old_selected_nodes.emplace(state.database, false);
-            old_selected.emplace(*old_selected_nodes, state.require_root(state.roots, expected_tip));
+            old_selected.emplace(*old_selected_nodes, state.require_root(expected_tip));
         } else resident_parent.emplace(chain.ledger());
         const WriteViewScope parent_scope(transaction, WritePhase::parent);
         const SqliteCoinView stored_parent(state.database, parent_scope);
@@ -1455,7 +1488,7 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
         std::optional<detail::PersistentBranchView> authenticated_parent;
         Hash parent_root{};
         if (state.persistent) {
-            parent_root = state.require_root(state.roots, block.header.previous);
+            parent_root = state.require_root(block.header.previous);
             parent_nodes.emplace(state.database, false, &parent_scope);
             authenticated_parent.emplace(*parent_nodes, parent_root);
         }
@@ -1516,8 +1549,8 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                         // losing imports. Policy reads still independently
                         // compare the materialized SQL and resident views.
                         (void)state.require_root(prepared_roots, update.id);
-                        const auto root = state.require_root(
-                            update.tip_changed ? prepared_roots : state.roots, selected_tip);
+                        const auto root = update.tip_changed ? state.require_root(prepared_roots, selected_tip)
+                                                             : state.require_root(selected_tip);
                         selected_nodes.emplace(state.database, false, &selected_scope);
                         selected_tree.emplace(*selected_nodes, root);
                         authenticated_selected.emplace(selected, *selected_tree, state.failed);
@@ -1548,12 +1581,11 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                 if (state.persistent) {
                     (void)state.require_root(prepared_roots, update.id);
                     state.require_changes(before, expected_writes);
+                    state.publish_roots(prepared_roots);
                 }
                 transaction.commit();
             }, authenticated_parent ? &*authenticated_parent : nullptr, &state.failed,
             old_selected ? &*old_selected : nullptr);
-        // Transfer already-allocated root nodes only after Chain publication.
-        state.roots.merge(prepared_roots);
         // A defensive known-block return cannot leave an outer transaction open.
         if (!transaction.committed() && !transaction.close())
             throw CoinViewError("chainstate write transaction cleanup failed; reopen the node");
@@ -1585,14 +1617,14 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
     try {
         state.require_tip(expected_tip);
         const auto changes_before = sqlite3_total_changes64(state.database);
-        Impl::Roots prepared_roots;
+        Impl::PreparedRoots prepared_roots;
         const auto require_changes = [&](std::size_t inserted) { state.require_changes(changes_before, inserted); };
         std::optional<LedgerCoinView> resident_parent;
         std::optional<SqliteBranchNodes> disk_parent_nodes;
         std::optional<detail::PersistentBranchView> disk_parent;
         if (chain.disk_selected()) {
             disk_parent_nodes.emplace(state.database, false);
-            disk_parent.emplace(*disk_parent_nodes, state.require_root(state.roots, expected_tip));
+            disk_parent.emplace(*disk_parent_nodes, state.require_root(expected_tip));
         } else resident_parent.emplace(chain.ledger());
         const WriteViewScope parent_scope(transaction, WritePhase::parent);
         const SqliteCoinView stored_parent(state.database, parent_scope);
@@ -1602,8 +1634,8 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
         std::optional<detail::PersistentBranchView> authenticated_parent;
         Hash first_root{}, selected_root{};
         if (state.persistent && first_parent != expected_tip && chain.contains(first_parent)) {
-            first_root = state.require_root(state.roots, first_parent);
-            selected_root = state.require_root(state.roots, expected_tip);
+            first_root = state.require_root(first_parent);
+            selected_root = state.require_root(expected_tip);
             parent_nodes.emplace(state.database, false, &parent_scope);
             authenticated_parent.emplace(*parent_nodes, first_root);
         }
@@ -1626,9 +1658,9 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
                         const auto& entry = entries.at(record.id);
                         state.insert_entry(record.id, entry, record.body, ++arrival);
                         if (state.persistent) {
-                            const auto& source = prepared_roots.contains(entry.header.previous)
-                                ? prepared_roots : state.roots;
-                            const auto parent_root = state.require_root(source, entry.header.previous);
+                            const auto parent_root = prepared_roots.contains(entry.header.previous)
+                                ? state.require_root(prepared_roots, entry.header.previous)
+                                : state.require_root(entry.header.previous);
                             const auto root = detail::apply_branch_delta(nodes, parent_root, entry.resident_delta());
                             prepared_roots.emplace(record.id, root);
                             state.insert_root(record.id, root);
@@ -1647,8 +1679,8 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
                     if (state.persistent) {
                         // The original parent mapping remains independently
                         // verified even after all candidate roots are written.
-                        if (state.require_root(state.roots, first_parent) != first_root ||
-                            state.require_root(state.roots, expected_tip) != selected_root)
+                        if (state.require_root(first_parent) != first_root ||
+                            state.require_root(expected_tip) != selected_root)
                             mirror_disagreement(state.failed);
                         const SqliteBranchNodes nodes(state.database, false, &selected_scope);
                         const detail::PersistentBranchView original(nodes, first_root);
@@ -1672,9 +1704,9 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
                 transaction.require_phase(WritePhase::selected);
                 state.require_tip(expected_tip);
                 require_changes(expected_writes);
+                if (state.persistent) state.publish_roots(prepared_roots);
                 transaction.commit();
             }, authenticated_parent ? &*authenticated_parent : nullptr);
-        state.roots.merge(prepared_roots);
         if (!transaction.committed()) {
             stored_parent.release_statements();
             if (parent_nodes) parent_nodes->release_statements();
@@ -1720,7 +1752,7 @@ void Chainstate::with_coin_view(const Hash& expected_tip,
     impl_->read_snapshot(expected_tip, [&](const ReadTransactionScope& scope) {
         const SqliteCoinView view(impl_->database, scope);
         if (impl_->persistent) {
-            const auto root = impl_->require_root(impl_->roots, expected_tip);
+            const auto root = impl_->require_root(expected_tip);
             const SqliteBranchNodes nodes(impl_->database, false, &scope);
             const detail::PersistentBranchView tree(nodes, root);
             const MirroredCoinView checked(view, tree, impl_->failed);
@@ -1750,7 +1782,7 @@ SelectedStateCounts Chainstate::visit_selected_state(const Chain& selected,
     SelectedStateCounts counts;
     impl_->read_snapshot(selected.tip(), [&](const ReadTransactionScope& scope) {
         const SqliteBranchNodes nodes(impl_->database, false, &scope);
-        counts = impl_->check_streamed_ledger(nodes, impl_->require_root(impl_->roots, selected.tip()), coins, history);
+        counts = impl_->check_streamed_ledger(nodes, impl_->require_root(selected.tip()), coins, history);
         if (counts != selected.selected_counts()) mirror_disagreement(impl_->failed);
     });
     return counts;
@@ -1783,7 +1815,7 @@ void Chainstate::visit_owner_coins_while(const Chain& selected, const Hash& owne
             // authenticated owner index exists, enumerate the coin domain of
             // the independently verified selected tree; never omit a coin
             // merely because the SQL owner index failed to return it.
-            const auto root = impl_->require_root(impl_->roots, selected.tip());
+            const auto root = impl_->require_root(selected.tip());
             const SqliteBranchNodes nodes(impl_->database, false, &scope);
             const bool complete = detail::visit_branch_ledger(nodes, root, [&](const OutPoint& point, const Coin& value) {
                 scope.require_pinned();
@@ -1830,12 +1862,12 @@ RestartAnchor Chainstate::restart_anchor(const Chain& chain) const {
     RestartCommitment commitment(chain.params());
     impl_->read_snapshot(chain.tip(), [&](const ReadTransactionScope&) {
         impl_->check_branch_tables();
-        impl_->check_root_count(impl_->roots);
+        impl_->check_root_count(*impl_->roots);
         for (const auto& id : chain.arrival_order()) {
             const auto& entry = chain.entry(id);
             if (!entry.undo_hash()) throw Error("validated entry lacks persistent undo commitment");
             commitment.add({id, entry.header, entry.body_hash, entry.work, *entry.undo_hash(), entry.undo_items()},
-                           impl_->require_root(impl_->roots, id));
+                           impl_->require_root(id));
         }
     });
     return commitment.finish();
@@ -1847,8 +1879,12 @@ void Chainstate::verify_branch_state(const Chain& verified) const {
         impl_->check_branch_tables();
         impl_->check_ledger(verified.ledger());
         impl_->check_history(verified, true);
-        if (impl_->derive_roots(verified, false, false) != impl_->roots)
-            throw CoinViewError("authenticated branch roots differ from independent replay");
+        const auto derived = impl_->derive_roots(verified, false, false);
+        if (!impl_->roots || derived->size() != impl_->roots->size())
+            throw CoinViewError("authenticated branch root count differs from independent replay");
+        for (const auto& id : verified.arrival_order())
+            if (derived->require(id) != impl_->roots->require(id))
+                throw CoinViewError("authenticated branch roots differ from independent replay");
     });
 }
 BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
@@ -1880,7 +1916,7 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain) {
         state.check_integrity();
         if (chain.disk_selected()) {
             const SqliteBranchNodes nodes(state.database, false);
-            if (state.check_streamed_ledger(nodes, state.require_root(state.roots, chain.tip())) != chain.selected_counts())
+            if (state.check_streamed_ledger(nodes, state.require_root(chain.tip())) != chain.selected_counts())
                 throw CoinViewError("selected state counts differ from authenticated tree");
         } else state.check_ledger(chain.ledger());
         execute(state.database,
@@ -1972,5 +2008,11 @@ std::optional<StartupStorageReport> Chainstate::startup_storage_report() const {
 }
 void Chainstate::require_usable() const {
     if (!impl_->loaded || impl_->failed) throw Error("chainstate is unavailable; reopen the node");
+    if (impl_->persistent) {
+        if (!impl_->roots) throw CoinViewError("verified root authority is unavailable");
+        // A failed scratch lookup invalidates its authority even if main SQL
+        // rolled back cleanly. No later public operation may use that store.
+        (void)impl_->roots->size();
+    }
 }
 } // namespace cupid

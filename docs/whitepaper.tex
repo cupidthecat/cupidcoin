@@ -930,8 +930,14 @@ commit. The batch bounds remain 16 blocks, twice the maximum block bytes,
 and 16,384 work items. Winning reorganizations still apply their exact
 disconnect/connect suffix to the selected materialization and prepare
 pending policy before publication. The body, undo, root, nodes and selected
-changes share the SQLite transaction; in-memory roots become visible only
-after COMMIT acknowledgement.
+changes share the SQLite transaction. The independently verified root bindings
+are held in a private file-backed SQLite workspace with a requested 1 MiB
+page cache. Each binding authenticates its fixed-width block identifier and
+root with HMAC-SHA3-384 under a fresh process-local key. The bounded prepared
+set is written to that workspace immediately before the main commit;
+uncertainty in either commit requires reopening and deriving a fresh authority
+from committed history. No root is trusted merely because it is present in
+the durable database. See \path{docs/research/disk-root-authority.md}.
 
 Ordinary version-3 startup streams the accepted history, revalidates each block and
 its delta and independently derives the canonical tree and root mappings.
@@ -1006,9 +1012,10 @@ and marks all reachable nodes in file-backed SQLite temporary tables before
 atomically deleting only unreachable rows. It preserves every accepted root,
 body and undo record. It does not prune healthy historical versions, compact
 the physical database or run automatically. See
-\path{docs/research/verified-branch-gc.md}. The root map and index metadata
-still grow, as does the resident ledger outside disk-selected mode;
-reorganization cost depends on the winning suffix.
+\path{docs/research/verified-branch-gc.md}. The root authority requires
+temporary disk space proportional to retained roots; resident header and
+arrival/active indexes still grow, as does the ledger outside disk-selected
+mode. Reorganization cost depends on the winning suffix.
 Even anchored startup scans retained metadata and SQLite checks database rows~\cite{sqlitepragma}.
 Production qualification requires measured long-history operation, bounded
 resident state, a recoverable pruning or archival design, migration recovery

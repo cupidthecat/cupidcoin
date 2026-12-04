@@ -122,11 +122,13 @@ public:
     bool has_review() const noexcept { return draft_.has_value(); }
     const PaymentReview* review() const noexcept { return draft_ ? &draft_->review : nullptr; }
     bool submission_uncertain() const noexcept { return draft_ && !draft_->record.empty(); }
+    /** Recorded issuance bounds, including those missing from a restored vault. */
+    HdWalletState minimum_recovery_counts() const noexcept;
     void discard();
     /** Explicitly abandon an unresolved submission; no cancellation occurs. */
     void forget_uncertain();
     /** Look for the exact ID in the local pool and the full selected chain.
-     * An unknown result leaves the persisted record available. */
+     * Unknown results and unrecorded issuance bounds retain the saved record. */
     SubmissionStatus check_submission(const Hash& expected_txid);
     /** Export exact signed bytes; retain unresolved submission state if any.
      * An export is not evidence that the inputs remain unspent. */
@@ -139,6 +141,7 @@ private:
         PaymentReview review;
         Transaction transaction;
         Bytes record{};
+        HdWalletState issued_at_submission{};
     };
     const Node& node() const;
     void require_vault() const;

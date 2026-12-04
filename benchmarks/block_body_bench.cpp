@@ -28,6 +28,7 @@ constexpr std::size_t MAX_REGULAR_BLOCKS = 16384;
 constexpr std::size_t MAX_SPENDS = 16;
 constexpr std::string_view MANIFEST_NAME = "block-body-bench.txt";
 constexpr std::string_view MANIFEST_MAGIC = "CUPID-BLOCK-BODY-BENCH-1";
+constexpr std::string_view GROWING_MANIFEST_MAGIC = "CUPID-BLOCK-BODY-BENCH-2";
 constexpr std::string_view FULL_ANCHOR = "benchmark-full-anchor.txt";
 constexpr std::string_view HALF_ANCHOR = "benchmark-half-anchor.txt";
 
@@ -48,6 +49,7 @@ struct Options {
     std::filesystem::path directory;
     std::size_t blocks = 256;
     std::size_t spends = 8;
+    bool growing = false;
     std::string revision = "unspecified";
     std::string source_sha256 = "unspecified";
     bool preparing() const { return mode == "prepare" || mode == "prepare-authenticated"; }
@@ -71,6 +73,9 @@ Options options(int argc, char** argv) {
             shape_option = true;
         } else if (name == "--spends") {
             result.spends = static_cast<std::size_t>(number(value, 1, MAX_SPENDS));
+            shape_option = true;
+        } else if (name == "--grow-state") {
+            result.growing = number(value, 0, 1) != 0;
             shape_option = true;
         } else if (name == "--source-revision") {
             require(!value.empty() && value.size() <= 128, "invalid source revision label");
@@ -96,10 +101,10 @@ ConsensusParams parameters() {
     return result;
 }
 
-std::size_t normal_body_bytes(std::size_t spends) {
+std::size_t normal_body_bytes(std::size_t spends, bool growing = false) {
     // Header/count/empty coinbase use 181 bytes. Each normal transaction is a
     // 5,424-byte one-input/one-output payment plus its four-byte block framing.
-    return 181 + spends * 5428;
+    return 181 + spends * (5428 + (growing ? 58 : 0));
 }
 
 Hash extend_digest(const Hash& previous, const Hash& next, std::string_view domain) {
@@ -127,6 +132,7 @@ struct Fixture {
     std::size_t blocks = 0;
     std::size_t spends = 0;
     std::size_t body_bytes = 0;
+    bool growing = false;
     Hash tip{};
     Work work{};
     Hash coin_txid{};
@@ -134,9 +140,29 @@ struct Fixture {
     Hash owner{};
     std::size_t history_count = 0;
     Hash history_hash{};
+    Hash coins_hash{};
     Hash bodies_hash{};
     Hash manifest_hash{};
+    std::size_t live_coins() const { return 1 + (growing ? blocks * spends : 0); }
 };
+
+Hash extend_coin_digest(const Hash& previous, const OutPoint& point, const Coin& coin) {
+    Bytes bytes;
+    bytes.reserve(48 + 52 + 67);
+    bytes.insert(bytes.end(), previous.begin(), previous.end());
+    bytes.insert(bytes.end(), point.txid.begin(), point.txid.end());
+    const auto integer = [&](std::uint64_t value, unsigned width) {
+        for (unsigned i = 0; i < width; ++i)
+            bytes.push_back(static_cast<Byte>(value >> (8 * i)));
+    };
+    integer(point.index, 4);
+    integer(coin.output.amount, 8);
+    integer(coin.output.scheme, 2);
+    bytes.insert(bytes.end(), coin.output.owner.begin(), coin.output.owner.end());
+    integer(coin.height, 8);
+    integer(coin.coinbase ? 1 : 0, 1);
+    return tagged_hash("CupidCoin/benchmark-coins/v1", bytes);
+}
 
 void check_state(const Node& node, const Fixture& expected) {
     const auto& chain = node.chain();
@@ -146,26 +172,39 @@ void check_state(const Node& node, const Fixture& expected) {
     require(chain.tip_header().height == expected.blocks + INITIAL_BLOCKS &&
             chain.arrival_order().size() == expected.blocks + INITIAL_BLOCKS,
             "fixture block count changed");
+    Hash coins{};
+    std::size_t seen_coins = 0;
     const auto check_coin = [&](const OutPoint& point, const Coin& coin) {
-        require(point == OutPoint{expected.coin_txid, 0} && !coin.coinbase &&
+        if (point == OutPoint{expected.coin_txid, 0}) {
+            require(!coin.coinbase &&
                 coin.height == expected.blocks + INITIAL_BLOCKS &&
                 coin.output == TxOutput{expected.coin_amount, ML_DSA_65, expected.owner},
                 "fixture's final UTXO changed");
+        } else {
+            require(expected.growing && point.index == 1 && !coin.coinbase &&
+                    coin.height > INITIAL_BLOCKS && coin.height <= expected.blocks + INITIAL_BLOCKS &&
+                    coin.output == TxOutput{1, ML_DSA_65, expected.owner},
+                    "fixture's retained output changed");
+        }
+        if (expected.growing) coins = extend_coin_digest(coins, point, coin);
+        ++seen_coins;
     };
     Hash history{};
-    require(chain.selected_counts() == SelectedStateCounts{1, expected.history_count}, "fixture selected counts changed");
+    require(chain.selected_counts() == SelectedStateCounts{expected.live_coins(), expected.history_count},
+            "fixture selected counts changed");
     if (chain.disk_selected()) {
         const auto counts = node.visit_selected_state(check_coin, [&](const Hash& id) {
             history = extend_digest(history, id, "CupidCoin/benchmark-history/v1");
         });
         require(counts == chain.selected_counts(), "streamed fixture cardinalities changed");
     } else {
-        const auto& [point, coin] = *chain.ledger().coins.begin();
-        check_coin(point, coin);
+        for (const auto& [point, coin] : chain.ledger().coins) check_coin(point, coin);
         history = history_digest(chain);
     }
     require(history == expected.history_hash && body_digest(chain) == expected.bodies_hash,
             "fixture history or stored-body commitments changed");
+    require(seen_coins == expected.live_coins() && (!expected.growing || coins == expected.coins_hash),
+            "fixture live-state commitment changed");
     for (const auto& id : chain.arrival_order())
         require(!chain.entry(id).has_resident_delta() && chain.entry(id).undo_hash().has_value(),
                 "persistent entry retains decoded undo or lacks its commitment");
@@ -174,7 +213,7 @@ void check_state(const Node& node, const Fixture& expected) {
 std::string manifest_text(const Fixture& fixture) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
-    out << MANIFEST_MAGIC << '\n'
+    out << (fixture.growing ? GROWING_MANIFEST_MAGIC : MANIFEST_MAGIC) << '\n'
         << "blocks " << fixture.blocks << '\n'
         << "spends " << fixture.spends << '\n'
         << "body_bytes " << fixture.body_bytes << '\n'
@@ -186,6 +225,7 @@ std::string manifest_text(const Fixture& fixture) {
         << "history_count " << fixture.history_count << '\n'
         << "history_hash " << hex(fixture.history_hash) << '\n'
         << "bodies_hash " << hex(fixture.bodies_hash) << '\n';
+    if (fixture.growing) out << "coins_hash " << hex(fixture.coins_hash) << '\n';
     return out.str();
 }
 
@@ -194,17 +234,20 @@ Fixture read_manifest(const std::filesystem::path& directory) {
     std::istringstream input(std::string(bytes.begin(), bytes.end()));
     input.imbue(std::locale::classic());
     std::string token;
-    require(static_cast<bool>(input >> token) && token == MANIFEST_MAGIC, "invalid fixture manifest");
+    require(static_cast<bool>(input >> token) && (token == MANIFEST_MAGIC || token == GROWING_MANIFEST_MAGIC),
+            "invalid fixture manifest");
+    const bool growing = token == GROWING_MANIFEST_MAGIC;
     const auto field = [&](std::string_view name) {
         std::string key, value;
         require(static_cast<bool>(input >> key >> value) && key == name, "missing or reordered fixture field");
         return value;
     };
     Fixture result;
+    result.growing = growing;
     result.blocks = static_cast<std::size_t>(number(field("blocks"), 1, MAX_REGULAR_BLOCKS));
     result.spends = static_cast<std::size_t>(number(field("spends"), 1, MAX_SPENDS));
     result.body_bytes = static_cast<std::size_t>(number(field("body_bytes"), 1, MAX_BLOCK_BYTES));
-    require(result.body_bytes == normal_body_bytes(result.spends), "fixture body-size formula changed");
+    require(result.body_bytes == normal_body_bytes(result.spends, growing), "fixture body-size formula changed");
     result.tip = hash_from_hex(field("tip"));
     const auto work = unhex(field("work"));
     require(work.size() == result.work.size(), "invalid fixture cumulative work");
@@ -216,12 +259,13 @@ Fixture read_manifest(const std::filesystem::path& directory) {
                                                           MAX_REGULAR_BLOCKS * (MAX_SPENDS + 1) + INITIAL_BLOCKS));
     require(result.history_count == INITIAL_BLOCKS + result.blocks * (result.spends + 1),
             "fixture history count is inconsistent");
-    const auto fees = static_cast<Amount>(result.blocks * result.spends) * FEE;
+    const auto fees = static_cast<Amount>(result.blocks * result.spends) * (FEE + (growing ? 1 : 0));
     const auto initial = subsidy(1, parameters());
     require(fees < initial && result.coin_amount == initial - fees,
             "fixture final amount is inconsistent");
     result.history_hash = hash_from_hex(field("history_hash"));
     result.bodies_hash = hash_from_hex(field("bodies_hash"));
+    if (growing) result.coins_hash = hash_from_hex(field("coins_hash"));
     require(!(input >> token), "unexpected trailing fixture field");
     result.manifest_hash = tagged_hash("CupidCoin/benchmark-manifest/v1", bytes);
     return result;
@@ -275,12 +319,14 @@ Fixture prepare(const Options& config) {
     Fixture fixture;
     fixture.blocks = config.blocks;
     fixture.spends = config.spends;
-    fixture.body_bytes = normal_body_bytes(config.spends);
+    fixture.growing = config.growing;
+    fixture.body_bytes = normal_body_bytes(config.spends, config.growing);
     fixture.owner = owner;
     fixture.history_count = INITIAL_BLOCKS + fixture.blocks * (fixture.spends + 1);
     const auto params = parameters();
     OutPoint previous;
     TxOutput previous_output{subsidy(1, params), ML_DSA_65, owner};
+    std::map<OutPoint, Coin> retained;
     {
         const bool authenticated = config.mode == "prepare-authenticated";
         Node node(config.directory, params, authenticated ? ChainstateMode::persistent_branches : ChainstateMode::normal);
@@ -297,13 +343,19 @@ Fixture prepare(const Options& config) {
         for (std::size_t index = 0; index < fixture.blocks; ++index) {
             auto block = next_block(node, index + INITIAL_BLOCKS + 1);
             for (std::size_t spend = 0; spend < fixture.spends; ++spend) {
-                require(previous_output.amount > FEE, "fixture funding exhausted");
+                const auto retained_amount = config.growing ? Amount{1} : Amount{0};
+                require(previous_output.amount > FEE + retained_amount, "fixture funding exhausted");
                 Transaction tx;
                 tx.network = params.network;
                 tx.inputs.push_back({previous, 0xffffffffU, public_key, {}});
-                tx.outputs.push_back({previous_output.amount - FEE, ML_DSA_65, owner});
+                tx.outputs.push_back({previous_output.amount - FEE - retained_amount, ML_DSA_65, owner});
+                if (config.growing) tx.outputs.push_back({retained_amount, ML_DSA_65, owner});
                 tx.inputs.front().signature = key.sign(signing_message(tx, 0, {previous_output}));
                 previous = {transaction_id(tx), 0};
+                if (config.growing)
+                    require(retained.emplace(OutPoint{previous.txid, 1},
+                                Coin{tx.outputs.back(), block.header.height, false}).second,
+                            "duplicate generated retained output");
                 previous_output = tx.outputs.front();
                 block.transactions.push_back(std::move(tx));
             }
@@ -311,7 +363,8 @@ Fixture prepare(const Options& config) {
             accept(node, block);
             const auto undo = node.chain().delta(node.chain().tip());
             const auto& delta = *undo;
-            require(delta.spent.size() == 1 && delta.created.size() == 1 &&
+            require(delta.spent.size() == 1 &&
+                    delta.created.size() == 1 + (config.growing ? config.spends : 0) &&
                     delta.transaction_ids.size() == fixture.spends + 1,
                     "fixture did not produce the expected sparse delta");
             if (authenticated && index + 1 == (fixture.blocks + 1) / 2)
@@ -321,6 +374,12 @@ Fixture prepare(const Options& config) {
         fixture.work = node.chain().work();
         fixture.coin_txid = previous.txid;
         fixture.coin_amount = previous_output.amount;
+        if (config.growing) {
+            require(retained.emplace(previous, Coin{previous_output, node.chain().tip_header().height, false}).second,
+                    "duplicate generated final output");
+            for (const auto& [point, coin] : retained)
+                fixture.coins_hash = extend_coin_digest(fixture.coins_hash, point, coin);
+        }
         fixture.history_hash = history_digest(node.chain());
         fixture.bodies_hash = body_digest(node.chain());
         check_state(node, fixture);
@@ -340,6 +399,30 @@ struct ProcessMemory {
     std::uint64_t anonymous_bytes = 0;
     std::uint64_t process_highwater_bytes = 0;
 };
+
+struct ProcessIo {
+    std::optional<std::uint64_t> read_bytes, write_bytes, cancelled_write_bytes;
+};
+
+ProcessIo process_io() {
+    ProcessIo result;
+#ifdef __linux__
+    if (auto* file = std::fopen("/proc/self/io", "r")) {
+        char line[256];
+        while (std::fgets(line, sizeof(line), file) != nullptr) {
+            unsigned long long bytes = 0;
+            if (std::sscanf(line, "read_bytes: %llu", &bytes) == 1)
+                result.read_bytes = bytes;
+            else if (std::sscanf(line, "write_bytes: %llu", &bytes) == 1)
+                result.write_bytes = bytes;
+            else if (std::sscanf(line, "cancelled_write_bytes: %llu", &bytes) == 1)
+                result.cancelled_write_bytes = bytes;
+        }
+        std::fclose(file);
+    }
+#endif
+    return result;
+}
 
 ProcessMemory process_memory() {
     ProcessMemory result;
@@ -386,12 +469,14 @@ struct Phase {
     sqlite3_int64 sqlite_peak = 0;
     ProcessMemory process_before;
     ProcessMemory process_after;
+    ProcessIo io_before, io_after;
 };
 
 template<class Operation> Phase observe(std::string_view name, Operation&& operation) {
     Phase result;
     result.name = name;
     result.process_before = process_memory();
+    result.io_before = process_io();
     result.sqlite_before = sqlite3_memory_used();
     sqlite3_memory_highwater(1);
     block_body_alloc::reset_peaks();
@@ -407,6 +492,7 @@ template<class Operation> Phase observe(std::string_view name, Operation&& opera
     // and allocation snapshot. The positive control includes body-shape checks.
     // No RSS result identifies C++ object ownership.
     result.process_after = process_memory();
+    result.io_after = process_io();
     return result;
 }
 
@@ -522,6 +608,16 @@ void phase_json(const Phase& phase, const Fixture& fixture) {
     memory_json(phase.process_before);
     std::cout << ",\"process_memory_after\":";
     memory_json(phase.process_after);
+    const auto io_delta = [&](std::string_view name, std::optional<std::uint64_t> before,
+                              std::optional<std::uint64_t> after) {
+        std::cout << ",\"" << name << "\":";
+        if (before && after && *after >= *before) std::cout << *after - *before;
+        else std::cout << "null";
+    };
+    io_delta("kernel_read_bytes", phase.io_before.read_bytes, phase.io_after.read_bytes);
+    io_delta("kernel_write_bytes", phase.io_before.write_bytes, phase.io_after.write_bytes);
+    io_delta("kernel_cancelled_write_bytes", phase.io_before.cancelled_write_bytes,
+             phase.io_after.cancelled_write_bytes);
     std::cout << '}';
 }
 
@@ -557,16 +653,18 @@ void report(const Options& config, const Fixture& fixture, std::span<const Phase
               << ",\"regular_body_bytes\":" << fixture.body_bytes
               << ",\"regular_witness_payload_bytes\":" << fixture.spends * (PUBLIC_KEY_BYTES + SIGNATURE_BYTES)
               << ",\"all_non_genesis_encoded_bytes\":" << 239 + 181 + fixture.blocks * fixture.body_bytes
-              << ",\"live_utxos\":1,\"transaction_history_entries\":" << fixture.history_count
-              << ",\"checkpointed_database_bytes\":" << std::filesystem::file_size(config.directory / "chainstate.sqlite")
-              << ",\"regular_delta_spent_coins\":1,\"regular_delta_created_coins\":1"
+              << ",\"live_utxos\":" << fixture.live_coins()
+              << ",\"growing_live_state\":" << (fixture.growing ? "true" : "false")
+              << ",\"transaction_history_entries\":" << fixture.history_count
+              << ",\"regular_delta_spent_coins\":1,\"regular_delta_created_coins\":" << 1 + (fixture.growing ? fixture.spends : 0)
               << ",\"manifest_sha3_commitment\":";
     json_string(std::cout, hex(fixture.manifest_hash));
     std::cout << ",\"tip\":";
     json_string(std::cout, hex(fixture.tip));
     std::cout << ",\"work\":";
     json_string(std::cout, hex(fixture.work));
-    std::cout << "},\n  \"state_checks_passed\":true,\n  \"streaming_size_class_check\":";
+    std::cout << "},\n  \"checkpointed_database_bytes\":" << std::filesystem::file_size(config.directory / "chainstate.sqlite")
+              << ",\n  \"state_checks_passed\":true,\n  \"streaming_size_class_check\":";
     if (block_body_alloc::enabled && !config.preparing())
         std::cout << (streaming_ok ? "true" : "false");
     else std::cout << "null";
@@ -585,7 +683,8 @@ void report(const Options& config, const Fixture& fixture, std::span<const Phase
               << "\"The allocation executable adds a header and alignment padding to each C++ allocation. Its RSS and timings include that overhead; use the ordinary executable for uninstrumented process observations.\","
               << "\"SQLite counters measure SQLite allocator use, including its own overhead, but not underlying allocator overhead. Memory statistics were explicitly enabled before initialization.\","
               << "\"Linux process figures include allocator retention, stacks, mappings and caches. The RSS high-water mark spans this entire process and is not reset between phases.\","
-              << "\"Persistent block entries retain undo commitments and item counts, not decoded undo. Resident header and root indexes grow with history; disk-selected mode streams the transaction history and live state. The fixture has one live UTXO. Explicit independent verify/reindex still build resident validation state.\","
+              << "\"Linux /proc/self/io deltas count process-attributed storage I/O, including scratch and journal files where accounted. They are not device-level write amplification and may omit or defer filesystem writeback.\","
+              << "\"Persistent block entries retain undo commitments and item counts, not decoded undo. Resident header and arrival/active indexes grow with history; verified roots use a file-backed cache. Disk-selected mode streams history and live state. Explicit verify/reindex still build resident validation state.\","
               << "\"Ordinary cached startup scans historical bodies; resident startup reconstructs selected state from undo, while disk-selected startup independently derives and streams authenticated state. Anchored startup authenticates prefix metadata and validates the suffix. OS caches are uncontrolled. This is not a total-memory bound or node throughput result.\","
               << "\"Deep reorganizations, pending transactions, peers, adversarial forks and production mining difficulty are outside this workload.\"]\n}\n";
 }
@@ -598,7 +697,7 @@ int main(int argc, char** argv) {
     try {
         if (argc == 2 && std::string_view(argv[1]) == "--help") {
             std::cout << "block_body_bench --mode prepare|prepare-authenticated|open|open-anchored|open-half-anchor|open-disk-selected|open-disk-selected-anchor|verify|reindex|retain-control --directory PATH\n"
-                         "  prepare requires a new directory; optional --blocks 1..16384 --spends 1..16\n"
+                         "  prepare requires a new directory; optional --blocks 1..16384 --spends 1..16 --grow-state 0|1\n"
                          "  optional --source-revision LABEL --source-sha256 HEX\n"
                          "  block_body_alloc_bench adds live C++ request-size observations.\n";
             return 0;
@@ -610,8 +709,9 @@ int main(int argc, char** argv) {
         require(sqlite3_initialize() == SQLITE_OK, "cannot initialize SQLite");
         require_crypto();
         if (config.preparing()) {
-            const auto fixture = prepare(config);
-            report(config, fixture, {}, true, true);
+            Fixture fixture;
+            const auto phase = observe("prepare_fixture", [&] { fixture = prepare(config); });
+            report(config, fixture, std::span(&phase, 1), true, true);
             return 0;
         }
         const auto fixture = read_manifest(config.directory);

@@ -1,0 +1,19 @@
+# Disk-backed verified root authority
+
+Schema v3 previously retained one in-memory map entry for every accepted branch root. The replacement holds the immutable block-ID-to-root bindings in a private SQLite temporary database with a requested 1 MiB page cache, dirty-page spilling enabled and memory mapping disabled. The database uses an empty filename, not an in-memory database; builds forcing all temporary storage into memory are rejected.
+
+Each workspace has a fresh 48-byte key from OpenSSL's private random generator. Its records contain the block ID, root and HMAC-SHA3-384 of their fixed-width concatenation. The key is never written to a database or exported. Lookups verify the tag against the requested ID and compare the authenticated root against the durable branch-root row before using it. A missing, modified or substituted scratch record fails closed. The key does not authenticate roots supplied by untrusted history: normal startup derives every root through consensus replay, and anchored startup may use tentative prefix records only after the independently retained commitment matches. Scratch state is discarded when the owner closes and is never recovered as authoritative history.
+
+For an import, the bounded prepared root set (at most 16 entries) is inserted in a scratch transaction after all main database mutations and validation checks, immediately before the main database commit. A scratch write failure aborts the main transaction and makes the node unavailable until reopen. A failed main commit acknowledgement also requires reopening. A fresh workspace is reconstructed from committed history, including after a crash between those commits. No scratch write or allocation is required after the main commit acknowledgement. Keeping this workspace on a separate connection preserves the existing main database mutation accounting and pinned views.
+
+Independent verification builds a separate authority from replay and compares its roots with the loaded authority. Neither a valid MAC nor a stored root is a substitute for canonical block validation. The scheme assumes the running process and key remain trusted; a process-memory compromise is outside this boundary.
+
+## Measurement
+
+The focused root-authority test inserts 100,000 dispersed synthetic immutable records, forcing pages to spill to a temporary file, then checks 5,883 dispersed lookups after commit. It also exercises tag substitution between IDs, root corruption, duplicate admission, missing records, injected scratch insertion failure, and reopening against the prior independently retained anchor.
+
+One GCC Release run on x86-64 WSL with SQLite 3.54.1 and OpenSSL 3.5.10 used 17,907,712 logical database bytes, with 135,412 cache writes and 1,075,472 bytes of reported page-cache memory after the reads. It took 730 ms to build the index and 22 ms for the dispersed reads. The regression requires file spilling and at most 2 MiB of measured page-cache memory at both post-commit observations. This is a component measurement, not a whole-chain startup or peak-process-memory benchmark; SQLite's cache configuration is a requested limit with page and allocator overhead.
+
+The resident header map, arrival and active-height indexes, and selected ledger still require memory proportional to history or state. The transient index also requires disk space proportional to accepted roots. No pruning or consensus-format change is included.
+
+Primary references: [SQLite temporary database lifetime](https://sqlite.org/inmemorydb.html), [SQLite cache sizing and spilling](https://www.sqlite.org/pragma.html#pragma_cache_size), [SQLite temporary files](https://www.sqlite.org/tempfiles.html), [OpenSSL EVP MAC](https://docs.openssl.org/3.5/man3/EVP_MAC/), and [OpenSSL private random generation](https://docs.openssl.org/3.5/man3/RAND_bytes/).
