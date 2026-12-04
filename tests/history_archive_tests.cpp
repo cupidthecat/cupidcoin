@@ -61,12 +61,33 @@ HistoryArchiveReport signed_forks(const fs::path& root, const KeyPair& alice, co
             "export preserves live selected and pending state");
     require(verify_history_archive(archive, params, report.commitment) == report,
             "independent full replay reproduces the exported commitment");
+    const auto scratch = root / "disk-verification";
+    fs::create_directory(scratch);
+    require(verify_history_archive_disk(archive, params, scratch, report.commitment) == report &&
+                fs::is_empty(scratch),
+            "disk-backed full replay reproduces the report and removes its scratch store");
+    require(verify_history_archive_disk(archive, params, scratch) == report && fs::is_empty(scratch),
+            "unbound disk verification still checks the complete archive");
     std::vector<HistoryArchiveLocation> locations;
     require(verify_history_archive_locations(archive, params, report.commitment,
                 [&](const HistoryArchiveLocation& location) { locations.push_back(location); }) == report,
             "location verification reproduces the complete source-bound archive");
     require(locations.size() == source.chain().arrival_count(),
             "locations cover active and inactive arrivals");
+    std::size_t disk_locations = 0;
+    require(verify_history_archive_locations_disk(archive, params, scratch, report.commitment,
+                [&](const HistoryArchiveLocation& location) {
+                    const auto& expected = locations.at(disk_locations++);
+                    require(location.offset == expected.offset && location.id == expected.id &&
+                                location.body_hash == expected.body_hash,
+                            "disk replay reports the same independently verified location");
+                }) == report && disk_locations == locations.size() && fs::is_empty(scratch),
+            "disk replay streams all locations in arrival order without retaining its workspace");
+    rejects("disk location callback failure discards scratch state", [&] {
+        verify_history_archive_locations_disk(archive, params, scratch, report.commitment,
+            [](const HistoryArchiveLocation&) { throw Error("visitor stopped"); });
+    }, "visitor stopped");
+    require(fs::is_empty(scratch), "visitor failure leaves no scratch store");
     std::uint64_t offset = HEADER;
     for (std::size_t i = 0; i < locations.size(); ++i) {
         const auto& location = locations[i];
@@ -202,6 +223,18 @@ void corruptions(const fs::path& root, const HistoryArchiveReport& report) {
             [&](const HistoryArchiveLocation&) { ++tentative; });
     }, "checksum");
     require(tentative == 1, "a later failure can invalidate a partially built location index");
+    const auto scratch = root / "disk-verification";
+    tentative = 0;
+    rejects("disk replay rejects a later corrupt record", [&] {
+        verify_history_archive_locations_disk(bad_second, params, scratch, report.commitment,
+            [&](const HistoryArchiveLocation&) { ++tentative; });
+    }, "checksum");
+    require(tentative == 1 && fs::is_empty(scratch),
+            "failed disk replay removes scratch and cannot certify a partial location stream");
+    rejects("disk replay rejects wrong source commitment", [&] {
+        verify_history_archive_disk(archive, params, scratch, Hash{});
+    }, "expected export commitment");
+    require(fs::is_empty(scratch), "wrong commitment removes the scratch store");
     rejects("location verification rejects wrong expected commitment", [&] {
         verify_history_archive_locations(archive, params, Hash{}, [](const HistoryArchiveLocation&) {});
     }, "expected export commitment");
@@ -284,6 +317,10 @@ void forged_signature(const fs::path& root, const KeyPair& alice, const KeyPair&
     write_file_new(bad, frame);
     rejects("fully checksummed invalid signature", [&] { verify_history_archive(bad, params, commitment); },
             "signature");
+    rejects("disk replay verifies signatures even with correct framing", [&] {
+        verify_history_archive_disk(bad, params, root / "disk-verification", commitment);
+    }, "signature");
+    require(fs::is_empty(root / "disk-verification"), "invalid signature leaves no scratch store");
     rejects("restore validates signatures before publication", [&] {
         restore_history_archive(bad, root / "forged-target", params, commitment);
     }, "signature");
@@ -312,6 +349,73 @@ void forged_signature(const fs::path& root, const KeyPair& alice, const KeyPair&
         export_history_archive(source, root / "bad-source.archive");
     }, "source block index");
     require(!fs::exists(root / "bad-source.archive"), "invalid source never gets a published archive");
+}
+
+void deep_disk_replay(const fs::path& root, const KeyPair& owner) {
+    constexpr std::uint64_t depth = 32;
+    const auto archive = root / "deep.archive";
+    const auto scratch = root / "disk-verification";
+    Node source(root / "deep-source", params);
+    const auto funding = candidate(genesis_block(params).header, owner.owner(), 1);
+    source.accept_block(funding, now);
+    const auto extend = [&](BlockHeader parent, Transaction previous, std::uint64_t salt,
+                            std::uint64_t count) {
+        for (std::uint64_t i = 0; i < count; ++i) {
+            const auto tx = spend(point(previous), coin(previous, parent.height), owner, owner.owner(), 1000);
+            const auto block = candidate(parent, owner.owner(), salt + i, {tx}, 1000);
+            require(source.accept_block(block, now).added, "signed fork extension is accepted");
+            parent = block.header;
+            previous = tx;
+        }
+        return std::pair{parent, previous};
+    };
+    const auto a = extend(funding.header, funding.transactions.front(), 100, depth);
+    require(source.chain().tip() == block_id(a.first), "first deep branch is selected");
+    const auto b = extend(funding.header, funding.transactions.front(), 200, depth + 1);
+    require(source.chain().tip() == block_id(b.first), "longer deep fork wins");
+    const auto winner = extend(a.first, a.second, 300, 2);
+    require(source.chain().tip() == block_id(winner.first), "original deep branch wins again");
+    const auto report = export_history_archive(source, archive);
+    require(report.block_records == 2 * depth + 4 && report.tip == block_id(winner.first),
+            "deep archive retains all signed blocks and both reorganizations");
+    std::size_t index = 0;
+    require(verify_history_archive_locations_disk(archive, params, scratch, report.commitment,
+                [&](const HistoryArchiveLocation& location) {
+                    const auto expected = source.chain().arrival_id(index++);
+                    require(location.id == expected && location.body_hash == source.chain().entry(expected).body_hash,
+                            "deep disk replay identifies every active and inactive record");
+                }) == report && index == report.block_records && fs::is_empty(scratch),
+            "disk replay agrees with the independently checked resident export across deep forks");
+}
+
+void scratch_identity(const fs::path& root, const HistoryArchiveReport& report) {
+    const auto scratch = root / "scratch-identity";
+    const auto moved = root / "scratch-moved";
+    const auto archive = root / "complete.archive";
+    const auto original = read_file(archive, FIXTURE_LIMIT);
+    const Bytes sentinel_bytes{1, 2, 3};
+    fs::create_directory(scratch);
+    fs::path sentinel;
+    std::uint64_t seen = 0;
+    rejects("changed scratch pathname cannot report successful verification", [&] {
+        verify_history_archive_locations_disk(archive, params, scratch, report.commitment,
+            [&](const HistoryArchiveLocation&) {
+                if (++seen != report.block_records) return;
+                const auto stage = fs::directory_iterator(scratch)->path();
+                const auto name = stage.filename();
+                fs::create_symlink(archive, stage / "unrelated-link");
+                fs::rename(scratch, moved);
+                fs::create_directory(scratch);
+                fs::create_directory(scratch / name);
+                sentinel = scratch / name / "unrelated-file";
+                write_file_new(sentinel, sentinel_bytes);
+            });
+    }, "staging directory changed");
+    require(seen == report.block_records && fs::is_empty(moved),
+            "failure cleans the actual scratch directory through its original parent descriptor");
+    require(read_file(sentinel, FIXTURE_LIMIT) == sentinel_bytes &&
+                read_file(archive, FIXTURE_LIMIT) == original,
+            "cleanup preserves replacement directory contents and does not follow symlinks");
 }
 
 Event stop_at = Event::before_publish;
@@ -516,6 +620,8 @@ int main() {
         const auto report = signed_forks(temporary.path, alice, bob);
         corruptions(temporary.path, report);
         forged_signature(temporary.path, alice, bob);
+        deep_disk_replay(temporary.path, alice);
+        scratch_identity(temporary.path, report);
         publication_races(temporary.path, report);
         persisted_readback_damage(temporary.path, report);
         interruptions(temporary.path, report);

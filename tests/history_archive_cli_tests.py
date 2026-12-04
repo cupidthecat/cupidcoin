@@ -47,7 +47,22 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
           "self-contained verification reports no source binding")
     check(json.loads(run(archive, "verify", "regtest", output, commitment)) == exported,
           "expected commitment reproduces export identity")
+    scratch = root / "scratch"
+    scratch.mkdir(mode=0o700)
+    check(json.loads(run(archive, "verify-disk", "regtest", output, scratch, commitment)) == exported,
+          "disk replay verifies the complete source-bound archive")
+    check(json.loads(run(archive, "verify-disk", "regtest", output, scratch)) == unbound,
+          "disk replay without commitment reports no source binding")
+    run(archive, "verify-disk", "regtest", output, scratch, "00" * 48, success=False)
+    run(archive, "verify-disk", "private-test", output, scratch, success=False)
+    run(archive, "verify-disk", "regtest", output, root / "missing-scratch", success=False)
+    check(not list(scratch.iterdir()) and not (root / "missing-scratch").exists(),
+          "disk replay cleans up after success and failure without creating a missing parent")
     location = json.loads(run(archive, "locate", "regtest", output, commitment, info["tip"]))
+    check(json.loads(run(archive, "locate-disk", "regtest", output, scratch, commitment, info["tip"])) == location,
+          "disk replay locates the same record")
+    run(archive, "locate-disk", "regtest", output, scratch, commitment, "00" * 48, success=False)
+    check(not list(scratch.iterdir()), "disk location success and failure leave no scratch files")
     offset = location["offset"]
     length = int.from_bytes(original[offset:offset + 4], "little")
     check(location["id"] == info["tip"] and location["commitment"] == commitment and
@@ -95,6 +110,8 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
         report = json.loads(run(archive, "export", profile, profile_source, profile_file))
         check(report["block_records"] == 0 and report["archive_bytes"] == 280,
               "genesis-only profile is representable")
+        check(json.loads(run(archive, "verify-disk", profile, profile_file, scratch, report["commitment"])) == report
+              and not list(scratch.iterdir()), "disk replay supports the genesis-only profile")
         run(archive, "restore", profile, profile_file, profile_target, report["commitment"])
         check(json.loads(run(core, "--network", profile, "--datadir", profile_target, "verify"))["tip"]
               == report["tip"], "profile-specific genesis restored")

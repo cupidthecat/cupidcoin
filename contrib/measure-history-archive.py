@@ -46,6 +46,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="CMake build with CUPID_BENCHMARKS=ON")
     parser.add_argument("--blocks", type=int, nargs="+", default=[100, 1000])
+    parser.add_argument("--disk-verify", action="store_true", help="also replay each archive in disposable indexed state")
     args = parser.parse_args()
     binaries = {name: (args.build / name).resolve()
                 for name in ("cupidcoin", "cupidcoin-history", "history_archive_fixture")}
@@ -62,6 +63,13 @@ def main():
             exported = phases["export"]["result"]
             expected = exported["commitment"]
             phases["verify"] = measure(root, "verify", history, "verify", "regtest", archive, expected)
+            if args.disk_verify:
+                scratch = root / "scratch"
+                scratch.mkdir(mode=0o700)
+                phases["verify_disk"] = measure(root, "verify-disk", history, "verify-disk", "regtest",
+                                                archive, scratch, expected)
+                if phases["verify_disk"]["result"] != exported or any(scratch.iterdir()):
+                    raise RuntimeError("disk replay identity or scratch cleanup mismatch")
             phases["restore"] = measure(root, "restore", history, "restore", "regtest", archive, restored, expected)
             phases["restored_verify"] = measure(root, "restored-verify", core, "--network", "regtest",
                                                 "--datadir", restored, "verify")

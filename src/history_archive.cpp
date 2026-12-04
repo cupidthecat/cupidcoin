@@ -7,7 +7,10 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <dirent.h>
 #include <fcntl.h>
+#include <memory>
+#include <optional>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
@@ -105,6 +108,59 @@ std::string temporary_name() {
     return ".cupid-history-" + hex(random) + ".partial";
 }
 
+bool same_directory(const struct stat& expected, const struct stat& actual) {
+    return S_ISDIR(expected.st_mode) && S_ISDIR(actual.st_mode) &&
+        expected.st_dev == actual.st_dev && expected.st_ino == actual.st_ino;
+}
+
+struct CloseDirectoryStream {
+    void operator()(DIR* stream) const noexcept { (void)::closedir(stream); }
+};
+
+/** Walk only inside an opened staging directory. Never follow a symlink or
+ * resolve the absolute staging path during recursive cleanup. The operator
+ * must keep the contents private and stable until the operation ends. */
+void discard_contents(int directory) {
+    const auto scan = ::openat(directory, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (scan < 0) io_error("open history staging directory for cleanup");
+    auto* opened = ::fdopendir(scan);
+    if (!opened) {
+        const auto saved = errno;
+        ::close(scan);
+        errno = saved;
+        io_error("scan history staging directory");
+    }
+    const std::unique_ptr<DIR, CloseDirectoryStream> stream(opened);
+    for (;;) {
+        errno = 0;
+        const auto* entry = ::readdir(stream.get());
+        if (!entry) {
+            if (errno) io_error("read history staging directory");
+            break;
+        }
+        const std::string_view name(entry->d_name);
+        if (name == "." || name == "..") continue;
+        struct stat info{};
+        if (::fstatat(directory, entry->d_name, &info, AT_SYMLINK_NOFOLLOW) != 0)
+            io_error("inspect history staging entry");
+        if (S_ISDIR(info.st_mode)) {
+            Descriptor child(::openat(directory, entry->d_name,
+                O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
+            struct stat actual{};
+            if (child.get() < 0 || ::fstat(child.get(), &actual) != 0 || !same_directory(info, actual))
+                throw Error("history staging entry changed before cleanup");
+            discard_contents(child.get());
+            if (::fstatat(directory, entry->d_name, &actual, AT_SYMLINK_NOFOLLOW) != 0 ||
+                !same_directory(info, actual))
+                throw Error("history staging entry changed during cleanup");
+            if (::unlinkat(directory, entry->d_name, AT_REMOVEDIR) != 0)
+                io_error("remove history staging subdirectory");
+        } else if (::unlinkat(directory, entry->d_name, 0) != 0) {
+            io_error("remove history staging entry");
+        }
+    }
+}
+
 /** Owned destination parent and a single fresh sibling staging name.
  * The caller controls the parent. Neither existing files nor empty directories
  * are replaced. After an acknowledged rename, cleanup never removes the final
@@ -135,8 +191,7 @@ public:
             // Failure to clean up an unpublished staging directory must not
             // obscure the original error or affect the intended final name.
             try {
-                std::error_code ignored;
-                fs::remove_all(stage_, ignored);
+                remove_owned_directory();
             } catch (...) {}
         } else {
             (void)::unlinkat(directory_.get(), temporary_.c_str(), 0);
@@ -161,14 +216,36 @@ public:
         if (::mkdirat(directory_.get(), temporary_.c_str(), 0700) != 0)
             io_error("create history restore staging directory");
         staged_ = directory_stage_ = true;
+        if (::fstatat(directory_.get(), temporary_.c_str(), &stage_identity_, AT_SYMLINK_NOFOLLOW) != 0 ||
+            !S_ISDIR(stage_identity_.st_mode))
+            throw Error("cannot identify history staging directory");
+        stage_directory_.emplace(::openat(directory_.get(), temporary_.c_str(),
+            O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
+        struct stat actual{};
+        if (stage_directory_->get() < 0 || ::fstat(stage_directory_->get(), &actual) != 0 ||
+            !same_directory(stage_identity_, actual))
+            throw Error("cannot retain history staging directory identity");
+        stage_identified_ = true;
     }
     const fs::path& stage() const { return stage_; }
+    /** Close all users of the directory before discarding it. Report cleanup
+     * failure on success; the destructor still attempts cleanup on exceptions. */
+    void discard_directory() {
+        if (!staged_ || !directory_stage_) throw Error("missing history staging directory");
+        require_stable_directory_path();
+        remove_owned_directory();
+    }
     void publish() {
         if (!staged_) throw Error("missing history staging object");
         if (directory_stage_) {
+            require_stable_directory_path();
             Descriptor staged_directory(::openat(directory_.get(), temporary_.c_str(),
                 O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
-            if (staged_directory.get() < 0 || ::fsync(staged_directory.get()) != 0)
+            struct stat actual{};
+            if (staged_directory.get() < 0 || ::fstat(staged_directory.get(), &actual) != 0 ||
+                !same_directory(stage_identity_, actual))
+                throw Error("history staging directory changed before publication");
+            if (::fsync(staged_directory.get()) != 0)
                 io_error("sync history restore directory");
         }
         ARCHIVE_EVENT(before_publish);
@@ -189,11 +266,37 @@ public:
             io_error("history published but parent sync failed; inspect the destination");
     }
 private:
+    void require_stable_directory_path() const {
+        struct stat actual{};
+        if (!stage_identified_ || ::lstat(stage_.c_str(), &actual) != 0 ||
+            !same_directory(stage_identity_, actual))
+            throw Error("history staging directory changed before completion");
+    }
+    void remove_owned_directory() {
+        if (!stage_identified_) throw Error("history staging directory identity is unavailable");
+        Descriptor owned(::openat(directory_.get(), temporary_.c_str(),
+            O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
+        struct stat actual{};
+        if (owned.get() < 0 || ::fstat(owned.get(), &actual) != 0 ||
+            !same_directory(stage_identity_, actual))
+            throw Error("history staging directory changed before cleanup");
+        discard_contents(owned.get());
+        if (::fstatat(directory_.get(), temporary_.c_str(), &actual, AT_SYMLINK_NOFOLLOW) != 0 ||
+            !same_directory(stage_identity_, actual))
+            throw Error("history staging directory changed during cleanup");
+        if (::unlinkat(directory_.get(), temporary_.c_str(), AT_REMOVEDIR) != 0)
+            io_error("remove history staging directory");
+        staged_ = false;
+    }
     fs::path parent_;
     std::string final_;
     std::string temporary_;
     fs::path stage_;
     Descriptor directory_;
+    // Hold the original directory open so its inode cannot be recycled.
+    std::optional<Descriptor> stage_directory_;
+    struct stat stage_identity_{};
+    bool stage_identified_ = false;
     bool staged_ = false;
     bool directory_stage_ = false;
 };
@@ -447,15 +550,57 @@ HistoryArchiveReport export_history_archive(const fs::path& source, const Consen
 }
 
 namespace {
+template<class Accept>
+HistoryArchiveReport replay_archive(int fd, Chain& replay, Accept&& accept,
+    std::optional<Hash> expected, const std::function<void(const HistoryArchiveLocation&)>& visit) {
+    const auto report = read_archive(fd, replay.params(), [&](const Block& block, std::uint64_t offset, const Hash& body_hash) {
+        require_added(accept(block, std::max(unix_time(), block.header.timestamp)));
+        if (visit) visit(HistoryArchiveLocation{offset, block_id(block.header), body_hash});
+    }, expected);
+    check_selected(replay, report);
+    return report;
+}
+
 HistoryArchiveReport verify_archive(const fs::path& archive, const ConsensusParams& params,
     std::optional<Hash> expected, const std::function<void(const HistoryArchiveLocation&)>& visit) {
     Descriptor file(open_archive(archive));
     Chain replay(params);
-    const auto report = read_archive(file.get(), params, [&](const Block& block, std::uint64_t offset, const Hash& body_hash) {
-        require_added(replay.add(block, std::max(unix_time(), block.header.timestamp)));
-        if (visit) visit(HistoryArchiveLocation{offset, block_id(block.header), body_hash});
-    }, expected);
-    check_selected(replay, report);
+    return replay_archive(file.get(), replay, [&](const Block& block, std::uint64_t now) {
+        return replay.add(block, now);
+    }, expected, visit);
+}
+
+HistoryArchiveReport verify_archive_disk(const fs::path& archive, const ConsensusParams& params,
+    const fs::path& workspace_parent, std::optional<Hash> expected,
+    const std::function<void(const HistoryArchiveLocation&)>& visit) {
+    Descriptor file(open_archive(archive));
+    (void)read_archive_header(file.get(), params, regular_size(file.get()));
+    if (::lseek(file.get(), 0, SEEK_SET) < 0) io_error("rewind history archive header");
+    // Reuse exclusive directory staging and cleanup, but never publish a name.
+    Destination workspace(workspace_parent / temporary_name());
+    workspace.create_directory();
+    {
+        Chain genesis(params);
+        BlockLog legacy(workspace.stage(), genesis.genesis_id(), params.network);
+        Chainstate store(workspace.stage(), params);
+        store.load(genesis, legacy, ChainstateMode::persistent_branches);
+    }
+    // Activate v3 while history is empty, then construct the disk-selected
+    // representation before accepting any archive block. No anchor is used.
+    HistoryArchiveReport report;
+    {
+        Chain replay(params);
+        BlockLog legacy(workspace.stage(), replay.genesis_id(), params.network);
+        Chainstate store(workspace.stage(), params);
+        store.load(replay, legacy, ChainstateMode::indexed_metadata, std::nullopt, true);
+        if (!replay.disk_selected() || !replay.indexed_metadata() || !store.persistent_branches())
+            throw Error("history verification requires authenticated indexed state");
+        report = replay_archive(file.get(), replay, [&](const Block& block, std::uint64_t now) {
+            return store.accept_block(replay, block, now);
+        }, expected, visit);
+        store.require_usable();
+    }
+    workspace.discard_directory();
     return report;
 }
 } // namespace
@@ -465,10 +610,21 @@ HistoryArchiveReport verify_history_archive(const fs::path& archive, const Conse
     return verify_archive(archive, params, expected, {});
 }
 
+HistoryArchiveReport verify_history_archive_disk(const fs::path& archive, const ConsensusParams& params,
+    const fs::path& workspace_parent, std::optional<Hash> expected) {
+    return verify_archive_disk(archive, params, workspace_parent, expected, {});
+}
+
 HistoryArchiveReport verify_history_archive_locations(const fs::path& archive,
     const ConsensusParams& params, const Hash& expected,
     const std::function<void(const HistoryArchiveLocation&)>& visit) {
     return verify_archive(archive, params, expected, visit);
+}
+
+HistoryArchiveReport verify_history_archive_locations_disk(const fs::path& archive,
+    const ConsensusParams& params, const fs::path& workspace_parent,
+    const Hash& expected, const std::function<void(const HistoryArchiveLocation&)>& visit) {
+    return verify_archive_disk(archive, params, workspace_parent, expected, visit);
 }
 
 Block read_history_archive_body(const fs::path& archive, const ConsensusParams& params,

@@ -43,6 +43,18 @@ HistoryArchiveReport export_history_archive(const std::filesystem::path& source,
 HistoryArchiveReport verify_history_archive(const std::filesystem::path& archive,
                                             const ConsensusParams& params,
                                             std::optional<Hash> expected = std::nullopt);
+/** Independently replay using a fresh authenticated v3 disk-selected store and
+ * indexed metadata. The existing owner-controlled workspace parent receives a
+ * private disposable directory. No source state is imported or published.
+ * Normal completion checks workspace removal. On exceptions cleanup is best
+ * effort; a process crash can leave an unpublished staging directory. Disk
+ * use grows with archive history, and SQLite may use additional temp files.
+ * The operator must keep the scratch parent and its ancestors stable during
+ * replay and must not modify the disposable directory.
+ */
+HistoryArchiveReport verify_history_archive_disk(const std::filesystem::path& archive,
+    const ConsensusParams& params, const std::filesystem::path& workspace_parent,
+    std::optional<Hash> expected = std::nullopt);
 /** Location of a canonical body in a version 1 archive. The offset addresses
  * the record prefix, including its length and checksum, rather than the body.
  * A location is only a lookup hint and cannot establish block validity. */
@@ -60,6 +72,11 @@ struct HistoryArchiveLocation {
 HistoryArchiveReport verify_history_archive_locations(const std::filesystem::path& archive,
     const ConsensusParams& params, const Hash& expected,
     const std::function<void(const HistoryArchiveLocation&)>& visit);
+/** Disk-selected variant with the same provisional visitor contract. The
+ * visitor must also leave the workspace and its parent paths unchanged. */
+HistoryArchiveReport verify_history_archive_locations_disk(const std::filesystem::path& archive,
+    const ConsensusParams& params, const std::filesystem::path& workspace_parent,
+    const Hash& expected, const std::function<void(const HistoryArchiveLocation&)>& visit);
 
 /** Recover one canonical body at an untrusted offset, using the ID and body
  * checksum obtained independently from an already validated block index.

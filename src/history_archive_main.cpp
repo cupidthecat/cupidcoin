@@ -11,12 +11,15 @@ void usage() {
         "Usage (offline, explicit test profile):\n"
         "  cupidcoin-history export PROFILE SOURCE-DIRECTORY ARCHIVE\n"
         "  cupidcoin-history verify PROFILE ARCHIVE [EXPECTED-COMMITMENT]\n"
+        "  cupidcoin-history verify-disk PROFILE ARCHIVE SCRATCH-PARENT [EXPECTED-COMMITMENT]\n"
         "  cupidcoin-history restore PROFILE ARCHIVE NEW-DIRECTORY EXPECTED-COMMITMENT\n"
         "  cupidcoin-history locate PROFILE ARCHIVE EXPECTED-COMMITMENT BLOCK-ID\n"
+        "  cupidcoin-history locate-disk PROFILE ARCHIVE SCRATCH-PARENT EXPECTED-COMMITMENT BLOCK-ID\n"
         "  cupidcoin-history recover-body PROFILE ARCHIVE OFFSET BLOCK-ID BODY-HASH NEW-FILE\n"
         "Profiles: regtest, private-test, testnet-v1\n"
         "Keep the exported commitment independently. Verification without it does not\n"
         "establish completeness relative to a source. Locate verifies the full archive.\n"
+        "Disk variants replay into a disposable store inside an owner-controlled parent.\n"
         "Recover-body checks one record against an independently retained ID and checksum.\n"
         "No operation prunes history.\n";
 }
@@ -58,16 +61,21 @@ int main(int argc, char** argv) {
         } else if (command == "verify" && (argc == 4 || argc == 5)) {
             const auto expected = argc == 5 ? std::optional<Hash>(hash_from_hex(argv[4])) : std::nullopt;
             print(verify_history_archive(argv[3], *profile, expected), expected.has_value());
+        } else if (command == "verify-disk" && (argc == 5 || argc == 6)) {
+            const auto expected = argc == 6 ? std::optional<Hash>(hash_from_hex(argv[5])) : std::nullopt;
+            print(verify_history_archive_disk(argv[3], *profile, argv[4], expected), expected.has_value());
         } else if (command == "restore" && argc == 6) {
             print(restore_history_archive(argv[3], argv[4], *profile, hash_from_hex(argv[5])), true);
-        } else if (command == "locate" && argc == 6) {
-            const auto expected = hash_from_hex(argv[4]);
-            const auto id = hash_from_hex(argv[5]);
+        } else if ((command == "locate" && argc == 6) || (command == "locate-disk" && argc == 7)) {
+            const bool disk = command == "locate-disk";
+            const auto expected = hash_from_hex(argv[disk ? 5 : 4]);
+            const auto id = hash_from_hex(argv[disk ? 6 : 5]);
             std::optional<HistoryArchiveLocation> found;
-            const auto report = verify_history_archive_locations(argv[3], *profile, expected,
-                [&](const HistoryArchiveLocation& location) {
-                    if (location.id == id) found = location;
-                });
+            const auto visit = [&](const HistoryArchiveLocation& location) {
+                if (location.id == id) found = location;
+            };
+            const auto report = disk ? verify_history_archive_locations_disk(argv[3], *profile, argv[4], expected, visit)
+                                     : verify_history_archive_locations(argv[3], *profile, expected, visit);
             if (!found) throw Error("block has no record in verified archive");
             std::cout << "{\"offset\":" << found->offset << ",\"id\":\"" << hex(found->id)
                       << "\",\"body_hash\":\"" << hex(found->body_hash)
