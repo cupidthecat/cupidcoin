@@ -1,0 +1,276 @@
++ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-04T01:47:38Z
++ g++ --version
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+Copyright (C) 2023 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
++ cmake --version
+cmake version 3.28.3
+
+CMake suite maintained and supported by Kitware (kitware.com/cmake).
++ uname -a
+Linux <hostname> 5.15.153.1-microsoft-standard-WSL2 #1 SMP Fri Mar 29 23:14:13 UTC 2024 x86_64 x86_64 x86_64 GNU/Linux
++ rsync -a --checksum --exclude=.git --exclude=.deps --exclude=build/ --exclude=__pycache__ <working-tree>/ <validation-root>/bounded-reorg-final-36f7fc96a16e/src/
++ cd <validation-root>/bounded-reorg-final-36f7fc96a16e/src
++ rg --files src include tests benchmarks contrib -g '*.cpp' -g '*.hpp' -g '*.h' -g '*.c' -g '*.py'
++ sort
++ xargs sha256sum
++ printf '%s\n' CMakeLists.txt
++ printf '%s\n' 36f7fc96a16eecdc703b688fa34b10f2a93bf866
++ cmake -S <validation-root>/bounded-reorg-final-36f7fc96a16e/src -B <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DCUPID_SANITIZERS=OFF -DCUPID_QT_WALLET=OFF -DCUPID_BENCHMARKS=ON -DCUPID_CRYPTO_INTEROP=OFF -DCUPID_FUZZING=OFF -DOPENSSL_ROOT_DIR=<openssl-prefix> -DOPENSSL_USE_STATIC_LIBS=TRUE -DCMAKE_PREFIX_PATH=<sqlite-prefix>
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Found OpenSSL: <openssl-prefix>/lib/libcrypto.a (found suitable version "3.5.10", minimum required is "3.5") found components: Crypto
+-- Found SQLite3: <sqlite-prefix>/include (found suitable version "3.54.1", minimum required is "3.51.3")
+-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter
+-- Configuring done (2.2s)
+-- Generating done (0.0s)
+-- Build files have been written to: <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc
++ cmake --build <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc -j2 --target cupidcoin cupidcoin-history hd_submission_interrupt_cli block_body_bench consensus_tests node_tests network_tests network_server_tests network_runtime_tests network_relay_tests network_download_tests storage_tests history_archive_tests lazy_undo_tests branch_tests staged_fork_tests persistent_branch_tests persistent_tip_tests root_authority_tests restart_anchor_tests chain_metadata_index_tests owner_coin_index_tests disk_selected_tests staged_sync_tests owner_balance_tests watch_cli_tests wallet_history_tests wallet_history_index_tests local_rpc_tests fee_estimate_tests wallet_economics_tests confirmation_fee_tests mining_tests pending_recovery_tests reorg_tree_tests reorg_workspace_tests reorg_preparation_tests reorg_memory_tests
+[1/124] Building CXX object CMakeFiles/cupid_core.dir/src/bech32m.cpp.o
+[2/124] Building CXX object CMakeFiles/cupid_core.dir/src/codec.cpp.o
+[3/124] Building CXX object CMakeFiles/cupid_core.dir/src/crypto.cpp.o
+[4/124] Building CXX object CMakeFiles/cupid_core.dir/src/pow.cpp.o
+[5/124] Building CXX object CMakeFiles/cupid_core.dir/src/consensus.cpp.o
+[6/124] Building CXX object CMakeFiles/cupid_core.dir/src/amount.cpp.o
+[7/124] Building CXX object CMakeFiles/cupid_core.dir/src/branch_state.cpp.o
+[8/124] Building CXX object CMakeFiles/cupid_core.dir/src/chain.cpp.o
+[9/124] Building CXX object CMakeFiles/cupid_core.dir/src/persistent_branch_tree.cpp.o
+[10/124] Building CXX object CMakeFiles/cupid_core.dir/src/root_authority.cpp.o
+[11/124] Building CXX object CMakeFiles/cupid_core.dir/src/chain_metadata_index.cpp.o
+[12/124] Building CXX object CMakeFiles/cupid_core.dir/src/owner_coin_index.cpp.o
+[13/124] Building CXX object CMakeFiles/cupid_core.dir/src/reorg_workspace.cpp.o
+[14/124] Building CXX object CMakeFiles/cupid_core.dir/src/storage.cpp.o
+[15/124] Building CXX object CMakeFiles/cupid_core.dir/src/chainstate_codec.cpp.o
+[16/124] Building CXX object CMakeFiles/cupid_core.dir/src/chainstate.cpp.o
+[17/124] Building CXX object CMakeFiles/cupid_core.dir/src/persistent_undo.cpp.o
+[18/124] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_history.cpp.o
+[19/124] Building CXX object CMakeFiles/cupid_core.dir/src/node.cpp.o
+[20/124] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_file.cpp.o
+[21/124] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_history_index.cpp.o
+[22/124] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_derivation.cpp.o
+[23/124] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_payment.cpp.o
+[24/124] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_submission.cpp.o
+[25/124] Building CXX object CMakeFiles/cupid_core.dir/src/hd_wallet.cpp.o
+[26/124] Building CXX object CMakeFiles/cupid_core.dir/src/fee_estimate.cpp.o
+[27/124] Building CXX object CMakeFiles/cupid_core.dir/src/confirmation_fee_estimator.cpp.o
+[28/124] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_economics.cpp.o
+[29/124] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_selection.cpp.o
+[30/124] Building CXX object CMakeFiles/cupid_core.dir/src/history_archive.cpp.o
+[31/124] Building CXX object CMakeFiles/cupid_core.dir/src/watch_cli.cpp.o
+[32/124] Building CXX object CMakeFiles/cupid_core.dir/src/endpoint.cpp.o
+[33/124] Building CXX object CMakeFiles/cupid_core.dir/src/network_wire.cpp.o
+[34/124] Building CXX object CMakeFiles/cupid_core.dir/src/network.cpp.o
+[35/124] Building CXX object CMakeFiles/cupid_core.dir/src/network_io.cpp.o
+[36/124] Building CXX object CMakeFiles/cupid_core.dir/src/network_sync.cpp.o
+[37/124] Building CXX object CMakeFiles/cupid_core.dir/src/network_server.cpp.o
+[38/124] Building CXX object CMakeFiles/cupid_core.dir/src/network_runtime.cpp.o
+[39/124] Building CXX object CMakeFiles/cupid_core.dir/src/network_exchange.cpp.o
+[40/124] Building CXX object CMakeFiles/cupid_core.dir/src/peer_discovery.cpp.o
+[41/124] Building CXX object CMakeFiles/cupid_core.dir/src/dns_bootstrap.cpp.o
+[42/124] Building CXX object CMakeFiles/cupid_core.dir/src/peer_cache.cpp.o
+[43/124] Building CXX object CMakeFiles/cupid_core.dir/src/local_rpc.cpp.o
+[44/124] Linking CXX static library libcupid_core.a
+[45/124] Building CXX object CMakeFiles/cupidcoin.dir/src/main.cpp.o
+[46/124] Building CXX object CMakeFiles/cupidcoin.dir/src/mining_work_cli.cpp.o
+[47/124] Building CXX object CMakeFiles/cupidcoin-history.dir/src/history_archive_main.cpp.o
+[48/124] Linking CXX executable cupidcoin
+[49/124] Linking CXX executable cupidcoin-history
+[50/124] Building CXX object CMakeFiles/consensus_tests.dir/tests/consensus_tests.cpp.o
+[51/124] Building CXX object CMakeFiles/node_tests.dir/tests/node_tests.cpp.o
+[52/124] Linking CXX executable consensus_tests
+[53/124] Linking CXX executable node_tests
+[54/124] Building CXX object CMakeFiles/network_tests.dir/tests/network_tests.cpp.o
+[55/124] Linking CXX executable network_tests
+[56/124] Building CXX object CMakeFiles/storage_tests.dir/tests/storage_tests.cpp.o
+[57/124] Linking CXX executable storage_tests
+[58/124] Building CXX object CMakeFiles/history_archive_tests.dir/tests/history_archive_tests.cpp.o
+[59/124] Building CXX object CMakeFiles/history_archive_tests.dir/src/history_archive.cpp.o
+[60/124] Building CXX object CMakeFiles/lazy_undo_tests.dir/tests/lazy_undo_tests.cpp.o
+[61/124] Linking CXX executable history_archive_tests
+[62/124] Linking CXX executable lazy_undo_tests
+[63/124] Building CXX object CMakeFiles/network_server_tests.dir/tests/network_server_tests.cpp.o
+[64/124] Linking CXX executable network_server_tests
+[65/124] Building CXX object CMakeFiles/network_relay_tests.dir/tests/network_relay_tests.cpp.o
+[66/124] Building CXX object CMakeFiles/network_runtime_tests.dir/tests/network_runtime_tests.cpp.o
+[67/124] Linking CXX executable network_relay_tests
+[68/124] Linking CXX executable network_runtime_tests
+[69/124] Building CXX object CMakeFiles/network_download_tests.dir/tests/network_download_tests.cpp.o
+[70/124] Linking CXX executable network_download_tests
+[71/124] Building CXX object CMakeFiles/persistent_tip_tests.dir/tests/persistent_tip_tests.cpp.o
+[72/124] Linking CXX executable persistent_tip_tests
+[73/124] Building CXX object CMakeFiles/owner_balance_tests.dir/tests/owner_balance_tests.cpp.o
+[74/124] Linking CXX executable owner_balance_tests
+[75/124] Building CXX object CMakeFiles/wallet_history_tests.dir/tests/wallet_history_tests.cpp.o
+[76/124] Linking CXX executable wallet_history_tests
+[77/124] Building CXX object CMakeFiles/wallet_history_index_tests.dir/tests/wallet_history_index_tests.cpp.o
+[78/124] Linking CXX executable wallet_history_index_tests
+[79/124] Building CXX object CMakeFiles/local_rpc_tests.dir/tests/local_rpc_tests.cpp.o
+[80/124] Linking CXX executable local_rpc_tests
+[81/124] Building CXX object CMakeFiles/watch_cli_tests.dir/tests/watch_cli_tests.cpp.o
+[82/124] Linking CXX executable watch_cli_tests
+[83/124] Building CXX object CMakeFiles/fee_estimate_tests.dir/tests/fee_estimate_tests.cpp.o
+[84/124] Linking CXX executable fee_estimate_tests
+[85/124] Building CXX object CMakeFiles/wallet_economics_tests.dir/tests/wallet_economics_tests.cpp.o
+[86/124] Linking CXX executable wallet_economics_tests
+[87/124] Building CXX object CMakeFiles/confirmation_fee_tests.dir/tests/confirmation_fee_tests.cpp.o
+[88/124] Linking CXX executable confirmation_fee_tests
+[89/124] Building CXX object CMakeFiles/branch_tests.dir/tests/branch_tests.cpp.o
+[90/124] Building CXX object CMakeFiles/staged_fork_tests.dir/tests/staged_fork_tests.cpp.o
+[91/124] Linking CXX executable branch_tests
+[92/124] Linking CXX executable staged_fork_tests
+[93/124] Building CXX object CMakeFiles/persistent_branch_tests.dir/tests/persistent_branch_tests.cpp.o
+[94/124] Building CXX object CMakeFiles/restart_anchor_tests.dir/tests/restart_anchor_tests.cpp.o
+[95/124] Linking CXX executable persistent_branch_tests
+[96/124] Linking CXX executable restart_anchor_tests
+[97/124] Building CXX object CMakeFiles/root_authority_tests.dir/tests/root_authority_tests.cpp.o
+[98/124] Building CXX object CMakeFiles/disk_selected_tests.dir/tests/disk_selected_tests.cpp.o
+[99/124] Linking CXX executable root_authority_tests
+[100/124] Linking CXX executable disk_selected_tests
+[101/124] Building CXX object CMakeFiles/chain_metadata_index_tests.dir/tests/chain_metadata_index_tests.cpp.o
+[102/124] Linking CXX executable chain_metadata_index_tests
+[103/124] Building CXX object CMakeFiles/owner_coin_index_tests.dir/tests/owner_coin_index_tests.cpp.o
+[104/124] Linking CXX executable owner_coin_index_tests
+[105/124] Building CXX object CMakeFiles/reorg_tree_tests.dir/tests/reorg_tree_tests.cpp.o
+[106/124] Linking CXX executable reorg_tree_tests
+[107/124] Building CXX object CMakeFiles/reorg_workspace_tests.dir/tests/reorg_workspace_tests.cpp.o
+[108/124] Linking CXX executable reorg_workspace_tests
+[109/124] Building CXX object CMakeFiles/reorg_preparation_tests.dir/tests/reorg_preparation_tests.cpp.o
+[110/124] Linking CXX executable reorg_preparation_tests
+[111/124] Building CXX object CMakeFiles/reorg_memory_tests.dir/tests/reorg_memory_tests.cpp.o
+[112/124] Linking CXX executable reorg_memory_tests
+[113/124] Building CXX object CMakeFiles/staged_sync_tests.dir/tests/staged_sync_tests.cpp.o
+[114/124] Building CXX object CMakeFiles/mining_tests.dir/tests/mining_tests.cpp.o
+[115/124] Linking CXX executable staged_sync_tests
+[116/124] Linking CXX executable mining_tests
+[117/124] Building CXX object CMakeFiles/pending_recovery_tests.dir/tests/pending_recovery_tests.cpp.o
+[118/124] Linking CXX executable pending_recovery_tests
+[119/124] Building CXX object CMakeFiles/hd_submission_interrupt_cli.dir/src/main.cpp.o
+[120/124] Building CXX object CMakeFiles/hd_submission_interrupt_cli.dir/src/mining_work_cli.cpp.o
+[121/124] Building CXX object CMakeFiles/hd_submission_interrupt_cli.dir/tests/hd_submission_interrupt_cli.cpp.o
+[122/124] Linking CXX executable hd_submission_interrupt_cli
+[123/124] Building CXX object CMakeFiles/block_body_bench.dir/benchmarks/block_body_bench.cpp.o
+[124/124] Linking CXX executable block_body_bench
++ sha256sum <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc/cupidcoin <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc/libcupid_core.a <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc/reorg_tree_tests <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc/reorg_workspace_tests <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc/reorg_preparation_tests <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc/reorg_memory_tests
++ test gcc = clang
++ ctest --test-dir <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc --parallel 2 --output-on-failure --output-junit <working-tree>/build/final-validation/36f7fc96a16eecdc703b688fa34b10f2a93bf866/gcc/ctest.xml -R '^(consensus|node|network|network_server|network_runtime|network_relay|network_download|storage|history_archive|history_archive_cli|lazy_undo|branch|staged_fork|persistent_branch|persistent_branch_cli|persistent_tip|root_authority|restart_anchor|restart_anchor_cli|chain_metadata_index|owner_coin_index|disk_selected|indexed_metadata_cli|staged_sync|cli|endpoint_cli|owner_balance|watch_cli|wallet_history|wallet_history_index|local_rpc|local_rpc_cli|local_rpc_runtime|fee_estimate|wallet_economics|confirmation_fee|mining|mining_work_cli|pending_recovery|hd_submission_cli|reorg_tree|reorg_workspace|reorg_preparation|reorg_memory)$'
+Internal ctest changing into directory: <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc
+Test project <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc
+      Start  7: consensus
+      Start  8: node
+ 1/44 Test  #7: consensus ........................   Passed    0.10 sec
+      Start  9: network
+ 2/44 Test  #8: node .............................   Passed    0.75 sec
+      Start 10: storage
+ 3/44 Test #10: storage ..........................   Passed    1.43 sec
+      Start 11: history_archive
+ 4/44 Test #11: history_archive ..................   Passed    0.74 sec
+      Start 12: lazy_undo
+ 5/44 Test #12: lazy_undo ........................   Passed    0.25 sec
+      Start 13: history_archive_cli
+ 6/44 Test #13: history_archive_cli ..............   Passed    0.24 sec
+      Start 37: persistent_tip
+ 7/44 Test #37: persistent_tip ...................   Passed    1.55 sec
+      Start 38: owner_balance
+ 8/44 Test #38: owner_balance ....................   Passed    0.68 sec
+      Start 39: wallet_history
+ 9/44 Test #39: wallet_history ...................   Passed    0.31 sec
+      Start 40: wallet_history_index
+10/44 Test #40: wallet_history_index .............   Passed    2.35 sec
+      Start 41: local_rpc
+11/44 Test #41: local_rpc ........................   Passed    2.27 sec
+      Start 42: local_rpc_cli
+12/44 Test #42: local_rpc_cli ....................   Passed    1.22 sec
+      Start 44: watch_cli
+13/44 Test #44: watch_cli ........................   Passed    0.26 sec
+      Start 45: fee_estimate
+14/44 Test #45: fee_estimate .....................   Passed    0.20 sec
+      Start 46: wallet_economics
+15/44 Test #46: wallet_economics .................   Passed    0.13 sec
+      Start 47: confirmation_fee
+16/44 Test #47: confirmation_fee .................   Passed    2.86 sec
+      Start 48: branch
+17/44 Test #48: branch ...........................   Passed    4.77 sec
+      Start 49: staged_fork
+18/44 Test #49: staged_fork ......................   Passed    2.81 sec
+      Start 50: persistent_branch
+19/44 Test  #9: network ..........................   Passed   24.10 sec
+      Start 22: cli
+20/44 Test #50: persistent_branch ................   Passed    1.51 sec
+      Start 51: persistent_branch_cli
+21/44 Test #51: persistent_branch_cli ............   Passed    0.18 sec
+      Start 52: restart_anchor
+22/44 Test #52: restart_anchor ...................   Passed    0.21 sec
+      Start 53: restart_anchor_cli
+23/44 Test #53: restart_anchor_cli ...............   Passed    0.16 sec
+      Start 55: disk_selected
+24/44 Test #55: disk_selected ....................   Passed    1.00 sec
+      Start 56: root_authority
+25/44 Test #56: root_authority ...................   Passed    0.94 sec
+      Start 57: chain_metadata_index
+26/44 Test #22: cli ..............................   Passed    4.44 sec
+      Start 23: network_server
+27/44 Test #23: network_server ...................   Passed    4.48 sec
+      Start 25: endpoint_cli
+28/44 Test #25: endpoint_cli .....................   Passed    1.47 sec
+      Start 29: network_runtime
+29/44 Test #57: chain_metadata_index .............   Passed   12.52 sec
+      Start 58: owner_coin_index
+30/44 Test #58: owner_coin_index .................   Passed    2.62 sec
+      Start 59: reorg_tree
+31/44 Test #59: reorg_tree .......................   Passed    0.04 sec
+      Start 60: reorg_workspace
+32/44 Test #60: reorg_workspace ..................   Passed    0.14 sec
+      Start 61: reorg_preparation
+33/44 Test #61: reorg_preparation ................   Passed    0.58 sec
+      Start 62: reorg_memory
+34/44 Test #29: network_runtime ..................   Passed   10.39 sec
+      Start 30: network_relay
+35/44 Test #30: network_relay ....................   Passed    8.79 sec
+      Start 31: network_download
+36/44 Test #31: network_download .................   Passed    3.27 sec
+      Start 43: local_rpc_runtime
+37/44 Test #62: reorg_memory .....................   Passed   24.88 sec
+      Start 63: staged_sync
+38/44 Test #63: staged_sync ......................   Passed    7.60 sec
+      Start 64: mining
+39/44 Test #64: mining ...........................   Passed    2.56 sec
+      Start 66: mining_work_cli
+40/44 Test #66: mining_work_cli ..................   Passed    0.83 sec
+      Start 68: pending_recovery
+41/44 Test #68: pending_recovery .................   Passed    0.08 sec
+      Start 75: hd_submission_cli
+42/44 Test #43: local_rpc_runtime ................   Passed   25.68 sec
+      Start 54: indexed_metadata_cli
+43/44 Test #54: indexed_metadata_cli .............   Passed    1.44 sec
+44/44 Test #75: hd_submission_cli ................   Passed    9.38 sec
+
+100% tests passed, 0 tests failed out of 44
+
+Total Test time (real) =  88.07 sec
++ cd <working-tree>
++ sha256sum -c <working-tree>/build/final-validation/36f7fc96a16eecdc703b688fa34b10f2a93bf866/gcc/source-sha256.txt
++ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-04T01:52:47Z
++ preserve_results
++ local result=0
++ for log in LastTest.log LastTestsFailed.log CTestCostData.txt
++ test -f <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc/Testing/Temporary/LastTest.log
++ cp <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc/Testing/Temporary/LastTest.log <working-tree>/build/final-validation/36f7fc96a16eecdc703b688fa34b10f2a93bf866/gcc/LastTest.log
++ for log in LastTest.log LastTestsFailed.log CTestCostData.txt
++ test -f <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc/Testing/Temporary/LastTestsFailed.log
++ for log in LastTest.log LastTestsFailed.log CTestCostData.txt
++ test -f <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc/Testing/Temporary/CTestCostData.txt
++ cp <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc/Testing/Temporary/CTestCostData.txt <working-tree>/build/final-validation/36f7fc96a16eecdc703b688fa34b10f2a93bf866/gcc/CTestCostData.txt
++ test -f <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc/CMakeCache.txt
++ cp <validation-root>/bounded-reorg-final-36f7fc96a16e/gcc/CMakeCache.txt <working-tree>/build/final-validation/36f7fc96a16eecdc703b688fa34b10f2a93bf866/gcc/
++ printf '%s\n' 0

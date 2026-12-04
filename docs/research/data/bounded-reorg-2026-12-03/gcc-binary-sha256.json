@@ -1,0 +1,8 @@
+{
+  "cupidcoin": "b0e17bc92ba53aff906124fbada03ae22d87daa4618179f491c26593cd39892b",
+  "libcupid_core.a": "9e70c9831e12925da01f0d638e709605aa636036acc7614d4141928ec2dd6883",
+  "reorg_tree_tests": "27c7dc3fdae14e00a111d1051370879f03ea3e0ad4199e7a8ba085149793abe8",
+  "reorg_workspace_tests": "095aefeedb6b2fd26dc2283c6780bb691b925171a89015e027bed732d470a989",
+  "reorg_preparation_tests": "50155ee9e8df1be9aaa8973c0fca2fae07faaa704acafcd895171a272f935e81",
+  "reorg_memory_tests": "2871505946b1fd4fe68da55c6f97686a6e06e01877be9ccac010045312a8e91c"
+}

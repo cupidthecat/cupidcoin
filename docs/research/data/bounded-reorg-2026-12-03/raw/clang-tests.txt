@@ -1,0 +1,748 @@
+Start testing: Dec 03 21:01 EST
+----------------------------------------------------------
+7/80 Testing: consensus
+7/80 Test: consensus
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/consensus_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"consensus" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+consensus: 4014 checks passed
+<end of output>
+Test time =   0.90 sec
+----------------------------------------------------------
+Test Passed.
+"consensus" end time: Dec 03 21:01 EST
+"consensus" time elapsed: 00:00:00
+----------------------------------------------------------
+
+8/80 Testing: node
+8/80 Test: node
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/node_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"node" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+node: 170 checks passed
+<end of output>
+Test time =   1.08 sec
+----------------------------------------------------------
+Test Passed.
+"node" end time: Dec 03 21:01 EST
+"node" time elapsed: 00:00:01
+----------------------------------------------------------
+
+10/80 Testing: storage
+10/80 Test: storage
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/storage_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"storage" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+storage: 394 checks passed
+<end of output>
+Test time =   1.89 sec
+----------------------------------------------------------
+Test Passed.
+"storage" end time: Dec 03 21:01 EST
+"storage" time elapsed: 00:00:01
+----------------------------------------------------------
+
+11/80 Testing: history_archive
+11/80 Test: history_archive
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/history_archive_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"history_archive" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+history archive: 176 checks passed
+<end of output>
+Test time =   1.10 sec
+----------------------------------------------------------
+Test Passed.
+"history_archive" end time: Dec 03 21:01 EST
+"history_archive" time elapsed: 00:00:01
+----------------------------------------------------------
+
+12/80 Testing: lazy_undo
+12/80 Test: lazy_undo
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/lazy_undo_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"lazy_undo" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+lazy undo: 209 checks passed
+<end of output>
+Test time =   0.37 sec
+----------------------------------------------------------
+Test Passed.
+"lazy_undo" end time: Dec 03 21:01 EST
+"lazy_undo" time elapsed: 00:00:00
+----------------------------------------------------------
+
+13/80 Testing: history_archive_cli
+13/80 Test: history_archive_cli
+Command: "/usr/bin/python3" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/src/tests/history_archive_cli_tests.py" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/cupidcoin" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/cupidcoin-history"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"history_archive_cli" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+history archive CLI: 20 checks passed
+<end of output>
+Test time =   0.48 sec
+----------------------------------------------------------
+Test Passed.
+"history_archive_cli" end time: Dec 03 21:01 EST
+"history_archive_cli" time elapsed: 00:00:00
+----------------------------------------------------------
+
+37/80 Testing: persistent_tip
+37/80 Test: persistent_tip
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/persistent_tip_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"persistent_tip" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+persistent_tip: 516 checks passed
+<end of output>
+Test time =   1.99 sec
+----------------------------------------------------------
+Test Passed.
+"persistent_tip" end time: Dec 03 21:01 EST
+"persistent_tip" time elapsed: 00:00:01
+----------------------------------------------------------
+
+38/80 Testing: owner_balance
+38/80 Test: owner_balance
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/owner_balance_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"owner_balance" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+payment owner-query VM steps before/after: 17/18
+owner queries, VM steps, full-scan steps before/after: 1/1, 17/18, 0/0
+control full-scan steps: 4096
+owner index pages released: 125, SQLite page size: 4096
+fragmented payment bytes, 99 and 1199 units plus fee: 5482/10749
+exact match with 0 reserved, owner VM steps: 15 versus 1033 for all outputs
+exact match with 1 reserved, owner VM steps: 23 versus 1033 for all outputs
+196 owner balance checks passed
+<end of output>
+Test time =   2.96 sec
+----------------------------------------------------------
+Test Passed.
+"owner_balance" end time: Dec 03 21:01 EST
+"owner_balance" time elapsed: 00:00:02
+----------------------------------------------------------
+
+39/80 Testing: wallet_history
+39/80 Test: wallet_history
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/wallet_history_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"wallet_history" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+478 wallet history checks passed
+<end of output>
+Test time =   0.49 sec
+----------------------------------------------------------
+Test Passed.
+"wallet_history" end time: Dec 03 21:01 EST
+"wallet_history" time elapsed: 00:00:00
+----------------------------------------------------------
+
+40/80 Testing: wallet_history_index
+40/80 Test: wallet_history_index
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/wallet_history_index_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"wallet_history_index" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+1479 persistent history checks passed
+<end of output>
+Test time =   2.50 sec
+----------------------------------------------------------
+Test Passed.
+"wallet_history_index" end time: Dec 03 21:01 EST
+"wallet_history_index" time elapsed: 00:00:02
+----------------------------------------------------------
+
+41/80 Testing: local_rpc
+41/80 Test: local_rpc
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/local_rpc_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"local_rpc" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+1024-owner RPC prepare: 17 ms
+Two capped RPC rejections: 246 ms
+251 local RPC checks passed
+<end of output>
+Test time =   3.84 sec
+----------------------------------------------------------
+Test Passed.
+"local_rpc" end time: Dec 03 21:01 EST
+"local_rpc" time elapsed: 00:00:03
+----------------------------------------------------------
+
+42/80 Testing: local_rpc_cli
+42/80 Test: local_rpc_cli
+Command: "/usr/bin/python3" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/src/tests/local_rpc_cli_tests.py" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/cupidcoin"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"local_rpc_cli" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+92 local RPC CLI checks passed
+<end of output>
+Test time =   2.13 sec
+----------------------------------------------------------
+Test Passed.
+"local_rpc_cli" end time: Dec 03 21:01 EST
+"local_rpc_cli" time elapsed: 00:00:02
+----------------------------------------------------------
+
+44/80 Testing: watch_cli
+44/80 Test: watch_cli
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/watch_cli_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"watch_cli" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+87 watch CLI checks passed
+<end of output>
+Test time =   0.81 sec
+----------------------------------------------------------
+Test Passed.
+"watch_cli" end time: Dec 03 21:01 EST
+"watch_cli" time elapsed: 00:00:00
+----------------------------------------------------------
+
+45/80 Testing: fee_estimate
+45/80 Test: fee_estimate
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/fee_estimate_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"fee_estimate" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+127 fee observation and quote checks passed
+<end of output>
+Test time =   0.29 sec
+----------------------------------------------------------
+Test Passed.
+"fee_estimate" end time: Dec 03 21:01 EST
+"fee_estimate" time elapsed: 00:00:00
+----------------------------------------------------------
+
+46/80 Testing: wallet_economics
+46/80 Test: wallet_economics
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/wallet_economics_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"wallet_economics" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+512-coin bounded policy search: 27 ms
+39 economical wallet selection checks passed
+<end of output>
+Test time =   0.22 sec
+----------------------------------------------------------
+Test Passed.
+"wallet_economics" end time: Dec 03 21:01 EST
+"wallet_economics" time elapsed: 00:00:00
+----------------------------------------------------------
+
+47/80 Testing: confirmation_fee
+47/80 Test: confirmation_fee
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/confirmation_fee_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"confirmation_fee" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+300 confirmation fee estimator checks passed
+<end of output>
+Test time =   3.91 sec
+----------------------------------------------------------
+Test Passed.
+"confirmation_fee" end time: Dec 03 21:01 EST
+"confirmation_fee" time elapsed: 00:00:03
+----------------------------------------------------------
+
+9/80 Testing: network
+9/80 Test: network
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/network_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"network" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+network checks passed: 311
+<end of output>
+Test time =  24.88 sec
+----------------------------------------------------------
+Test Passed.
+"network" end time: Dec 03 21:01 EST
+"network" time elapsed: 00:00:24
+----------------------------------------------------------
+
+22/80 Testing: cli
+22/80 Test: cli
+Command: "/usr/bin/python3" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/src/tests/cli_tests.py" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/cupidcoin"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"cli" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+cli: 71 checks passed; mined 102 blocks and confirmed a 1.25000000-coin payment
+<end of output>
+Test time =   8.46 sec
+----------------------------------------------------------
+Test Passed.
+"cli" end time: Dec 03 21:01 EST
+"cli" time elapsed: 00:00:08
+----------------------------------------------------------
+
+23/80 Testing: network_server
+23/80 Test: network_server
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/network_server_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"network_server" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+network_server: 369 checks passed
+<end of output>
+Test time =   4.70 sec
+----------------------------------------------------------
+Test Passed.
+"network_server" end time: Dec 03 21:01 EST
+"network_server" time elapsed: 00:00:04
+----------------------------------------------------------
+
+25/80 Testing: endpoint_cli
+25/80 Test: endpoint_cli
+Command: "/usr/bin/python3" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/src/tests/endpoint_cli_tests.py" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/cupidcoin"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"endpoint_cli" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+endpoint_cli: 137 checks passed
+<end of output>
+Test time =   3.41 sec
+----------------------------------------------------------
+Test Passed.
+"endpoint_cli" end time: Dec 03 21:01 EST
+"endpoint_cli" time elapsed: 00:00:03
+----------------------------------------------------------
+
+48/80 Testing: branch
+48/80 Test: branch
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/branch_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"branch" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+fork depth 8, common outputs 8, losing coin/history reads 100/108, winner 18/19, losing coin/history statements 8/8, winner statements 1/1, automatic reprepares 0
+fork depth 8, common outputs 1024, losing coin/history reads 100/108, winner 18/19, losing coin/history statements 8/8, winner statements 1/1, automatic reprepares 0
+fork depth 32, common outputs 8, losing coin/history reads 1552/1584, winner 66/67, losing coin/history statements 32/32, winner statements 1/1, automatic reprepares 0
+fork depth 32, common outputs 1024, losing coin/history reads 1552/1584, winner 66/67, losing coin/history statements 32/32, winner statements 1/1, automatic reprepares 0
+alternating fork depth 16, losing coin/history reads 784/816, statements 32/32, peak point statement bytes 7792, automatic reprepares 0
+branch: 176 Chain prepublication allocation failures checked
+branch: 1346 Node precommit allocation failures checked
+branch allocation: coins=64 history=64 stage=1 ordinary_new=107/2048 failed=0
+branch allocation: coins=64 history=64 stage=2 ordinary_new=109/2048 failed=0
+branch allocation: coins=64 history=64 stage=3 ordinary_new=117/2048 failed=0
+branch allocation: coins=8192 history=64 stage=1 ordinary_new=107/2048 failed=0
+branch allocation: coins=8192 history=64 stage=2 ordinary_new=109/2048 failed=0
+branch allocation: coins=8192 history=64 stage=3 ordinary_new=117/2048 failed=0
+branch allocation: coins=64 history=8192 stage=1 ordinary_new=107/2048 failed=0
+branch allocation: coins=64 history=8192 stage=2 ordinary_new=109/2048 failed=0
+branch allocation: coins=64 history=8192 stage=3 ordinary_new=117/2048 failed=0
+branch: 79783 checks passed
+<end of output>
+Test time =  25.78 sec
+----------------------------------------------------------
+Test Passed.
+"branch" end time: Dec 03 21:01 EST
+"branch" time elapsed: 00:00:25
+----------------------------------------------------------
+
+29/80 Testing: network_runtime
+29/80 Test: network_runtime
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/network_runtime_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"network_runtime" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+network_runtime: 1498 checks passed
+<end of output>
+Test time =  10.67 sec
+----------------------------------------------------------
+Test Passed.
+"network_runtime" end time: Dec 03 21:01 EST
+"network_runtime" time elapsed: 00:00:10
+----------------------------------------------------------
+
+30/80 Testing: network_relay
+30/80 Test: network_relay
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/network_relay_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"network_relay" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+2094 runtime transaction relay checks passed
+<end of output>
+Test time =   8.91 sec
+----------------------------------------------------------
+Test Passed.
+"network_relay" end time: Dec 03 21:02 EST
+"network_relay" time elapsed: 00:00:08
+----------------------------------------------------------
+
+31/80 Testing: network_download
+31/80 Test: network_download
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/network_download_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"network_download" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+375 shared download checks passed
+<end of output>
+Test time =   3.23 sec
+----------------------------------------------------------
+Test Passed.
+"network_download" end time: Dec 03 21:02 EST
+"network_download" time elapsed: 00:00:03
+----------------------------------------------------------
+
+49/80 Testing: staged_fork
+49/80 Test: staged_fork
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/staged_fork_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"staged_fork" start time: Dec 03 21:01 EST
+Output:
+----------------------------------------------------------
+staged import allocation failures: 825
+staged fork: 41019 checks passed
+<end of output>
+Test time =  16.71 sec
+----------------------------------------------------------
+Test Passed.
+"staged_fork" end time: Dec 03 21:02 EST
+"staged_fork" time elapsed: 00:00:16
+----------------------------------------------------------
+
+50/80 Testing: persistent_branch
+50/80 Test: persistent_branch
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/persistent_branch_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"persistent_branch" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+persistent branch: 52771 checks passed
+<end of output>
+Test time =   3.79 sec
+----------------------------------------------------------
+Test Passed.
+"persistent_branch" end time: Dec 03 21:02 EST
+"persistent_branch" time elapsed: 00:00:03
+----------------------------------------------------------
+
+51/80 Testing: persistent_branch_cli
+51/80 Test: persistent_branch_cli
+Command: "/usr/bin/python3" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/src/tests/persistent_branch_cli_tests.py" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/cupidcoin"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"persistent_branch_cli" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+persistent branch CLI activation, reopen, import, verification, collection and reindex passed
+<end of output>
+Test time =   0.58 sec
+----------------------------------------------------------
+Test Passed.
+"persistent_branch_cli" end time: Dec 03 21:02 EST
+"persistent_branch_cli" time elapsed: 00:00:00
+----------------------------------------------------------
+
+52/80 Testing: restart_anchor
+52/80 Test: restart_anchor
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/restart_anchor_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"restart_anchor" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+restart anchor: 64 checks passed
+<end of output>
+Test time =   0.36 sec
+----------------------------------------------------------
+Test Passed.
+"restart_anchor" end time: Dec 03 21:02 EST
+"restart_anchor" time elapsed: 00:00:00
+----------------------------------------------------------
+
+53/80 Testing: restart_anchor_cli
+53/80 Test: restart_anchor_cli
+Command: "/usr/bin/python3" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/src/tests/restart_anchor_cli_tests.py" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/cupidcoin"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"restart_anchor_cli" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+local restart anchor CLI: prefix, suffix, independent verification and argument rejection passed
+<end of output>
+Test time =   0.63 sec
+----------------------------------------------------------
+Test Passed.
+"restart_anchor_cli" end time: Dec 03 21:02 EST
+"restart_anchor_cli" time elapsed: 00:00:00
+----------------------------------------------------------
+
+55/80 Testing: disk_selected
+55/80 Test: disk_selected
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/disk_selected_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"disk_selected" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+disk selected: 759 checks passed
+<end of output>
+Test time =   2.36 sec
+----------------------------------------------------------
+Test Passed.
+"disk_selected" end time: Dec 03 21:02 EST
+"disk_selected" time elapsed: 00:00:02
+----------------------------------------------------------
+
+56/80 Testing: root_authority
+56/80 Test: root_authority
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/root_authority_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"root_authority" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+root authority records=100000 logical_file_bytes=17907712 cache_bytes=1075472 cache_writes=135412 build_ms=1800 read_ms=62
+root authority: 6054 checks passed
+<end of output>
+Test time =   2.06 sec
+----------------------------------------------------------
+Test Passed.
+"root_authority" end time: Dec 03 21:02 EST
+"root_authority" time elapsed: 00:00:02
+----------------------------------------------------------
+
+43/80 Testing: local_rpc_runtime
+43/80 Test: local_rpc_runtime
+Command: "/usr/bin/python3" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/src/tests/local_rpc_runtime_tests.py" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/cupidcoin"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"local_rpc_runtime" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+1024-owner RPC preparation and TCP sync: 0.255s
+507 concurrent local RPC runtime checks passed
+<end of output>
+Test time =  28.08 sec
+----------------------------------------------------------
+Test Passed.
+"local_rpc_runtime" end time: Dec 03 21:02 EST
+"local_rpc_runtime" time elapsed: 00:00:28
+----------------------------------------------------------
+
+54/80 Testing: indexed_metadata_cli
+54/80 Test: indexed_metadata_cli
+Command: "/usr/bin/python3" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/src/tests/indexed_metadata_cli_tests.py" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/cupidcoin"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"indexed_metadata_cli" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+indexed_metadata_cli: 181 checks passed
+<end of output>
+Test time =   2.53 sec
+----------------------------------------------------------
+Test Passed.
+"indexed_metadata_cli" end time: Dec 03 21:02 EST
+"indexed_metadata_cli" time elapsed: 00:00:02
+----------------------------------------------------------
+
+58/80 Testing: owner_coin_index
+58/80 Test: owner_coin_index
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/owner_coin_index_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"owner_coin_index" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+owner index coins=64 nodes=127 file_bytes=45056 cache_bytes=52752 owner_reads=6 absent_reads=2 elapsed_ms=5
+owner index coins=25000 nodes=49999 file_bytes=14151680 cache_bytes=1075472 owner_reads=6 absent_reads=2 elapsed_ms=8143
+owner index: 209 checks passed
+<end of output>
+Test time =   9.19 sec
+----------------------------------------------------------
+Test Passed.
+"owner_coin_index" end time: Dec 03 21:02 EST
+"owner_coin_index" time elapsed: 00:00:09
+----------------------------------------------------------
+
+59/80 Testing: reorg_tree
+59/80 Test: reorg_tree
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/reorg_tree_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"reorg_tree" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+reorg tree: 1220 checks passed
+<end of output>
+Test time =   0.54 sec
+----------------------------------------------------------
+Test Passed.
+"reorg_tree" end time: Dec 03 21:02 EST
+"reorg_tree" time elapsed: 00:00:00
+----------------------------------------------------------
+
+60/80 Testing: reorg_workspace
+60/80 Test: reorg_workspace
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/reorg_workspace_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"reorg_workspace" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+reorg workspace cache: 1075472 bytes; private pages: 7012352 bytes; cache writes: 34758
+reorg workspace: 139 checks passed
+<end of output>
+Test time =   0.75 sec
+----------------------------------------------------------
+Test Passed.
+"reorg_workspace" end time: Dec 03 21:02 EST
+"reorg_workspace" time elapsed: 00:00:00
+----------------------------------------------------------
+
+61/80 Testing: reorg_preparation
+61/80 Test: reorg_preparation
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/reorg_preparation_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"reorg_preparation" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+reorg preparation: 798 checks passed
+<end of output>
+Test time =   1.43 sec
+----------------------------------------------------------
+Test Passed.
+"reorg_preparation" end time: Dec 03 21:02 EST
+"reorg_preparation" time elapsed: 00:00:01
+----------------------------------------------------------
+
+57/80 Testing: chain_metadata_index
+57/80 Test: chain_metadata_index
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/chain_metadata_index_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"chain_metadata_index" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+metadata index entries=25000 nodes=149997 logical_file_bytes=37363712 cache_bytes=1075472 cache_writes=1258494 build_ms=31814 lookup_ms=5991
+indexed metadata: 38585 checks passed
+<end of output>
+Test time =  50.16 sec
+----------------------------------------------------------
+Test Passed.
+"chain_metadata_index" end time: Dec 03 21:03 EST
+"chain_metadata_index" time elapsed: 00:00:50
+----------------------------------------------------------
+
+63/80 Testing: staged_sync
+63/80 Test: staged_sync
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/staged_sync_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"staged_sync" start time: Dec 03 21:03 EST
+Output:
+----------------------------------------------------------
+wire work ordinary: 50176 coin reads, 408 history reads, 16 commits, 126426 charged bytes, max group 1
+wire work staged: 16384 coin reads, 144 history reads, 2 commits, 126426 charged bytes, max group 8
+staged sync: 748 checks passed
+<end of output>
+Test time =  10.63 sec
+----------------------------------------------------------
+Test Passed.
+"staged_sync" end time: Dec 03 21:03 EST
+"staged_sync" time elapsed: 00:00:10
+----------------------------------------------------------
+
+64/80 Testing: mining
+64/80 Test: mining
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/mining_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"mining" start time: Dec 03 21:03 EST
+Output:
+----------------------------------------------------------
+mining: 8192 UTXOs, 628 ordinary allocations within 2048 budget
+mining: byte fixture 4191156 block bytes, 463 signatures
+mining: 549 checks passed
+<end of output>
+Test time =   8.31 sec
+----------------------------------------------------------
+Test Passed.
+"mining" end time: Dec 03 21:03 EST
+"mining" time elapsed: 00:00:08
+----------------------------------------------------------
+
+66/80 Testing: mining_work_cli
+66/80 Test: mining_work_cli
+Command: "/usr/bin/python3" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/src/tests/mining_work_cli_tests.py" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/cupidcoin"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"mining_work_cli" start time: Dec 03 21:03 EST
+Output:
+----------------------------------------------------------
+231 mining work CLI checks passed
+<end of output>
+Test time =   2.65 sec
+----------------------------------------------------------
+Test Passed.
+"mining_work_cli" end time: Dec 03 21:03 EST
+"mining_work_cli" time elapsed: 00:00:02
+----------------------------------------------------------
+
+68/80 Testing: pending_recovery
+68/80 Test: pending_recovery
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/pending_recovery_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"pending_recovery" start time: Dec 03 21:03 EST
+Output:
+----------------------------------------------------------
+pending recovery: 21 checks passed
+<end of output>
+Test time =   0.11 sec
+----------------------------------------------------------
+Test Passed.
+"pending_recovery" end time: Dec 03 21:03 EST
+"pending_recovery" time elapsed: 00:00:00
+----------------------------------------------------------
+
+75/80 Testing: hd_submission_cli
+75/80 Test: hd_submission_cli
+Command: "/usr/bin/python3" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/src/tests/hd_submission_cli_tests.py" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/cupidcoin" "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/hd_submission_interrupt_cli"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"hd_submission_cli" start time: Dec 03 21:03 EST
+Output:
+----------------------------------------------------------
+hd_submission_cli: 116 checks passed
+<end of output>
+Test time =  11.52 sec
+----------------------------------------------------------
+Test Passed.
+"hd_submission_cli" end time: Dec 03 21:03 EST
+"hd_submission_cli" time elapsed: 00:00:11
+----------------------------------------------------------
+
+62/80 Testing: reorg_memory
+62/80 Test: reorg_memory
+Command: "<validation-root>/bounded-reorg-final-6df18e4d1b5f/clang/reorg_memory_tests"
+Directory: <validation-root>/bounded-reorg-final-6df18e4d1b5f/clang
+"reorg_memory" start time: Dec 03 21:02 EST
+Output:
+----------------------------------------------------------
+{"depth":64,"payment_outputs":1,"fixture_commitment":"da7f3f7a0b09c693973bc4ccad2493c706a03499c0e7fd9f0530ca40482c7340602107167715ed97a18931946ca69a19","old_tip":"0b2b44bcbc9cd81834907c9ec04df3ee03f0fba0970a96d2a0e1b7811e9b37e433d95fe66dd623cc565d770d1ff951e4","old_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000420","old_coins":65,"old_history":129,"forward_tip":"06625898490344178dbf68560ed1df29e30d3664e2ef0f68ed0f4b7443331a2e83d9172cd9ea976500970e25cdde62ac","forward_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000430","forward_coins":66,"forward_history":131,"reverse_tip":"07d5e3996e5d555a9d1d38b7ed3e66b1b954c58c7bccce530e78f3c943e2a5ed35912e886a8d57b2508dc11ae7ea0ff1","reverse_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000440","reverse_coins":67,"reverse_history":133,"forward_peak_cpp_bytes":32262,"forward_allocation_calls":106074,"reverse_peak_cpp_bytes":32094,"reverse_allocation_calls":107760}
+{"depth":512,"payment_outputs":1,"fixture_commitment":"bc3aec36c927e2f7dbf61c0c070776f1c26e31d4d2800a6e9a152c8637f81d35c368507208b3e124f679317825bc6ee1","old_tip":"0489073b9150cbce537e567edf9634df716928f28bf9bcfc865eaa1828792c741884c8207ddf15398f0f7bfebf64aa84","old_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002020","old_coins":513,"old_history":1025,"forward_tip":"0aa108ef986c0fb09e3d23752223ecf6e74fb0d4f51f1b10509fa429296be5006654f988f8f901154e6285899310eca0","forward_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002030","forward_coins":514,"forward_history":1027,"reverse_tip":"01f097a79080f6496a063ae12c7dcdf9d35db005e8159acfff9b14888d2a29f3dcaee925350c5bd90ee0b4d89bed29a7","reverse_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002040","reverse_coins":515,"reverse_history":1029,"forward_peak_cpp_bytes":32262,"forward_allocation_calls":996068,"reverse_peak_cpp_bytes":32094,"reverse_allocation_calls":997997}
+{"depth":64,"payment_outputs":8,"fixture_commitment":"734e164943cb83aebb374e4ceb6137a9193e5dedb313092b84d2bffbe29dfbd4881c9be88b77b5c941d7c07a2eb80b66","old_tip":"0c9cff0758fd3fc03b427304b95f1b020b2e22c843e564a6414f87569abc3bcd7d40ae84dba517371d6bc4a30f0079e1","old_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000420","old_coins":513,"old_history":129,"forward_tip":"03d53377f49e3494436eb194e1557aacfa99c789b39ae668c52aa7a2ac2b4e8750cf48341d84784211594ef403df074a","forward_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000430","forward_coins":521,"forward_history":131,"reverse_tip":"091018e65a6589d0981bf5a88cc7413dc1e8ec8e9a556f8ce009a4fc9f18a79a5f7e804b19d6b7b752d2e6425b4bd203","reverse_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000440","reverse_coins":529,"reverse_history":133,"forward_peak_cpp_bytes":35510,"forward_allocation_calls":242287,"reverse_peak_cpp_bytes":35342,"reverse_allocation_calls":246610}
+{"depth":512,"payment_outputs":8,"fixture_commitment":"2882984fa86ce1e82994b0868b7a95832121e4c00094597e317c0c3ceb575556c7b1d1d7a850a00f4c364afc050e39ee","old_tip":"0e8caf4fcb23834296f789be83512e04d51cc8eec500a84382971049f54a251da1cf0546d76c67377acdeac8daffef41","old_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002020","old_coins":4097,"old_history":1025,"forward_tip":"0479d1a5343af79637fcfdc4b1be8fe33b197b8cfeeb888a963fa9825a17c3045d57510014929953b98521ddceb2c36a","forward_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002030","forward_coins":4105,"forward_history":1027,"reverse_tip":"0dc40dcdc7b95cb5df32d56243e336e3759d76666dd10651022f9bcaf48384ecbdaf9468ad81fcdba2b38b0522f997de","reverse_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002040","reverse_coins":4113,"reverse_history":1029,"forward_peak_cpp_bytes":35510,"forward_allocation_calls":2187108,"reverse_peak_cpp_bytes":35342,"reverse_allocation_calls":2190853}
+reorganization memory: 28483 checks passed
+<end of output>
+Test time =  73.45 sec
+----------------------------------------------------------
+Test Passed.
+"reorg_memory" end time: Dec 03 21:04 EST
+"reorg_memory" time elapsed: 00:01:13
+----------------------------------------------------------
+
+End testing: Dec 03 21:04 EST

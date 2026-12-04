@@ -680,7 +680,7 @@ views verify the requested tree path.
 Neither view substitutes an unchecked value for a failed or different stored result.
 
 The shared validator produces the same net change $D_b$. After preparing
-Chain's publication state and checking the touched mirror entries, the
+Chain's publication state and checking the original values of affected keys, the
 coordinator ends the parent-view phase. For a winning fork it applies the
 ordered disconnections and connections before applying $D_b$. A tied or
 losing candidate adds its body and undo while preserving the selected tip. In the
@@ -740,14 +740,17 @@ callback leaves the live Chain unchanged. The compatibility API returning a
 complete ledger applies the same validator's delta to a copy; it does not
 maintain a second set of acceptance rules.
 
-Reference-format competing branches use a separate private overlay over the unchanged selected
-ledger. Write that ledger as $(U_0,H_0)$, where $H_0$ is historical transaction-ID
-membership. For each touched outpoint the overlay owns its original and current
-optional Coin; for each touched identifier it records original and current
-membership. The first access to a touched key and subsequent queries for
-untouched keys read the selected SQLite base and check the resident mirror.
-The standalone in-memory Chain uses the same overlay with its own ledger as
-the base. A retained delta
+The reference path for competing-branch reconstruction uses a private overlay
+over the unchanged selected state. Winning reorganizations retain this
+representation unless both optional storage modes described below are enabled.
+Write the selected state as $(U_0,H_0)$, where $H_0$ is historical
+transaction-ID membership. For each touched outpoint the overlay owns its
+original and current optional Coin; for each touched identifier it records
+original and current membership. The first access to a touched key and
+subsequent queries for untouched keys read the selected SQLite base and check
+the resident ledger or independently authenticated old selected root. The
+standalone in-memory Chain uses the same overlay with its own ledger as the
+base. A retained delta
 $(R,A,T)$ connects by the ordered transition
 \[
  U'=(U\setminus\operatorname{dom}(R))\cup A,\qquad H'=H\cup T,
@@ -775,21 +778,24 @@ maintain exact coin and history cardinalities; \texttt{empty()} requires both
 counts to be zero, including during reconstruction from genesis.
 
 A losing or tied candidate exposes the unchanged selected view, while its body
-and undo are stored on disk and its metadata enters the index. A winning candidate
-is composed into the overlay before persistence. Preparation checks original
-base values, records removal iterators and allocates distinct final insertion
-nodes, preserving the permanent per-block undo. After acknowledgement, Chain
-installs its prepared entry, arrival order, active suffix and tip, then erases
-and transfers the prepared ledger nodes. There is no callback or allocation
-between these publication steps. Equal default allocators and nonthrowing
-fixed-field comparisons satisfy the node-transfer contract~\cite{cppnodes}.
+and undo are stored on disk and its metadata enters the index. The reference
+path composes a winning candidate into its overlay before persistence. For
+resident selected state, preparation checks original base values, records
+removal iterators and allocates distinct final insertion nodes, preserving the
+permanent per-block undo. After acknowledgement, Chain installs its prepared
+entry, arrival order, active suffix and tip, then erases and transfers the
+prepared ledger nodes. There is no callback or allocation between these
+publication steps. Equal default allocators and nonthrowing fixed-field
+comparisons satisfy the node-transfer contract~\cite{cppnodes}.
 
-This overlay stores all distinct touched records until destruction, including
-cancelled ones. Its extra state scales with touched coins/identifiers and the
-divergent path. A deep fork can touch most of the active ledger. After a winning
-overlay is prepared, its untouched keys use the unchanged resident ledger for
-comparison against the updated SQL state. This preserves two distinct sources
-for the check even after SQLite starts applying the winning deltas.
+This reference overlay stores all distinct touched records until destruction,
+including cancelled ones. Its extra state scales with touched coins/identifiers
+and the divergent path. A deep fork can touch most of the active ledger. After
+a winning overlay is prepared, its untouched keys use the unchanged resident
+ledger or authenticated old root for comparison against updated SQL state.
+This preserves two distinct sources for the check even after SQLite starts
+applying the winning deltas. The combined storage mode replaces these retained
+maps and suffix vectors with authenticated file-backed preparation.
 In the reference format, successive losing blocks reconstruct their parent from the selected tip.
 Importing an entire competing segment can therefore revisit the same divergent
 history many times. With eight common coinbase blocks, importing eight
@@ -1053,9 +1059,9 @@ whichever primary state actually became durable.
 
 The owner workspace has a separate requested 1 MiB page cache, dirty-page
 spilling and disabled memory mapping. Live immutable updates retain obsolete
-paths until reopen, when a compact selected tree is rebuilt. This representation
-does not reclaim live-process scratch history or bound the reorganization
-path vectors and independent reference replay. See
+paths until reopen, when a compact selected tree is rebuilt. The owner index
+alone does not bound reorganization preparation or independent resident
+reference replay, and it does not reclaim live-process scratch history. See
 \path{docs/research/authenticated-owner-index.md}.
 
 The separate \texttt{--indexed-chain-metadata} option replaces the resident
@@ -1097,10 +1103,14 @@ any root. When an anchor is supplied, the reconstructed snapshot becomes live
 authority only after its complete prefix commitment matches the independently
 retained value.
 
-Live acceptance prepares $M'$ in a scratch transaction. A losing import
+Live acceptance prepares $M'$ in scratch transactions. A losing import
 extends the entry and arrival trees. A winner also removes each disconnected
 height binding after checking its old block ID, then inserts the connecting
-suffix. Scratch preparation commits before the main durable callback; the
+suffix. The combined mode first prepares an unpublished parent-active root
+for ordinal traversal and later prepares the final $M'$. The parent-path
+transaction closes before reconstruction; final metadata preparation closes
+before policy callbacks can fail.
+Scratch preparation commits before the main durable callback; the
 old $M$ remains visible if that callback fails. After main acknowledgement,
 publication assigns the already prepared fixed-size snapshot, with no metadata
 SQL read or C++ allocation. A scratch write or authentication failure requires
@@ -1119,6 +1129,88 @@ checked ordinal lookups or a synchronous stream. The resident-vector accessor
 rejects indexed mode, so callers cannot silently materialize complete history.
 Metadata, owner and verified-root workspaces are rebuilt after every reopen.
 See \path{docs/research/indexed-chain-metadata.md}.
+
+\subsection*{Bounded preparation of winning reorganizations}
+
+When both \texttt{--disk-selected-state} and
+\texttt{--indexed-chain-metadata} are enabled, a higher-work candidate whose
+parent differs from the selected tip uses file-backed preparation. Ordinary
+extensions and losing or tied imports keep their existing paths. The candidate body
+first passes the shared validator against its independently authenticated
+parent. Invalid bodies therefore fail before preparing the divergent paths.
+This changes local state representation without changing the consensus rules,
+durable format, default mode or permitted fork depth.
+
+Two header cursors find the common ancestor, checking each height decrement
+and the genesis boundary. An unpublished active-height root represents the
+candidate parent's path. Removing the old suffix requires each exact block ID
+from the captured old root; both ancestry walks must end at the same common
+ancestor. Each \texttt{BlockPath} then retains a root, starting height, count
+and direction. Its ordinal accessor returns one owned block ID. Disconnects
+run from old tip toward the ancestor; connects run from the ancestor toward
+the candidate parent. Reversing the disconnect traversal gives the existing
+ancestor-to-tip priority for pending-payment recovery. No complete suffix
+vector is built. The complete metadata generation $M$ remains the writer
+guard, and copied Chains retain their previous roots.
+
+A private workspace begins at the verified old selected root $r_s$. It uses
+the canonical branch-tree format above, reading newly written nodes from its
+own table and unchanged nodes from a scoped primary reader. Only an ordinary
+missing row permits fallback; malformed or unauthenticated scratch data is an
+error. One historical delta is decoded at a time, separately from the bounded
+candidate and its delta. Reverse application swaps each mutation's checked
+before and after values. It restores complete coins and removes introduced
+historical identifiers only when present. Per-block checked arithmetic tracks
+coin and history counts separately from the tree root. Root comparison alone
+does not validate these cached cardinalities.
+
+Let $\widehat r_p$ be the root obtained by disconnecting the selected suffix
+and connecting the candidate parent's suffix in this workspace. Acceptance
+requires
+\[
+ \widehat r_p=r_p,\qquad
+ \widehat r_b=\operatorname{Apply}(\widehat r_p,D_b)=r_b,
+\]
+where $r_p$ is the independently authenticated parent root and $r_b$ is
+separately computed in the primary database. The first equality checks the
+complete reconstructed parent, including keys omitted from the supplied
+mutations. The second checks the candidate transition. These are
+consistency checks under the canonical encoding and hash assumptions; both
+paths reuse the same tree updater and block validator.
+
+The primary database keeps one write transaction across acceptance. Before
+selected SQL mutation, the coordinator compares its old view with $r_s$ for
+every spent, created and history key in both historical paths, plus every
+candidate transaction ID, input outpoint and output outpoint. The same stream
+is checked after mutation against SQL, the sealed workspace and the candidate
+tree. Repeated keys are checked again instead of retained in a set. Candidate
+outputs created and spent within one block remain in both passes even though
+they are absent from $D_b$. Exact tip, root and affected-row checks also remain.
+
+The workspace seals before primary mutation. Its parent-phase adapter and
+cursors are released before the transaction advances; final comparisons and
+policy bind a fresh selected-phase adapter. Every view query checks that
+adapter's phase, including queries at an empty root or answered wholly from
+scratch. A scope guard unbinds the adapter before destruction. The workspace
+connection belongs to the store and survives commit acknowledgement. Policy,
+primary comparisons and fallible cleanup finish before owner preparation.
+After acknowledged durability, core publication assigns prepared roots,
+metadata, tip and counts without path reads, SQL or new allocation. Pending
+pool publication is a nonthrowing move; its separate file write can still fail.
+
+An ordinary callback refusal or workspace allocation failure permits retry
+after confirmed clean rollback. Scratch SQL, authentication, phase or count
+failures, failed cleanup, or uncertain commit acknowledgement require reopen.
+The existing stricter failure rules of the shared metadata and owner indexes
+still apply. The next preparation clears the private workspace's previous
+rows before new work; publication does not perform that cleanup. The workspace
+requests a 1 MiB page cache with spilling and disabled mapping. This setting
+does not bound total resident memory~\cite{sqlitetemporary,sqlitepragma}.
+Private file allocation can retain its previous high-water size, and shared
+metadata and owner indexes still retain immutable paths. Time and I/O grow
+with the histories and keys traversed, including repeated comparison passes.
+See \path{docs/research/bounded-reorganization-preparation.md} for the
+implementation boundaries and qualification record.
 
 In three fresh-process trials on a 1,024-block signed fixture with eight
 spends per regular block, median constructor latency was 2,830 ms for ordinary
@@ -1151,10 +1243,13 @@ the physical database or run automatically. See
 temporary disk space proportional to retained roots. Default metadata and
 selected-state containers still grow with history or state. Optional metadata
 and owner indexes retain immutable path copies on disk, including unreferenced
-nodes from prepared updates whose durable callback failed. Winning reorganizations
-still allocate disconnect/connect paths and distinct touched records; their
-cost depends on the divergent suffix. Full verification, reindex and archive
-export still construct an independent resident reference replay.
+nodes from prepared updates whose durable callback failed. Winning
+reorganizations outside the combined mode still retain suffix vectors and
+distinct touched records. The combined mode removes that history-proportional
+C++ state, while retaining traversal work, private scratch disk and shared
+immutable-path retention. It does not add cancellation or a total-work budget
+for deep forks. Full verification, reindex and archive export still construct
+an independent resident reference replay.
 Even anchored startup scans retained metadata and SQLite checks database rows~\cite{sqlitepragma}.
 Production qualification requires measured long-history operation, bounded
 resident state, a recoverable pruning or archival design, migration recovery
@@ -2135,6 +2230,73 @@ retain grouped measurements and qualification provenance. Methods and
 limitations are recorded in
 \path{docs/research/indexed-storage-qualification.md}.
 
+\subsection*{Winning-reorganization allocation comparison}
+
+The combined-mode implementation at
+\path{36f7fc96a16eecdc703b688fa34b10f2a93bf866} was compared with the
+preserved baseline at \path{54c1806a825b1dfee720cfc791dc0f9e469525a8}.
+The unchanged memory fixture was compiled against each revision's own
+headers and library. GCC 13.3.0 used \texttt{-O3 -DNDEBUG -std=c++20} on
+WSL x86-64 with the same OpenSSL 3.5.10 and SQLite 3.54.1 libraries.
+Each shape contained two signed competing suffixes of 64 or 512 blocks,
+with one or eight outputs per payment. The measured operations made the
+second branch win and then restored the first branch with greater work.
+
+For each shape, the new binary recorded the canonical signed blocks and
+both binaries replayed those exact frames. The ordered fixture commitment,
+selected tips, cumulative work and coin/history counts matched across all
+three runs. Complete selected-state and active-height checks used separate
+resident reference Chains, and the final state was checked after reopening.
+The new recording and replay gave identical peak and allocation-call values.
+A fixed private-key seed does not fix OpenSSL's randomized signatures
+~\cite{opensslapi,fips204}, whose witnesses affect block IDs. Replaying the
+retained frames preserves those signed inputs.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{Baseline bytes} & \multicolumn{2}{c}{New bytes}\\
+Depth & Outputs & Forward & Reverse & Forward & Reverse\\
+\midrule
+64  & 1 & 129,254   & 136,806   & 32,262 & 32,094\\
+512 & 1 & 803,046   & 853,606   & 32,262 & 32,094\\
+64  & 8 & 370,894   & 382,142   & 35,510 & 35,342\\
+512 & 8 & 2,700,494 & 2,754,750 & 35,510 & 35,342\\
+\bottomrule
+\end{tabular}
+\caption{Peak simultaneously live requested C++ bytes allocated during one
+\texttt{Node::accept\_block} call. Both directions replay identical signed
+inputs for the baseline and new implementation.}
+\label{tab:reorg-allocations}
+\end{table}
+
+Both baseline depth-64 cases passed. At depth 512, both baseline cases
+completed their state checks and then failed the unchanged 524,288-byte
+allocation allowance. Every new recording and replay passed that assertion.
+For each output count and direction, the new peak was equal at depths 64
+and 512. Allocation calls still grew: with eight outputs per payment,
+forward calls rose from 242,306 to 2,186,877 and reverse calls from 246,631
+to 2,190,773. The baseline used fewer calls in each compared operation.
+No latency improvement is established by this experiment.
+
+The allocator includes ordinary and over-aligned C++ allocation forms and
+uses generations to exclude earlier fixture and reference-ledger allocations.
+It excludes previously retained buffers, allocation-header and padding costs,
+SQLite and OpenSSL C allocations, stack space and RSS. The counter assumes
+that measured allocation and release stay on one thread. Only two fork
+depths and output counts were compared; unrelated shared history was not
+varied independently. Equal peaks here do not establish a total process-memory
+bound or cover unbounded scratch-disk retention.
+
+The exact signed frames, original and compressed hashes, binary and dependency
+hashes, raw logs and replay commands are retained under
+\path{docs/research/data/bounded-reorg-2026-12-03}. The numerical comparison
+is \path{comparison.json}; \path{fixture-manifest.json} binds the retained
+\path{fixtures/*.blocks.gz} files. The method and source attribution are in
+\path{docs/research/bounded-reorganization-preparation.md}.
+
 \section{Validation status and reproducibility}
 
 The repository contains tests for encoding, monetary and target boundaries,
@@ -2410,6 +2572,27 @@ enabled and sanitizer errors configured to halt execution. Both runs used
 fresh build directories and two parallel jobs; the checked source manifests
 still matched after qualification. Qt, optional independent cryptographic
 interoperability and fuzz targets were disabled in these local builds.
+
+The later bounded-reorganization source at
+\path{36f7fc96a16eecdc703b688fa34b10f2a93bf866} passed 44 selected CTest
+suites in a fresh GCC 13.3.0 Release build in 88.07 seconds. All 243 captured
+source hashes matched after that run. Tree, workspace, integration and
+memory fixtures exercise inverse transitions, authenticated absence, phase
+guards, transient candidate outputs, callback retry, acknowledgement failures
+and publication with allocation and SQL denied after acknowledgement.
+The later commit \path{6df18e4d1b5f4dfefddb4f7130ea7b4fc3646076}
+changes only the integration test within the captured source/CMake set,
+adding a shorter higher-work winner. A fresh Clang 18.1.3 Debug build of
+that revision passed the same 44 selected suites in 181.14 seconds with
+address and undefined-behavior sanitizers, leak detection and errors
+configured to halt execution. All 243 source hashes matched again after
+qualification. An incremental GCC check of the added test source also
+passed in 0.53 seconds; its retained development-source manifest records
+five otherwise unchanged files with extra trailing blank lines. The fresh
+builds used two parallel jobs and excluded Qt, optional independent
+cryptographic interoperability and fuzz targets. The GCC allocation
+comparison remains attributed to \path{36f7fc9}; the later commit changes
+neither its production implementation nor its memory fixture.
 
 The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of

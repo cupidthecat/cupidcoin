@@ -1,0 +1,33 @@
+{
+  "cpu": {
+    "Architecture": "x86_64",
+    "CPU(s)": "20",
+    "Model name": "13th Gen Intel(R) Core(TM) i7-13700H",
+    "Thread(s) per core": "2",
+    "Core(s) per socket": "10",
+    "Socket(s)": "1"
+  },
+  "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64",
+  "fixture_filesystem": "Guest ext4 temporary directory",
+  "parallel_build_jobs": 2,
+  "parallel_test_jobs": 2,
+  "cache_control": "No OS cache eviction; outputs 1 then 8, depth 64 then 512",
+  "compilers": {
+    "gcc": "13.3.0 Release",
+    "clang": "18.1.3 Debug, ASan/UBSan/LSan"
+  },
+  "openssl": "3.5.10",
+  "sqlite": "3.54.1",
+  "cmake": "3.28.3",
+  "control_start_utc": "2026-12-04T01:53:28Z",
+  "control_finish_utc": "2026-12-04T01:54:42Z",
+  "control_processes": "Sequential new record, new replay, baseline replay for each case; no concurrent build or test",
+  "measurement": "Peak simultaneously live requested C++ allocation bytes and allocation calls during synchronous Node::accept_block",
+  "excluded_from_counter": [
+    "allocations made before measurement",
+    "allocator metadata and padding",
+    "C malloc allocations in SQLite and OpenSSL",
+    "stack",
+    "whole-process RSS"
+  ]
+}
