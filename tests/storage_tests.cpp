@@ -2297,24 +2297,34 @@ void bulk_body_recovery_faults(const std::filesystem::path& directory, const Key
     }
 }
 
-void stopped_omission_faults(const std::filesystem::path& directory, const KeyPair& owner, bool bodies) {
+enum class OmissionFixture { bodies, undo, history };
+
+void stopped_omission_faults(const std::filesystem::path& directory, const KeyPair& owner, OmissionFixture mode) {
     const ConsensusParams params;
+    const bool bodies = mode != OmissionFixture::undo;
+    const bool history = mode == OmissionFixture::history;
     std::array<Block, 2> blocks;
     RestartAnchor anchor;
     {
         Node node(directory, params, ChainstateMode::persistent_branches);
         blocks[0] = node.mine(owner.owner(), params.genesis_timestamp + 1);
         blocks[1] = node.mine(owner.owner(), params.genesis_timestamp + 2);
+        if (history) node.mine(owner.owner(), params.genesis_timestamp + 3);
         anchor = node.restart_anchor();
     }
     { Node node(directory, params, ChainstateMode::block_metadata); }
     { Node node(directory, params, ChainstateMode::separate_bodies); }
-    if (!bodies) { Node node(directory, params, ChainstateMode::undo_omissions); }
+    if (mode != OmissionFixture::bodies) { Node node(directory, params, ChainstateMode::undo_omissions); }
     const std::array ids{block_id(blocks[0].header), block_id(blocks[1].header)};
     const auto supply = [&](const Chainstate::BodyConsumer& consume) {
         for (const auto& block : blocks) consume(block, block_body_checksum(encode_block(block)));
     };
     const auto omit = [&] {
+        if (history) {
+            const auto report = Chainstate::prune_history(directory, params, anchor, 1, supply);
+            require(report.omitted_bodies == report.omitted_undo, "combined pruning reports matching replacements");
+            return report.omitted_bodies;
+        }
         return bodies ? Chainstate::omit_block_bodies(directory, params, anchor, ids, supply)
                       : Chainstate::omit_undo(directory, params, anchor, ids);
     };
@@ -2344,6 +2354,9 @@ void stopped_omission_faults(const std::filesystem::path& directory, const KeyPa
             Database db(directory);
             omitted = db.scalar(bodies ? "SELECT count(*) FROM block_bodies WHERE body IS NULL AND omitted IS NOT NULL"
                                        : "SELECT count(*) FROM blocks WHERE length(undo)=60");
+            if (history)
+                require(db.scalar("SELECT count(*) FROM blocks WHERE length(undo)=60") == omitted,
+                        "body and undo omissions share the same durable outcome");
         }
         require(omitted == 0 || (kind != Fault::disk_full && omitted == 2),
                 "WAL recovery exposes either every omission or none");
@@ -2355,9 +2368,11 @@ void stopped_omission_faults(const std::filesystem::path& directory, const KeyPa
             require(node.restart_anchor() == anchor, "stopped omission preserves the full restart anchor");
             if (!bodies) node.verify();
         }
-        if (bodies)
-            require(Chainstate::restore_omitted_bodies(directory, params, supply) == ids.size(),
+        if (bodies) {
+            const auto recovery = history ? HistoryRecoveryMode::reindex : HistoryRecoveryMode::verify;
+            require(Chainstate::restore_omitted_bodies(directory, params, supply, recovery) == ids.size(),
                     "both bodies restore after an interrupted omission");
+        }
         { Node node(directory, params, ChainstateMode::reindex); node.verify(); }
     }
 }
@@ -2400,8 +2415,9 @@ int main() {
         block_body_separation_faults(temporary.path, alice);
         bulk_body_recovery_faults(temporary.path / "bulk-body-recovery", alice);
         bulk_body_recovery_faults(temporary.path / "bulk-body-recovery-reindex", alice, HistoryRecoveryMode::reindex);
-        stopped_omission_faults(temporary.path / "undo-omission-faults", alice, false);
-        stopped_omission_faults(temporary.path / "body-omission-faults", alice, true);
+        stopped_omission_faults(temporary.path / "undo-omission-faults", alice, OmissionFixture::undo);
+        stopped_omission_faults(temporary.path / "body-omission-faults", alice, OmissionFixture::bodies);
+        stopped_omission_faults(temporary.path / "history-prune-faults", alice, OmissionFixture::history);
         std::cout << "storage: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

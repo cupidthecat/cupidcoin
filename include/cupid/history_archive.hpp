@@ -100,6 +100,11 @@ std::uint64_t recover_history_archive_body(const std::filesystem::path& archive,
 std::size_t omit_history_archive_bodies(const std::filesystem::path& archive,
     const std::filesystem::path& directory, const ConsensusParams& params, const Hash& expected,
     const RestartAnchor& anchor, std::span<const Hash> blocks);
+/** Prune old bodies and undo from a stopped v6 store after checking archive
+ * coverage and replaying each removal against its authenticated parent. */
+HistoryPruneReport prune_history_archive(const std::filesystem::path& archive,
+    const std::filesystem::path& directory, const ConsensusParams& params, const Hash& expected,
+    const RestartAnchor& anchor, std::uint64_t keep_recent);
 /** Restore all omitted bodies of a stopped v5 or v6 node from a bound archive.
  * The archive supplies bytes by ID. Its transcript must match an independently
  * retained export commitment. The node checks its own header and body

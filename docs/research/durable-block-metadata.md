@@ -81,8 +81,9 @@ its undo data.
 Default startup, full verification, and reindex require every body. An
 explicit anchored startup mode can open a schema v5 store with checked
 omissions inside an independently retained prefix. The upgrade copies every
-body, and new blocks and their body records commit together. The shipped
-commands do not create omissions.
+body, and new blocks and their body records commit together. The offline
+archive utility can explicitly omit bodies and undo after checking the
+archive. [Archive-backed retention](verified-history-archive.md#prune-old-bodies-and-undo)
 Tests stage omissions in disposable databases to exercise the
 [offline repair path](verified-history-archive.md#repair-one-stored-body).
 Repair checks the replacement against independently retained identity, clears

@@ -21,6 +21,7 @@ void usage() {
         "  cupidcoin-history recover-body PROFILE ARCHIVE OFFSET BLOCK-ID BODY-HASH NEW-FILE\n"
         "  cupidcoin-history repair-body PROFILE STOPPED-DIRECTORY BLOCK-ID BODY-HASH BODY-FILE\n"
         "  cupidcoin-history omit-bodies PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT BLOCKS:DIGEST BLOCK-ID [BLOCK-ID...]\n"
+        "  cupidcoin-history prune-history PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT BLOCKS:DIGEST KEEP-RECENT\n"
         "  cupidcoin-history restore-omissions PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT [--reindex]\n"
         "  cupidcoin-history restore-peer PROFILE STOPPED-DIRECTORY [--reindex] [--limits REQUESTS BYTES MS] PEER [PEER...]\n"
         "Profiles: regtest, private-test, testnet-v1\n"
@@ -30,6 +31,7 @@ void usage() {
         "Recover-body checks one record against an independently retained ID and checksum.\n"
         "Repair-body checks those same values and validates the full v4, v5 or v6 history.\n"
         "Omit-bodies replaces selected v5 or v6 block bodies with checked markers.\n"
+        "Prune-history omits bodies and undo below the retained height window in schema v6.\n"
         "Keep the source archive and restart anchor outside the node directory.\n"
         "Restore-omissions fills body omissions in a v5 or v6 store from a bound archive.\n"
         "Restore-peer uses explicit numeric endpoints and shares its limits across all requests.\n"
@@ -138,6 +140,15 @@ int main(int argc, char** argv) {
             const auto omitted = omit_history_archive_bodies(argv[3], argv[4], *profile, expected, anchor, blocks);
             std::cout << "{\"omitted_bodies\":" << omitted << ",\"archive_commitment\":\""
                       << hex(expected) << "\"}\n";
+        } else if (command == "prune-history" && argc == 8) {
+            const auto expected = hash_from_hex(argv[5]);
+            const auto anchor = parse_restart_anchor(argv[6]);
+            const auto keep = parse_number(argv[7], "invalid recent block count");
+            const auto report = prune_history_archive(argv[3], argv[4], *profile, expected, anchor, keep);
+            std::cout << "{\"through_height\":" << report.through_height
+                      << ",\"omitted_bodies\":" << report.omitted_bodies
+                      << ",\"omitted_undo\":" << report.omitted_undo
+                      << ",\"archive_commitment\":\"" << hex(expected) << "\"}\n";
         } else if (command == "restore-omissions" &&
                    (argc == 6 || (argc == 7 && std::string_view(argv[6]) == "--reindex"))) {
             const auto expected = hash_from_hex(argv[5]);

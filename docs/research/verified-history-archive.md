@@ -168,6 +168,39 @@ An earlier verified archive can supply the requested bodies if it contains
 all of them. Full verification requires restoring missing bodies. The node
 can also recover those bytes from peers using the same local commitments.
 
+### Prune old bodies and undo
+
+`prune-history` applies a height window to a stopped schema v6 node. Use an
+independently retained restart anchor that covers the complete accepted
+history. The final argument is the number of recent block heights to keep.
+For example, with selected height 1,000, a window of 288 prunes through height
+712. The archive must cover every accepted block through that height, including
+inactive branches. Older branches can arrive late, so an archive that reaches
+the required height can still lack a required block.
+
+```sh
+cupidcoin-history prune-history regtest ./history-archive.bin ./node-copy \
+  EXPECTED-COMMITMENT BLOCKS:DIGEST 288
+cupidcoin --network regtest --datadir ./node-copy \
+  --restart-anchor BLOCKS:DIGEST --allow-omitted-bodies info
+```
+
+The command streams the archive and matches targets by ID through a
+file-backed temporary index. It checks each body's identity, replays it
+against the authenticated parent tree and compares the computed undo bytes
+with the stored commitment. The archive must pass its final commitment check
+before SQLite commits any body or undo omission. A repeat checks the archive
+and replay again. The report counts bodies and undo records changed separately
+because previous manual operations may have omitted one without the other.
+[SQLite transactions](https://www.sqlite.org/lang_transaction.html)
+
+The window is local storage policy. Branch roots and their reachable nodes
+stay available for older forks. A running node can request missing bodies
+from peers and reconstruct undo before retrying a fork. For stopped recovery,
+use `restore-omissions --reindex` or `restore-peer --reindex` to materialize
+both bodies and undo. Ordinary startup and full verification can then use
+the restored history.
+
 ### Restore all omitted bodies
 
 For several body omissions in a stopped schema v5 or v6 node, restore them in one
@@ -427,9 +460,9 @@ These single-run observations do not establish a crossover point, a memory
 bound or a maximum temporary disk requirement. Keep resident verification
 as the default until larger and more varied workloads justify a change.
 
-Manual body omission checks an archive supplied by the operator. Automatic
-retention still needs a policy for durable availability, preservation of
-authenticated parent state, and wallet and history coverage. The restart
+Archive-backed retention checks an archive supplied by the operator. Unattended
+retention still needs a policy for durable availability, recovery after
+discarding authenticated parent state, and wallet and history coverage. The restart
 anchor authenticates the local prefix. Full verification replays complete
 canonical history, including bodies restored from an archive or a peer.
 Recovery still needs a source that can supply the exact bytes. A limited
