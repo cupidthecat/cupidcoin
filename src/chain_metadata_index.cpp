@@ -1,6 +1,9 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "chain_metadata_index.hpp"
 #include "cupid/crypto.hpp"
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+#include "private_index_collection_timing.hpp"
+#endif
 #include <sqlite3.h>
 #include <algorithm>
 #include <array>
@@ -692,6 +695,9 @@ Hash ChainMetadataIndex::ordered_private(const Hash& root, OrderedMetadata domai
     } catch (...) { state.invalidate(); throw; }
 }
 IndexCollectionReport ChainMetadataIndex::collect() {
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+    private_index_timing::CollectorScope timing(private_index_timing::Index::metadata);
+#endif
     require_collectable();
     // The sole ordinary C++ working allocation precedes SQL and is retryable.
     // Traversal and transcript buffers have capacity fixed by the key width.
@@ -721,6 +727,9 @@ IndexCollectionReport ChainMetadataIndex::collect() {
         clear("SELECT count(*) FROM metadata_collection_roots", "DELETE FROM metadata_collection_roots");
         clear("SELECT count(*) FROM metadata_collection_marks", "DELETE FROM metadata_collection_marks");
 
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+        timing.next(private_index_timing::Phase::mark);
+#endif
         std::uint64_t captured = 0, marked = 0;
         Hash commitment{};
         {
@@ -838,11 +847,17 @@ IndexCollectionReport ChainMetadataIndex::collect() {
                 number(state.db(), "SELECT count(*) FROM metadata_collection_marks") != marked ||
                 number(state.db(), "SELECT count(*) FROM metadata_nodes") != initial_nodes || marked > initial_nodes)
                 corrupt("metadata collection counts changed before sweep");
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+            timing.next(private_index_timing::Phase::sweep);
+#endif
             const auto removed = initial_nodes - marked;
             const auto before = sqlite3_total_changes64(state.db());
             execute(state.db(), "DELETE FROM metadata_nodes WHERE NOT EXISTS "
                 "(SELECT 1 FROM metadata_collection_marks WHERE metadata_collection_marks.hash=metadata_nodes.hash)");
             changed(state.db(), before, removed);
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+            timing.next(private_index_timing::Phase::rewalk);
+#endif
             // Do not skip shared subtrees or trust the first mark pass as proof.
             traverse(true);
             if (number(state.db(), "SELECT count(*) FROM metadata_nodes") != marked ||
@@ -851,6 +866,9 @@ IndexCollectionReport ChainMetadataIndex::collect() {
                 number(state.db(), "SELECT count(*) FROM metadata_nodes WHERE NOT EXISTS "
                     "(SELECT 1 FROM metadata_collection_marks WHERE metadata_collection_marks.hash=metadata_nodes.hash)") != 0)
                 corrupt("metadata collection sweep differs from independently verified reachability");
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+            timing.next(private_index_timing::Phase::finalization);
+#endif
             report.roots_verified = captured;
             report.nodes_retained = marked;
             report.nodes_removed = removed;
@@ -865,6 +883,9 @@ IndexCollectionReport ChainMetadataIndex::collect() {
         state.check();
         report.file_bytes_after = allocated_bytes(state.db(), "PRAGMA page_count");
         report.reusable_bytes_after = allocated_bytes(state.db(), "PRAGMA freelist_count");
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+        timing.success();
+#endif
         return report;
     } catch (...) { state.invalidate(); throw; }
 }

@@ -2,6 +2,9 @@
 #include "cupid/node.hpp"
 #include "private_index_collection_alloc.hpp"
 #include "private_index_collection_vfs.hpp"
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+#include "private_index_collection_timing.hpp"
+#endif
 #include <openssl/evp.h>
 #include <sqlite3.h>
 #include <algorithm>
@@ -622,16 +625,76 @@ SqliteCounterProbe check_sqlite_counters() {
             allocated[0].peak >= result.allocated, "SQLite memory counters are disabled or do not observe allocations");
     return result;
 }
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+namespace PhaseTiming = private_index_timing;
+constexpr std::array<std::string_view, 5> phase_names{"setup", "mark", "sweep", "rewalk", "finalization"};
+struct TickRange {
+    PhaseTiming::Duration minimum = std::numeric_limits<PhaseTiming::Duration>::max(), maximum = 0, total = 0;
+    void add(PhaseTiming::Duration value) {
+        require(value <= std::numeric_limits<PhaseTiming::Duration>::max() - total,
+                "phase probe observation exceeds its tick counter");
+        minimum = std::min(minimum, value);
+        maximum = std::max(maximum, value);
+        total += value;
+    }
+};
+struct PhaseOverhead {
+    static constexpr std::uint64_t warmup_samples = 32, measured_samples = 1024;
+    TickRange complete, collectors, outside;
+    private_index_alloc::Sample allocations;
+};
+PhaseTiming::Result empty_phase_sample() {
+    PhaseTiming::Capture capture;
+    const auto start = Clock::now();
+    for (const auto index : {PhaseTiming::Index::owner, PhaseTiming::Index::metadata}) {
+        PhaseTiming::CollectorScope scope(index);
+        scope.next(PhaseTiming::Phase::mark);
+        scope.next(PhaseTiming::Phase::sweep);
+        scope.next(PhaseTiming::Phase::rewalk);
+        scope.next(PhaseTiming::Phase::finalization);
+        scope.success();
+    }
+    const auto finish = Clock::now();
+    return capture.result(start, finish);
+}
+PhaseOverhead observe_phase_overhead() {
+    PhaseOverhead value;
+    for (std::uint64_t sample = 0; sample < PhaseOverhead::warmup_samples; ++sample)
+        require(empty_phase_sample().successful(), "phase probe warmup did not record both complete spans");
+    {
+        private_index_alloc::Scope allocations;
+        for (std::uint64_t sample = 0; sample < PhaseOverhead::measured_samples; ++sample) {
+            const auto measured = empty_phase_sample();
+            require(measured.successful(), "phase probe observation did not record both complete spans");
+            value.complete.add(measured.call_ticks);
+            value.collectors.add(measured.collector_ticks);
+            value.outside.add(measured.outside_ticks);
+        }
+        value.allocations = allocations.result();
+    }
+    require(value.allocations.allocation_calls == 0 && value.allocations.peak_bytes == 0 &&
+            value.allocations.requested_bytes == 0 && value.allocations.live_bytes_at_return == 0,
+            "phase probe observation allocated C++ storage");
+    return value;
+}
+#endif
 struct Maintenance {
     PrivateIndexCollectionReport report;
     private_index_alloc::Sample allocations;
     private_index_vfs::Sample extents;
     SqliteCounters sqlite_before{}, sqlite_after{};
     std::uint64_t pause_ns = 0, process_peak_rss = 0;
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+    PhaseTiming::Result phases;
+#endif
 };
 Maintenance collect(Node& node, private_index_vfs::Observer& observer) {
     require_one_thread();
     Maintenance value;
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+    PhaseTiming::Capture phase_capture;
+    Clock::time_point phase_begin{}, phase_end{};
+#endif
     observer.begin();
     value.sqlite_before = sqlite_counters(true);
     {
@@ -639,12 +702,24 @@ Maintenance collect(Node& node, private_index_vfs::Observer& observer) {
         const auto start = Clock::now();
         value.report = node.collect_private_indexes();
         const auto finish = Clock::now();
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+        phase_begin = start;
+        phase_end = finish;
+#else
         value.pause_ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(finish - start).count());
+#endif
         value.allocations = scope.result();
     }
     value.sqlite_after = sqlite_counters(false);
     value.extents = observer.finish();
     observer.require_healthy();
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+    value.phases = phase_capture.result(phase_begin, phase_end);
+    // Invalid timing rejects this observation after collection has returned.
+    require(value.phases.successful(), "collection phase recording is incomplete or outside the call interval");
+    require(PhaseTiming::ticks_to_nanoseconds(value.phases.call_ticks, value.pause_ns),
+            "collection phase interval exceeds the nanosecond counter");
+#endif
     for (std::size_t index = 0; index < value.sqlite_after.size(); ++index)
         require(value.sqlite_after[index].peak >= value.sqlite_before[index].current,
                 "SQLite allocation peak omitted the collection baseline");
@@ -726,6 +801,80 @@ void vfs_sample_json(const private_index_vfs::Sample& value) {
               << ",\"persisted_closed_files_before\":" << value.before.persisted_closed_files
               << ",\"persisted_closed_files_after\":" << value.after.persisted_closed_files << '}';
 }
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+std::string_view phase_status_name(PhaseTiming::Status status) noexcept {
+    switch (status) {
+    case PhaseTiming::Status::missing: return "missing";
+    case PhaseTiming::Status::running: return "running";
+    case PhaseTiming::Status::succeeded: return "succeeded";
+    case PhaseTiming::Status::unwound: return "unwound";
+    case PhaseTiming::Status::incomplete: return "incomplete";
+    }
+    return "invalid";
+}
+void tick_range_json(const TickRange& value) {
+    std::cout << "{\"minimum_ticks\":" << value.minimum << ",\"maximum_ticks\":" << value.maximum
+              << ",\"total_ticks\":" << value.total << '}';
+}
+void phase_span_json(const PhaseTiming::Span& value) {
+    std::cout << "{\"status\":"; json(phase_status_name(value.status));
+    std::cout << ",\"boundary_count\":" << value.boundary_count << ",\"boundaries\":[";
+    for (std::size_t index = 0; index < value.boundaries.size(); ++index) {
+        if (index) std::cout << ',';
+        std::cout << value.boundaries[index];
+    }
+    std::cout << "],\"intervals_ticks\":{";
+    for (std::size_t index = 0; index < phase_names.size(); ++index) {
+        if (index) std::cout << ',';
+        json(phase_names[index]);
+        std::cout << ':' << value.phase_ticks[index];
+    }
+    std::cout << "},\"total_ticks\":" << value.total_ticks << '}';
+}
+void phase_result_json(const PhaseTiming::Result& value) {
+    std::cout << "{\"schema\":\"cupid.private-index-phases.v1\",\"enabled\":true,\"valid\":"
+              << (value.valid() ? "true" : "false") << ",\"successful\":" << (value.successful() ? "true" : "false")
+              << ",\"errors\":" << value.errors << ",\"call_begin_tick\":" << value.call_begin
+              << ",\"call_end_tick\":" << value.call_end << ",\"call_ticks\":" << value.call_ticks
+              << ",\"collector_ticks\":" << value.collector_ticks
+              << ",\"outside_collectors_ticks\":" << value.outside_ticks << ",\"owner\":";
+    phase_span_json(value.spans[0]);
+    std::cout << ",\"metadata\":"; phase_span_json(value.spans[1]);
+    std::cout << '}';
+}
+void phase_descriptor_json(const PhaseOverhead& value) {
+    std::cout << "{\"schema\":\"cupid.private-index-phases.v1\",\"enabled\":true,\"clock\":\"std::chrono::steady_clock\""
+              << ",\"clock_is_steady\":" << (PhaseTiming::Clock::is_steady ? "true" : "false")
+              << ",\"clock_period_numerator\":" << PhaseTiming::clock_period_num
+              << ",\"clock_period_denominator\":" << PhaseTiming::clock_period_den
+              << ",\"clock_epoch\":\"unspecified\",\"phase_names\":[";
+    for (std::size_t index = 0; index < phase_names.size(); ++index) {
+        if (index) std::cout << ',';
+        json(phase_names[index]);
+    }
+    std::cout << "],\"boundaries_per_collector\":6,\"probe_overhead\":{\"warmup_samples\":" << PhaseOverhead::warmup_samples
+              << ",\"measured_samples\":" << PhaseOverhead::measured_samples
+              << ",\"collectors_per_sample\":2,\"complete_sample\":";
+    tick_range_json(value.complete);
+    std::cout << ",\"collector_spans\":"; tick_range_json(value.collectors);
+    std::cout << ",\"outside_collectors\":"; tick_range_json(value.outside);
+    std::cout << ",\"cpp_allocation_calls\":" << value.allocations.allocation_calls
+              << ",\"cpp_requested_bytes\":" << value.allocations.requested_bytes
+              << ",\"peak_live_requested_cpp_bytes\":" << value.allocations.peak_bytes
+              << ",\"own_cpp_bytes_live_at_return\":" << value.allocations.live_bytes_at_return
+              << ",\"subtracted_from_collection\":false,\"sample_scope\":";
+    json("Two empty collector scopes execute every source boundary. Capture construction and result validation are outside the timed interval.");
+    std::cout << "},\"measurement_limits\":[";
+    json("Native ticks measure complete source phases, including C++ checks and source probes. They are not SQL-only trace intervals.");
+    std::cout << ',';
+    json("The remaining call interval includes owning-store work outside both collector spans. The five phase intervals and collector totals do not replace the whole-call pause.");
+    std::cout << ',';
+    json("Bounded empty-probe observations run before replay and are not a latency bound. Their measured cost is reported without subtracting it from collection.");
+    std::cout << ',';
+    json("The dedicated profiling build changes instrumentation. Ordinary benchmark builds omit these probes and phase fields.");
+    std::cout << "]}";
+}
+#endif
 void maintenance_json(const Maintenance* value) {
     if (!value) { std::cout << "null"; return; }
     std::cout << "{\"owner\":"; report_json(value->report.owner);
@@ -749,6 +898,10 @@ void maintenance_json(const Maintenance* value) {
               << ",\"sqlite_pagecache_used_peak_pages\":" << value->sqlite_after[2].peak
               << ",\"vfs_logical_extents\":";
     vfs_sample_json(value->extents);
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+    std::cout << ",\"phase_timing\":";
+    phase_result_json(value->phases);
+#endif
     std::cout << '}';
 }
 std::int64_t difference(std::uint64_t current, std::uint64_t previous) {
@@ -790,7 +943,11 @@ void checkpoint_json(std::string_view mode, std::string_view phase, const Input&
     std::cout.flush();
     require(static_cast<bool>(std::cout), "cannot write benchmark checkpoint");
 }
-void start_json(const Input& input, std::string_view mode, std::uint64_t interval, const private_index_vfs::Observer& observer) {
+void start_json(const Input& input, std::string_view mode, std::uint64_t interval, const private_index_vfs::Observer& observer
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+                , const PhaseOverhead& phases
+#endif
+                ) {
     std::cout << "{\"schema\":\"cupid.private-index-collection.v1\",\"kind\":\"start\",\"mode\":"; json(mode);
     std::cout << ",\"blocks\":" << input.header.blocks << ",\"interval\":" << interval
               << ",\"input_sha256\":\"" << hex(input.identity.digest) << "\",\"input_bytes\":" << input.identity.bytes
@@ -808,6 +965,10 @@ void start_json(const Input& input, std::string_view mode, std::uint64_t interva
               << ",\"max_path_bytes\":" << private_index_vfs::Observer::max_path_bytes
               << ",\"fixed_observer_bytes\":" << sizeof(private_index_vfs::Observer)
               << ",\"sqlite_counter_probe_verified\":true,\"mapped_fetches_allowed\":false,\"named_delete_on_close_allowed\":false}";
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+    std::cout << ",\"phase_timing\":";
+    phase_descriptor_json(phases);
+#endif
     std::cout << ",\"limits\":{\"max_blocks\":" << MAX_BLOCKS << ",\"max_frame_bytes\":" << MAX_FRAME_BYTES
               << ",\"max_input_bytes\":" << MAX_INPUT_BYTES << "},\"measurement_limits\":["
                  "\"The benchmark uses one process and one thread. Replay parsing, the resident Chain oracle, manual ledger reconciliation and observation queries are outside the measured collection call.\","
@@ -1219,8 +1380,15 @@ void replay(const std::filesystem::path& path, std::string_view mode, std::uint6
     require_one_thread();
     check_counter();
     (void)check_sqlite_counters();
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+    const auto phases = observe_phase_overhead();
+#endif
     auto observer = std::make_unique<private_index_vfs::Observer>();
-    start_json(input, mode, interval, *observer);
+    start_json(input, mode, interval, *observer
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+               , phases
+#endif
+               );
     TemporaryDirectory directory;
     {
         Node activate(directory.path, rules, ChainstateMode::persistent_branches);
