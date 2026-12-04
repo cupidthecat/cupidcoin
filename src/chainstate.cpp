@@ -2108,6 +2108,70 @@ bool Chainstate::restore_omitted_body(const Chain& chain, const Block& block) {
     return restored;
 }
 
+std::size_t Chainstate::omit_undo(const std::filesystem::path& directory, const ConsensusParams& params,
+                                 const RestartAnchor& anchor, std::span<const Hash> blocks) {
+    if (blocks.empty()) throw Error("undo omission requires at least one block ID");
+    check_history_directory(directory);
+    Chain chain(params);
+    BlockLog legacy(directory, chain.genesis_id(), params.network);
+    Chainstate store(directory, params);
+    auto& state = *store.impl_;
+    if (scalar(state.database, "PRAGMA user_version") != undo_omission::VERSION)
+        throw Error("omitting undo requires schema v6");
+    store.load(chain, legacy, ChainstateMode::normal, anchor);
+
+    WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
+    state.require_tip(chain.tip());
+    transaction.begin_apply();
+    const auto before = sqlite3_total_changes64(state.database);
+    std::size_t omitted = 0;
+    {
+        Statement lookup(state.database, "SELECT arrival,work,state_hash,undo FROM blocks WHERE id=?1");
+        Statement update(state.database, "UPDATE blocks SET undo=?1 WHERE id=?2");
+        for (const auto& id : blocks) {
+            transaction.require_phase(WritePhase::applying);
+            lookup.bytes(1, id);
+            if (!lookup.row()) throw Error("undo omission requires an accepted non-genesis block");
+            const auto arrival = lookup.number(0);
+            if (arrival <= 0 || static_cast<std::uint64_t>(arrival) > anchor.blocks)
+                throw Error("undo omission is outside the restart anchor");
+            if (chain.arrival_id(static_cast<std::size_t>(arrival - 1)) != id)
+                throw CoinViewError("undo arrival differs from the loaded chain index");
+            const auto entry = chain.entry(id);
+            const auto state_hash = fixed<48>(lookup.bytes(2, 48));
+            if (fixed<64>(lookup.bytes(1, 64)) != entry.work || entry.undo_hash() != state_hash)
+                throw CoinViewError("persistent undo commitment differs from the loaded chain index");
+            const auto retained = lookup.bytes(3, codec::MAX_DELTA_BYTES);
+            if (lookup.row()) throw CoinViewError("persistent undo record is duplicated");
+            lookup.reset();
+
+            const auto delta = state.replay_omitted_undo(chain, id, entry.undo_items());
+            const auto canonical = codec::delta(delta);
+            const auto items = delta.spent.size() + delta.created.size() + delta.transaction_ids.size();
+            if (items != entry.undo_items() || codec::state_hash(id, entry.work, canonical) != state_hash)
+                throw CoinViewError("replayed undo differs from the loaded chain index");
+            const auto marker = undo_omission::encode(static_cast<std::uint64_t>(arrival), id, state_hash, items);
+            if (retained == marker) continue;
+            if (retained != canonical) throw CoinViewError("stored undo differs from replayed bytes");
+
+            transaction.require_phase(WritePhase::applying);
+            update.bytes(1, marker);
+            update.bytes(2, id);
+            update.done();
+            update.reset();
+            ++omitted;
+        }
+    }
+    state.require_changes(before, omitted);
+    if (omitted == 0) {
+        if (!transaction.close()) throw CoinViewError("undo omission transaction cleanup failed");
+        return 0;
+    }
+    transaction.begin_selected();
+    transaction.commit();
+    return omitted;
+}
+
 bool Chainstate::loaded_cache() const { return impl_->cached; }
 std::size_t Chainstate::replayed_blocks() const { return impl_->replayed; }
 bool Chainstate::persistent_branches() const {

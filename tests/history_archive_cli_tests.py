@@ -342,10 +342,46 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
           derived_rows() == retained_state and body_rows() == retained_bodies,
           "archive recovery rebuilds derived state from both branches, including the local suffix")
 
+    with closing(sqlite3.connect(db_path)) as db:
+        undo_rows = db.execute("SELECT arrival,id,state_hash,undo FROM blocks ORDER BY arrival").fetchall()
+    (first, second, after_prefix) = (undo_rows[i][1].hex() for i in (0, 1, 3))
+    omit = ("--datadir", target, "--restart-anchor", fork_anchor, "omit-undo")
+    run(core, *omit, first, success=False, reason="requires schema v6")
     run(core, "--datadir", target, "enable-undo-omissions")
-    with closing(sqlite3.connect(db_path)) as db, db:
+    with closing(sqlite3.connect(db_path)) as db:
         check(db.execute("PRAGMA user_version").fetchone() == (6,), "undo omission migration enables schema v6")
-        block_id, state_hash, undo = db.execute("SELECT id,state_hash,undo FROM blocks WHERE arrival=2").fetchone()
+    run(core, "--datadir", target, "omit-undo", first, success=False, reason="requires --restart-anchor")
+    wrong_anchor = fork_anchor.split(":")[0] + ":" + "00" * 48
+    run(core, "--datadir", target, "--restart-anchor", wrong_anchor, "omit-undo", first,
+        success=False, reason="does not match the stored history prefix")
+    run(core, "--datadir", target, "--restart-anchor", restart, "omit-undo", first, after_prefix,
+        success=False, reason="outside the restart anchor")
+    run(core, *omit, first, "ff" * 48, success=False, reason="accepted non-genesis block")
+    check(derived_rows() == retained_state and body_rows() == retained_bodies,
+          "failure on a later ID rolls back an earlier write")
+
+    with closing(sqlite3.connect(db_path)) as db, db:
+        undo = undo_rows[1][3]
+        coin = 12 + int.from_bytes(undo[4:8], "little") * 119
+        damaged = undo[:coin] + bytes([undo[coin] ^ 1]) + undo[coin + 1:]
+        db.execute("UPDATE blocks SET undo=? WHERE arrival=2", (damaged,))
+    damaged_state = derived_rows()
+    run(core, *omit, first, second, success=False, reason="stored undo differs from replayed bytes")
+    check(derived_rows() == damaged_state, "omission cannot hide corrupted undo or commit a partial batch")
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE blocks SET undo=? WHERE arrival=2", (undo,))
+
+    target_pending.write_bytes(b"unread pending policy")
+    check(json.loads(run(core, *omit, first, second)) == {"omitted_undo": 2} and
+          target_pending.read_bytes() == b"unread pending policy",
+          "omission publishes both markers without opening pending policy")
+    target_pending.unlink()
+    check(json.loads(run(core, *omit, first, second)) == {"omitted_undo": 0},
+          "retry after an acknowledged or uncertain omission has no changes")
+    report = derived_rows()
+    check(report[0] == retained_state[0] and report[2:] == retained_state[2:] and body_rows() == retained_bodies,
+          "undo omission preserves tip, selected coins, roots and bodies")
+    for arrival, block_id, state_hash, undo in undo_rows[:2]:
         spent = int.from_bytes(undo[4:8], "little")
         created_at = 8 + spent * 119
         created = int.from_bytes(undo[created_at:created_at + 4], "little")
@@ -353,12 +389,17 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
         history = int.from_bytes(undo[history_at:history_at + 4], "little")
         items = (spent + created + history).to_bytes(8, "little")
         tag = b"CupidCoin/chainstate-undo-omission/v1"
-        digest = sha3_384(len(tag).to_bytes(4, "little") + tag + (2).to_bytes(8, "little") +
+        digest = sha3_384(len(tag).to_bytes(4, "little") + tag + arrival.to_bytes(8, "little") +
                           block_id + state_hash + items).digest()
-        db.execute("UPDATE blocks SET undo=? WHERE arrival=2", (b"UND1" + items + digest,))
+        check(report[1][arrival - 1] == (retained_state[1][arrival - 1][0], b"UND1" + items + digest, state_hash),
+              "marker bytes match independent encoding and preserve work and checksum")
+    run(core, "--datadir", target, "verify", success=False, reason="undo is explicitly omitted")
+    check(run(core, "--datadir", target, "--restart-anchor", fork_anchor, "restart-anchor") == fork_anchor,
+          "checked undo markers preserve the original restart commitment")
     check(json.loads(run(core, "--datadir", target, "--restart-anchor", fork_anchor, "verify")) == after_recovery,
           "anchored verification can reproduce omitted undo from a retained block body")
     omit_bodies(2)
+    run(core, *omit, after_prefix, success=False, reason="block body is explicitly omitted")
     with closing(sqlite3.connect(db_path)) as db, db:
         db.execute("UPDATE metadata SET value=X'01' WHERE key='tip'")
         db.execute("PRAGMA ignore_check_constraints=ON")
