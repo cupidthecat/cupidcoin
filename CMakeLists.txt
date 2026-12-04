@@ -466,6 +466,16 @@ if(BUILD_TESTING)
         set_tests_properties(testnet_v1_wallet_cli PROPERTIES TIMEOUT 240)
         add_test(NAME hd_wallet_cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/hd_wallet_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(hd_wallet_cli PROPERTIES TIMEOUT 240)
+        # Run the production CLI sources in a separate fault-injection executable.
+        add_executable(hd_submission_interrupt_cli src/main.cpp src/mining_work_cli.cpp
+            tests/hd_submission_interrupt_cli.cpp)
+        target_link_libraries(hd_submission_interrupt_cli PRIVATE cupid_core)
+        target_compile_options(hd_submission_interrupt_cli PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+        target_link_options(hd_submission_interrupt_cli PRIVATE -Wl,--wrap=fsync -Wl,--wrap=unlinkat)
+        add_test(NAME hd_submission_cli COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/hd_submission_cli_tests.py
+            $<TARGET_FILE:cupidcoin> $<TARGET_FILE:hd_submission_interrupt_cli>)
+        set_tests_properties(hd_submission_cli PROPERTIES TIMEOUT 180)
         add_test(NAME hd_offline COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/hd_offline_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(hd_offline PROPERTIES TIMEOUT 240)
         set_tests_properties(hd_wallet PROPERTIES TIMEOUT 180)

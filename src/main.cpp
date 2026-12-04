@@ -1631,22 +1631,28 @@ int main(int argc, char** argv) {
                 Node node(directory, params);
                 Passphrase passphrase;
                 read_passphrase(passphrase_fd, passphrase, false);
-                const auto prepared = TestHdWallet::prepare_payment(file, passphrase.value(), node,
-                    recipient, amount, fee, params.network);
-                const auto tx = TestHdWallet::sign_payment(file, passphrase.value(), prepared.request,
-                    prepared.change.index, transaction_id(prepared.request.transaction), recipient,
-                    amount, fee, prepared.input_owners, params.network);
+                const auto receipt = [&](const Transaction& tx, const HdWalletAddress& change) {
+                    std::cout << "{\"txid\":\"" << hex(transaction_id(tx)) << "\",\"amount\":\"" << format_amount(amount)
+                              << "\",\"fee\":\"" << format_amount(fee) << "\",\"input_count\":" << tx.inputs.size()
+                              << ",\"change_amount\":\"" << format_amount(tx.outputs.size() == 2 ? tx.outputs[1].amount : 0)
+                              << "\",\"change\":";
+                    print_hd_address(change, params.network);
+                    std::cout << "}\n" << std::flush;
+                    if (!std::cout) throw Error("Cannot write payment receipt");
+                };
                 if (save) {
+                    const auto prepared = TestHdWallet::prepare_payment(file, passphrase.value(), node,
+                        recipient, amount, fee, params.network);
+                    const auto tx = TestHdWallet::sign_payment(file, passphrase.value(), prepared.request,
+                        prepared.change.index, transaction_id(prepared.request.transaction), recipient,
+                        amount, fee, prepared.input_owners, params.network);
                     node.validate_payment(tx);
                     write_file_new(argv[index+4], encode_transaction(tx));
+                    receipt(tx, prepared.change);
+                } else {
+                    TestHdWallet::submit_payment(file, passphrase.value(), node, recipient, amount, fee,
+                                                 receipt, params.network);
                 }
-                else node.submit(tx);
-                std::cout << "{\"txid\":\"" << hex(transaction_id(tx)) << "\",\"amount\":\"" << format_amount(amount)
-                          << "\",\"fee\":\"" << format_amount(fee) << "\",\"input_count\":" << tx.inputs.size()
-                          << ",\"change_amount\":\"" << format_amount(tx.outputs.size() == 2 ? tx.outputs[1].amount : 0)
-                          << "\",\"change\":";
-                print_hd_address(prepared.change, params.network);
-                std::cout << "}\n";
             } else if (command == "hd-migrate-payment") {
                 need(5,5);
                 const auto source = hd_path(argv[index]);

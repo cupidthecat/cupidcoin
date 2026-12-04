@@ -150,6 +150,15 @@ public:
     static HdWalletPreparedPayment prepare_payment(const std::filesystem::path& file,
         std::span<const Byte> passphrase, const Node& node, const Hash& recipient,
         Amount amount, Amount fee, std::uint32_t network = REGTEST_NETWORK);
+    /** Reserve change, sign, publish the recovery record, and admit the exact
+     * payment to the local node under one wallet lock. Acknowledge must
+     * report and flush the receipt or throw; it must not reenter the wallet
+     * or mutate Node. An interruption or failure before acknowledgement
+     * retains any published record. Caller serializes Node access. */
+    static void submit_payment(const std::filesystem::path& file, std::span<const Byte> passphrase,
+        Node& node, const Hash& recipient, Amount amount, Amount fee,
+        const std::function<void(const Transaction&, const HdWalletAddress&)>& acknowledge,
+        std::uint32_t network = REGTEST_NETWORK);
     /** Reserve change and prepare an unsigned request with the exact quoted
      * fee for its selected input/output counts. Review the returned absolute
      * fee and transaction ID before calling sign_payment. */
