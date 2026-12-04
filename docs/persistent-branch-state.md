@@ -21,6 +21,11 @@ It requires an already activated directory and remains experimental.
 
 ## Representation and authority
 
+The optional [schema v4 migration](research/durable-block-metadata.md)
+adds a checked header and body checksum record for each accepted block.
+It requires a complete v3 store and preserves every canonical body and undo
+record.
+
 Two disjoint key domains share one compressed binary radix tree. An unspent-output key consists of a domain byte, the 48-byte transaction ID, and the canonical four-byte output index. Its value is the canonical 67-byte coin record. A historical-ID key uses a different domain byte, the transaction ID, and four zero bytes; membership is its value. The path length is bounded by 424 key bits. Full keys in leaves and masked prefixes in branches authenticate successful lookups and absence.
 
 The format uses SHA3-384 with the `CupidCoin/branch-node/v1` domain. A coin leaf is 121 bytes, a historical-ID leaf is 54 bytes, and a branch is 152 bytes (node type, two-byte split position, canonical prefix, and two child hashes). The all-zero hash denotes an empty tree. Every read checks the content hash and encoding, including the parent-prefix constraint; a missing referenced node or malformed value is an operational error. Nodes are immutable and deduplicated by content hash. A block-to-root mapping is checked against an independently verified in-memory root, rather than serving as an authority by itself.

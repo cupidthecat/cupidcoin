@@ -38,9 +38,21 @@ mechanism still repairs derived state when the canonical records and metadata
 are intact.
 
 Version 4 adds a durable representation of header identity separate from
-large body bytes. It is a preparation for subsequent body storage changes,
-not a pruning format, a reusable startup authority, a checkpoint, or a way to
-defer corruption checks. Complete history remains mandatory, including
-inactive branches. The migration and ordinary unanchored restart still scale
-with retained history; the added metadata checks and storage have their own
-cost. No restart performance improvement is claimed.
+large body bytes. A future format for intentional absence can use that
+separation. Version 4 requires complete history, including inactive branches.
+Migration and ordinary unanchored restart still scale with retained history.
+The extra checks and records carry their own cost.
+
+## Validation
+
+The storage tests compare every block, undo record, root commitment and
+arrival across migration. They exercise a staged branch, a winning
+reorganization that returns a signed payment to pending, stale restart
+anchors, and reindex and collection on v4. Corruption cases cover missing or
+extra rows, wrong identities, mismatched checksums and malformed schema.
+
+The migration fault tests inject a full disk, a failed WAL sync and a process
+exit during WAL sync. Reopen must find one complete schema with the same
+restart commitment and verify the full history. Migration must then succeed
+on retry. These cases exercise SQLite's transaction boundary with the node's
+configured WAL and full synchronization. [SQLite WAL](https://www.sqlite.org/wal.html)
