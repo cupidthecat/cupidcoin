@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "persistent_undo.hpp"
 #include "chainstate_codec.hpp"
+#include "chainstate_sqlite.hpp"
 #include "chainstate_undo_omission.hpp"
 #include <sqlite3.h>
 #include <algorithm>
@@ -18,7 +19,7 @@ public:
     Query(sqlite3* database, const Hash& id) : database_(database) {
         sqlite3_stmt* statement = nullptr;
         const auto rc = sqlite3_prepare_v2(database,
-            "SELECT work,undo,state_hash,arrival FROM blocks WHERE id=?1", -1, &statement, nullptr);
+            "SELECT work,undo,state_hash FROM blocks WHERE id=?1", -1, &statement, nullptr);
         statement_.reset(statement);
         if (rc != SQLITE_OK ||
             sqlite3_bind_blob(statement_.get(), 1, id.data(), static_cast<int>(id.size()),
@@ -41,12 +42,6 @@ public:
         const auto* data = static_cast<const Byte*>(sqlite3_column_blob(statement_.get(), column));
         if (!data) query_error(database_);
         return {data, static_cast<std::size_t>(size)};
-    }
-    std::uint64_t arrival() const {
-        const auto value = sqlite3_column_int64(statement_.get(), 3);
-        if (sqlite3_column_type(statement_.get(), 3) != SQLITE_INTEGER || value <= 0)
-            throw CoinViewError("persistent undo has an invalid arrival");
-        return static_cast<std::uint64_t>(value);
     }
 private:
     struct Finalize {
@@ -90,7 +85,14 @@ public:
             if (!std::ranges::equal(stored_work, work) || !std::ranges::equal(hash, expected_hash))
                 throw CoinViewError("persistent undo commitment differs from the loaded chain index");
             if (omission_prefix_ && undo.size() == omitted::SIZE) {
-                const auto arrival = query.arrival();
+                // The original read still owns its snapshot while the marker
+                // path looks up the arrival. Retained undo needs no extra read.
+                chainstate_sqlite::Statement index(database_, "SELECT arrival FROM blocks WHERE id=?1");
+                index.bytes(1, id);
+                if (!index.row()) throw CoinViewError("persistent undo arrival is missing");
+                const auto position = index.number(0);
+                if (position <= 0 || index.row()) throw CoinViewError("persistent undo has an invalid arrival");
+                const auto arrival = static_cast<std::uint64_t>(position);
                 if (arrival > *omission_prefix_) throw CoinViewError("undo omission is outside the restart anchor");
                 omitted_items = omitted::check(undo, arrival, id, expected_hash);
             } else {
