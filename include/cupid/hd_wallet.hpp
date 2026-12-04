@@ -30,6 +30,21 @@ struct HdWalletAddress {
     bool operator==(const HdWalletAddress&) const = default;
 };
 
+/** Owner-private submission record shared with the graphical wallet. The
+ * transaction is public data; the record checksum is not a MAC. */
+struct HdWalletSubmission {
+    Hash anchor;
+    Hash genesis;
+    Hash tip;
+    HdWalletAddress change;
+    Amount fee;
+    HdWalletState recorded;
+    HdWalletState current;
+    Transaction transaction;
+    Bytes record;
+    HdWalletState minimum_counts() const noexcept;
+};
+
 /** An issued owner and its private signing key. Keep these entries in memory
  * only as long as needed to construct and sign a transaction.
  */
@@ -100,6 +115,13 @@ public:
                         std::uint32_t network = REGTEST_NETWORK);
     static HdWalletState load(const std::filesystem::path& file, std::span<const Byte> passphrase,
                               std::uint32_t network = REGTEST_NETWORK);
+    /** Read the saved submission under the wallet lock, without node access. */
+    static std::optional<HdWalletSubmission> submission_recovery(const std::filesystem::path& file,
+        std::span<const Byte> passphrase, std::uint32_t network = REGTEST_NETWORK);
+    /** Explicitly abandon local tracking, only after authenticating the vault,
+     * recording the issuance bounds, and matching the exact transaction ID. */
+    static void abandon_submission(const std::filesystem::path& file, std::span<const Byte> passphrase,
+        const Hash& expected_txid, std::uint32_t network = REGTEST_NETWORK);
     /** Return a newly issued owner only after its next index has been persisted. */
     static HdWalletAddress issue(const std::filesystem::path& file, std::span<const Byte> passphrase,
                                  WalletPurpose purpose, std::uint32_t network = REGTEST_NETWORK);

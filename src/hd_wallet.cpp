@@ -7,6 +7,7 @@
 #endif
 #include "hd_wallet_envelope.hpp"
 #include "wallet_file.hpp"
+#include "wallet_submission.hpp"
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
 #include <algorithm>
@@ -146,6 +147,17 @@ KeyPair derive(const RegtestWalletRoot& root, WalletPurpose purpose, std::uint32
     return KeyPair::derive_from_seed(root.derive(0, purpose, index));
 }
 
+// All callers hold the same directory lock used by submission publication.
+std::optional<HdWalletSubmission> saved_submission(const std::filesystem::path& file, const Payload& payload) {
+    const TestWalletRoot root(payload.root(), payload.network);
+    return wallet_submission::read(file, root, state_of(payload), payload.network);
+}
+
+void require_no_submission(const std::filesystem::path& file, const Payload& payload) {
+    if (saved_submission(file, payload))
+        throw Error("Wallet has an unresolved submission; inspect and reconcile it before issuing or signing");
+}
+
 std::uint32_t count_for(HdWalletState state, WalletPurpose purpose) {
     return offset_for(purpose) == receive_offset ? state.receive_count : state.change_count;
 }
@@ -279,6 +291,27 @@ HdWalletState TestHdWallet::load(const std::filesystem::path& file, std::span<co
     return state_of(payload);
 }
 
+std::optional<HdWalletSubmission> TestHdWallet::submission_recovery(const std::filesystem::path& file,
+        std::span<const Byte> passphrase, std::uint32_t network) {
+    Payload payload(network);
+    wallet_file::Lock lock(directory(file));
+    (void)unlock(file, passphrase, payload);
+    return saved_submission(file, payload);
+}
+
+void TestHdWallet::abandon_submission(const std::filesystem::path& file, std::span<const Byte> passphrase,
+        const Hash& expected_txid, std::uint32_t network) {
+    Payload payload(network);
+    wallet_file::Lock lock(directory(file));
+    (void)unlock(file, passphrase, payload);
+    const auto submission = saved_submission(file, payload);
+    if (!submission || transaction_id(submission->transaction) != expected_txid)
+        throw Error("No saved submission matching the exact transaction ID");
+    if (submission->current != submission->minimum_counts())
+        throw Error("Advance recovery counts to include saved issuance bounds before removing the record");
+    wallet_file::remove_private(wallet_submission::path(file, submission->anchor), submission->record);
+}
+
 HdWalletAddress TestHdWallet::issue(const std::filesystem::path& file,
                                     std::span<const Byte> passphrase, WalletPurpose purpose,
                                     std::uint32_t network) {
@@ -287,6 +320,7 @@ HdWalletAddress TestHdWallet::issue(const std::filesystem::path& file,
     wallet_file::Lock lock(directory(file));
     const auto original = unlock(file, passphrase, payload);
     require_active(state_of(payload));
+    require_no_submission(file, payload);
     const auto index = read_count(payload, offset);
     if (index == MAX_HD_WALLET_COUNT)
         throw Error("Deterministic wallet address issuance exhausted");
@@ -317,6 +351,7 @@ HdWalletSpendSession TestHdWallet::begin_spend(const std::filesystem::path& file
     const auto original = unlock(file, passphrase, payload);
     const auto state = state_of(payload);
     require_active(state);
+    require_no_submission(file, payload);
     // Both authenticated counters have already been bounded by state_of.
     const auto issued = state.receive_count + state.change_count;
     if (issued >= MAX_HD_SPEND_OWNERS)
@@ -332,10 +367,9 @@ HdWalletSpendSession TestHdWallet::resume_spend(const std::filesystem::path& fil
                                                 std::span<const Byte> passphrase, std::uint32_t change_index,
                                                 std::uint32_t network) {
     Payload payload(network);
-    {
-        wallet_file::Lock lock(directory(file));
-        (void)unlock(file, passphrase, payload);
-    }
+    wallet_file::Lock lock(directory(file));
+    (void)unlock(file, passphrase, payload);
+    require_no_submission(file, payload);
     return derive_spend_session(payload, state_of(payload), change_index);
 }
 
@@ -352,6 +386,7 @@ HdWalletPreparedPayment prepare_hd_payment(const std::filesystem::path& file,
     const auto original = unlock(file, passphrase, payload);
     auto state = state_of(payload);
     require_active(state);
+    require_no_submission(file, payload);
     if (state.change_count == MAX_HD_WALLET_COUNT)
         throw Error("deterministic wallet change issuance exhausted");
     const TestWalletRoot root(payload.root(), network);
@@ -416,6 +451,7 @@ Transaction TestHdWallet::sign_payment(const std::filesystem::path& file,
     (void)unlock(file, passphrase, payload);
     const auto state = state_of(payload);
     require_active(state);
+    require_no_submission(file, payload);
     if (change_index >= state.change_count) throw Error("deterministic wallet change address was not issued");
     const TestWalletRoot root(payload.root(), network);
     auto change_key = derive(root, WalletPurpose::change, change_index);
@@ -594,6 +630,11 @@ void TestHdWallet::advance_recovery(const std::filesystem::path& file,
     const auto prior = state_of(payload);
     if (state.receive_count < prior.receive_count || state.change_count < prior.change_count)
         throw Error("Deterministic wallet issuance counts cannot decrease");
+    if (const auto submission = saved_submission(file, payload)) {
+        const auto minimum = submission->minimum_counts();
+        if (state.receive_count < minimum.receive_count || state.change_count < minimum.change_count)
+            throw Error("Recovery counts must include saved submission issuance bounds");
+    }
     state.issuance_suspended = prior.issuance_suspended;
     if (state == prior) return;
     set_state(payload, state);
@@ -610,6 +651,7 @@ void TestHdWallet::resume_issuance(const std::filesystem::path& file, std::span<
     const auto original = unlock(file, passphrase, payload);
     const auto prior = state_of(payload);
     if (!prior.issuance_suspended) throw Error("Wallet issuance is already active");
+    require_no_submission(file, payload);
     if (state.receive_count < prior.receive_count || state.change_count < prior.change_count)
         throw Error("Deterministic wallet issuance counts cannot decrease");
     set_state(payload, state);
@@ -623,6 +665,13 @@ void TestHdWallet::backup(const std::filesystem::path& source, std::span<const B
     {
         wallet_file::Lock lock(directory(source));
         (void)unlock(source, source_passphrase, payload);
+        if (saved_submission(source, payload)) {
+            // Same-directory copies keep the identity-named recovery record.
+            // A different directory would silently lose unresolved tracking.
+            std::error_code error;
+            if (!std::filesystem::equivalent(directory(source), directory(destination), error) || error)
+                throw Error("Reconcile the saved submission before copying this vault to another directory");
+        }
     }
     if (supports_wallet_issuance_suspension(network)) {
         auto state = state_of(payload);
