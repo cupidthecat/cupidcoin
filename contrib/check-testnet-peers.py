@@ -32,14 +32,14 @@ def endpoint(value):
     return f"[{address}]:{number}" if address.version == 6 else f"{address}:{number}"
 
 
-def bounded_int(maximum):
+def bounded_int(maximum, *, minimum=1):
     def parse(value):
         try:
             number = int(value)
-            if not 1 <= number <= maximum:
+            if not minimum <= number <= maximum:
                 raise ValueError()
         except ValueError as exc:
-            raise argparse.ArgumentTypeError(f"expected an integer in 1..{maximum}") from exc
+            raise argparse.ArgumentTypeError(f"expected an integer in {minimum}..{maximum}") from exc
         return number
     return parse
 
@@ -96,7 +96,10 @@ def check_peer(args, peer, directory=None):
                     if not valid_verified(verified, args.network, value["height"]):
                         raise ValueError("verified state differs from the synchronization report")
                     result["verified"] = {key: verified[key] for key in ("height", "tip", "chainwork")}
-                    result["status"] = "complete"
+                    if verified["height"] < args.min_height:
+                        result["reason"] = "below_minimum_height"
+                    else:
+                        result["status"] = "complete"
                     break
                 if value["new_blocks"] == 0:
                     result["reason"] = "no_progress"
@@ -113,7 +116,7 @@ def check_peer(args, peer, directory=None):
 
 
 def compare_ancestry(args, results, directories):
-    if any(r["status"] != "complete" for r in results):
+    if any(r["verified"] is None for r in results):
         return {"status": "incomplete", "pairs": [], "reason": "one or more views incomplete"}
     views = [r["verified"] for r in results]
     anchors = []
@@ -176,6 +179,8 @@ def main():
     parser.add_argument("--max-blocks", type=bounded_int(256), default=64)
     parser.add_argument("--max-bytes", type=bounded_int(32 * 1024 * 1024), default=16 * 1024 * 1024)
     parser.add_argument("--max-time-ms", type=bounded_int(30_000), default=10_000)
+    parser.add_argument("--min-height", type=bounded_int(2**64 - 1, minimum=0), default=0,
+                        help="require each verified chain to reach this height (default: 0)")
     parser.add_argument("--compare-ancestry", action="store_true",
                         help="retain separate verified chains and compare their shared heights")
     args = parser.parse_args()
@@ -197,17 +202,19 @@ def main():
     else:
         results = [check_peer(args, peer) for peer in args.peers]
     tips = {(r["verified"]["tip"], r["verified"]["chainwork"], r["verified"]["height"])
-            for r in results if r["status"] == "complete"}
+            for r in results if r["verified"] is not None}
     if any(r["status"] != "complete" for r in results) or (ancestry and ancestry["status"] == "incomplete"):
         status, exit_code = "incomplete", 2
     elif len(tips) > 1:
         status, exit_code = "divergent", 3
     else:
         status, exit_code = ("single_peer" if len(results) == 1 else "agreement"), 0
+    limits = {key: getattr(args, key) for key in
+              ("max_passes", "max_blocks", "max_bytes", "max_time_ms")}
+    if args.min_height:
+        limits["min_height"] = args.min_height
     report = {"network": args.network, "status": status, "distinct_verified_tips": len(tips),
-                      "limits": {key: getattr(args, key) for key in
-                                 ("max_passes", "max_blocks", "max_bytes", "max_time_ms")},
-                      "peers": results}
+              "limits": limits, "peers": results}
     if ancestry is not None:
         report["ancestry"] = ancestry
     print(json.dumps(report, indent=2))

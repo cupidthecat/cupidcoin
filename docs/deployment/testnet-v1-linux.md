@@ -606,14 +606,24 @@ process also has a 60-second timeout, including the final full verification.
 A limited pass with no newly accepted blocks ends the attempt early. The
 report includes timestamps, per-pass progress and any incomplete reason.
 
+Set `--min-height HEIGHT` when you have independently verified a height the
+peers should already serve. A peer below that floor still reports its
+verified height, tip and work, with reason `below_minimum_height`. The probe
+exits 2 even if all low-height views agree. The default floor is zero.
+Use `--compare-ancestry` to include the ancestry comparison of fully verified
+views even when one falls below the floor.
+
 Exit code 0 means all requested peers supplied a complete synchronization
-view and the verified selected tips agree, or a single peer completed.
+view at the required height and the verified selected tips agree, or a
+single peer completed at the required height.
 Exit code 2 means at least one view was incomplete or failed. Exit code 3
 means all completed but their verified views differed. Each observation is
 limited to the history obtained from that endpoint during its own time
 window. A peer may withhold newer blocks; different valid tips can also
 reflect normal block production or a reorganization between probes. See
 [peer probe design](../research/testnet-peer-probe.md) for interpretation.
+The [two-host testnet record](../research/public-testnet-two-hosts-2026-12-04.md)
+includes public IPv4 and IPv6 probes and a restart without a configured seed.
 
 With a node executable that supports `chain-anchors`, add
 `--compare-ancestry` to distinguish compatible prefixes from conflicting
