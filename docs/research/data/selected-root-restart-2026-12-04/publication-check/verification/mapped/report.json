@@ -1,0 +1,32 @@
+{
+  "archive": "/home/imike/.local/state/cupidcoin-validation/restart-selected-root-595a52580b2c/publication-check-01/raw/measurements",
+  "archive_hash_catalog_checked": true,
+  "commands": 95,
+  "comparison_sha256": "94900c8cec320fe38bb75c286364b6cc68d587c0dbaeddb3976b32853d3c4650",
+  "context": {
+    "build_type": "Release",
+    "compiler": "13.3.0",
+    "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+    "sanitizers": false,
+    "sqlite": "3.54.1",
+    "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64"
+  },
+  "driver_sha256": "04d8f73e296bd2840470fe6e0633cf166e0ec97b7ee68351cdc0350e08dc53c6",
+  "external_artifact_receipts_checked": 47,
+  "external_artifacts_checked": true,
+  "fixtures": 5,
+  "limits": [
+    "Checks retained bytes and self-consistency, not a cryptographic attestation of when a measurement ran.",
+    "The Node binaries perform signature and consensus validation; the Python verifier checks canonical header/frame identity, checksums and selected mirrors.",
+    "Only ordinary unanchored schema-v3 opens are measured. Anchor modes are separate smoke/regression evidence.",
+    "Timings use displayed milliseconds rounded to three decimal places. Three pairs do not establish a statistical performance guarantee.",
+    "Plain, SQL-observed and allocation-observed samples remain separate. No performance acceptance threshold is imposed.",
+    "Source/command/archive receipts do not attest every compiler component, system library or dependency header."
+  ],
+  "opens": 90,
+  "paired_comparisons": 45,
+  "samples_sha256": "48519c3ab562b120765c84e6cc1962025daef85cd7bfa71f146225de5276f0bb",
+  "schema": "restart-selected-root-independent-verification-v1",
+  "status": "passed",
+  "verifier_sha256": "2bf89465dd525bdf73265c2ce0e31331eb300ea60af1df2498627972ee57b64a"
+}

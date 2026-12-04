@@ -188,19 +188,31 @@ void schema_and_roots(Database& db, const Chain& chain) {
 }
 
 struct StartupTrace {
-    std::size_t ordered_scans = 0, body_reads = 0, undo_reads = 0, root_reads = 0;
+    static constexpr std::string_view ordered =
+        "SELECT arrival,id,body,body_hash,work,undo,state_hash FROM blocks ORDER BY arrival";
+    static constexpr std::string_view node = "SELECT node FROM branch_nodes WHERE hash=?1";
+    std::size_t ordered_scans = 0, completed_scans = 0, body_reads = 0, undo_reads = 0, root_reads = 0;
+    std::size_t selected_nodes = 0;
     bool pinned = true;
-    static int trace(unsigned, void* opaque, void* statement, void*) noexcept {
+    static int trace(unsigned event, void* opaque, void* statement, void*) noexcept {
         auto& self = *static_cast<StartupTrace*>(opaque);
         auto* query = static_cast<sqlite3_stmt*>(statement);
         const auto* sql = sqlite3_sql(query);
         if (!sql) return 0;
         const std::string_view text(sql);
-        if (text == "SELECT arrival,id,body,body_hash,work,undo,state_hash FROM blocks ORDER BY arrival")
+        if (event == SQLITE_TRACE_PROFILE) {
+            if (text == ordered) ++self.completed_scans;
+            return 0;
+        }
+        if (event != SQLITE_TRACE_STMT) return 0;
+        if (text == ordered)
             ++self.ordered_scans;
         else if (text == "SELECT body,body_hash FROM blocks WHERE id=?1") ++self.body_reads;
         else if (text == "SELECT work,undo,state_hash FROM blocks WHERE id=?1") ++self.undo_reads;
         else if (text == "SELECT root FROM branch_roots WHERE block_id=?1") ++self.root_reads;
+        else if (text == node) {
+            if (self.completed_scans != 0) ++self.selected_nodes;
+        }
         else return 0;
         auto* database = sqlite3_db_handle(query);
         self.pinned &= sqlite3_get_autocommit(database) == 0 &&
@@ -214,24 +226,32 @@ void startup_replays_ordered_records(const std::filesystem::path& path, const Fo
         Node node(path, params, ChainstateMode::persistent_branches);
         fixture.before_win(node);
     }
-    {
+    const auto expected = fixture.before_win();
+    const auto& ledger = fixture.states.at(id(fixture.a4));
+    const auto leaves = ledger.coins.size() + ledger.transaction_ids.size();
+    for (const auto mode : {ChainstateMode::normal, ChainstateMode::indexed_metadata}) {
         ConnectionCapture capture;
         Chain chain(params);
         BlockLog log(path, chain.tip(), params.network);
         Chainstate store(path, params);
         StartupTrace trace;
-        require(sqlite3_trace_v2(capture.get(), SQLITE_TRACE_STMT, StartupTrace::trace, &trace) == SQLITE_OK,
+        require(sqlite3_trace_v2(capture.get(), SQLITE_TRACE_STMT | SQLITE_TRACE_PROFILE,
+                                StartupTrace::trace, &trace) == SQLITE_OK,
                 "observe authenticated startup record and root queries");
-        store.load(chain, log, ChainstateMode::normal);
+        store.load(chain, log, mode);
         sqlite3_trace_v2(capture.get(), 0, nullptr, nullptr);
-        require(trace.pinned && trace.ordered_scans == 1 && trace.body_reads == 0 &&
-                    trace.undo_reads == chain.tip_header().height &&
-                    trace.root_reads >= chain.arrival_order().size(),
-                "startup verifies all branch roots during one ordered scan, with cold undo only for selected reconstruction");
+        require(trace.pinned && trace.ordered_scans == 1 && trace.completed_scans == 1 &&
+                    trace.body_reads == 0 && trace.undo_reads == 0 &&
+                    trace.root_reads >= expected.arrival_count() && trace.selected_nodes == 2 * leaves - 1,
+                "startup verifies history once and materializes the complete selected tree without a second undo pass");
         const auto report = store.startup_storage_report();
-        require(report && report->branch_roots_verified == chain.arrival_order().size() &&
-                    chain.ledger() == fixture.states.at(id(fixture.a4)),
+        require(report && report->block_records == expected.arrival_count() &&
+                    report->branch_roots_verified == expected.arrival_count() &&
+                    report->selected_coins == ledger.coins.size() &&
+                    report->selected_transaction_ids == ledger.transaction_ids.size() && chain.ledger() == ledger &&
+                    chain.indexed_metadata() == (mode == ChainstateMode::indexed_metadata) && !chain.disk_selected(),
                 "streamed replay verifies every branch and preserves the selected ledger");
+        chain_is(chain, expected, Hash{});
         require_closed(capture.get());
     }
     {
@@ -249,7 +269,356 @@ void startup_replays_ordered_records(const std::filesystem::path& path, const Fo
         Node node(path, params);
     }, "delta");
     { Node repaired(path, params, ChainstateMode::reindex); repaired.verify(); }
+    {
+        Node reopened(path, params, ChainstateMode::indexed_metadata);
+        require(reopened.accept_block(fixture.b5, now).tip_changed &&
+                    reopened.chain().ledger() == fixture.states.at(id(fixture.b5)),
+                "restored indexed resident state supports the independently specified winning fork");
+        require(!reopened.accept_block(fixture.a5, now).tip_changed &&
+                    reopened.accept_block(fixture.a6, now).tip_changed &&
+                    reopened.chain().ledger() == fixture.states.at(id(fixture.a6)),
+                "restored indexed resident state supports reverse reorganization");
+        reopened.verify();
+    }
     Node reopened(path, params);
+    require(reopened.chain().ledger() == fixture.states.at(id(fixture.a6)),
+            "ordinary restart preserves the indexed resident reorganization");
+    reopened.verify();
+}
+
+void startup_genesis_and_v2(const std::filesystem::path& base, const Forks& fixture) {
+    const auto empty = base / "genesis";
+    { Store initial(empty); }
+    for (const auto mode : {ChainstateMode::normal, ChainstateMode::indexed_metadata}) {
+        ConnectionCapture capture;
+        Chain chain(params);
+        BlockLog log(empty, chain.tip(), params.network);
+        Chainstate store(empty, params);
+        StartupTrace trace;
+        require(sqlite3_trace_v2(capture.get(), SQLITE_TRACE_STMT | SQLITE_TRACE_PROFILE,
+                                StartupTrace::trace, &trace) == SQLITE_OK,
+                "observe empty authenticated restoration");
+        store.load(chain, log, mode);
+        sqlite3_trace_v2(capture.get(), 0, nullptr, nullptr);
+        const auto report = store.startup_storage_report();
+        require(trace.pinned && trace.ordered_scans == 1 && trace.completed_scans == 1 &&
+                    trace.body_reads == 0 && trace.undo_reads == 0 && trace.selected_nodes == 0 &&
+                    chain.tip() == id(fixture.genesis) && chain.arrival_count() == 0 && chain.ledger() == Ledger{} &&
+                    report && report->block_records == 0 && report->branch_roots_verified == 0 &&
+                    report->selected_coins == 0 && report->selected_transaction_ids == 0,
+                "genesis restoration authenticates the empty root without inventing tree reads");
+        require_closed(capture.get());
+    }
+
+    const auto legacy = base / "v2";
+    { Node initial(legacy, params); fixture.before_win(initial); }
+    ConnectionCapture capture;
+    Chain chain(params);
+    BlockLog log(legacy, chain.tip(), params.network);
+    Chainstate store(legacy, params);
+    StartupTrace trace;
+    require(sqlite3_trace_v2(capture.get(), SQLITE_TRACE_STMT | SQLITE_TRACE_PROFILE,
+                            StartupTrace::trace, &trace) == SQLITE_OK,
+            "observe schema-v2 restoration");
+    store.load(chain, log, ChainstateMode::normal);
+    sqlite3_trace_v2(capture.get(), 0, nullptr, nullptr);
+    const auto expected = fixture.before_win();
+    require(trace.pinned && trace.ordered_scans == 1 && trace.completed_scans == 1 && trace.body_reads == 0 &&
+                trace.undo_reads == expected.tip_header().height && trace.root_reads == 0 &&
+                trace.selected_nodes == 0 && !store.persistent_branches() &&
+                Database(capture.get()).scalar("PRAGMA user_version") == 2,
+            "schema-v2 keeps its existing selected undo restoration");
+    chain_is(chain, expected, Hash{});
+    require_closed(capture.get());
+}
+
+struct StartupRows {
+    sqlite3_int64 version = 0;
+    std::array<std::vector<Bytes>, 6> tables;
+    explicit StartupRows(const Database& database) : version(database.scalar("PRAGMA user_version")) {
+        const std::array queries{
+            std::pair{"SELECT CAST(key AS BLOB),value FROM metadata ORDER BY key", 2},
+            std::pair{"SELECT CAST(arrival AS BLOB),id,body,body_hash,work,undo,state_hash FROM blocks ORDER BY arrival", 7},
+            std::pair{"SELECT outpoint,value,checksum FROM coins ORDER BY outpoint", 3},
+            std::pair{"SELECT id FROM transaction_ids ORDER BY id", 1},
+            std::pair{"SELECT block_id,root FROM branch_roots ORDER BY block_id", 2},
+            std::pair{"SELECT hash,node FROM branch_nodes ORDER BY hash", 2}};
+        for (std::size_t index = 0; index < queries.size(); ++index) {
+            Query query(database.handle, queries[index].first);
+            while (query.row())
+                for (int column = 0; column < queries[index].second; ++column)
+                    tables[index].push_back(query.bytes(column));
+        }
+    }
+    bool operator==(const StartupRows&) const = default;
+};
+
+enum class StartupFailure { allocation, read, cleanup, allocation_and_cleanup };
+
+class StartupMaterializationFault {
+public:
+    StartupMaterializationFault(sqlite3* database, StartupFailure failure)
+        : database_(database), failure_(failure) {
+        require(sqlite3_trace_v2(database_, SQLITE_TRACE_STMT | SQLITE_TRACE_PROFILE, trace, this) == SQLITE_OK,
+                "observe final selected-tree materialization");
+        if (sqlite3_set_authorizer(database_, authorize, this) != SQLITE_OK) {
+            sqlite3_trace_v2(database_, 0, nullptr, nullptr);
+            throw Error("cannot install startup cleanup fault");
+        }
+    }
+    ~StartupMaterializationFault() { stop(); }
+    void stop() noexcept {
+        if (!database_) return;
+        sqlite3_trace_v2(database_, 0, nullptr, nullptr);
+        sqlite3_progress_handler(database_, 0, nullptr, nullptr);
+        sqlite3_set_authorizer(database_, nullptr, nullptr);
+        database_ = nullptr;
+    }
+    StartupTrace observed;
+    bool reached = false, read_failed = false;
+    unsigned denied_rollbacks = 0;
+private:
+    static int trace(unsigned event, void* opaque, void* statement, void* detail) noexcept {
+        auto& self = *static_cast<StartupMaterializationFault*>(opaque);
+        StartupTrace::trace(event, &self.observed, statement, detail);
+        if (event != SQLITE_TRACE_STMT || self.reached || self.observed.completed_scans != 1) return 0;
+        const auto* sql = sqlite3_sql(static_cast<sqlite3_stmt*>(statement));
+        if (!sql || std::string_view(sql) != StartupTrace::node) return 0;
+        self.reached = true;
+        if (self.failure_ == StartupFailure::allocation || self.failure_ == StartupFailure::allocation_and_cleanup) {
+            allocation_fault::enabled = true;
+            allocation_fault::remaining = 0;
+        } else if (self.failure_ == StartupFailure::read) {
+            // Interrupt this node's VM, once. Cleanup must remain executable.
+            sqlite3_progress_handler(self.database_, 1, progress, &self);
+        }
+        return 0;
+    }
+    static int progress(void* opaque) noexcept {
+        auto& self = *static_cast<StartupMaterializationFault*>(opaque);
+        if (self.read_failed) return 0;
+        self.read_failed = true;
+        return 1;
+    }
+    static int authorize(void* opaque, int action, const char* verb,
+                         const char*, const char*, const char*) noexcept {
+        auto& self = *static_cast<StartupMaterializationFault*>(opaque);
+        if (self.reached && action == SQLITE_TRANSACTION && verb && std::string_view(verb) == "ROLLBACK" &&
+            (self.failure_ == StartupFailure::cleanup || self.failure_ == StartupFailure::allocation_and_cleanup)) {
+            ++self.denied_rollbacks;
+            return SQLITE_DENY;
+        }
+        return SQLITE_OK;
+    }
+    sqlite3* database_;
+    StartupFailure failure_;
+};
+
+void startup_materialization_failures(const std::filesystem::path& path, const Forks& fixture) {
+    { Node initial(path, params, ChainstateMode::persistent_branches); fixture.before_win(initial); }
+    const auto expected = fixture.before_win();
+    Database witness(path);
+    const StartupRows before(witness);
+    for (const auto mode : {ChainstateMode::normal, ChainstateMode::indexed_metadata}) {
+        for (const auto failure : {StartupFailure::allocation, StartupFailure::read,
+                                   StartupFailure::cleanup, StartupFailure::allocation_and_cleanup}) {
+            const bool allocation = failure == StartupFailure::allocation || failure == StartupFailure::allocation_and_cleanup;
+            const bool cleanup = failure == StartupFailure::cleanup || failure == StartupFailure::allocation_and_cleanup;
+            ConnectionCapture capture;
+            Chain chain(params);
+            BlockLog log(path, chain.tip(), params.network);
+            Chainstate store(path, params);
+            const auto changes = sqlite3_total_changes64(capture.get());
+            StartupMaterializationFault fault(capture.get(), failure);
+            bool bad_allocation = false, storage_error = false;
+            {
+                allocation_fault::Scope reset;
+                try { store.load(chain, log, mode); }
+                catch (const std::bad_alloc&) { bad_allocation = true; }
+                catch (const CoinViewError&) { storage_error = true; }
+            }
+            fault.stop();
+            require(fault.reached && fault.observed.completed_scans == 1 && fault.observed.pinned &&
+                        fault.observed.selected_nodes > 0 && fault.observed.undo_reads == 0 &&
+                        bad_allocation == allocation && storage_error == !allocation &&
+                        (failure != StartupFailure::read || fault.read_failed),
+                    "startup failure is reached after history validation and preserves its exception type");
+            require(chain.tip() == id(fixture.genesis) && chain.arrival_count() == 0 && chain.ledger() == Ledger{} &&
+                        !chain.indexed_metadata() && !store.loaded_cache() &&
+                        sqlite3_total_changes64(capture.get()) == changes && StartupRows(witness) == before,
+                    "failed selected materialization publishes no Chain and changes no primary row");
+            if (cleanup) {
+                require(fault.denied_rollbacks > 0 && sqlite3_get_autocommit(capture.get()) == 0 &&
+                            sqlite3_txn_state(capture.get(), "main") == SQLITE_TXN_READ,
+                        "denied startup cleanup leaves a real unresolved read transaction");
+                rejects("unresolved startup cleanup requires reopen", [&] { store.load(chain, log, mode); }, "reopen");
+                require(sqlite3_exec(capture.get(), "ROLLBACK", nullptr, nullptr, nullptr) == SQLITE_OK,
+                        "test releases its denied startup transaction");
+                require_closed(capture.get());
+                rejects("manual cleanup does not clear startup failure", [&] { store.load(chain, log, mode); }, "reopen");
+            } else {
+                require_closed(capture.get());
+                store.load(chain, log, mode);
+                chain_is(chain, expected, Hash{});
+                require(chain.ledger() == fixture.states.at(id(fixture.a4)) && store.loaded_cache(),
+                        "clean startup rollback permits exact retry on the same store");
+                require_closed(capture.get());
+            }
+        }
+        Node reopened(path, params, mode);
+        chain_is(reopened.chain(), expected, Hash{});
+        reopened.verify();
+    }
+    require(StartupRows(witness) == before, "all failed and successful read-only restores preserve exact primary rows");
+}
+
+void startup_selected_snapshot(const std::filesystem::path& path, const Hash& owner) {
+    const auto funding = candidate(genesis_block(params).header, owner, 71, {}, 0,
+                                   std::vector<Amount>(MAX_OUTPUTS, 2));
+    Ledger expected;
+    apply_expected(expected, reward_delta(funding));
+    { Node initial(path, params, ChainstateMode::persistent_branches); initial.accept_block(funding, now); }
+    Database writer(path);
+    {
+        ConnectionCapture capture;
+        Chain chain(params);
+        BlockLog log(path, chain.tip(), params.network);
+        Chainstate store(path, params);
+        struct Observation { sqlite3* writer; bool pinned = false; int result = SQLITE_ERROR; } observation{writer.handle};
+        const auto trace = [](unsigned, void* opaque, void* statement, void*) noexcept -> int {
+            const auto* sql = sqlite3_sql(static_cast<sqlite3_stmt*>(statement));
+            if (sql && std::string_view(sql) == "SELECT id FROM transaction_ids ORDER BY id") {
+                auto& value = *static_cast<Observation*>(opaque);
+                auto* reader = sqlite3_db_handle(static_cast<sqlite3_stmt*>(statement));
+                value.pinned = sqlite3_get_autocommit(reader) == 0 &&
+                               sqlite3_txn_state(reader, "main") == SQLITE_TXN_READ;
+                value.result = sqlite3_exec(value.writer, "DELETE FROM transaction_ids", nullptr, nullptr, nullptr);
+            }
+            return 0;
+        };
+        require(sqlite3_trace_v2(capture.get(), SQLITE_TRACE_STMT, trace, &observation) == SQLITE_OK,
+                "observe v3 selected SQL comparison during a separate WAL commit");
+        store.load(chain, log, ChainstateMode::normal);
+        sqlite3_trace_v2(capture.get(), 0, nullptr, nullptr);
+        require(observation.pinned && observation.result == SQLITE_OK && chain.tip() == id(funding) &&
+                    chain.ledger() == expected && expected.coins.size() == MAX_OUTPUTS && store.loaded_cache(),
+                "v3 tree materialization and complete SQL comparison share the original pinned snapshot");
+        require_closed(capture.get());
+    }
+    ConnectionCapture capture;
+    Chain chain(params);
+    BlockLog log(path, chain.tip(), params.network);
+    Chainstate store(path, params);
+    const auto reject = [&](std::string_view reason) {
+        rejects("damaged v3 selected state cannot publish a restored Chain", [&] {
+            store.load(chain, log, ChainstateMode::normal);
+        }, reason);
+        require(chain.tip() == id(genesis_block(params)) && chain.arrival_count() == 0 &&
+                    chain.ledger() == Ledger{} && !store.loaded_cache(),
+                "rejected v3 restoration keeps its destination unpublished");
+        require_closed(capture.get());
+    };
+    reject("transaction history");
+    writer.execute("INSERT INTO transaction_ids VALUES(zeroblob(48))");
+    reject("transaction history");
+    writer.execute("DELETE FROM transaction_ids");
+    writer.execute("INSERT INTO transaction_ids VALUES(" + blob(*expected.transaction_ids.begin()) + ")");
+    Hash trailing{};
+    trailing.fill(0xff);
+    require(expected.transaction_ids.size() == 1 && *expected.transaction_ids.rbegin() < trailing,
+            "surplus history identifier is distinct and sorts after the retained correct identifier");
+    writer.execute("INSERT INTO transaction_ids VALUES(" + blob(trailing) + ")");
+    reject("transaction history");
+    writer.execute("DELETE FROM transaction_ids WHERE id=" + blob(trailing));
+    const auto& [point, original] = *expected.coins.rbegin();
+    auto changed = original;
+    ++changed.output.amount;
+    writer.put_coin(point, changed);
+    reject("UTXO");
+    writer.execute("DELETE FROM coins WHERE outpoint=" + blob(stored_point(point)));
+    reject("UTXO");
+    writer.put_coin(point, original);
+    const OutPoint extra{Hash{}, 0};
+    writer.put_coin(extra, original);
+    reject("UTXO");
+    writer.execute("DELETE FROM coins WHERE outpoint=" + blob(stored_point(extra)));
+    const auto root = root_of(writer, id(funding));
+    writer.execute("DELETE FROM branch_roots");
+    reject("root");
+    writer.execute("INSERT INTO branch_roots VALUES(" + blob(id(funding)) + "," + blob(root) + ")");
+    writer.execute("PRAGMA foreign_keys=OFF");
+    writer.execute("INSERT INTO branch_roots VALUES(zeroblob(48)," + blob(root) + ")");
+    reject("root set");
+    writer.execute("DELETE FROM branch_roots WHERE block_id=zeroblob(48)");
+    const auto root_node = writer.bytes("SELECT node FROM branch_nodes WHERE hash=" + blob(root));
+    writer.execute("DELETE FROM branch_nodes WHERE hash=" + blob(root));
+    reject("node");
+    writer.execute("INSERT INTO branch_nodes VALUES(" + blob(root) + "," + blob(root_node) + ")");
+    auto corrupt_node = root_node;
+    corrupt_node.back() ^= 1;
+    writer.execute("UPDATE branch_nodes SET node=" + blob(corrupt_node) + " WHERE hash=" + blob(root));
+    reject("node");
+    writer.execute("UPDATE branch_nodes SET node=" + blob(root_node) + " WHERE hash=" + blob(root));
+    writer.execute("DROP INDEX coins_by_owner");
+    reject("owner index");
+    writer.execute("CREATE INDEX coins_by_owner ON coins(substr(value,11,48))");
+    store.load(chain, log, ChainstateMode::normal);
+    require(chain.tip() == id(funding) && chain.ledger() == expected && store.loaded_cache(),
+            "repaired v3 selected state permits exact retry without bypassing comparison");
+    require_closed(capture.get());
+}
+
+void startup_invalid_signature(const std::filesystem::path& path, const Forks& fixture) {
+    { Node initial(path, params, ChainstateMode::persistent_branches); fixture.before_win(initial); }
+    Database writer(path);
+    const StartupRows original(writer);
+    const auto original_id = id(fixture.b4);
+    const auto root = root_of(writer, original_id);
+    const auto work = writer.bytes("SELECT work FROM blocks WHERE id=" + blob(original_id));
+    const auto undo = writer.bytes("SELECT undo FROM blocks WHERE id=" + blob(original_id));
+    const auto original_hash = writer.bytes("SELECT state_hash FROM blocks WHERE id=" + blob(original_id));
+    auto invalid = fixture.b4;
+    invalid.transactions.back().inputs.front().signature.front() ^= 1;
+    remine(invalid);
+    const auto invalid_id = id(invalid);
+    require(invalid_id != original_id &&
+                transaction_id(invalid.transactions.back()) == transaction_id(fixture.b4.transactions.back()),
+            "invalid witness changes the block commitment without changing its ledger delta");
+    const auto replace = [&](const Hash& from, const Block& to, std::span<const Byte> state_hash) {
+        const auto body = encode_block(to);
+        writer.execute("BEGIN");
+        writer.execute("DELETE FROM branch_roots WHERE block_id=" + blob(from));
+        writer.execute("UPDATE blocks SET id=" + blob(id(to)) + ",body=" + blob(body) +
+                       ",body_hash=" + blob(block_body_checksum(body)) + ",state_hash=" + blob(state_hash) +
+                       " WHERE id=" + blob(from));
+        writer.execute("INSERT INTO branch_roots VALUES(" + blob(id(to)) + "," + blob(root) + ")");
+        writer.execute("COMMIT");
+    };
+    const auto invalid_hash = tagged_hash_parts("CupidCoin/chainstate-record/v1", {invalid_id, work, undo});
+    replace(original_id, invalid, invalid_hash);
+    const StartupRows damaged(writer);
+    for (const auto mode : {ChainstateMode::normal, ChainstateMode::indexed_metadata}) {
+        ConnectionCapture capture;
+        Chain chain(params);
+        BlockLog log(path, chain.tip(), params.network);
+        Chainstate store(path, params);
+        rejects("ordinary v3 startup rechecks inactive signatures despite consistent stored commitments", [&] {
+            store.load(chain, log, mode);
+        }, "signature");
+        require(chain.tip() == id(fixture.genesis) && chain.arrival_count() == 0 && chain.ledger() == Ledger{} &&
+                    !store.loaded_cache() && StartupRows(writer) == damaged,
+                "signature rejection publishes no selected state and preserves the stored evidence");
+        require_closed(capture.get());
+    }
+    rejects("independent reindex also rejects the invalid canonical witness", [&] {
+        Node invalid_node(path, params, ChainstateMode::reindex);
+    }, "signature");
+    require(StartupRows(writer) == damaged, "failed reindex does not repair an invalid canonical body");
+    replace(invalid_id, fixture.b4, original_hash);
+    require(StartupRows(writer) == original, "fixture repair restores every original primary row");
+    Node reopened(path, params);
+    require(reopened.chain().ledger() == fixture.states.at(id(fixture.a4)),
+            "valid signed history restores its independently specified selected state");
     reopened.verify();
 }
 
@@ -1032,6 +1401,10 @@ int main() {
         tree_oracle(alice.owner());
         migration_and_policy(temp.path / "migration", fixture);
         startup_replays_ordered_records(temp.path / "startup-replay", fixture);
+        startup_genesis_and_v2(temp.path / "startup-formats", fixture);
+        startup_materialization_failures(temp.path / "startup-failures", fixture);
+        startup_selected_snapshot(temp.path / "startup-snapshot", alice.owner());
+        startup_invalid_signature(temp.path / "startup-signature", fixture);
         staged_roots(temp.path / "staged", fixture);
         staged_root_faults(temp.path / "staged-faults", fixture);
         staged_unexpected_write(temp.path / "staged-unexpected-write", fixture);

@@ -44,8 +44,8 @@ struct StartupStorageReport {
     std::uint64_t largest_record_payload_bytes = 0;
     std::uint64_t selected_coins = 0;
     std::uint64_t selected_transaction_ids = 0;
-    /** Canonical blocks fully revalidated to establish persistent roots on
-     * this open, additional to the cached scan above. */
+    /** Canonical block/root records fully revalidated to establish branch
+     * authority on this open; excludes a prefix authenticated by a restart anchor. */
     std::uint64_t branch_roots_verified = 0;
     /** Prefix records authenticated against an externally supplied local anchor. */
     std::uint64_t anchored_blocks = 0;
