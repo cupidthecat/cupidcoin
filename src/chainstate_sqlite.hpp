@@ -17,8 +17,8 @@ inline constexpr std::size_t MAX_SQL_BLOB = MAX_BLOCK_BYTES + chainstate_codec::
  * payloads. The caller owns a pinned read transaction and checks row types. */
 class ReadBlob {
 public:
-    ReadBlob(sqlite3* db, const char* column, sqlite3_int64 row) : database_(db) {
-        if (sqlite3_blob_open(db, "main", "blocks", column, row, 0, &blob_) != SQLITE_OK)
+    ReadBlob(sqlite3* db, const char* column, sqlite3_int64 row, const char* table = "blocks") : database_(db) {
+        if (sqlite3_blob_open(db, "main", table, column, row, 0, &blob_) != SQLITE_OK)
             database_error(db, "open anchored index BLOB");
     }
     ~ReadBlob() { if (blob_) sqlite3_blob_close(blob_); }
@@ -91,6 +91,7 @@ public:
         if (sqlite3_clear_bindings(statement_) != SQLITE_OK)
             database_error(database_, "clear chainstate query bindings");
     }
+    bool null(int index) const { return sqlite3_column_type(statement_, index) == SQLITE_NULL; }
     Bytes bytes(int index, std::size_t maximum) const {
         if (sqlite3_column_type(statement_, index) != SQLITE_BLOB)
             throw Error("chainstate value has the wrong storage type");

@@ -53,6 +53,16 @@ inline void check_record(sqlite3* database, sqlite3_int64 arrival, const Hash& i
         throw Error("block metadata differs from canonical history");
 }
 
+inline void check_omitted_header(sqlite3* database, sqlite3_int64 arrival, const Hash& id, const Hash& checksum) {
+    Statement query(database, "SELECT id,header,body_hash FROM block_metadata WHERE arrival=?1");
+    query.number(1, arrival);
+    if (arrival <= 0 || !query.row() ||
+        !std::ranges::equal(query.bytes(0, 48), id) ||
+        block_id(decode_header(query.bytes(1, BLOCK_HEADER_BYTES))) != id ||
+        !std::ranges::equal(query.bytes(2, 48), checksum) || query.row())
+        throw Error("block metadata differs from the omitted body identity");
+}
+
 inline Block checked_block(const Hash& id, const Bytes& body, const Hash& checksum) {
     if (block_body_checksum(body) != checksum) throw Error("chainstate block checksum failed");
     auto block = decode_block(body);

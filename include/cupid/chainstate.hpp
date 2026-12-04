@@ -20,8 +20,16 @@ struct MetadataShadowBinding;
  * The selected ledger can use the independent disk_selected option on the same open.
  */
 /** block_metadata explicitly upgrades an activated v3 database to v4 after
- * full validation, retaining all canonical bodies and undo. */
-enum class ChainstateMode { normal, reindex, persistent_branches, indexed_metadata, block_metadata };
+ * full validation. separate_bodies upgrades v4 to v5 and moves canonical
+ * bodies into a dedicated table in the same database. */
+enum class ChainstateMode { normal, reindex, persistent_branches, indexed_metadata, block_metadata, separate_bodies };
+
+/** An accepted block has an explicit omission record and needs body recovery. */
+class BlockBodyUnavailable : public Error {
+public:
+    explicit BlockBodyUnavailable(const Hash& block);
+    const Hash id;
+};
 
 /** The operator must retain this commitment independently of the database.
  * It identifies a previously validated prefix of local block arrival order,
@@ -73,7 +81,7 @@ public:
     Chainstate& operator=(const Chainstate&) = delete;
     void load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
               std::optional<RestartAnchor> anchor = std::nullopt, bool disk_selected = false);
-    /** Repair one retained body in a stopped v4 store. The ID and checksum
+    /** Repair one body in a stopped v4 or v5 store. The ID and checksum
      * must come from independently retained, validated history. Readback and
      * unanchored startup validation run in the write transaction. An exact
      * repeat validates the store without rewriting the body. */

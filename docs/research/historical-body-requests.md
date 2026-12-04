@@ -59,12 +59,13 @@ change the selected chain or publish recovered bytes.
 
 ## Remaining recovery work
 
-Schema v4 requires a retained body and treats a missing or damaged body as a
-storage error. A stopped node can use [offline repair](verified-history-archive.md#repair-one-stored-body)
-when the record and its metadata are intact. The repair validates the exact
-replacement and all retained history before committing. The one-shot request
-returns candidate bytes to its caller.
+The [schema v5 layout](durable-block-metadata.md#separate-storage-in-schema-v5)
+distinguishes a checked omission from a missing or damaged record. Startup
+still requires the complete body set. A stopped node can use
+[offline repair](verified-history-archive.md#repair-one-stored-body) when
+the record and its metadata are intact. The repair validates the exact
+replacement and all retained history before committing.
 
-Intentional absence still needs a durable representation and a recovery
-path for missing parent state. A runtime session will need the shared
-block-download lease and outbound slot accounting used by synchronization.
+The one-shot request returns candidate bytes to its caller. Runtime recovery
+still needs the shared block-download lease and outbound slot accounting used
+by synchronization, along with a path to recover missing parent state.

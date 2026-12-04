@@ -56,3 +56,47 @@ exit during WAL sync. Reopen must find one complete schema with the same
 restart commitment and verify the full history. Migration must then succeed
 on retry. These cases exercise SQLite's transaction boundary with the node's
 configured WAL and full synchronization. [SQLite WAL](https://www.sqlite.org/wal.html)
+
+## Separate storage in schema v5
+
+`cupidcoin --datadir <directory> separate-block-bodies` explicitly upgrades
+an existing v4 directory. Stop the node and make a complete backup first.
+Older binaries cannot open schema v5. The upgrade verifies all accepted
+history, copies bodies into `block_bodies`, removes the inline body column,
+and checks the resulting history before committing. The blocks, metadata,
+and body records stay in one SQLite database. The migration rewrites the
+affected table and can use substantial transient database and WAL space.
+[SQLite ALTER TABLE](https://www.sqlite.org/lang_altertable.html#alter_table_drop_column) · [SQLite WAL](https://www.sqlite.org/wal.html)
+
+Each accepted non-genesis arrival has exactly one body record. It holds
+either the bounded canonical body or an explicit omission checksum. The
+checksum is the tagged SHA3-384 hash of the little-endian 64-bit arrival,
+48-byte block ID, and 48-byte body checksum under
+`CupidCoin/chainstate-body-omission/v1`. A missing record, mismatched
+checksum, or nonmatching accepted metadata is a storage error. A checked
+omission reports which body is unavailable. The omission checksum detects
+inconsistencies in local storage and grants no authority to a block or
+its undo data.
+
+Normal and anchored startup, full verification, and reindex still require
+every body. The upgrade copies every body, and new blocks and their body
+records commit together. The shipped commands do not create omissions.
+Tests stage omissions in disposable databases to exercise the
+[offline repair path](verified-history-archive.md#repair-one-stored-body).
+Repair checks the replacement against independently retained identity, clears
+the omission in the same transaction, and publishes it only after the entire
+history validates. Scheduled recovery, recovery before deep reorganization,
+and retention policy are tracked in [issue #164](https://github.com/cupidthecat/cupidcoin/issues/164).
+
+The storage tests exercise a staged fork that overtakes a signed payment,
+anchored restart, reindex, branch collection, and rollback after injected
+WAL write or sync failures. A process interruption during migration leaves
+one complete layout on reopen. The omission cases verify that a missing or
+orphaned row and an incorrect omission checksum report corruption.
+
+A local rehearsal used a fresh 14-block copy of public testnet. The prior
+binary verified the v4 directory and refused v5. In the v5 copy, the
+test simulated an omission at arrival 14, recovered and checked the canonical
+body from the archive, and repeated the repair. Archive export,
+reindex, the selected tip and the restart commitment agreed with the
+original copy.

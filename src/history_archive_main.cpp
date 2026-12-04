@@ -23,7 +23,7 @@ void usage() {
         "establish completeness relative to a source. Locate verifies the full archive.\n"
         "Disk variants replay into a disposable store inside an owner-controlled parent.\n"
         "Recover-body checks one record against an independently retained ID and checksum.\n"
-        "Repair-body checks those same values and validates the full schema v4 history.\n"
+        "Repair-body checks those same values and validates the full v4 or v5 history.\n"
         "No operation prunes history.\n";
 }
 std::uint64_t parse_offset(std::string_view value) {
