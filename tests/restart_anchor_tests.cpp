@@ -224,9 +224,10 @@ void omitted_undo(const std::filesystem::path& path, const Forks& fixture, bool 
                 "activation preserves the restart anchor and canonical undo");
     }
     const auto active_items = reference.entry(active).undo_items();
-    const auto inactive_items = reference.entry(inactive).undo_items();
-    const auto active_marker = mark_undo_omitted(db, active, active_items);
-    (void)mark_undo_omitted(db, inactive, inactive_items);
+    const std::array requested{active, inactive};
+    require(Chainstate::omit_undo(path, params, prefix, requested) == requested.size(),
+            "stopped omission marks both branches after validating their signed bodies");
+    const auto active_marker = db.bytes("SELECT undo FROM blocks" + active_row);
     const auto open = [&](const RestartAnchor& anchor) {
         return Node(path, params, indexed ? ChainstateMode::indexed_metadata : ChainstateMode::normal,
                     {}, unix_time, anchor, indexed);

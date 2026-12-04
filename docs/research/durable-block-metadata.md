@@ -139,7 +139,33 @@ On-demand replay keeps the marker and can repeat work if an operation reads
 the same delta more than once. The command `reindex` materializes the exact
 undo rows when all bodies are local. When bodies and undo are both omitted,
 the archive and peer restore commands can do this in one transaction with
-`--reindex`. Signed tests cover active and inactive omissions, corrupt
-markers and parent roots, and a network retry that fetches two bodies before
-replaying the fork. Retention rules and deletion remain tracked in
-[issue #164](https://github.com/cupidthecat/cupidcoin/issues/164).
+`--reindex`.
+
+### Omit selected undo records
+
+Stop the node and retain its validated restart anchor independently of the
+data directory. With schema v6 and all bodies present, pass the exact IDs of
+the accepted blocks whose undo records you want to replace. An older anchor
+can cover these IDs if all of them arrived within its authenticated prefix.
+
+```sh
+cupidcoin --network regtest --datadir ./node --restart-anchor BLOCKS:DIGEST \
+  omit-undo FIRST_BLOCK_ID SECOND_BLOCK_ID
+cupidcoin --network regtest --datadir ./node --restart-anchor BLOCKS:DIGEST verify
+```
+
+In one SQLite write transaction, the command replays each requested block
+against its authenticated parent and compares the delta with the committed
+digest, item count and retained bytes. The batch rolls back if any ID fails
+validation. A successful retry reports zero changes for existing exact
+markers. The same restart anchor remains valid, and `reindex` can restore
+the original undo bytes using the retained blocks. The command replaces undo
+records only and may leave free space inside the SQLite file for reuse.
+[SQLite WAL](https://www.sqlite.org/wal.html) ·
+[SQLite free pages](https://www.sqlite.org/lang_vacuum.html)
+
+Signed tests cover active and inactive omissions, corrupt markers and parent
+roots, and a network retry that fetches two bodies before replaying the fork.
+The command tests also check partial-batch rollback and reopen after write or
+sync failure. Automatic retention and recovery after discarding parent state
+remain tracked in [issue #164](https://github.com/cupidthecat/cupidcoin/issues/164).

@@ -118,6 +118,13 @@ public:
     static std::vector<OmittedBodyIdentity> omitted_bodies(const std::filesystem::path& directory,
                                                         const ConsensusParams& params, std::size_t max_bodies,
                                                         HistoryRecoveryMode mode = HistoryRecoveryMode::verify);
+    /** In a stopped v6 store, replace the requested undo records with checked
+     * markers after reproducing their canonical bytes from retained bodies and
+     * authenticated parent state. Each ID must be covered by the operator's
+     * restart anchor. Return the number of records changed by the atomic batch.
+     */
+    static std::size_t omit_undo(const std::filesystem::path& directory, const ConsensusParams& params,
+                                 const RestartAnchor& anchor, std::span<const Hash> blocks);
     /** Validate, persist and publish one block using the store's parameter set.
      * Direct extensions and winning forks compare the selected base in one
      * owned SQLite write transaction. In persistent mode, losing forks read

@@ -232,6 +232,7 @@ void usage() {
         "enable-block-metadata             Validate history and persist independent block metadata\n"
         "separate-block-bodies             Move retained bodies into a separate table in schema v5\n"
         "enable-undo-omissions             Enable checked undo markers in schema v6\n"
+        "omit-undo BLOCK_ID [BLOCK_ID...]  Replace checked undo records on a stopped schema-v6 node\n"
         "restart-anchor                    Print a local validated-prefix commitment\n"
         "collect-branch-garbage            Verify all branch roots and remove unreachable nodes\n"
         "--version                         Print the core and dependency versions\n\n"
@@ -242,6 +243,7 @@ void usage() {
         "--allow-omitted-bodies accepts checked omissions inside a supplied local\n"
         "restart anchor on schema v5 or v6. Full verification still needs every body.\n"
         "On schema v6 an anchor also allows checked undo omissions inside its prefix.\n"
+        "omit-undo requires --restart-anchor and all canonical block bodies.\n"
         "--disk-selected-state is experimental and requires an activated schema-v3 database.\n"
         "--indexed-chain-metadata uses an experimental authenticated metadata index on an\n"
         "existing activated schema-v3 database; it can combine with both startup options.\n"
@@ -1031,7 +1033,8 @@ int main(int argc, char** argv) {
             command == "hd-recovery-scan" || command == "hd-recovery-scan-indexed";
         if (restart_anchor && !reads_history && command != "run" && command != "serve" && command != "sync" &&
             command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
-            command != "balance" && command != "export-block" && command != "import-block")
+            command != "balance" && command != "export-block" && command != "import-block" &&
+            command != "omit-undo")
             throw Error("command does not support a local restart anchor");
         if (disk_selected && !reads_history && command != "run" && command != "serve" && command != "sync" &&
             command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
@@ -1114,7 +1117,7 @@ int main(int argc, char** argv) {
                        command != "chain-anchors" &&
                        command != "verify" && command != "reindex" && command != "enable-branch-state" &&
                        command != "enable-block-metadata" && command != "separate-block-bodies" &&
-                       command != "enable-undo-omissions" &&
+                       command != "enable-undo-omissions" && command != "omit-undo" &&
                        command != "restart-anchor" && command != "collect-branch-garbage" &&
                        command != "run" && command != "serve" && command != "sync" && command != "mine-worker" &&
                        command != "relay" && command != "submit" &&
@@ -1128,6 +1131,20 @@ int main(int argc, char** argv) {
                        !deterministic_wallet && !is_watch_command(command) && !command.starts_with("rpc-")) {
                 throw Error("command is not supported on " + std::string(test_network_name(params.network)));
             }
+        }
+        if (command == "omit-undo") {
+            need(1, argc);
+            if (!restart_anchor) throw Error("omit-undo requires --restart-anchor");
+            if (body_policy != OmittedBodyPolicy::require_all)
+                throw Error("omit-undo requires retained block bodies");
+            if (plaintext || passphrase_fd >= 0) throw Error("omit-undo does not use wallet options");
+            std::vector<Hash> blocks;
+            blocks.reserve(static_cast<std::size_t>(argc - index));
+            while (index < argc) blocks.push_back(hash_from_hex(argv[index++]));
+            if (directory.empty()) directory = default_directory(params.network);
+            const auto omitted = Chainstate::omit_undo(directory, params, *restart_anchor, blocks);
+            std::cout << "{\"omitted_undo\":" << omitted << "}\n";
+            return 0;
         }
         if (command == "owner-address") {
             need(1,1);
