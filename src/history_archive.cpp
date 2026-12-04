@@ -309,13 +309,7 @@ HistoryArchiveReport stream_chain(const Chain& chain, ReadBlock&& read, int fd =
     return report;
 }
 
-/** Strict parser; the supplied replay owns its consensus state and consumes
- * each complete canonical block synchronously. Never recover/truncate a tail.
- */
-template<class Consume>
-HistoryArchiveReport read_archive(int fd, const ConsensusParams& params, Consume&& consume,
-                                  std::optional<Hash> expected) {
-    const auto size = regular_size(fd);
+HistoryArchiveReport read_archive_header(int fd, const ConsensusParams& params, std::uint64_t size) {
     if (size < HEADER_BYTES + FOOTER_BYTES) throw Error("truncated history archive");
     std::array<Byte, HEADER_BYTES> header{};
     read_exact(fd, header);
@@ -337,24 +331,48 @@ HistoryArchiveReport read_archive(int fd, const ConsensusParams& params, Consume
         throw Error("history archive record count exceeds file length");
     report.commitment = tagged_hash("CupidCoin/history-header/v1", header);
     report.archive_bytes = HEADER_BYTES + FOOTER_BYTES;
+    return report;
+}
+
+struct ArchiveRecord {
+    std::array<Byte, PREFIX_BYTES> prefix{};
+    std::uint64_t length = 0;
+    Hash body_hash{};
+    Block block;
+};
+
+ArchiveRecord read_archive_record(int fd, std::uint64_t remaining, const Hash* expected = nullptr) {
+    ArchiveRecord record;
+    if (remaining < PREFIX_BYTES) throw Error("truncated history archive record");
+    read_exact(fd, record.prefix);
+    record.length = integer(std::span<const Byte>(record.prefix).first(4));
+    if (record.length < MIN_BODY_BYTES || record.length > MAX_BLOCK_BYTES ||
+        record.length > remaining - PREFIX_BYTES)
+        throw Error("history archive body length is invalid");
+    if (expected && !std::equal(expected->begin(), expected->end(), record.prefix.begin() + 4))
+        throw Error("history archive body differs from independently retained checksum");
+    Bytes body(static_cast<std::size_t>(record.length));
+    read_exact(fd, body);
+    record.body_hash = block_body_checksum(body);
+    if (!std::equal(record.body_hash.begin(), record.body_hash.end(), record.prefix.begin() + 4))
+        throw Error("history archive body checksum failed");
+    record.block = decode_block(body);
+    if (encode_block(record.block) != body) throw Error("noncanonical history archive body");
+    return record;
+}
+
+/** Strict parser; the supplied replay owns its consensus state and consumes
+ * each complete canonical block synchronously. Never recover/truncate a tail.
+ */
+template<class Consume>
+HistoryArchiveReport read_archive(int fd, const ConsensusParams& params, Consume&& consume,
+                                  std::optional<Hash> expected) {
+    const auto size = regular_size(fd);
+    auto report = read_archive_header(fd, params, size);
     for (std::uint64_t i = 0; i < report.block_records; ++i) {
-        std::array<Byte, PREFIX_BYTES> prefix{};
-        if (size - report.archive_bytes < PREFIX_BYTES)
-            throw Error("truncated history archive record");
-        read_exact(fd, prefix);
-        const auto length = integer(std::span<const Byte>(prefix).first(4));
-        if (length < MIN_BODY_BYTES || length > MAX_BLOCK_BYTES ||
-            length > size - report.archive_bytes - PREFIX_BYTES)
-            throw Error("history archive body length is invalid");
-        Bytes body(static_cast<std::size_t>(length));
-        read_exact(fd, body);
-        const auto digest = block_body_checksum(body);
-        if (!std::equal(digest.begin(), digest.end(), prefix.begin() + 4))
-            throw Error("history archive body checksum failed");
-        const auto block = decode_block(body);
-        if (encode_block(block) != body) throw Error("noncanonical history archive body");
-        consume(block);
-        add_record(report, prefix, length);
+        const auto record = read_archive_record(fd, size - report.archive_bytes);
+        consume(record.block, report.archive_bytes - FOOTER_BYTES, record.body_hash);
+        add_record(report, record.prefix, record.length);
     }
     std::array<Byte, FOOTER_BYTES> footer{};
     read_exact(fd, footer);
@@ -385,7 +403,7 @@ HistoryArchiveReport export_chain(const Chain& source, ReadBlock&& read, const f
     sync_archive(file.get());
     if (::lseek(file.get(), 0, SEEK_SET) < 0) io_error("rewind staged history archive");
     Chain replay(source.params());
-    const auto checked = read_archive(file.get(), replay.params(), [&](const Block& block) {
+    const auto checked = read_archive(file.get(), replay.params(), [&](const Block& block, std::uint64_t, const Hash&) {
         const auto id = block_id(block.header);
         require_added(replay.add(block, std::max(unix_time(), block.header.timestamp)));
         const auto& original = source.entry(id);
@@ -428,15 +446,65 @@ HistoryArchiveReport export_history_archive(const fs::path& source, const Consen
     }, archive);
 }
 
-HistoryArchiveReport verify_history_archive(const fs::path& archive, const ConsensusParams& params,
-                                            std::optional<Hash> expected) {
+namespace {
+HistoryArchiveReport verify_archive(const fs::path& archive, const ConsensusParams& params,
+    std::optional<Hash> expected, const std::function<void(const HistoryArchiveLocation&)>& visit) {
     Descriptor file(open_archive(archive));
     Chain replay(params);
-    const auto report = read_archive(file.get(), params, [&](const Block& block) {
+    const auto report = read_archive(file.get(), params, [&](const Block& block, std::uint64_t offset, const Hash& body_hash) {
         require_added(replay.add(block, std::max(unix_time(), block.header.timestamp)));
+        if (visit) visit(HistoryArchiveLocation{offset, block_id(block.header), body_hash});
     }, expected);
     check_selected(replay, report);
     return report;
+}
+} // namespace
+
+HistoryArchiveReport verify_history_archive(const fs::path& archive, const ConsensusParams& params,
+                                            std::optional<Hash> expected) {
+    return verify_archive(archive, params, expected, {});
+}
+
+HistoryArchiveReport verify_history_archive_locations(const fs::path& archive,
+    const ConsensusParams& params, const Hash& expected,
+    const std::function<void(const HistoryArchiveLocation&)>& visit) {
+    return verify_archive(archive, params, expected, visit);
+}
+
+Block read_history_archive_body(const fs::path& archive, const ConsensusParams& params,
+    std::uint64_t offset, const Hash& expected_id, const Hash& expected_body_hash) {
+    Descriptor file(open_archive(archive));
+    const auto size = regular_size(file.get());
+    const auto report = read_archive_header(file.get(), params, size);
+    // The file length came from off_t, so an offset inside it is representable
+    // by lseek. Subtract only after checking the untrusted offset's range.
+    if (report.block_records == 0 || expected_id == report.genesis ||
+        offset < HEADER_BYTES || offset >= size - FOOTER_BYTES)
+        throw Error("invalid history archive record offset or identity");
+    if (::lseek(file.get(), static_cast<off_t>(offset), SEEK_SET) < 0)
+        io_error("seek history archive record");
+    auto record = read_archive_record(file.get(), size - FOOTER_BYTES - offset, &expected_body_hash);
+    if (record.body_hash != expected_body_hash || block_id(record.block.header) != expected_id)
+        throw Error("history archive body differs from independently retained identity");
+    if (regular_size(file.get()) != size) throw Error("history archive size changed during recovery");
+    return std::move(record.block);
+}
+
+std::uint64_t recover_history_archive_body(const fs::path& archive, const ConsensusParams& params,
+    std::uint64_t offset, const Hash& expected_id, const Hash& expected_body_hash, const fs::path& target) {
+    const auto body = encode_block(read_history_archive_body(archive, params, offset, expected_id, expected_body_hash));
+    Destination destination(target);
+    Descriptor file(destination.create_file());
+    write_exact(file.get(), body);
+    sync_archive(file.get());
+    if (::lseek(file.get(), 0, SEEK_SET) < 0) io_error("rewind recovered history body");
+    Bytes checked(body.size());
+    read_exact(file.get(), checked);
+    require_eof(file.get());
+    if (checked != body) throw Error("recovered history body readback disagrees");
+    file.close_checked();
+    destination.publish();
+    return body.size();
 }
 
 HistoryArchiveReport restore_history_archive(const fs::path& archive, const fs::path& target,
@@ -451,7 +519,7 @@ HistoryArchiveReport restore_history_archive(const fs::path& archive, const fs::
         BlockLog legacy(destination.stage(), chain.genesis_id(), params.network);
         Chainstate store(destination.stage(), params);
         store.load(chain, legacy, ChainstateMode::normal);
-        report = read_archive(file.get(), params, [&](const Block& block) {
+        report = read_archive(file.get(), params, [&](const Block& block, std::uint64_t, const Hash&) {
             require_added(store.accept_block(chain, block, std::max(unix_time(), block.header.timestamp)));
             ARCHIVE_EVENT(restore_block_committed);
         }, expected);

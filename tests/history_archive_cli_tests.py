@@ -47,6 +47,33 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
           "self-contained verification reports no source binding")
     check(json.loads(run(archive, "verify", "regtest", output, commitment)) == exported,
           "expected commitment reproduces export identity")
+    location = json.loads(run(archive, "locate", "regtest", output, commitment, info["tip"]))
+    offset = location["offset"]
+    length = int.from_bytes(original[offset:offset + 4], "little")
+    check(location["id"] == info["tip"] and location["commitment"] == commitment and
+          location["body_hash"] == original[offset + 4:offset + 52].hex() and
+          offset + 52 + length + 56 == len(original), "verified locator identifies the last canonical record")
+    recovered = root / "recovered.block"
+    for bad_offset in ("-1", "18446744073709551616", "224", "0", str(offset + 1)):
+        run(archive, "recover-body", "regtest", output, bad_offset, location["id"],
+            location["body_hash"], recovered, success=False)
+    run(archive, "locate", "regtest", output, "00" * 48, location["id"], success=False)
+    run(archive, "locate", "regtest", output, commitment, "00" * 48, success=False)
+    run(archive, "recover-body", "regtest", output, offset, location["id"],
+        "00" * 48, recovered, success=False)
+    run(archive, "recover-body", "private-test", output, offset, location["id"],
+        location["body_hash"], recovered, success=False)
+    check(not recovered.exists(), "failed direct recovery publishes nothing")
+    recovery = json.loads(run(archive, "recover-body", "regtest", output, offset,
+                              location["id"], location["body_hash"], recovered))
+    check(recovery == {"id": location["id"], "body_hash": location["body_hash"],
+                       "body_bytes": length} and
+          recovered.read_bytes() == original[offset + 52:offset + 52 + length],
+          "direct recovery publishes exact canonical bytes")
+    run(archive, "recover-body", "regtest", output, offset, location["id"],
+        location["body_hash"], recovered, success=False)
+    check(recovered.read_bytes() == original[offset + 52:offset + 52 + length],
+          "recovery never replaces an existing body")
     run(archive, "verify", "private-test", output, success=False)
     run(archive, "verify", "regtest", output, "00" * 48, success=False)
     run(archive, "restore", "regtest", output, target, success=False)

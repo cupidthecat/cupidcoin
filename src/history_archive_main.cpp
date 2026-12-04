@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/history_archive.hpp"
 #include "cupid/crypto.hpp"
+#include <charconv>
 #include <iostream>
 
 namespace {
@@ -11,9 +12,20 @@ void usage() {
         "  cupidcoin-history export PROFILE SOURCE-DIRECTORY ARCHIVE\n"
         "  cupidcoin-history verify PROFILE ARCHIVE [EXPECTED-COMMITMENT]\n"
         "  cupidcoin-history restore PROFILE ARCHIVE NEW-DIRECTORY EXPECTED-COMMITMENT\n"
+        "  cupidcoin-history locate PROFILE ARCHIVE EXPECTED-COMMITMENT BLOCK-ID\n"
+        "  cupidcoin-history recover-body PROFILE ARCHIVE OFFSET BLOCK-ID BODY-HASH NEW-FILE\n"
         "Profiles: regtest, private-test, testnet-v1\n"
         "Keep the exported commitment independently. Verification without it does not\n"
-        "establish completeness relative to a source. No operation prunes history.\n";
+        "establish completeness relative to a source. Locate verifies the full archive.\n"
+        "Recover-body checks one record against an independently retained ID and checksum.\n"
+        "No operation prunes history.\n";
+}
+std::uint64_t parse_offset(std::string_view value) {
+    std::uint64_t offset = 0;
+    const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), offset);
+    if (error != std::errc{} || end != value.data() + value.size())
+        throw Error("invalid archive record offset");
+    return offset;
 }
 void print(const HistoryArchiveReport& report, bool source_bound) {
     std::cout << "{\"genesis\":\"" << hex(report.genesis)
@@ -48,6 +60,25 @@ int main(int argc, char** argv) {
             print(verify_history_archive(argv[3], *profile, expected), expected.has_value());
         } else if (command == "restore" && argc == 6) {
             print(restore_history_archive(argv[3], argv[4], *profile, hash_from_hex(argv[5])), true);
+        } else if (command == "locate" && argc == 6) {
+            const auto expected = hash_from_hex(argv[4]);
+            const auto id = hash_from_hex(argv[5]);
+            std::optional<HistoryArchiveLocation> found;
+            const auto report = verify_history_archive_locations(argv[3], *profile, expected,
+                [&](const HistoryArchiveLocation& location) {
+                    if (location.id == id) found = location;
+                });
+            if (!found) throw Error("block has no record in verified archive");
+            std::cout << "{\"offset\":" << found->offset << ",\"id\":\"" << hex(found->id)
+                      << "\",\"body_hash\":\"" << hex(found->body_hash)
+                      << "\",\"commitment\":\"" << hex(report.commitment) << "\"}\n";
+        } else if (command == "recover-body" && argc == 8) {
+            const auto id = hash_from_hex(argv[5]);
+            const auto hash = hash_from_hex(argv[6]);
+            const auto length = recover_history_archive_body(argv[3], *profile, parse_offset(argv[4]),
+                id, hash, argv[7]);
+            std::cout << "{\"id\":\"" << hex(id) << "\",\"body_hash\":\"" << hex(hash)
+                      << "\",\"body_bytes\":" << length << "}\n";
         } else throw Error("unknown operation or wrong argument count; use --help");
         return 0;
     } catch (const std::exception& error) {
