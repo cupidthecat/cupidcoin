@@ -1369,7 +1369,11 @@ offline repair can replace one damaged or explicitly omitted body by its
 independently retained identity.
 One write transaction checks the candidate against the stored header and
 commitments, then runs unanchored startup validation of every retained branch
-and the selected state before committing. See
+and the selected state before committing. A v5 store can also restore
+several omissions together. The archive stream must match an independently
+retained export commitment, and each replacement must match the local
+header and body checksum. One write transaction stages the group and
+validates the complete local history before publication. See
 \path{docs/research/verified-history-archive.md}.
 
 The owner can serve a nonce-zero header over a same-user Unix socket while

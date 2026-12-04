@@ -1,5 +1,7 @@
 """Offline archive commands bind profiles and never replace existing destinations."""
 import json
+from contextlib import closing
+from hashlib import sha3_384
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -17,13 +19,15 @@ def check(condition, label):
     checks += 1
 
 
-def run(binary, *args, success=True):
+def run(binary, *args, success=True, reason=None):
     result = subprocess.run([binary, *map(str, args)], text=True,
                             capture_output=True, timeout=30)
     if (result.returncode == 0) != success:
         raise AssertionError(f"{args}: {result.returncode}: {result.stderr}")
     if not success:
         check(not result.stdout, "failure must not report success")
+        if reason is not None:
+            check(reason in result.stderr, f"expected {reason!r}, received {result.stderr!r}")
     return result.stdout.strip()
 
 
@@ -33,7 +37,10 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     run(archive, "export", "regtest", source, output, success=False)
     check(not source.exists() and not output.exists(), "export cannot initialize missing source")
     owner = run(core, "--network", "regtest", "owner-address", "ab" * 48)
-    info = json.loads(run(core, "--datadir", source, "mine", 3, owner))
+    run(core, "--datadir", source, "mine", 1, owner)
+    prefix = root / "prefix.archive"
+    prefix_report = json.loads(run(archive, "export", "regtest", source, prefix))
+    info = json.loads(run(core, "--datadir", source, "mine", 2, owner))
     # Chain history does not depend on the separate, potentially damaged policy file.
     pending = source / "mempool.dat"
     pending.write_bytes(b"invalid pending policy")
@@ -104,6 +111,8 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     run(archive, *repair_args, success=False)
     run(core, "--datadir", target, "enable-branch-state")
     run(core, "--datadir", target, "enable-block-metadata")
+    run(archive, "restore-omissions", "regtest", output, target, commitment,
+        success=False, reason="requires schema v5")
     target_pending = target / "mempool.dat"
     target_pending.write_bytes(b"invalid pending policy")
     with sqlite3.connect(target / "chainstate.sqlite") as db:
@@ -123,6 +132,55 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     check(json.loads(run(archive, *repair_args)) == recovery, "repair accepts the detached layout")
     check(json.loads(run(core, "--datadir", target, "verify")) == restored,
           "ordinary node verifies the repaired detached chain")
+    restore_omissions = ("restore-omissions", "regtest", output, target, commitment)
+    db_path = target / "chainstate.sqlite"
+    def body_rows():
+        with closing(sqlite3.connect(db_path)) as db:
+            return db.execute("SELECT arrival,body,omitted FROM block_bodies ORDER BY arrival").fetchall()
+    def omit_bodies(*arrivals):
+        tag = b"CupidCoin/chainstate-body-omission/v1"
+        with closing(sqlite3.connect(db_path)) as db, db:
+            for arrival in arrivals:
+                block_id, body_hash = db.execute("SELECT id,body_hash FROM blocks WHERE arrival=?", (arrival,)).fetchone()
+                marker = sha3_384(len(tag).to_bytes(4, "little") + tag + arrival.to_bytes(8, "little") +
+                                  block_id + body_hash).digest()
+                db.execute("UPDATE block_bodies SET body=NULL,omitted=? WHERE arrival=?", (marker, arrival))
+    original_rows = body_rows()
+    restart = run(core, "--datadir", target, "restart-anchor")
+    target_pending.write_bytes(b"unread pending policy")
+    omit_bodies(1, 3)
+    omitted_rows = body_rows()
+    run(archive, "restore-omissions", "regtest", prefix, target, prefix_report["commitment"],
+        success=False, reason="block body is explicitly omitted")
+    check(body_rows() == omitted_rows, "a valid but incomplete archive leaves both omissions in place")
+    run(archive, *restore_omissions[:-1], "00" * 48, success=False, reason="expected export commitment")
+    check(body_rows() == omitted_rows, "a wrong export commitment rolls back all replacements")
+    damaged_archive = root / "damaged-footer.archive"
+    damaged_archive.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+    run(archive, "restore-omissions", "regtest", damaged_archive, target, commitment,
+        success=False, reason="final commitment failed")
+    check(body_rows() == omitted_rows, "a damaged archive footer rolls back all replacements")
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE block_bodies SET body=zeroblob(136) WHERE arrival=2")
+    damaged_rows = body_rows()
+    run(archive, *restore_omissions, success=False, reason="chainstate block checksum failed")
+    check(body_rows() == damaged_rows, "recovery neither overwrites a retained body nor commits partial repair")
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE block_bodies SET body=? WHERE arrival=2", (original_rows[1][1],))
+    check(json.loads(run(archive, *restore_omissions)) ==
+          {"restored_bodies": 2, "archive_commitment": commitment} and body_rows() == original_rows,
+          "all omissions restore the exact bytes in one operation")
+    check(json.loads(run(archive, *restore_omissions)) ==
+          {"restored_bodies": 0, "archive_commitment": commitment}, "repeat recovery verifies the repaired node")
+    omit_bodies(1)
+    check(json.loads(run(archive, "restore-omissions", "regtest", prefix, target, prefix_report["commitment"])) ==
+          {"restored_bodies": 1, "archive_commitment": prefix_report["commitment"]} and body_rows() == original_rows,
+          "a covering prefix repairs the older body and preserves the local suffix")
+    check(target_pending.read_bytes() == b"unread pending policy", "bulk restore leaves pending policy untouched")
+    target_pending.unlink()
+    check(json.loads(run(core, "--datadir", target, "verify")) == restored and
+          run(core, "--datadir", target, "restart-anchor") == restart,
+          "recovery preserves complete verified chain and restart commitment")
     run(archive, "restore", "regtest", output, target, commitment, success=False)
     run(archive, "export", "regtest", source, output, success=False)
     check(output.read_bytes() == original, "existing source archive is unchanged")

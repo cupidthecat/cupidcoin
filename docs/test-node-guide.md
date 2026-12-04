@@ -394,6 +394,8 @@ Earlier binaries cannot read the database and must not open a migrated directory
 
 Use `separate-block-bodies` to opt in to [schema v5](research/durable-block-metadata.md#separate-storage-in-schema-v5) from an existing v4 directory. The command validates history and moves each body into a separate table in one transaction. It retains the complete history.
 
+For several explicit omissions in a stopped v5 directory, use [archive recovery](research/verified-history-archive.md#restore-all-omitted-bodies) to restore them together before reopening.
+
 On-demand reads check canonical body bytes, block identity and both the stored and loaded-index digests. A failed disconnected-body read aborts a reorganization before its database commit. Header serving uses metadata independently of body access; block serving and export require a valid stored body. The body-storage change preserves the database schema and wire encoding.
 
 ## Whitepaper

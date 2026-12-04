@@ -87,6 +87,15 @@ public:
      * repeat validates the store without rewriting the body. */
     static void repair_block_body(const std::filesystem::path& directory, const ConsensusParams& params,
                                   const Hash& id, const Hash& expected_body_hash, const Bytes& canonical);
+    using BodyConsumer = std::function<void(const Block&, const Hash&)>;
+    using BodySource = std::function<void(const BodyConsumer&)>;
+    /** Stream candidate bodies into a stopped v5 store. Only checked omissions
+     * can be replaced. The source runs synchronously in the write transaction
+     * and must finish checking its input before returning. It must use local
+     * data and must not retain the consumer or reenter the store.
+     * The count is published after complete unanchored validation and commit. */
+    static std::uint64_t restore_omitted_bodies(const std::filesystem::path& directory,
+                                               const ConsensusParams& params, const BodySource& read);
     /** Validate, persist and publish one block using the store's parameter set.
      * Direct extensions and winning forks compare the selected base in one
      * owned SQLite write transaction. In persistent mode, losing forks read
@@ -177,14 +186,17 @@ public:
      * private file commits independently; the durable store is only read. */
     PrivateIndexCollectionReport collect_private_indexes(const Chain& chain);
 private:
+    struct Impl;
     struct BodyRepair;
+    using RepairStage = std::function<void(Impl&)>;
+    static void repair_history(const std::filesystem::path& directory, const ConsensusParams& params,
+                               const RepairStage& repair);
     void load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
-                   std::optional<RestartAnchor> anchor, bool disk_selected, const BodyRepair* repair);
+                   std::optional<RestartAnchor> anchor, bool disk_selected, const RepairStage& repair);
     friend class detail::RestartMetadataShadow;
     void with_metadata_shadow(const Chain& selected,
         const std::function<void(const detail::MetadataShadowBinding&,
                                  const detail::MetadataShadowSession&)>& consume) const;
-    struct Impl;
     std::unique_ptr<Impl> impl_;
 };
 } // namespace cupid

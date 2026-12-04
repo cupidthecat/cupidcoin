@@ -140,6 +140,46 @@ rewriting the body. A missing block row or damaged metadata requires a
 different recovery path, such as restoring a verified archive to a fresh
 directory. A complete body set is required before the node can reopen.
 
+### Restore all omitted bodies
+
+For several omissions in a stopped schema v5 node, restore them in one
+operation from a local archive that contains every required body. Use the
+complete backup procedure above before repairing the node directory.
+
+```sh
+cupidcoin-history restore-omissions regtest ./history-archive.bin ./node-copy EXPECTED-COMMITMENT
+cupidcoin --network regtest --datadir ./node-copy verify
+```
+
+Use the export commitment saved independently of the archive. Recovery
+matches candidate bytes by block ID against the accepted local header and
+body checksum. The local accepted record determines where the body belongs.
+An archive of an earlier prefix can supply bodies when it covers every
+omission. The complete local history, including any suffix, is verified
+before commit.
+
+The command reads one archive record at a time and stages replacements in
+one SQLite write transaction. The archive trailer and independently
+retained commitment must agree before the node checks every accepted branch
+and the selected state. If the archive leaves an omission unresolved or
+validation finds corruption, the transaction rolls back. The command
+writes only explicit omissions. Use `repair-body` for a damaged retained
+body. A repeat after successful recovery validates the store and reports
+zero replacements. [SQLite transaction handling](https://www.sqlite.org/lang_transaction.html)
+
+The node stays offline for the archive read and full history scan. Allow
+space for the batch in the WAL and memory for an ordinary unanchored
+startup. The archive utility's `verify` command qualifies the archive
+as a standalone source of history.
+
+The storage fixtures inject disk-full and WAL sync failures and interrupt
+the process during sync. Reopen sees the original omissions or both restored
+bodies. A separate signed-fork fixture restores an active and an inactive
+body, then runs a 34-block disconnection on the indexed node and verifies
+the resulting chain. A rehearsal on a fresh 14-block public testnet copy
+restored arrivals 1 and 14 together. The verified tip, chainwork, restart
+anchor, and export commitment matched the original copy.
+
 GCC 13.3 Release and Clang 18.1 Debug with address and undefined-behavior sanitizers each
 passed the expanded 220-check archive suite and 34-check CLI suite. The tests
 cover both active and inactive bodies, malformed offsets and lengths, incorrect

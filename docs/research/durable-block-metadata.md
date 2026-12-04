@@ -85,8 +85,10 @@ Tests stage omissions in disposable databases to exercise the
 [offline repair path](verified-history-archive.md#repair-one-stored-body).
 Repair checks the replacement against independently retained identity, clears
 the omission in the same transaction, and publishes it only after the entire
-history validates. Scheduled recovery, recovery before deep reorganization,
-and retention policy are tracked in [issue #164](https://github.com/cupidthecat/cupidcoin/issues/164).
+history validates. [Archive recovery](verified-history-archive.md#restore-all-omitted-bodies)
+can restore several omissions in one transaction before the node reopens.
+Scheduled recovery, recovery during a deep reorganization, and retention
+policy are tracked in [issue #164](https://github.com/cupidthecat/cupidcoin/issues/164).
 
 The storage tests exercise a staged fork that overtakes a signed payment,
 anchored restart, reindex, branch collection, and rollback after injected

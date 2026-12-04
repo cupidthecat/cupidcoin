@@ -94,6 +94,12 @@ Block read_history_archive_body(const std::filesystem::path& archive,
 std::uint64_t recover_history_archive_body(const std::filesystem::path& archive,
     const ConsensusParams& params, std::uint64_t offset, const Hash& expected_id,
     const Hash& expected_body_hash, const std::filesystem::path& destination);
+/** Restore all omitted bodies of a stopped v5 node from a bound archive.
+ * The archive supplies bytes by ID. Its transcript must match an independently
+ * retained export commitment. The node checks its own header and body
+ * commitments and revalidates its full history before committing any body. */
+std::uint64_t restore_history_archive_omissions(const std::filesystem::path& archive,
+    const std::filesystem::path& directory, const ConsensusParams& params, const Hash& expected);
 /** Rebuild a new authoritative chainstate from canonical bodies, never overwrite
  * any existing destination, and publish only after full verification, commitment
  * comparison and cached reopen/readback. Source archives are read-only.
