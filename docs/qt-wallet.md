@@ -11,12 +11,12 @@ Install Qt 6.4 or newer development files (Ubuntu: `qt6-base-dev`), along with t
 ```sh
 cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DCUPID_QT_WALLET=ON
 cmake --build build-qt --target cupidcoin-qt qt_wallet_tests
-ctest --test-dir build-qt -R '^qt_wallet$' --output-on-failure
+ctest --test-dir build-qt -R '^qt_wallet_' --output-on-failure
 ./build-qt/cupidcoin-qt
 ./build-qt/cupidcoin-qt --network testnet-v1
 ```
 
-If using the pinned OpenSSL and SQLite prefixes, supply the same CMake arguments shown in the README. The test runs with Qt's offscreen platform, without a display server. Runtime wallet files and node data should reside on a private Linux filesystem.
+If using the pinned OpenSSL and SQLite prefixes, supply the same CMake arguments shown in the README. The seven fixture groups run with Qt's offscreen platform, without a display server. Each has its own temporary data and the same 180-second timeout. CTest runs at most one Qt wallet group at a time to limit competing vault key derivations. To run the whole suite in one process, use `QT_QPA_PLATFORM=offscreen ./build-qt/qt_wallet_tests`. Runtime wallet files and node data should reside on a private Linux filesystem.
 
 ## Using the client
 

@@ -1256,24 +1256,57 @@ void check_large_widgets(const std::filesystem::path& root) {
             "large direct GUI enables payments and recovery without implying a full balance");
     widget<QPushButton>(window, "nodeDisconnect").click();
 }
+
+struct TestGroup {
+    std::string_view name;
+    void (*run)(const std::filesystem::path&);
+};
+
+// Keep each widget test with the controller that builds its fixture.
+// The other groups create all their own wallets and node directories.
+constexpr TestGroup groups[] = {
+    {"direct", [](const auto& root) {
+        check_amounts();
+        check_controller(root);
+        check_widgets(root);
+    }},
+    {"rpc", [](const auto& root) {
+        check_rpc_controller(root);
+        check_rpc_widgets(root);
+    }},
+    {"interrupted_submission", check_killed_submitter},
+    {"suspended_submission", check_suspended_submission_recovery},
+    {"testnet", check_testnet_wallet},
+    {"offline", check_offline_controller},
+    {"large", [](const auto& root) {
+        check_large_controller(root);
+        check_large_widgets(root);
+    }},
+};
+
+void run_group(const TestGroup& group, const std::filesystem::path& root) {
+    std::cout << "Starting Qt wallet group: " << group.name << std::endl;
+    const auto before = checks;
+    group.run(root);
+    std::cout << group.name << ": " << checks - before << " checks passed" << std::endl;
+}
 } // namespace
 
 int main(int argc, char** argv) {
     QApplication application(argc, argv);
     try {
         if (argc == 3 && std::string_view(argv[1]) == "--submission-child") submission_child(argv[2]);
+        if (argc != 1 && (argc != 3 || std::string_view(argv[1]) != "--group"))
+            throw Error("Usage: qt_wallet_tests [--group NAME]");
+        const TestGroup* selected = nullptr;
+        if (argc == 3) {
+            for (const auto& group : groups)
+                if (group.name == argv[2]) selected = &group;
+            if (!selected) throw Error("Unknown Qt wallet test group: " + std::string(argv[2]));
+        }
         TemporaryDirectory temporary;
-        check_amounts();
-        check_controller(temporary.path);
-        check_widgets(temporary.path);
-        check_rpc_controller(temporary.path);
-        check_rpc_widgets(temporary.path);
-        check_killed_submitter(temporary.path);
-        check_suspended_submission_recovery(temporary.path);
-        check_testnet_wallet(temporary.path);
-        check_offline_controller(temporary.path);
-        check_large_controller(temporary.path);
-        check_large_widgets(temporary.path);
+        for (const auto& group : groups)
+            if (!selected || selected == &group) run_group(group, temporary.path);
         std::cout << checks << " Qt wallet checks passed\n";
         return 0;
     } catch (const std::exception& error) {
