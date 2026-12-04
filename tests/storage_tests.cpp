@@ -2297,24 +2297,31 @@ void bulk_body_recovery_faults(const std::filesystem::path& directory, const Key
     }
 }
 
-void undo_omission_faults(const std::filesystem::path& directory, const KeyPair& owner) {
+void stopped_omission_faults(const std::filesystem::path& directory, const KeyPair& owner, bool bodies) {
     const ConsensusParams params;
-    std::array<Hash, 2> ids;
+    std::array<Block, 2> blocks;
     RestartAnchor anchor;
     {
         Node node(directory, params, ChainstateMode::persistent_branches);
-        ids[0] = block_id(node.mine(owner.owner(), params.genesis_timestamp + 1).header);
-        ids[1] = block_id(node.mine(owner.owner(), params.genesis_timestamp + 2).header);
+        blocks[0] = node.mine(owner.owner(), params.genesis_timestamp + 1);
+        blocks[1] = node.mine(owner.owner(), params.genesis_timestamp + 2);
         anchor = node.restart_anchor();
     }
     { Node node(directory, params, ChainstateMode::block_metadata); }
     { Node node(directory, params, ChainstateMode::separate_bodies); }
-    { Node node(directory, params, ChainstateMode::undo_omissions); }
-    const auto omit = [&] { return Chainstate::omit_undo(directory, params, anchor, ids); };
+    if (!bodies) { Node node(directory, params, ChainstateMode::undo_omissions); }
+    const std::array ids{block_id(blocks[0].header), block_id(blocks[1].header)};
+    const auto supply = [&](const Chainstate::BodyConsumer& consume) {
+        for (const auto& block : blocks) consume(block, block_body_checksum(encode_block(block)));
+    };
+    const auto omit = [&] {
+        return bodies ? Chainstate::omit_block_bodies(directory, params, anchor, ids, supply)
+                      : Chainstate::omit_undo(directory, params, anchor, ids);
+    };
     for (const auto kind : {Fault::disk_full, Fault::sync_error, Fault::crash_sync}) {
         if (kind == Fault::crash_sync) {
             const auto child = ::fork();
-            if (child < 0) throw Error("cannot fork undo omission test");
+            if (child < 0) throw Error("cannot fork stopped omission test");
             if (child == 0) {
                 try {
                     FaultVfs vfs;
@@ -2325,27 +2332,32 @@ void undo_omission_faults(const std::filesystem::path& directory, const KeyPair&
             }
             int status = 0;
             require(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 88,
-                    "undo omission interruption reaches a WAL sync");
+                    "stopped omission interruption reaches a WAL sync");
         } else {
             FaultVfs vfs;
             injection = {kind, 1, 0, true, false};
-            rejects("undo omission WAL failure", [&] { (void)omit(); });
-            require(injection.fired, "undo omission reaches the injected WAL fault");
+            rejects("stopped omission WAL failure", [&] { (void)omit(); });
+            require(injection.fired, "stopped omission reaches the injected WAL fault");
         }
         sqlite3_int64 omitted;
         {
             Database db(directory);
-            omitted = db.scalar("SELECT count(*) FROM blocks WHERE length(undo)=60");
+            omitted = db.scalar(bodies ? "SELECT count(*) FROM block_bodies WHERE body IS NULL AND omitted IS NOT NULL"
+                                       : "SELECT count(*) FROM blocks WHERE length(undo)=60");
         }
         require(omitted == 0 || (kind != Fault::disk_full && omitted == 2),
                 "WAL recovery exposes either every omission or none");
         require(omit() == static_cast<std::size_t>(2 - omitted) && omit() == 0,
-                "undo omission retries either durable outcome");
+                "stopped omission retries either durable outcome");
         {
-            Node node(directory, params, ChainstateMode::normal, {}, unix_time, anchor);
-            require(node.restart_anchor() == anchor, "undo omission preserves the full restart anchor");
-            node.verify();
+            const auto policy = bodies ? OmittedBodyPolicy::allow_anchored : OmittedBodyPolicy::require_all;
+            Node node(directory, params, ChainstateMode::normal, {}, unix_time, anchor, false, policy);
+            require(node.restart_anchor() == anchor, "stopped omission preserves the full restart anchor");
+            if (!bodies) node.verify();
         }
+        if (bodies)
+            require(Chainstate::restore_omitted_bodies(directory, params, supply) == ids.size(),
+                    "both bodies restore after an interrupted omission");
         { Node node(directory, params, ChainstateMode::reindex); node.verify(); }
     }
 }
@@ -2388,7 +2400,8 @@ int main() {
         block_body_separation_faults(temporary.path, alice);
         bulk_body_recovery_faults(temporary.path / "bulk-body-recovery", alice);
         bulk_body_recovery_faults(temporary.path / "bulk-body-recovery-reindex", alice, HistoryRecoveryMode::reindex);
-        undo_omission_faults(temporary.path / "undo-omission-faults", alice);
+        stopped_omission_faults(temporary.path / "undo-omission-faults", alice, false);
+        stopped_omission_faults(temporary.path / "body-omission-faults", alice, true);
         std::cout << "storage: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

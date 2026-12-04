@@ -140,6 +140,34 @@ rewriting the body. A missing block row or damaged metadata requires a
 different recovery path, such as restoring a verified archive to a fresh
 directory. A complete body set is required before the node can reopen.
 
+### Omit selected bodies
+
+Stop the node and use a schema v5 or v6 store. Before omitting a body, retain
+a verified archive outside the node directory, along with its export
+commitment and the node's restart anchor. Obtain both commitments from known
+validated history and store them separately from the files they authenticate.
+
+```sh
+cupidcoin-history omit-bodies regtest ./history-archive.bin ./node-copy \
+  EXPECTED-COMMITMENT BLOCKS:DIGEST FIRST_BLOCK_ID SECOND_BLOCK_ID
+cupidcoin --network regtest --datadir ./node-copy \
+  --restart-anchor BLOCKS:DIGEST --allow-omitted-bodies info
+```
+
+The command streams the bound archive in a single SQLite write transaction.
+Each requested ID must be inside the supplied restart prefix. The command
+checks the archive record against the local header and body commitment, and
+compares the complete bytes if the body is still present. Missing requested
+records, anchors that end before a requested block and failures at the
+archive trailer roll back the whole batch. Exact retries report zero changes.
+The same anchor can authenticate startup after omission. SQLite can reuse
+the freed space without immediately shrinking the database file.
+[SQLite WAL](https://www.sqlite.org/wal.html) · [SQLite free pages](https://www.sqlite.org/lang_vacuum.html)
+
+An earlier verified archive can supply the requested bodies if it contains
+all of them. Full verification requires restoring missing bodies. The node
+can also recover those bytes from peers using the same local commitments.
+
 ### Restore all omitted bodies
 
 For several body omissions in a stopped schema v5 or v6 node, restore them in one
@@ -399,13 +427,11 @@ These single-run observations do not establish a crossover point, a memory
 bound or a maximum temporary disk requirement. Keep resident verification
 as the default until larger and more varied workloads justify a change.
 
-An archive by itself authorizes no pruning. Independent consensus validation
-still needs the complete canonical history. The live store also serves bodies,
-supports arbitrary valid reorganizations and wallet recovery. Before any
-online pruning, the node would need an independently durable archive backing
-store, tested complete recovery, an authenticated mapping from every retained
-identifier to available canonical bytes, an atomic publication/recovery
-protocol for moving storage, and a design for persistent branch reconstruction,
-history lookup and integrity checks. This tool does not supply that live
-backing-store interface or remove any source record. No arbitrary maximum age
-of a valid branch is introduced.
+Manual body omission checks an archive supplied by the operator. Automatic
+retention still needs a policy for durable availability, preservation of
+authenticated parent state, and wallet and history coverage. The restart
+anchor authenticates the local prefix. Full verification replays complete
+canonical history, including bodies restored from an archive or a peer.
+Recovery still needs a source that can supply the exact bytes. A limited
+history advertisement, like Bitcoin's BIP 159 service bit, could help choose
+peers for historical downloads. [BIP 159](https://bips.dev/159/)

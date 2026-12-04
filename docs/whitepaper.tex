@@ -906,8 +906,12 @@ New stores default to schema version 2. Opt-in version 3 derives a local root
 for each accepted block from the empty genesis state. Activation fully validates
 the history and commits in one transaction. Version 4 stores checked headers
 and body digests by arrival. Version 5 separates bodies from metadata and binds
-body omissions to the arrival, block ID and body digest. Version 6 marks absent
-undo. With an independently retained prefix anchor, normal consensus validation
+body omissions to the arrival, block ID and body digest. The offline archive
+utility can omit explicitly selected bodies within a local restart anchor.
+It matches the retained bytes and validates an independently held archive
+commitment before committing the batch.
+
+Version 6 marks absent undo. With an independently retained prefix anchor, normal consensus validation
 can reconstruct the delta from the exact accepted body and authenticated parent
 state. Its checksum and item count must match the anchored record. The node
 can fetch a missing body by ID before retrying a fork.
@@ -916,7 +920,9 @@ replays each requested block within the anchored prefix and checks the
 canonical delta before replacing its stored bytes with a marker. A single
 SQLite transaction publishes the whole batch. The restart commitment is
 unchanged, and full reindex can restore the original undo bytes.
-Ordinary startup requires complete history. Full verification needs every body. See
+Ordinary startup requires complete history. Full verification needs every body.
+
+See
 \path{docs/research/durable-block-metadata.md}.
 
 The state tree is a compressed binary radix tree. Its two key domains are

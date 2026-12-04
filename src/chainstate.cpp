@@ -18,8 +18,10 @@
 #include <sqlite3.h>
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -426,6 +428,20 @@ struct Chainstate::BodyRepair {
 
 BlockBodyUnavailable::BlockBodyUnavailable(const Hash& block)
     : Error("block body is explicitly omitted: " + hex(block)), id(block) {}
+
+RestartAnchor parse_restart_anchor(std::string_view text) {
+    const auto colon = text.find(':');
+    if (colon == std::string_view::npos || colon == 0 || text.size() - colon - 1 != 96)
+        throw Error("invalid local restart anchor; expected BLOCKS:DIGEST");
+    std::uint64_t blocks = 0;
+    const auto end = text.data() + colon;
+    const auto [stop, error] = std::from_chars(text.data(), end, blocks);
+    if (error != std::errc{} || stop != end)
+        throw Error("invalid local restart anchor count");
+    if (blocks > static_cast<std::uint64_t>(std::numeric_limits<sqlite3_int64>::max()))
+        throw Error("restart anchor count exceeds arrival range");
+    return {blocks, hash_from_hex(std::string(text.substr(colon + 1)))};
+}
 
 struct Chainstate::Impl {
     sqlite3* database = nullptr;
@@ -2106,6 +2122,84 @@ bool Chainstate::restore_omitted_body(const Chain& chain, const Block& block) {
     transaction.begin_selected();
     transaction.commit();
     return restored;
+}
+
+std::size_t Chainstate::omit_block_bodies(const std::filesystem::path& directory, const ConsensusParams& params,
+                                         const RestartAnchor& anchor, std::span<const Hash> blocks,
+                                         const BodySource& read) {
+    if (blocks.empty()) throw Error("body omission requires at least one block ID");
+    check_history_directory(directory);
+    Chain chain(params);
+    BlockLog legacy(directory, chain.genesis_id(), params.network);
+    Chainstate store(directory, params);
+    auto& state = *store.impl_;
+    if (!detached_body_version(scalar(state.database, "PRAGMA user_version")))
+        throw Error("omitting bodies requires schema v5 or v6");
+    store.load(chain, legacy, ChainstateMode::normal, anchor, false, OmittedBodyPolicy::allow_anchored);
+    std::map<Hash, bool> matched;
+    for (const auto& id : blocks) {
+        if (id == state.genesis || !chain.contains(id))
+            throw Error("body omission requires an accepted non-genesis block");
+        if (!matched.try_emplace(id, false).second)
+            throw Error("duplicate body omission block: " + hex(id));
+    }
+
+    WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
+    state.require_tip(chain.tip());
+    transaction.begin_apply();
+    const auto before = sqlite3_total_changes64(state.database);
+    std::size_t omitted = 0;
+    {
+        Statement lookup(state.database, "SELECT b.arrival,b.body_hash,p.body IS NOT NULL,p.omitted,p.body IS ?2 "
+                                         "FROM blocks b LEFT JOIN block_bodies p ON p.arrival=b.arrival WHERE b.id=?1");
+        Statement update(state.database, "UPDATE block_bodies SET body=NULL,omitted=?1 WHERE arrival=?2");
+        read([&](const Block& block, const Hash& checksum) {
+            const auto id = block_id(block.header);
+            const auto match = matched.find(id);
+            if (match == matched.end()) return;
+            if (match->second) throw Error("archive repeats a requested block: " + hex(id));
+            transaction.require_phase(WritePhase::applying);
+            const auto entry = chain.entry(id);
+            const auto header = encode_header(block.header);
+            const auto canonical = encode_block(block);
+            if (entry.body_hash != checksum || encode_header(entry.header) != header ||
+                canonical.size() > MAX_BLOCK_BYTES || block_body_checksum(canonical) != checksum)
+                throw Error("archive body differs from the loaded chain index: " + hex(id));
+            lookup.bytes(1, id);
+            lookup.bytes(2, canonical);
+            if (!lookup.row()) throw CoinViewError("accepted body record is missing");
+            const auto arrival = lookup.number(0);
+            if (arrival <= 0 || static_cast<std::uint64_t>(arrival) > anchor.blocks)
+                throw Error("body omission is outside the restart anchor: " + hex(id));
+            if (chain.arrival_id(static_cast<std::size_t>(arrival - 1)) != id ||
+                fixed<48>(lookup.bytes(1, 48)) != checksum)
+                throw CoinViewError("stored body record differs from the loaded chain index");
+            const bool retained = block_bodies::check_presence(lookup, lookup.number(2) == 1, 3, arrival, id, checksum);
+            if (retained && lookup.number(4) != 1)
+                throw Error("retained body differs from the exact archive bytes: " + hex(id));
+            if (lookup.row()) throw CoinViewError("accepted body record is duplicated");
+            lookup.reset();
+            block_metadata::check_record(state.database, arrival, id, header, checksum);
+            if (retained) {
+                update.bytes(1, block_bodies::omission_checksum(arrival, id, checksum));
+                update.number(2, arrival);
+                update.done();
+                update.reset();
+                ++omitted;
+            }
+            match->second = true;
+        });
+    }
+    for (const auto& [id, seen] : matched)
+        if (!seen) throw Error("archive lacks a requested block: " + hex(id));
+    state.require_changes(before, omitted);
+    if (omitted == 0) {
+        if (!transaction.close()) throw CoinViewError("body omission transaction cleanup failed");
+        return 0;
+    }
+    transaction.begin_selected();
+    transaction.commit();
+    return omitted;
 }
 
 std::size_t Chainstate::omit_undo(const std::filesystem::path& directory, const ConsensusParams& params,

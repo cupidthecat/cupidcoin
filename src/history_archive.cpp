@@ -497,6 +497,13 @@ int open_archive(const fs::path& archive) {
     if (fd < 0) io_error("open history archive");
     return fd;
 }
+void stream_bound_bodies(Descriptor& file, const ConsensusParams& params, const Hash& expected,
+                         const Chainstate::BodyConsumer& consume) {
+    read_archive(file.get(), params, [&](const Block& block, std::uint64_t, const Hash& checksum) {
+        consume(block, checksum);
+    }, expected);
+    file.close_checked();
+}
 template<class ReadBlock>
 HistoryArchiveReport export_chain(const Chain& source, ReadBlock&& read, const fs::path& archive,
                                   const Node* node = nullptr) {
@@ -663,15 +670,21 @@ std::uint64_t recover_history_archive_body(const fs::path& archive, const Consen
     return body.size();
 }
 
+std::size_t omit_history_archive_bodies(const fs::path& archive, const fs::path& directory,
+    const ConsensusParams& params, const Hash& expected, const RestartAnchor& anchor,
+    std::span<const Hash> blocks) {
+    Descriptor file(open_archive(archive));
+    return Chainstate::omit_block_bodies(directory, params, anchor, blocks, [&](const auto& consume) {
+        stream_bound_bodies(file, params, expected, consume);
+    });
+}
+
 std::uint64_t restore_history_archive_omissions(const fs::path& archive, const fs::path& directory,
                                               const ConsensusParams& params, const Hash& expected,
                                               HistoryRecoveryMode mode) {
     Descriptor file(open_archive(archive));
     return Chainstate::restore_omitted_bodies(directory, params, [&](const Chainstate::BodyConsumer& consume) {
-        read_archive(file.get(), params, [&](const Block& block, std::uint64_t, const Hash& checksum) {
-            consume(block, checksum);
-        }, expected);
-        file.close_checked();
+        stream_bound_bodies(file, params, expected, consume);
     }, mode);
 }
 
