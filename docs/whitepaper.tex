@@ -1361,20 +1361,20 @@ binds the replay to that export. Disk verification uses a disposable indexed
 chainstate and authenticates each block against its replayed parent. It
 requires scratch storage for the replay.
 
-A verified location can later supply an offset for recovering one body.
-Recovery checks canonical encoding and compares both the block identifier
-and the full-body checksum with independently retained values. The offset
-only locates the candidate bytes. Whole-archive restore replays into a fresh
-node directory. For a stopped schema v4 or v5 store with intact metadata,
-offline repair can replace one damaged or explicitly omitted body by its
-independently retained identity.
-One write transaction checks the candidate against the stored header and
-commitments, then runs unanchored startup validation of every retained branch
-and the selected state before committing. A v5 store can also restore
-several omissions together. The archive stream must match an independently
-retained export commitment, and each replacement must match the local
-header and body checksum. One write transaction stages the group and
-validates the complete local history before publication. See
+A verified offset locates one candidate body. Recovery checks its canonical
+encoding, block ID and full-body checksum against independently retained
+values. Whole-archive restore replays into a fresh directory. Offline repair
+in a stopped v4 or v5 store matches one damaged or omitted body against the
+intact local header and commitments. A v5 store can fill several checked
+omissions from an archive bound to an independently retained export commitment
+or from peers within request, byte and time limits. One write transaction
+checks the replacements against the accepted headers and body checksums,
+then validates all retained branches and selected state. A covering prefix
+archive can fill older omissions while validation also reads the local
+suffix. With damaged derived state, that transaction can replay the bodies
+in arrival order under the selected network profile and rebuild the indexes
+and undo before committing. The same operation checks the rebuilt state
+against that replay. See
 \path{docs/research/verified-history-archive.md}.
 
 The owner can serve a nonce-zero header over a same-user Unix socket while

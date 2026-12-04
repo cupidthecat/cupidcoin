@@ -664,14 +664,15 @@ std::uint64_t recover_history_archive_body(const fs::path& archive, const Consen
 }
 
 std::uint64_t restore_history_archive_omissions(const fs::path& archive, const fs::path& directory,
-                                              const ConsensusParams& params, const Hash& expected) {
+                                              const ConsensusParams& params, const Hash& expected,
+                                              HistoryRecoveryMode mode) {
     Descriptor file(open_archive(archive));
     return Chainstate::restore_omitted_bodies(directory, params, [&](const Chainstate::BodyConsumer& consume) {
         read_archive(file.get(), params, [&](const Block& block, std::uint64_t, const Hash& checksum) {
             consume(block, checksum);
         }, expected);
         file.close_checked();
-    });
+    }, mode);
 }
 
 HistoryArchiveReport restore_history_archive(const fs::path& archive, const fs::path& target,

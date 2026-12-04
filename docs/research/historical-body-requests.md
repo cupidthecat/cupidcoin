@@ -89,6 +89,26 @@ reports how many omissions it filled and how many frame bytes were charged.
 On retry, a directory with complete history verifies locally and reports
 zero replacements and zero charged bytes.
 
+Add `--reindex` immediately after the directory if the local derived state
+also needs repair.
+
+```sh
+cupidcoin-history restore-peer regtest ./node-copy --reindex 127.0.0.1:39444 '[::1]:39444'
+cupidcoin --network regtest --datadir ./node-copy verify
+```
+
+The initial snapshot checks the omission identities without relying on the
+stored selected tip or undo data. Peer requests and staging use the same
+allowances. The final transaction restores the exact bodies, replays the
+complete local history, and rebuilds and verifies the derived state before
+commit. The report adds `"reindexed":true`. The CLI fixture recovers a
+malformed tip and cumulative-work record from an IPv6 peer and verifies
+that the rebuilt store reproduces its original restart anchor. In a
+separate rehearsal on a copy of the 14-block public testnet, an Ohio IPv4
+peer supplied two omitted bodies in 6,516 charged bytes. Reindex repaired
+the damaged tip and undo checksum. The copy reproduced the verified tip,
+restart anchor and byte-for-byte history archive.
+
 An unavailable peer, exhausted network allowance, or changed store can
 prevent recovery from completing. Uncommitted staged bytes leave all
 omissions in place. The write transaction reacquires the directory lock and
