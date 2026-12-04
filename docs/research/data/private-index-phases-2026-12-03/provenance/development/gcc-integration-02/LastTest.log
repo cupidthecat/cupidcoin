@@ -1,0 +1,19 @@
+Start testing: Dec 03 23:13 EST
+----------------------------------------------------------
+89/89 Testing: private_index_phase_integration
+89/89 Test: private_index_phase_integration
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/private_index_phase_integration_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc
+"private_index_phase_integration" start time: Dec 03 23:13 EST
+Output:
+----------------------------------------------------------
+private index phase integration: 4967 checks passed
+<end of output>
+Test time =   0.87 sec
+----------------------------------------------------------
+Test Passed.
+"private_index_phase_integration" end time: Dec 03 23:13 EST
+"private_index_phase_integration" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 03 23:13 EST

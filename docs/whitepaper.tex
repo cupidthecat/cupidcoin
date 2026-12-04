@@ -2456,6 +2456,96 @@ bound or constant total node memory. Raw inputs, hashes, complete outputs,
 validation logs and the evidence verifier are retained under
 \path{docs/research/data/private-index-collection-2026-12-03}.
 
+\subsection*{Collection phase observations}
+
+Source \path{79ae68aba52f55627a6b0408ea1fb8f3ff667e2b} adds a separate
+profiling core and benchmark. Ordinary builds omit the probes. The complete
+core source list is compiled into a dedicated static library; the profiling
+executable links that library while the ordinary benchmark remains a control.
+The retained build inspection binds archive member bytes to compiled objects
+and checks source sets, definitions, exact link inputs and recorder symbols.
+
+Each successful collector records six native steady-clock boundaries,
+\(t_{j,0},\ldots,t_{j,5}\), for \(j\in\{o,m\}\). The five differences
+measure setup, marking, sweeping, an independent second walk and finalization.
+The last phase includes private commit, post-commit observations and local
+cleanup; the metadata collector's existing checks after auxiliary cleanup
+remain in that phase. These are complete source intervals, not SQL-only
+profiles.
+
+\begin{samepage}
+If the enclosing call has boundaries \(a,b\), checked tick
+arithmetic requires
+\[
+ d_{j,k}=t_{j,k+1}-t_{j,k}\geq0,\qquad
+ r=(b-a)-\sum_{j\in\{o,m\}}\sum_{k=0}^{4}d_{j,k}\geq0.
+\]
+\end{samepage}
+The residual \(r\) retains owning-store work outside both collectors,
+including the primary authority lookup and snapshot handling. The whole-call
+duration is retained. Native ticks, their period and an unspecified epoch are
+recorded; the clock interface does not expose hardware failure status
+\cite{cppsteadyclock}. Conversion to nanoseconds checks overflow and floors
+fractional results only after the native record has passed validation.
+
+Fixed thread-local recording performs no SQL, callback or C++ allocation.
+Invalid or incomplete observation rejects the benchmark result after the
+collector returns and cannot change its retry or reopen behavior. The
+verifier also rejects successful intervals reused backward or overlapping
+within one serial replay. Each profiling process reports 1,024 empty
+two-collector samples after 32 warmups. Their cost is not subtracted from
+collection; zero counted allocation does not include inline or stack storage.
+The method and its limits are in
+\path{docs/research/private-index-phases.md}.
+
+The qualified GCC build replays the same retained signed bytes in four
+fresh processes per size: control and profiling executables, each with
+collection off and on. All 44 profiled collection calls match the corresponding
+control reports and C++ allocation counters, and all 88 corresponding index
+snapshots match. Reconciliation and reopening agree with each recording.
+The observed clock period is exactly one nanosecond per native tick.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Phase & Owner (ms) & Metadata (ms)\\
+\midrule
+Setup & 0.055889 & 0.269511\\
+Mark & 0.035925 & 14.660719\\
+Sweep & 0.134243 & 5.766059\\
+Rewalk & 0.005082 & 16.051038\\
+Finalization & 0.060899 & 0.593085\\
+\midrule
+Collector total & 0.292038 & 37.340412\\
+\bottomrule
+\end{tabular}
+\caption{First collection at height 1,024 in the phase follow-up.
+The enclosing call is 37.685237 ms; its outside-collector residual is
+0.052787 ms. These are observed source intervals from one replay.}
+\label{tab:private-collection-phases}
+\end{table}
+
+The immediate repeat removes no owner or metadata nodes. Its whole call
+still takes 32.218100 ms, including 12.508715 ms of metadata marking and
+17.070803 ms of metadata rewalking. Authentication work therefore remains
+in this observed workload even when there are no obsolete nodes to remove.
+Across all 44 profiled calls, the whole intervals sum to 625.934134 ms:
+612.686335 ms in metadata, 11.008610 ms in owner collection and 2.239189 ms
+outside both collectors. These totals combine different checkpoints and
+immediate repeats; they are not repeated trials of a fixed state.
+
+Every corresponding collection has the same 40,392-byte peak of newly
+requested live C++ allocations and zero such bytes at return. Empty
+two-collector samples across the four profiling processes range from
+186 to 4,372 ns with zero counted allocation. These finite observations
+do not bound probe cost or total node memory. Run order, reconciliation
+and uncontrolled caches prevent a reliable speedup or instrumentation-cost
+estimate from control-versus-profile timing differences. Complete records,
+first/repeat maxima, exact phase accounting and qualification evidence are
+retained under \path{docs/research/data/private-index-phases-2026-12-03}.
+
 \section{Validation status and reproducibility}
 
 The repository contains tests for encoding, monetary and target boundaries,
@@ -2774,6 +2864,19 @@ required by Unix; the corrected fixture supplies that prerequisite. The
 selected local builds exclude Qt, independent cryptographic interoperability
 and fuzzing. Internal review and finite regression checks do not substitute
 for independent security review.
+
+The phase-observation follow-up at
+\path{79ae68aba52f55627a6b0408ea1fb8f3ff667e2b} passed all 53 selected
+suites in fresh GCC Release and Clang Debug with address/undefined-behavior
+sanitizers and leak detection, in 101.21 and 213.85 seconds respectively.
+Both configurations passed signed 16-block control/profiling replays with
+collection off and on, and rechecked the same 255 source hashes. Real
+collector fixtures reach allocation failures, denied sweeps, commit vetoes,
+cleanup and rollback failures, partial private completion and nested captures.
+The ordinary and dedicated cores retain the original storage failure
+semantics. These local gates exclude Qt, optional independent cryptographic
+interoperability and fuzzing; reused dependency libraries are not themselves
+sanitizer-instrumented.
 
 The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
@@ -3168,6 +3271,10 @@ Linux man-pages project. \emph{open(2); proc\_pid\_fd(5)}.
 \bibitem{linuxdevpts}
 Linux kernel documentation. \emph{The devpts filesystem}.
 \url{https://docs.kernel.org/filesystems/devpts.html}.
+
+\bibitem{cppsteadyclock}
+C++ working draft. \emph{Class steady\_clock}, [time.clock.steady].
+\url{https://eel.is/c++draft/time.clock.steady}. Consulted December 3, 2026.
 
 \bibitem{feearchive}
 Bitcoin blocks 839,856--840,143 and 850,000--850,143. Headers and fee data

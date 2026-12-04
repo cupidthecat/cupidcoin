@@ -1,0 +1,1 @@
+1b39c6e9f298be5201b054e319995e497086eff0cdeb37315da89afe96f49b50  /mnt/c/Users/imike/cupidcoin/build/private-index-phases/docs/whitepaper.tex

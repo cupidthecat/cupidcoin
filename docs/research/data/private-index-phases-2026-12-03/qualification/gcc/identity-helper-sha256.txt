@@ -1,0 +1,2 @@
+2856eb0545d1948810aec0ee5f393be8058edcac6fe07d1f1a439ac27cbf44dd  /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/check-phase-build-identity.py
+2bd34003de3fa31a4a5bd599358d55b9fc2d623864e5c7a1e09b39f0f3f7ea6d  /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/check-phase-build-identity-selftest.py

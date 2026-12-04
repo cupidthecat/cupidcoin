@@ -1,0 +1,848 @@
+{
+  "base_verifier_sha256": "c3735e8e6e371acce170855b42b623cb545a5206e6f2115b1e37a28076448dd8",
+  "benchmark_revision": "79ae68aba52f55627a6b0408ea1fb8f3ff667e2b",
+  "derivation_script_sha256": "272a37eedea887f80a7900db5e28589cbe356fcbf7ac0c7cfcceace39277463c",
+  "initial_assembly_allowance": false,
+  "limitations": [
+    "Each case/variant/mode is one fresh replay process over the same retained signed bytes. These are not independent repeated trials.",
+    "First and repeat refer to the first collection and immediate unchanged-state repeat at each checkpoint, including height one.",
+    "Phase shares are ratios of summed observed native ticks. They are not means of per-call percentages, statistical estimates, latency bounds or speedup claims.",
+    "Instrumentation, scheduling, filesystem state and unflushed operating-system caches remain in the observations. Probe overhead is reported separately and is never subtracted.",
+    "C++ counters describe requested allocations in each measured call. SQLite heap and page-cache-overflow highwaters are process-global; per-connection cache values are endpoint samples.",
+    "VFS extents are actual logical file lengths, with simultaneous totals. SQL page_count times page_size describes page-accounting extent and can differ from actual file length.",
+    "Native tick accounting is exact. Each displayed nanosecond integer is floored independently from the recorded rational period; sums of floored components need not equal a floored whole call.",
+    "Recorded state/report agreement and internal qualification do not constitute independent cryptographic review or production readiness."
+  ],
+  "native_clock": {
+    "cross_process_epoch_comparison": false,
+    "epoch": "unspecified",
+    "nanoseconds_per_tick": {
+      "denominator": 1,
+      "numerator": 1
+    },
+    "seconds_per_tick": {
+      "denominator": 1000000000,
+      "numerator": 1
+    }
+  },
+  "probe_overhead_processes": [
+    {
+      "clock": {
+        "boundaries_per_collector": 6,
+        "clock": "std::chrono::steady_clock",
+        "clock_epoch": "unspecified",
+        "clock_is_steady": true,
+        "clock_period_denominator": 1000000000,
+        "clock_period_numerator": 1,
+        "enabled": true,
+        "measurement_limits": [
+          "Native ticks measure complete source phases, including C++ checks and source probes. They are not SQL-only trace intervals.",
+          "The remaining call interval includes owning-store work outside both collector spans. The five phase intervals and collector totals do not replace the whole-call pause.",
+          "Bounded empty-probe observations run before replay and are not a latency bound. Their measured cost is reported without subtracting it from collection.",
+          "The dedicated profiling build changes instrumentation. Ordinary benchmark builds omit these probes and phase fields."
+        ],
+        "phase_names": [
+          "setup",
+          "mark",
+          "sweep",
+          "rewalk",
+          "finalization"
+        ],
+        "schema": "cupid.private-index-phases.v1"
+      },
+      "probe_overhead": {
+        "collector_spans": {
+          "maximum_ticks": 206,
+          "minimum_ticks": 181,
+          "total_ticks": 187327
+        },
+        "collectors_per_sample": 2,
+        "complete_sample": {
+          "maximum_ticks": 276,
+          "minimum_ticks": 240,
+          "total_ticks": 248051
+        },
+        "cpp_allocation_calls": 0,
+        "cpp_requested_bytes": 0,
+        "measured_samples": 1024,
+        "outside_collectors": {
+          "maximum_ticks": 70,
+          "minimum_ticks": 56,
+          "total_ticks": 60724
+        },
+        "own_cpp_bytes_live_at_return": 0,
+        "peak_live_requested_cpp_bytes": 0,
+        "sample_scope": "Two empty collector scopes execute every source boundary. Capture construction and result validation are outside the timed interval.",
+        "subtracted_from_collection": false,
+        "warmup_samples": 32
+      },
+      "run": "256-phases-off"
+    },
+    {
+      "clock": {
+        "boundaries_per_collector": 6,
+        "clock": "std::chrono::steady_clock",
+        "clock_epoch": "unspecified",
+        "clock_is_steady": true,
+        "clock_period_denominator": 1000000000,
+        "clock_period_numerator": 1,
+        "enabled": true,
+        "measurement_limits": [
+          "Native ticks measure complete source phases, including C++ checks and source probes. They are not SQL-only trace intervals.",
+          "The remaining call interval includes owning-store work outside both collector spans. The five phase intervals and collector totals do not replace the whole-call pause.",
+          "Bounded empty-probe observations run before replay and are not a latency bound. Their measured cost is reported without subtracting it from collection.",
+          "The dedicated profiling build changes instrumentation. Ordinary benchmark builds omit these probes and phase fields."
+        ],
+        "phase_names": [
+          "setup",
+          "mark",
+          "sweep",
+          "rewalk",
+          "finalization"
+        ],
+        "schema": "cupid.private-index-phases.v1"
+      },
+      "probe_overhead": {
+        "collector_spans": {
+          "maximum_ticks": 149,
+          "minimum_ticks": 140,
+          "total_ticks": 145241
+        },
+        "collectors_per_sample": 2,
+        "complete_sample": {
+          "maximum_ticks": 4372,
+          "minimum_ticks": 186,
+          "total_ticks": 196281
+        },
+        "cpp_allocation_calls": 0,
+        "cpp_requested_bytes": 0,
+        "measured_samples": 1024,
+        "outside_collectors": {
+          "maximum_ticks": 4223,
+          "minimum_ticks": 42,
+          "total_ticks": 51040
+        },
+        "own_cpp_bytes_live_at_return": 0,
+        "peak_live_requested_cpp_bytes": 0,
+        "sample_scope": "Two empty collector scopes execute every source boundary. Capture construction and result validation are outside the timed interval.",
+        "subtracted_from_collection": false,
+        "warmup_samples": 32
+      },
+      "run": "256-phases-collect"
+    },
+    {
+      "clock": {
+        "boundaries_per_collector": 6,
+        "clock": "std::chrono::steady_clock",
+        "clock_epoch": "unspecified",
+        "clock_is_steady": true,
+        "clock_period_denominator": 1000000000,
+        "clock_period_numerator": 1,
+        "enabled": true,
+        "measurement_limits": [
+          "Native ticks measure complete source phases, including C++ checks and source probes. They are not SQL-only trace intervals.",
+          "The remaining call interval includes owning-store work outside both collector spans. The five phase intervals and collector totals do not replace the whole-call pause.",
+          "Bounded empty-probe observations run before replay and are not a latency bound. Their measured cost is reported without subtracting it from collection.",
+          "The dedicated profiling build changes instrumentation. Ordinary benchmark builds omit these probes and phase fields."
+        ],
+        "phase_names": [
+          "setup",
+          "mark",
+          "sweep",
+          "rewalk",
+          "finalization"
+        ],
+        "schema": "cupid.private-index-phases.v1"
+      },
+      "probe_overhead": {
+        "collector_spans": {
+          "maximum_ticks": 158,
+          "minimum_ticks": 141,
+          "total_ticks": 147354
+        },
+        "collectors_per_sample": 2,
+        "complete_sample": {
+          "maximum_ticks": 213,
+          "minimum_ticks": 188,
+          "total_ticks": 194648
+        },
+        "cpp_allocation_calls": 0,
+        "cpp_requested_bytes": 0,
+        "measured_samples": 1024,
+        "outside_collectors": {
+          "maximum_ticks": 55,
+          "minimum_ticks": 44,
+          "total_ticks": 47294
+        },
+        "own_cpp_bytes_live_at_return": 0,
+        "peak_live_requested_cpp_bytes": 0,
+        "sample_scope": "Two empty collector scopes execute every source boundary. Capture construction and result validation are outside the timed interval.",
+        "subtracted_from_collection": false,
+        "warmup_samples": 32
+      },
+      "run": "1024-phases-off"
+    },
+    {
+      "clock": {
+        "boundaries_per_collector": 6,
+        "clock": "std::chrono::steady_clock",
+        "clock_epoch": "unspecified",
+        "clock_is_steady": true,
+        "clock_period_denominator": 1000000000,
+        "clock_period_numerator": 1,
+        "enabled": true,
+        "measurement_limits": [
+          "Native ticks measure complete source phases, including C++ checks and source probes. They are not SQL-only trace intervals.",
+          "The remaining call interval includes owning-store work outside both collector spans. The five phase intervals and collector totals do not replace the whole-call pause.",
+          "Bounded empty-probe observations run before replay and are not a latency bound. Their measured cost is reported without subtracting it from collection.",
+          "The dedicated profiling build changes instrumentation. Ordinary benchmark builds omit these probes and phase fields."
+        ],
+        "phase_names": [
+          "setup",
+          "mark",
+          "sweep",
+          "rewalk",
+          "finalization"
+        ],
+        "schema": "cupid.private-index-phases.v1"
+      },
+      "probe_overhead": {
+        "collector_spans": {
+          "maximum_ticks": 729,
+          "minimum_ticks": 148,
+          "total_ticks": 159530
+        },
+        "collectors_per_sample": 2,
+        "complete_sample": {
+          "maximum_ticks": 893,
+          "minimum_ticks": 197,
+          "total_ticks": 210439
+        },
+        "cpp_allocation_calls": 0,
+        "cpp_requested_bytes": 0,
+        "measured_samples": 1024,
+        "outside_collectors": {
+          "maximum_ticks": 164,
+          "minimum_ticks": 46,
+          "total_ticks": 50909
+        },
+        "own_cpp_bytes_live_at_return": 0,
+        "peak_live_requested_cpp_bytes": 0,
+        "sample_scope": "Two empty collector scopes execute every source boundary. Capture construction and result validation are outside the timed interval.",
+        "subtracted_from_collection": false,
+        "warmup_samples": 32
+      },
+      "run": "1024-phases-collect"
+    }
+  ],
+  "processes": [
+    {
+      "context": {
+        "build_type": "Release",
+        "coinbase_maturity": 1,
+        "compiler": "13.3.0",
+        "fee_atomic_units": 2000,
+        "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+        "halving_interval": 150,
+        "interval": 64,
+        "limits": {
+          "max_blocks": 10000,
+          "max_frame_bytes": 65536,
+          "max_input_bytes": 268435456
+        },
+        "measurement_limits": [
+          "The benchmark uses one process and one thread. Replay parsing, the resident Chain oracle, manual ledger reconciliation and observation queries are outside the measured collection call.",
+          "The C++ counter covers successful ordinary and aligned requests made during one combined collection call. It excludes earlier retained buffers, allocation headers and padding, stack, and C malloc allocations in SQLite and OpenSSL.",
+          "Process peak RSS is the approximate Linux getrusage ru_maxrss value times 1024. It spans the entire process, including fixture/input buffers, oracle, verification, allocator retention and reopening; it is not isolated Node RSS.",
+          "SQLite CACHE_USED is an approximate current sum of pager caches on the connection. Its unused highwater field is not a peak. Cache-write counts are cumulative pager writes, not physical device bytes.",
+          "Page count times page size describes logical main-database extent. Freelist pages can be reused; neither measure establishes filesystem allocation or physical file shrink.",
+          "VFS counters track underlying logical file sizes after writes, truncates, syncs and file controls. Temporary databases include the private indexes opened with empty names and other file-backed temporary stores. Journals include main, temporary, statement and super journals; WAL and ordinary databases are separate. Named closed PERSIST journals remain counted until deletion.",
+          "VFS peaks use simultaneous live extents, including files already present at collection entry; they are not sums of per-file maxima. RAM journals, shared-memory regions, filesystem allocated blocks, external writers and I/O bypassing this VFS are excluded. A mapped fetch, named DELETEONCLOSE file, tracker overflow or observation failure rejects the run.",
+          "SQLite MEMORY_USED, PAGECACHE_OVERFLOW and PAGECACHE_USED are process-global current/highwater counters reset immediately before collection. MEMORY_USED includes allocation sizes reported by SQLite's allocator, including its internal overhead; it excludes external configured page-cache buffers and underlying system-allocator overhead. PAGECACHE_OVERFLOW counts cache bytes obtained through sqlite3_malloc, while PAGECACHE_USED counts pages from configured buffers. These counters cover all SQLite connections and their peaks must not be summed.",
+          "Before each collection, full reconciliation and read-only observation queries warm the private indexes. No OS cache eviction is performed. Instrumentation contributes to the reported combined collection pause. Both replay modes use the same VFS observer. Its fixed storage is allocated before collection and contributes to process RSS.",
+          "Only current public Node roots are retained in this workload. Copied historical Chains, fork preparation, concurrent access and automatic scheduling are outside this measurement.",
+          "Fixed public test seeds do not make randomized signatures reproducible. Cross-mode comparisons must replay this exact recorded input SHA-256."
+        ],
+        "network": 1129664594,
+        "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+        "sanitizers_enabled": false,
+        "selected_coins_after_height_two": 2,
+        "sqlite": "3.54.1",
+        "vfs_observer": {
+          "enabled": true,
+          "fixed_observer_bytes": 1057192,
+          "mapped_fetches_allowed": false,
+          "max_path_bytes": 4096,
+          "max_tracked_files": 256,
+          "named_delete_on_close_allowed": false,
+          "sqlite_counter_probe_verified": true,
+          "underlying_name": "unix",
+          "underlying_version": 3
+        }
+      },
+      "path": "runs/256-control-off.jsonl",
+      "run": "256-control-off",
+      "sha256": "486aa3e8d3af87887c046f441e8952e80bb706d5723a6e11ee05ec730035e154"
+    },
+    {
+      "context": {
+        "build_type": "Release",
+        "coinbase_maturity": 1,
+        "compiler": "13.3.0",
+        "fee_atomic_units": 2000,
+        "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+        "halving_interval": 150,
+        "interval": 64,
+        "limits": {
+          "max_blocks": 10000,
+          "max_frame_bytes": 65536,
+          "max_input_bytes": 268435456
+        },
+        "measurement_limits": [
+          "The benchmark uses one process and one thread. Replay parsing, the resident Chain oracle, manual ledger reconciliation and observation queries are outside the measured collection call.",
+          "The C++ counter covers successful ordinary and aligned requests made during one combined collection call. It excludes earlier retained buffers, allocation headers and padding, stack, and C malloc allocations in SQLite and OpenSSL.",
+          "Process peak RSS is the approximate Linux getrusage ru_maxrss value times 1024. It spans the entire process, including fixture/input buffers, oracle, verification, allocator retention and reopening; it is not isolated Node RSS.",
+          "SQLite CACHE_USED is an approximate current sum of pager caches on the connection. Its unused highwater field is not a peak. Cache-write counts are cumulative pager writes, not physical device bytes.",
+          "Page count times page size describes logical main-database extent. Freelist pages can be reused; neither measure establishes filesystem allocation or physical file shrink.",
+          "VFS counters track underlying logical file sizes after writes, truncates, syncs and file controls. Temporary databases include the private indexes opened with empty names and other file-backed temporary stores. Journals include main, temporary, statement and super journals; WAL and ordinary databases are separate. Named closed PERSIST journals remain counted until deletion.",
+          "VFS peaks use simultaneous live extents, including files already present at collection entry; they are not sums of per-file maxima. RAM journals, shared-memory regions, filesystem allocated blocks, external writers and I/O bypassing this VFS are excluded. A mapped fetch, named DELETEONCLOSE file, tracker overflow or observation failure rejects the run.",
+          "SQLite MEMORY_USED, PAGECACHE_OVERFLOW and PAGECACHE_USED are process-global current/highwater counters reset immediately before collection. MEMORY_USED includes allocation sizes reported by SQLite's allocator, including its internal overhead; it excludes external configured page-cache buffers and underlying system-allocator overhead. PAGECACHE_OVERFLOW counts cache bytes obtained through sqlite3_malloc, while PAGECACHE_USED counts pages from configured buffers. These counters cover all SQLite connections and their peaks must not be summed.",
+          "Before each collection, full reconciliation and read-only observation queries warm the private indexes. No OS cache eviction is performed. Instrumentation contributes to the reported combined collection pause. Both replay modes use the same VFS observer. Its fixed storage is allocated before collection and contributes to process RSS.",
+          "Only current public Node roots are retained in this workload. Copied historical Chains, fork preparation, concurrent access and automatic scheduling are outside this measurement.",
+          "Fixed public test seeds do not make randomized signatures reproducible. Cross-mode comparisons must replay this exact recorded input SHA-256."
+        ],
+        "network": 1129664594,
+        "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+        "sanitizers_enabled": false,
+        "selected_coins_after_height_two": 2,
+        "sqlite": "3.54.1",
+        "vfs_observer": {
+          "enabled": true,
+          "fixed_observer_bytes": 1057192,
+          "mapped_fetches_allowed": false,
+          "max_path_bytes": 4096,
+          "max_tracked_files": 256,
+          "named_delete_on_close_allowed": false,
+          "sqlite_counter_probe_verified": true,
+          "underlying_name": "unix",
+          "underlying_version": 3
+        }
+      },
+      "path": "runs/256-control-collect.jsonl",
+      "run": "256-control-collect",
+      "sha256": "88616f02a8727d7abec5164ed711ae1c974c716e1f987d05bd30844d5ac15d19"
+    },
+    {
+      "context": {
+        "build_type": "Release",
+        "coinbase_maturity": 1,
+        "compiler": "13.3.0",
+        "fee_atomic_units": 2000,
+        "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+        "halving_interval": 150,
+        "interval": 64,
+        "limits": {
+          "max_blocks": 10000,
+          "max_frame_bytes": 65536,
+          "max_input_bytes": 268435456
+        },
+        "measurement_limits": [
+          "The benchmark uses one process and one thread. Replay parsing, the resident Chain oracle, manual ledger reconciliation and observation queries are outside the measured collection call.",
+          "The C++ counter covers successful ordinary and aligned requests made during one combined collection call. It excludes earlier retained buffers, allocation headers and padding, stack, and C malloc allocations in SQLite and OpenSSL.",
+          "Process peak RSS is the approximate Linux getrusage ru_maxrss value times 1024. It spans the entire process, including fixture/input buffers, oracle, verification, allocator retention and reopening; it is not isolated Node RSS.",
+          "SQLite CACHE_USED is an approximate current sum of pager caches on the connection. Its unused highwater field is not a peak. Cache-write counts are cumulative pager writes, not physical device bytes.",
+          "Page count times page size describes logical main-database extent. Freelist pages can be reused; neither measure establishes filesystem allocation or physical file shrink.",
+          "VFS counters track underlying logical file sizes after writes, truncates, syncs and file controls. Temporary databases include the private indexes opened with empty names and other file-backed temporary stores. Journals include main, temporary, statement and super journals; WAL and ordinary databases are separate. Named closed PERSIST journals remain counted until deletion.",
+          "VFS peaks use simultaneous live extents, including files already present at collection entry; they are not sums of per-file maxima. RAM journals, shared-memory regions, filesystem allocated blocks, external writers and I/O bypassing this VFS are excluded. A mapped fetch, named DELETEONCLOSE file, tracker overflow or observation failure rejects the run.",
+          "SQLite MEMORY_USED, PAGECACHE_OVERFLOW and PAGECACHE_USED are process-global current/highwater counters reset immediately before collection. MEMORY_USED includes allocation sizes reported by SQLite's allocator, including its internal overhead; it excludes external configured page-cache buffers and underlying system-allocator overhead. PAGECACHE_OVERFLOW counts cache bytes obtained through sqlite3_malloc, while PAGECACHE_USED counts pages from configured buffers. These counters cover all SQLite connections and their peaks must not be summed.",
+          "Before each collection, full reconciliation and read-only observation queries warm the private indexes. No OS cache eviction is performed. Instrumentation contributes to the reported combined collection pause. Both replay modes use the same VFS observer. Its fixed storage is allocated before collection and contributes to process RSS.",
+          "Only current public Node roots are retained in this workload. Copied historical Chains, fork preparation, concurrent access and automatic scheduling are outside this measurement.",
+          "Fixed public test seeds do not make randomized signatures reproducible. Cross-mode comparisons must replay this exact recorded input SHA-256."
+        ],
+        "network": 1129664594,
+        "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+        "sanitizers_enabled": false,
+        "selected_coins_after_height_two": 2,
+        "sqlite": "3.54.1",
+        "vfs_observer": {
+          "enabled": true,
+          "fixed_observer_bytes": 1057192,
+          "mapped_fetches_allowed": false,
+          "max_path_bytes": 4096,
+          "max_tracked_files": 256,
+          "named_delete_on_close_allowed": false,
+          "sqlite_counter_probe_verified": true,
+          "underlying_name": "unix",
+          "underlying_version": 3
+        }
+      },
+      "path": "runs/256-phases-off.jsonl",
+      "run": "256-phases-off",
+      "sha256": "a2358e674332a5d56bc59413f3b902e437587d4a71d51d7afd8622707eaed5a3"
+    },
+    {
+      "context": {
+        "build_type": "Release",
+        "coinbase_maturity": 1,
+        "compiler": "13.3.0",
+        "fee_atomic_units": 2000,
+        "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+        "halving_interval": 150,
+        "interval": 64,
+        "limits": {
+          "max_blocks": 10000,
+          "max_frame_bytes": 65536,
+          "max_input_bytes": 268435456
+        },
+        "measurement_limits": [
+          "The benchmark uses one process and one thread. Replay parsing, the resident Chain oracle, manual ledger reconciliation and observation queries are outside the measured collection call.",
+          "The C++ counter covers successful ordinary and aligned requests made during one combined collection call. It excludes earlier retained buffers, allocation headers and padding, stack, and C malloc allocations in SQLite and OpenSSL.",
+          "Process peak RSS is the approximate Linux getrusage ru_maxrss value times 1024. It spans the entire process, including fixture/input buffers, oracle, verification, allocator retention and reopening; it is not isolated Node RSS.",
+          "SQLite CACHE_USED is an approximate current sum of pager caches on the connection. Its unused highwater field is not a peak. Cache-write counts are cumulative pager writes, not physical device bytes.",
+          "Page count times page size describes logical main-database extent. Freelist pages can be reused; neither measure establishes filesystem allocation or physical file shrink.",
+          "VFS counters track underlying logical file sizes after writes, truncates, syncs and file controls. Temporary databases include the private indexes opened with empty names and other file-backed temporary stores. Journals include main, temporary, statement and super journals; WAL and ordinary databases are separate. Named closed PERSIST journals remain counted until deletion.",
+          "VFS peaks use simultaneous live extents, including files already present at collection entry; they are not sums of per-file maxima. RAM journals, shared-memory regions, filesystem allocated blocks, external writers and I/O bypassing this VFS are excluded. A mapped fetch, named DELETEONCLOSE file, tracker overflow or observation failure rejects the run.",
+          "SQLite MEMORY_USED, PAGECACHE_OVERFLOW and PAGECACHE_USED are process-global current/highwater counters reset immediately before collection. MEMORY_USED includes allocation sizes reported by SQLite's allocator, including its internal overhead; it excludes external configured page-cache buffers and underlying system-allocator overhead. PAGECACHE_OVERFLOW counts cache bytes obtained through sqlite3_malloc, while PAGECACHE_USED counts pages from configured buffers. These counters cover all SQLite connections and their peaks must not be summed.",
+          "Before each collection, full reconciliation and read-only observation queries warm the private indexes. No OS cache eviction is performed. Instrumentation contributes to the reported combined collection pause. Both replay modes use the same VFS observer. Its fixed storage is allocated before collection and contributes to process RSS.",
+          "Only current public Node roots are retained in this workload. Copied historical Chains, fork preparation, concurrent access and automatic scheduling are outside this measurement.",
+          "Fixed public test seeds do not make randomized signatures reproducible. Cross-mode comparisons must replay this exact recorded input SHA-256."
+        ],
+        "network": 1129664594,
+        "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+        "sanitizers_enabled": false,
+        "selected_coins_after_height_two": 2,
+        "sqlite": "3.54.1",
+        "vfs_observer": {
+          "enabled": true,
+          "fixed_observer_bytes": 1057192,
+          "mapped_fetches_allowed": false,
+          "max_path_bytes": 4096,
+          "max_tracked_files": 256,
+          "named_delete_on_close_allowed": false,
+          "sqlite_counter_probe_verified": true,
+          "underlying_name": "unix",
+          "underlying_version": 3
+        }
+      },
+      "path": "runs/256-phases-collect.jsonl",
+      "run": "256-phases-collect",
+      "sha256": "5b78d0d1ffc402167c73fc5cdb52e2973ffd1bacc219513726d07250cc138ee6"
+    },
+    {
+      "context": {
+        "build_type": "Release",
+        "coinbase_maturity": 1,
+        "compiler": "13.3.0",
+        "fee_atomic_units": 2000,
+        "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+        "halving_interval": 150,
+        "interval": 64,
+        "limits": {
+          "max_blocks": 10000,
+          "max_frame_bytes": 65536,
+          "max_input_bytes": 268435456
+        },
+        "measurement_limits": [
+          "The benchmark uses one process and one thread. Replay parsing, the resident Chain oracle, manual ledger reconciliation and observation queries are outside the measured collection call.",
+          "The C++ counter covers successful ordinary and aligned requests made during one combined collection call. It excludes earlier retained buffers, allocation headers and padding, stack, and C malloc allocations in SQLite and OpenSSL.",
+          "Process peak RSS is the approximate Linux getrusage ru_maxrss value times 1024. It spans the entire process, including fixture/input buffers, oracle, verification, allocator retention and reopening; it is not isolated Node RSS.",
+          "SQLite CACHE_USED is an approximate current sum of pager caches on the connection. Its unused highwater field is not a peak. Cache-write counts are cumulative pager writes, not physical device bytes.",
+          "Page count times page size describes logical main-database extent. Freelist pages can be reused; neither measure establishes filesystem allocation or physical file shrink.",
+          "VFS counters track underlying logical file sizes after writes, truncates, syncs and file controls. Temporary databases include the private indexes opened with empty names and other file-backed temporary stores. Journals include main, temporary, statement and super journals; WAL and ordinary databases are separate. Named closed PERSIST journals remain counted until deletion.",
+          "VFS peaks use simultaneous live extents, including files already present at collection entry; they are not sums of per-file maxima. RAM journals, shared-memory regions, filesystem allocated blocks, external writers and I/O bypassing this VFS are excluded. A mapped fetch, named DELETEONCLOSE file, tracker overflow or observation failure rejects the run.",
+          "SQLite MEMORY_USED, PAGECACHE_OVERFLOW and PAGECACHE_USED are process-global current/highwater counters reset immediately before collection. MEMORY_USED includes allocation sizes reported by SQLite's allocator, including its internal overhead; it excludes external configured page-cache buffers and underlying system-allocator overhead. PAGECACHE_OVERFLOW counts cache bytes obtained through sqlite3_malloc, while PAGECACHE_USED counts pages from configured buffers. These counters cover all SQLite connections and their peaks must not be summed.",
+          "Before each collection, full reconciliation and read-only observation queries warm the private indexes. No OS cache eviction is performed. Instrumentation contributes to the reported combined collection pause. Both replay modes use the same VFS observer. Its fixed storage is allocated before collection and contributes to process RSS.",
+          "Only current public Node roots are retained in this workload. Copied historical Chains, fork preparation, concurrent access and automatic scheduling are outside this measurement.",
+          "Fixed public test seeds do not make randomized signatures reproducible. Cross-mode comparisons must replay this exact recorded input SHA-256."
+        ],
+        "network": 1129664594,
+        "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+        "sanitizers_enabled": false,
+        "selected_coins_after_height_two": 2,
+        "sqlite": "3.54.1",
+        "vfs_observer": {
+          "enabled": true,
+          "fixed_observer_bytes": 1057192,
+          "mapped_fetches_allowed": false,
+          "max_path_bytes": 4096,
+          "max_tracked_files": 256,
+          "named_delete_on_close_allowed": false,
+          "sqlite_counter_probe_verified": true,
+          "underlying_name": "unix",
+          "underlying_version": 3
+        }
+      },
+      "path": "runs/1024-control-off.jsonl",
+      "run": "1024-control-off",
+      "sha256": "db22c538f96b9ca0457b51664418a177d1f842b80de0295a173d77d0fb7471ee"
+    },
+    {
+      "context": {
+        "build_type": "Release",
+        "coinbase_maturity": 1,
+        "compiler": "13.3.0",
+        "fee_atomic_units": 2000,
+        "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+        "halving_interval": 150,
+        "interval": 64,
+        "limits": {
+          "max_blocks": 10000,
+          "max_frame_bytes": 65536,
+          "max_input_bytes": 268435456
+        },
+        "measurement_limits": [
+          "The benchmark uses one process and one thread. Replay parsing, the resident Chain oracle, manual ledger reconciliation and observation queries are outside the measured collection call.",
+          "The C++ counter covers successful ordinary and aligned requests made during one combined collection call. It excludes earlier retained buffers, allocation headers and padding, stack, and C malloc allocations in SQLite and OpenSSL.",
+          "Process peak RSS is the approximate Linux getrusage ru_maxrss value times 1024. It spans the entire process, including fixture/input buffers, oracle, verification, allocator retention and reopening; it is not isolated Node RSS.",
+          "SQLite CACHE_USED is an approximate current sum of pager caches on the connection. Its unused highwater field is not a peak. Cache-write counts are cumulative pager writes, not physical device bytes.",
+          "Page count times page size describes logical main-database extent. Freelist pages can be reused; neither measure establishes filesystem allocation or physical file shrink.",
+          "VFS counters track underlying logical file sizes after writes, truncates, syncs and file controls. Temporary databases include the private indexes opened with empty names and other file-backed temporary stores. Journals include main, temporary, statement and super journals; WAL and ordinary databases are separate. Named closed PERSIST journals remain counted until deletion.",
+          "VFS peaks use simultaneous live extents, including files already present at collection entry; they are not sums of per-file maxima. RAM journals, shared-memory regions, filesystem allocated blocks, external writers and I/O bypassing this VFS are excluded. A mapped fetch, named DELETEONCLOSE file, tracker overflow or observation failure rejects the run.",
+          "SQLite MEMORY_USED, PAGECACHE_OVERFLOW and PAGECACHE_USED are process-global current/highwater counters reset immediately before collection. MEMORY_USED includes allocation sizes reported by SQLite's allocator, including its internal overhead; it excludes external configured page-cache buffers and underlying system-allocator overhead. PAGECACHE_OVERFLOW counts cache bytes obtained through sqlite3_malloc, while PAGECACHE_USED counts pages from configured buffers. These counters cover all SQLite connections and their peaks must not be summed.",
+          "Before each collection, full reconciliation and read-only observation queries warm the private indexes. No OS cache eviction is performed. Instrumentation contributes to the reported combined collection pause. Both replay modes use the same VFS observer. Its fixed storage is allocated before collection and contributes to process RSS.",
+          "Only current public Node roots are retained in this workload. Copied historical Chains, fork preparation, concurrent access and automatic scheduling are outside this measurement.",
+          "Fixed public test seeds do not make randomized signatures reproducible. Cross-mode comparisons must replay this exact recorded input SHA-256."
+        ],
+        "network": 1129664594,
+        "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+        "sanitizers_enabled": false,
+        "selected_coins_after_height_two": 2,
+        "sqlite": "3.54.1",
+        "vfs_observer": {
+          "enabled": true,
+          "fixed_observer_bytes": 1057192,
+          "mapped_fetches_allowed": false,
+          "max_path_bytes": 4096,
+          "max_tracked_files": 256,
+          "named_delete_on_close_allowed": false,
+          "sqlite_counter_probe_verified": true,
+          "underlying_name": "unix",
+          "underlying_version": 3
+        }
+      },
+      "path": "runs/1024-control-collect.jsonl",
+      "run": "1024-control-collect",
+      "sha256": "1bc55e9a2b563cff1d625d717890fb3096c55edfb4f70d7ea65347a3bba5b6fd"
+    },
+    {
+      "context": {
+        "build_type": "Release",
+        "coinbase_maturity": 1,
+        "compiler": "13.3.0",
+        "fee_atomic_units": 2000,
+        "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+        "halving_interval": 150,
+        "interval": 64,
+        "limits": {
+          "max_blocks": 10000,
+          "max_frame_bytes": 65536,
+          "max_input_bytes": 268435456
+        },
+        "measurement_limits": [
+          "The benchmark uses one process and one thread. Replay parsing, the resident Chain oracle, manual ledger reconciliation and observation queries are outside the measured collection call.",
+          "The C++ counter covers successful ordinary and aligned requests made during one combined collection call. It excludes earlier retained buffers, allocation headers and padding, stack, and C malloc allocations in SQLite and OpenSSL.",
+          "Process peak RSS is the approximate Linux getrusage ru_maxrss value times 1024. It spans the entire process, including fixture/input buffers, oracle, verification, allocator retention and reopening; it is not isolated Node RSS.",
+          "SQLite CACHE_USED is an approximate current sum of pager caches on the connection. Its unused highwater field is not a peak. Cache-write counts are cumulative pager writes, not physical device bytes.",
+          "Page count times page size describes logical main-database extent. Freelist pages can be reused; neither measure establishes filesystem allocation or physical file shrink.",
+          "VFS counters track underlying logical file sizes after writes, truncates, syncs and file controls. Temporary databases include the private indexes opened with empty names and other file-backed temporary stores. Journals include main, temporary, statement and super journals; WAL and ordinary databases are separate. Named closed PERSIST journals remain counted until deletion.",
+          "VFS peaks use simultaneous live extents, including files already present at collection entry; they are not sums of per-file maxima. RAM journals, shared-memory regions, filesystem allocated blocks, external writers and I/O bypassing this VFS are excluded. A mapped fetch, named DELETEONCLOSE file, tracker overflow or observation failure rejects the run.",
+          "SQLite MEMORY_USED, PAGECACHE_OVERFLOW and PAGECACHE_USED are process-global current/highwater counters reset immediately before collection. MEMORY_USED includes allocation sizes reported by SQLite's allocator, including its internal overhead; it excludes external configured page-cache buffers and underlying system-allocator overhead. PAGECACHE_OVERFLOW counts cache bytes obtained through sqlite3_malloc, while PAGECACHE_USED counts pages from configured buffers. These counters cover all SQLite connections and their peaks must not be summed.",
+          "Before each collection, full reconciliation and read-only observation queries warm the private indexes. No OS cache eviction is performed. Instrumentation contributes to the reported combined collection pause. Both replay modes use the same VFS observer. Its fixed storage is allocated before collection and contributes to process RSS.",
+          "Only current public Node roots are retained in this workload. Copied historical Chains, fork preparation, concurrent access and automatic scheduling are outside this measurement.",
+          "Fixed public test seeds do not make randomized signatures reproducible. Cross-mode comparisons must replay this exact recorded input SHA-256."
+        ],
+        "network": 1129664594,
+        "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+        "sanitizers_enabled": false,
+        "selected_coins_after_height_two": 2,
+        "sqlite": "3.54.1",
+        "vfs_observer": {
+          "enabled": true,
+          "fixed_observer_bytes": 1057192,
+          "mapped_fetches_allowed": false,
+          "max_path_bytes": 4096,
+          "max_tracked_files": 256,
+          "named_delete_on_close_allowed": false,
+          "sqlite_counter_probe_verified": true,
+          "underlying_name": "unix",
+          "underlying_version": 3
+        }
+      },
+      "path": "runs/1024-phases-off.jsonl",
+      "run": "1024-phases-off",
+      "sha256": "f8dcccb255dea5587e7a8aea3f0be836ae69e7e5522791815fd7b1bb646e41c4"
+    },
+    {
+      "context": {
+        "build_type": "Release",
+        "coinbase_maturity": 1,
+        "compiler": "13.3.0",
+        "fee_atomic_units": 2000,
+        "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+        "halving_interval": 150,
+        "interval": 64,
+        "limits": {
+          "max_blocks": 10000,
+          "max_frame_bytes": 65536,
+          "max_input_bytes": 268435456
+        },
+        "measurement_limits": [
+          "The benchmark uses one process and one thread. Replay parsing, the resident Chain oracle, manual ledger reconciliation and observation queries are outside the measured collection call.",
+          "The C++ counter covers successful ordinary and aligned requests made during one combined collection call. It excludes earlier retained buffers, allocation headers and padding, stack, and C malloc allocations in SQLite and OpenSSL.",
+          "Process peak RSS is the approximate Linux getrusage ru_maxrss value times 1024. It spans the entire process, including fixture/input buffers, oracle, verification, allocator retention and reopening; it is not isolated Node RSS.",
+          "SQLite CACHE_USED is an approximate current sum of pager caches on the connection. Its unused highwater field is not a peak. Cache-write counts are cumulative pager writes, not physical device bytes.",
+          "Page count times page size describes logical main-database extent. Freelist pages can be reused; neither measure establishes filesystem allocation or physical file shrink.",
+          "VFS counters track underlying logical file sizes after writes, truncates, syncs and file controls. Temporary databases include the private indexes opened with empty names and other file-backed temporary stores. Journals include main, temporary, statement and super journals; WAL and ordinary databases are separate. Named closed PERSIST journals remain counted until deletion.",
+          "VFS peaks use simultaneous live extents, including files already present at collection entry; they are not sums of per-file maxima. RAM journals, shared-memory regions, filesystem allocated blocks, external writers and I/O bypassing this VFS are excluded. A mapped fetch, named DELETEONCLOSE file, tracker overflow or observation failure rejects the run.",
+          "SQLite MEMORY_USED, PAGECACHE_OVERFLOW and PAGECACHE_USED are process-global current/highwater counters reset immediately before collection. MEMORY_USED includes allocation sizes reported by SQLite's allocator, including its internal overhead; it excludes external configured page-cache buffers and underlying system-allocator overhead. PAGECACHE_OVERFLOW counts cache bytes obtained through sqlite3_malloc, while PAGECACHE_USED counts pages from configured buffers. These counters cover all SQLite connections and their peaks must not be summed.",
+          "Before each collection, full reconciliation and read-only observation queries warm the private indexes. No OS cache eviction is performed. Instrumentation contributes to the reported combined collection pause. Both replay modes use the same VFS observer. Its fixed storage is allocated before collection and contributes to process RSS.",
+          "Only current public Node roots are retained in this workload. Copied historical Chains, fork preparation, concurrent access and automatic scheduling are outside this measurement.",
+          "Fixed public test seeds do not make randomized signatures reproducible. Cross-mode comparisons must replay this exact recorded input SHA-256."
+        ],
+        "network": 1129664594,
+        "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+        "sanitizers_enabled": false,
+        "selected_coins_after_height_two": 2,
+        "sqlite": "3.54.1",
+        "vfs_observer": {
+          "enabled": true,
+          "fixed_observer_bytes": 1057192,
+          "mapped_fetches_allowed": false,
+          "max_path_bytes": 4096,
+          "max_tracked_files": 256,
+          "named_delete_on_close_allowed": false,
+          "sqlite_counter_probe_verified": true,
+          "underlying_name": "unix",
+          "underlying_version": 3
+        }
+      },
+      "path": "runs/1024-phases-collect.jsonl",
+      "run": "1024-phases-collect",
+      "sha256": "5d606769ae8dee973266e22b9171a5dc05b106ab323dba08c2ea50f88a4df649"
+    }
+  ],
+  "retained_context": {
+    "measurement_run": {
+      "path": "measurement-run.json",
+      "record": {
+        "benchmark_revision": "79ae68aba52f55627a6b0408ea1fb8f3ff667e2b",
+        "binary_catalog_files_checked": 11,
+        "commands": [
+          {
+            "argv": [
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_bench",
+              "vfs-self-check"
+            ],
+            "exit_code": 0,
+            "finished_utc": "2026-12-04T04:30:19.116700+00:00",
+            "name": "control-vfs-self-check",
+            "started_utc": "2026-12-04T04:30:19.082952+00:00"
+          },
+          {
+            "argv": [
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_phase_bench",
+              "vfs-self-check"
+            ],
+            "exit_code": 0,
+            "finished_utc": "2026-12-04T04:30:19.154946+00:00",
+            "name": "phases-vfs-self-check",
+            "started_utc": "2026-12-04T04:30:19.120456+00:00"
+          },
+          {
+            "argv": [
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_bench",
+              "replay",
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/256.bin",
+              "off",
+              "64"
+            ],
+            "exit_code": 0,
+            "finished_utc": "2026-12-04T04:30:20.323674+00:00",
+            "name": "256-control-off",
+            "started_utc": "2026-12-04T04:30:19.157292+00:00"
+          },
+          {
+            "argv": [
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_bench",
+              "replay",
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/256.bin",
+              "collect",
+              "64"
+            ],
+            "exit_code": 0,
+            "finished_utc": "2026-12-04T04:30:21.619137+00:00",
+            "name": "256-control-collect",
+            "started_utc": "2026-12-04T04:30:20.326957+00:00"
+          },
+          {
+            "argv": [
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_phase_bench",
+              "replay",
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/256.bin",
+              "off",
+              "64"
+            ],
+            "exit_code": 0,
+            "finished_utc": "2026-12-04T04:30:22.776825+00:00",
+            "name": "256-phases-off",
+            "started_utc": "2026-12-04T04:30:21.624537+00:00"
+          },
+          {
+            "argv": [
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_phase_bench",
+              "replay",
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/256.bin",
+              "collect",
+              "64"
+            ],
+            "exit_code": 0,
+            "finished_utc": "2026-12-04T04:30:24.081035+00:00",
+            "name": "256-phases-collect",
+            "started_utc": "2026-12-04T04:30:22.779840+00:00"
+          },
+          {
+            "argv": [
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_bench",
+              "replay",
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/1024.bin",
+              "off",
+              "64"
+            ],
+            "exit_code": 0,
+            "finished_utc": "2026-12-04T04:30:30.505575+00:00",
+            "name": "1024-control-off",
+            "started_utc": "2026-12-04T04:30:24.086028+00:00"
+          },
+          {
+            "argv": [
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_bench",
+              "replay",
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/1024.bin",
+              "collect",
+              "64"
+            ],
+            "exit_code": 0,
+            "finished_utc": "2026-12-04T04:30:41.190466+00:00",
+            "name": "1024-control-collect",
+            "started_utc": "2026-12-04T04:30:30.511304+00:00"
+          },
+          {
+            "argv": [
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_phase_bench",
+              "replay",
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/1024.bin",
+              "off",
+              "64"
+            ],
+            "exit_code": 0,
+            "finished_utc": "2026-12-04T04:30:47.024825+00:00",
+            "name": "1024-phases-off",
+            "started_utc": "2026-12-04T04:30:41.193294+00:00"
+          },
+          {
+            "argv": [
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_phase_bench",
+              "replay",
+              "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/1024.bin",
+              "collect",
+              "64"
+            ],
+            "exit_code": 0,
+            "finished_utc": "2026-12-04T04:30:54.600528+00:00",
+            "name": "1024-phases-collect",
+            "started_utc": "2026-12-04T04:30:47.027545+00:00"
+          }
+        ],
+        "finished_utc": "2026-12-04T04:30:54.697405+00:00",
+        "limitations": [
+          "The two signed recordings and their completion sidecars are reused byte for byte from the cited archive.",
+          "Each replay is a fresh process. Commands run serially on an otherwise uncontrolled host; caches are not flushed.",
+          "Timing observations include instrumentation and are not independent repeated trials or latency bounds."
+        ],
+        "schema": "cupid.private-index-phase-measurement.v1",
+        "source_catalog_files_checked": 255,
+        "started_utc": "2026-12-04T04:30:19.082877+00:00",
+        "status": "passed",
+        "working_directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc"
+      },
+      "sha256": "a24d742dc0283a3da7a482353c05a0aabdc17abc178336a7285ced20fc8f379e"
+    },
+    "qualification": {
+      "clang": {
+        "build_identity_path": "qualification/clang/build-identity.json",
+        "build_identity_sha256": "6f0c762c7110aba248351926fc0a9a9f09cd01641887c4093b8f29f484f85cd6",
+        "configuration": {
+          "BUILD_SHARED_LIBS": "OFF",
+          "BUILD_TESTING": "ON",
+          "CMAKE_BUILD_TYPE": "Debug",
+          "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
+          "CMAKE_GENERATOR": "Ninja",
+          "CMAKE_HOME_DIRECTORY": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src",
+          "CUPID_BENCHMARKS": "ON",
+          "CUPID_FUZZING": "OFF",
+          "CUPID_SANITIZERS": "ON"
+        },
+        "cpu_record": {
+          "path": "qualification/clang/cpu.txt",
+          "sha256": "c70ae8dad8320e82480e7ea3fe6e44afee8a373226f5ed7a31ac2f318065f07b",
+          "text": "Architecture:                       x86_64\nCPU op-mode(s):                     32-bit, 64-bit\nAddress sizes:                      39 bits physical, 48 bits virtual\nByte Order:                         Little Endian\nCPU(s):                             20\nOn-line CPU(s) list:                0-19\nVendor ID:                          GenuineIntel\nModel name:                         13th Gen Intel(R) Core(TM) i7-13700H\nCPU family:                         6\nModel:                              186\nThread(s) per core:                 2\nCore(s) per socket:                 10\nSocket(s):                          1\nStepping:                           2\nBogoMIPS:                           5836.82\nFlags:                              fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology tsc_reliable nonstop_tsc cpuid pni pclmulqdq vmx ssse3 fma cx16 sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow vnmi ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 xsaves avx_vnni umip waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize flush_l1d arch_capabilities\nVirtualization:                     VT-x\nHypervisor vendor:                  Microsoft\nVirtualization type:                full\nL1d cache:                          480 KiB (10 instances)\nL1i cache:                          320 KiB (10 instances)\nL2 cache:                           12.5 MiB (10 instances)\nL3 cache:                           24 MiB (1 instance)\nVulnerability Gather data sampling: Not affected\nVulnerability Itlb multihit:        Not affected\nVulnerability L1tf:                 Not affected\nVulnerability Mds:                  Not affected\nVulnerability Meltdown:             Not affected\nVulnerability Mmio stale data:      Not affected\nVulnerability Retbleed:             Mitigation; Enhanced IBRS\nVulnerability Spec rstack overflow: Not affected\nVulnerability Spec store bypass:    Mitigation; Speculative Store Bypass disabled via prctl and seccomp\nVulnerability Spectre v1:           Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:           Mitigation; Enhanced IBRS, IBPB conditional, RSB filling, PBRSB-eIBRS SW sequence\nVulnerability Srbds:                Not affected\nVulnerability Tsx async abort:      Not affected\n"
+        },
+        "limitations": [
+          "The compilation database and Ninja expose configured commands; build logs establish which commands executed.",
+          "Normal GNU/SysV archive members are matched byte-for-byte by size and SHA-256 to the observed object files. Thin archives and ambiguous member names are rejected.",
+          "Library paths and full object inputs are bound to their exact target-specific Ninja output rules. Defined-symbol presence is inspected separately; this does not establish which probes execute at runtime.",
+          "Forwarded linker options are restricted to an explicit passive set. Forwarded inputs, scripts, plugins and response files are rejected; top-level compiler response files are expanded and retained.",
+          "This checks explicit configured link inputs. It does not resolve transitive shared-library dependencies or replace the retained build logs and runtime tests.",
+          "Recorder symbols are matched by demangled namespace, without depending on addresses or weak/local symbol letters.",
+          "This helper supports a completed Linux Ninja build with available object files and symbol tables. It never builds or executes the benchmarks."
+        ],
+        "tools": {
+          "ar": "/usr/bin/x86_64-linux-gnu-ar",
+          "cmake": "/usr/bin/cmake",
+          "compiler": "/usr/lib/llvm-18/bin/clang",
+          "ninja": "/usr/bin/ninja",
+          "nm": "/usr/bin/x86_64-linux-gnu-nm"
+        }
+      },
+      "gcc": {
+        "build_identity_path": "qualification/gcc/build-identity.json",
+        "build_identity_sha256": "de8034582c264bb14ab48bae2532050635f5483802e07d66812149551d913e6d",
+        "configuration": {
+          "BUILD_SHARED_LIBS": "OFF",
+          "BUILD_TESTING": "ON",
+          "CMAKE_BUILD_TYPE": "Release",
+          "CMAKE_CXX_COMPILER": "/usr/bin/g++",
+          "CMAKE_GENERATOR": "Ninja",
+          "CMAKE_HOME_DIRECTORY": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src",
+          "CUPID_BENCHMARKS": "ON",
+          "CUPID_FUZZING": "OFF",
+          "CUPID_SANITIZERS": "OFF"
+        },
+        "cpu_record": {
+          "path": "qualification/gcc/cpu.txt",
+          "sha256": "c70ae8dad8320e82480e7ea3fe6e44afee8a373226f5ed7a31ac2f318065f07b",
+          "text": "Architecture:                       x86_64\nCPU op-mode(s):                     32-bit, 64-bit\nAddress sizes:                      39 bits physical, 48 bits virtual\nByte Order:                         Little Endian\nCPU(s):                             20\nOn-line CPU(s) list:                0-19\nVendor ID:                          GenuineIntel\nModel name:                         13th Gen Intel(R) Core(TM) i7-13700H\nCPU family:                         6\nModel:                              186\nThread(s) per core:                 2\nCore(s) per socket:                 10\nSocket(s):                          1\nStepping:                           2\nBogoMIPS:                           5836.82\nFlags:                              fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology tsc_reliable nonstop_tsc cpuid pni pclmulqdq vmx ssse3 fma cx16 sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow vnmi ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 xsaves avx_vnni umip waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize flush_l1d arch_capabilities\nVirtualization:                     VT-x\nHypervisor vendor:                  Microsoft\nVirtualization type:                full\nL1d cache:                          480 KiB (10 instances)\nL1i cache:                          320 KiB (10 instances)\nL2 cache:                           12.5 MiB (10 instances)\nL3 cache:                           24 MiB (1 instance)\nVulnerability Gather data sampling: Not affected\nVulnerability Itlb multihit:        Not affected\nVulnerability L1tf:                 Not affected\nVulnerability Mds:                  Not affected\nVulnerability Meltdown:             Not affected\nVulnerability Mmio stale data:      Not affected\nVulnerability Retbleed:             Mitigation; Enhanced IBRS\nVulnerability Spec rstack overflow: Not affected\nVulnerability Spec store bypass:    Mitigation; Speculative Store Bypass disabled via prctl and seccomp\nVulnerability Spectre v1:           Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:           Mitigation; Enhanced IBRS, IBPB conditional, RSB filling, PBRSB-eIBRS SW sequence\nVulnerability Srbds:                Not affected\nVulnerability Tsx async abort:      Not affected\n"
+        },
+        "limitations": [
+          "The compilation database and Ninja expose configured commands; build logs establish which commands executed.",
+          "Normal GNU/SysV archive members are matched byte-for-byte by size and SHA-256 to the observed object files. Thin archives and ambiguous member names are rejected.",
+          "Library paths and full object inputs are bound to their exact target-specific Ninja output rules. Defined-symbol presence is inspected separately; this does not establish which probes execute at runtime.",
+          "Forwarded linker options are restricted to an explicit passive set. Forwarded inputs, scripts, plugins and response files are rejected; top-level compiler response files are expanded and retained.",
+          "This checks explicit configured link inputs. It does not resolve transitive shared-library dependencies or replace the retained build logs and runtime tests.",
+          "Recorder symbols are matched by demangled namespace, without depending on addresses or weak/local symbol letters.",
+          "This helper supports a completed Linux Ninja build with available object files and symbol tables. It never builds or executes the benchmarks."
+        ],
+        "tools": {
+          "ar": "/usr/bin/x86_64-linux-gnu-ar",
+          "cmake": "/usr/bin/cmake",
+          "compiler": "/usr/bin/x86_64-linux-gnu-g++-13",
+          "ninja": "/usr/bin/ninja",
+          "nm": "/usr/bin/x86_64-linux-gnu-nm"
+        }
+      }
+    }
+  },
+  "schema": "cupid.private-index-phases.environment.v1",
+  "scope": "Recorded producer and qualification context; this derivation performs no new host measurements.",
+  "supplemental_verifier_sha256": "8fe9f4865ff3556bfe65bc45bb05a12d23beeda9f2ffd0264fe180cab9d3ac96"
+}
