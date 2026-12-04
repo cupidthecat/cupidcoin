@@ -190,7 +190,7 @@ Block Node::block(const Hash& id) const {
 void Node::verify() const {
     chainstate_.require_usable();
     Chain verified(chain_.params());
-    for (const auto& id : chain_.arrival_order()) {
+    chain_.visit_arrivals([&](const Hash& id) {
         const auto block = this->block(id);
         verified.add(block, std::max(unix_time(), block.header.timestamp));
         const auto& original = chain_.entry(id);
@@ -199,13 +199,13 @@ void Node::verify() const {
             original.body_hash != checked.body_hash ||
             original.work != checked.work || *chain_.delta(id) != *verified.delta(id))
             throw Error("cached side-branch work or ledger delta differs from full validation");
-    }
+    });
     compare_replayed_state(verified);
 }
 
 void Node::compare_replayed_state(const Chain& verified) const {
     chainstate_.require_usable();
-    if (verified.disk_selected() || verified.arrival_order() != chain_.arrival_order() ||
+    if (verified.disk_selected() || !verified.same_arrivals(chain_) ||
         verified.tip() != chain_.tip() || verified.work() != chain_.work() ||
         verified.selected_counts() != chain_.selected_counts() ||
         (!chain_.disk_selected() && verified.ledger() != chain_.ledger()))

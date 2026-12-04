@@ -237,7 +237,8 @@ void reorg_commit_boundary(const std::filesystem::path& base, const Forks& fixtu
                 auto node = open_disk(path, {}, mode);
                 const auto& held = node.chain();
                 const auto before = held.selected_counts();
-                const auto order = held.arrival_order();
+                const auto order = arrival_ids(held);
+                const auto old_chain = held;
                 const auto& pending = node.pending();
                 const auto pending_before = encoded(pending);
                 if (durable) {
@@ -250,9 +251,12 @@ void reorg_commit_boundary(const std::filesystem::path& base, const Forks& fixtu
                     require(hook.calls == 1, "reorganization reached commit veto");
                 }
                 require(held.tip() == old_tip && held.selected_counts() == before &&
-                        held.arrival_order() == order && !held.contains(id(block)) &&
+                        arrival_ids(held) == order && !held.contains(id(block)) &&
                         encoded(pending) == pending_before,
                         "failed reorganization publishes neither state counts nor metadata nor pending changes");
+                for (std::uint64_t height = 0; height <= old_chain.tip_header().height; ++height)
+                    require(held.active_id(height) == old_chain.active_id(height),
+                            "failed reorganization preserves every authenticated active binding");
                 rejects("ambiguous reorganization requires reopen", [&] { (void)node.chain(); }, "reopen");
                 require_closed(capture.get());
             }

@@ -11,6 +11,7 @@ constexpr std::size_t HASH_BYTES = Hash{}.size(), KEY_BITS = HASH_BYTES * 8;
 constexpr std::size_t LEAF_BYTES = 1 + HASH_BYTES + BLOCK_HEADER_BYTES + HASH_BYTES +
                                    Work{}.size() + HASH_BYTES + 8;
 constexpr std::size_t BRANCH_BYTES = 3 + 3 * HASH_BYTES;
+constexpr std::size_t ORDERED_BYTES = 1 + 8 + HASH_BYTES;
 constexpr std::string_view NODE_TAG = "CupidCoin/entry-index-node/v1";
 constexpr Byte LEAF = 0, BRANCH = 1;
 
@@ -83,12 +84,31 @@ struct Bound {
 struct Node {
     Hash key{}, left{}, right{};
     std::size_t length = KEY_BITS;
+    Byte kind = BRANCH;
+    std::uint64_t ordinal = 0;
     std::optional<AnchoredIndexRecord> record;
+    std::optional<Hash> binding;
+    bool leaf() const noexcept { return kind != BRANCH; }
 };
 Bound child_bound(const Node& parent, bool right) noexcept {
     auto key = parent.key;
     if (right) key[parent.length / 8] |= static_cast<Byte>(0x80U >> (parent.length % 8));
     return {key, parent.length + 1};
+}
+Hash ordered_key(OrderedMetadata domain, std::uint64_t ordinal) {
+    if (domain != OrderedMetadata::arrival && domain != OrderedMetadata::active)
+        corrupt("invalid ordered metadata domain");
+    Hash key{};
+    key[0] = static_cast<Byte>(domain);
+    for (std::size_t i = 0; i < 8; ++i)
+        key[i + 1] = static_cast<Byte>(ordinal >> (56 - 8 * i));
+    return key;
+}
+Bytes encode_ordered(OrderedMetadata domain, std::uint64_t ordinal, const Hash& id) {
+    const auto key = ordered_key(domain, ordinal);
+    Bytes bytes(key.begin(), key.begin() + 9);
+    append(bytes, id);
+    return bytes;
 }
 Bytes encode_leaf(const AnchoredIndexRecord& entry) {
     if (block_id(entry.header) != entry.id || entry.header.height == 0)
@@ -108,6 +128,7 @@ Node decode_node(const Hash& id, std::span<const Byte> bytes, const Bound& bound
     if (bytes.empty() || tagged_hash(NODE_TAG, bytes) != id)
         corrupt("metadata node content hash mismatch");
     Node node;
+    node.kind = bytes.front();
     if (bytes.front() == LEAF && bytes.size() == LEAF_BYTES) {
         node.key = fixed<HASH_BYTES>(bytes.subspan(1, HASH_BYTES));
         bytes = bytes.subspan(1 + HASH_BYTES);
@@ -122,6 +143,11 @@ Node decode_node(const Hash& id, std::span<const Byte> bytes, const Bound& bound
             items > std::numeric_limits<std::size_t>::max())
             corrupt("invalid authenticated metadata leaf");
         node.record = AnchoredIndexRecord{node.key, header, body, work, undo, static_cast<std::size_t>(items)};
+    } else if ((node.kind == static_cast<Byte>(OrderedMetadata::arrival) ||
+                node.kind == static_cast<Byte>(OrderedMetadata::active)) && bytes.size() == ORDERED_BYTES) {
+        for (std::size_t i = 0; i < 8; ++i) node.ordinal = (node.ordinal << 8) | bytes[i + 1];
+        node.key = ordered_key(static_cast<OrderedMetadata>(node.kind), node.ordinal);
+        node.binding = fixed<HASH_BYTES>(bytes.last(HASH_BYTES));
     } else if (bytes.front() == BRANCH && bytes.size() == BRANCH_BYTES) {
         node.length = static_cast<std::size_t>(bytes[1]) | (static_cast<std::size_t>(bytes[2]) << 8);
         node.key = fixed<HASH_BYTES>(bytes.subspan(3, HASH_BYTES));
@@ -162,8 +188,8 @@ struct ChainMetadataIndex::Impl {
             number(db, "PRAGMA temp_store") != 1 || number(db, "PRAGMA cache_spill") == 0)
             corrupt("cannot configure metadata index page cache");
         execute(db, "CREATE TABLE metadata_nodes(hash BLOB PRIMARY KEY NOT NULL CHECK(length(hash)=48),"
-                    "node BLOB NOT NULL CHECK(length(node) IN (147,349))) WITHOUT ROWID");
-        static_assert(BRANCH_BYTES == 147 && LEAF_BYTES == 349);
+                    "node BLOB NOT NULL CHECK(length(node) IN (57,147,349))) WITHOUT ROWID");
+        static_assert(ORDERED_BYTES == 57 && BRANCH_BYTES == 147 && LEAF_BYTES == 349);
         read = prepare(db, "SELECT node FROM metadata_nodes WHERE hash=?1");
         write = prepare(db, "INSERT INTO metadata_nodes VALUES(?1,?2) ON CONFLICT(hash) DO NOTHING");
         remove = prepare(db, "DELETE FROM metadata_nodes WHERE hash=?1");
@@ -190,7 +216,8 @@ struct ChainMetadataIndex::Impl {
             corrupt("authenticated metadata node is missing");
         const auto size = sqlite3_column_bytes(stmt, 0);
         const auto* data = static_cast<const Byte*>(sqlite3_column_blob(stmt, 0));
-        if (!data || (size != static_cast<int>(LEAF_BYTES) && size != static_cast<int>(BRANCH_BYTES)))
+        if (!data || (size != static_cast<int>(LEAF_BYTES) && size != static_cast<int>(BRANCH_BYTES) &&
+                      size != static_cast<int>(ORDERED_BYTES)))
             corrupt("invalid stored metadata node length");
         Bytes result(data, data + size);
         if (sqlite3_step(stmt) != SQLITE_DONE) sql_error(db(), "finish metadata node lookup");
@@ -224,31 +251,80 @@ struct ChainMetadataIndex::Impl {
             sql_error(db(), "discard superseded private metadata node");
         reset(db(), stmt);
     }
-    Hash add(const Hash& root, const AnchoredIndexRecord& entry, const Bound& bound, bool compact) {
+    Hash add(const Hash& root, const Hash& key, std::span<const Byte> encoded,
+             const Bound& bound, bool compact) {
         if (is_zero(root)) {
             if (bound.length != 0) corrupt("missing metadata child");
-            return emit(encode_leaf(entry));
+            return emit(encoded);
         }
         const auto current = node(root, bound);
-        const auto split = common(current.key, entry.id, current.length);
+        const auto split = common(current.key, key, current.length);
         if (split < current.length) {
-            const auto leaf = emit(encode_leaf(entry));
-            return bit(entry.id, split) ? branch(entry.id, split, root, leaf)
-                                        : branch(entry.id, split, leaf, root);
+            const auto leaf = emit(encoded);
+            return bit(key, split) ? branch(key, split, root, leaf)
+                                   : branch(key, split, leaf, root);
         }
-        if (current.record) corrupt("duplicate immutable metadata entry");
-        const bool right = bit(entry.id, current.length);
-        const auto next = add(right ? current.right : current.left, entry, child_bound(current, right), compact);
+        if (current.leaf()) corrupt("duplicate immutable metadata entry");
+        const bool right = bit(key, current.length);
+        const auto next = add(right ? current.right : current.left, key, encoded, child_bound(current, right), compact);
         const auto replacement = right ? branch(current.key, current.length, current.left, next)
                                        : branch(current.key, current.length, next, current.right);
         if (compact) discard(root);
         return replacement;
+    }
+    Hash erase(const Hash& root, const Hash& key, Byte kind, const Hash& expected, const Bound& bound) {
+        if (is_zero(root)) corrupt("ordered metadata binding is missing");
+        const auto current = node(root, bound);
+        if (common(current.key, key, current.length) != current.length)
+            corrupt("ordered metadata binding is absent from its authenticated root");
+        if (current.leaf()) {
+            if (current.kind != kind || current.binding != std::optional<Hash>(expected))
+                corrupt("ordered metadata binding differs from the expected transition");
+            return {};
+        }
+        const bool right = bit(key, current.length);
+        const auto next = erase(right ? current.right : current.left, key, kind, expected,
+                                child_bound(current, right));
+        if (is_zero(next)) {
+            const auto survivor = right ? current.left : current.right;
+            (void)node(survivor, child_bound(current, !right));
+            return survivor;
+        }
+        return right ? branch(current.key, current.length, current.left, next)
+                     : branch(current.key, current.length, next, current.right);
+    }
+    std::optional<Node> lookup(const Hash& root, const Hash& key, Byte kind) {
+        auto current = root;
+        Bound bound;
+        while (!is_zero(current)) {
+            auto value = node(current, bound);
+            if (value.leaf() && value.kind != kind) corrupt("metadata leaf belongs to another domain");
+            if (common(value.key, key, value.length) != value.length) return std::nullopt;
+            if (value.leaf()) return value;
+            const bool right = bit(key, value.length);
+            bound = child_bound(value, right);
+            current = right ? value.right : value.left;
+        }
+        return std::nullopt;
+    }
+    void visit(const Hash& root, Byte kind, const Bound& bound,
+               const std::function<void(std::uint64_t, const Hash&)>& consume) {
+        if (is_zero(root)) return;
+        const auto value = node(root, bound);
+        if (value.leaf()) {
+            if (value.kind != kind || !value.binding) corrupt("ordered metadata leaf belongs to another domain");
+            consume(value.ordinal, *value.binding);
+        } else {
+            visit(value.left, kind, child_bound(value, false), consume);
+            visit(value.right, kind, child_bound(value, true), consume);
+        }
     }
 };
 
 ChainMetadataIndex::ChainMetadataIndex() : impl_(std::make_unique<Impl>()) {}
 ChainMetadataIndex::~ChainMetadataIndex() = default;
 void ChainMetadataIndex::require_usable() const { impl_->check(); }
+void ChainMetadataIndex::invalidate() noexcept { impl_->invalidate(); }
 void ChainMetadataIndex::begin() {
     auto& state = *impl_;
     try {
@@ -263,9 +339,34 @@ Hash ChainMetadataIndex::insert(const Hash& root, const AnchoredIndexRecord& ent
     auto& state = *impl_;
     try {
         state.check();
-        if (!state.writing || (private_build && !is_zero(published_)))
+        if (!state.writing || (private_build && published_once_))
             corrupt("invalid metadata index writer");
-        const auto result = state.add(root, entry, {}, private_build);
+        const auto encoded = encode_leaf(entry);
+        const auto result = state.add(root, entry.id, encoded, {}, private_build);
+        state.check();
+        return result;
+    } catch (...) { state.invalidate(); throw; }
+}
+Hash ChainMetadataIndex::insert_ordered(const Hash& root, OrderedMetadata domain, std::uint64_t ordinal,
+                                        const Hash& id, bool private_build) {
+    auto& state = *impl_;
+    try {
+        state.check();
+        if (!state.writing || (private_build && published_once_)) corrupt("invalid ordered metadata writer");
+        const auto key = ordered_key(domain, ordinal);
+        const auto encoded = encode_ordered(domain, ordinal, id);
+        const auto result = state.add(root, key, encoded, {}, private_build);
+        state.check();
+        return result;
+    } catch (...) { state.invalidate(); throw; }
+}
+Hash ChainMetadataIndex::erase_ordered(const Hash& root, OrderedMetadata domain, std::uint64_t ordinal,
+                                       const Hash& expected) {
+    auto& state = *impl_;
+    try {
+        state.check();
+        if (!state.writing) corrupt("ordered metadata removal requires a writer");
+        const auto result = state.erase(root, ordered_key(domain, ordinal), static_cast<Byte>(domain), expected, {});
         state.check();
         return result;
     } catch (...) { state.invalidate(); throw; }
@@ -284,18 +385,35 @@ std::optional<AnchoredIndexRecord> ChainMetadataIndex::find(const Hash& root, co
     auto& state = *impl_;
     try {
         state.check();
-        auto current = root;
-        Bound bound;
-        while (!is_zero(current)) {
-            const auto node = state.node(current, bound);
-            if (common(node.key, id, node.length) != node.length) return std::nullopt;
-            if (node.record) return node.record;
-            const bool right = bit(id, node.length);
-            bound = child_bound(node, right);
-            current = right ? node.right : node.left;
-        }
+        if (const auto value = state.lookup(root, id, LEAF)) return value->record;
         return std::nullopt;
     } catch (...) { state.invalidate(); throw; }
+}
+Hash ChainMetadataIndex::ordered(const Hash& root, OrderedMetadata domain, std::uint64_t ordinal) const {
+    auto& state = *impl_;
+    try {
+        state.check();
+        const auto value = state.lookup(root, ordered_key(domain, ordinal), static_cast<Byte>(domain));
+        if (!value || !value->binding) corrupt("ordered metadata binding is absent from its authenticated root");
+        return *value->binding;
+    } catch (...) { state.invalidate(); throw; }
+}
+void ChainMetadataIndex::visit_ordered(const Hash& root, OrderedMetadata domain,
+    const std::function<void(std::uint64_t, const Hash&)>& visit) const {
+    auto& state = *impl_;
+    bool caller_failed = false;
+    try {
+        state.check();
+        (void)ordered_key(domain, 0);
+        state.visit(root, static_cast<Byte>(domain), {}, [&](std::uint64_t ordinal, const Hash& id) {
+            try { visit(ordinal, id); }
+            catch (...) { caller_failed = true; throw; }
+        });
+        state.check();
+    } catch (...) {
+        if (!caller_failed) state.invalidate();
+        throw;
+    }
 }
 MetadataIndexStats ChainMetadataIndex::stats() const {
     auto& state = *impl_;

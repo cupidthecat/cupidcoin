@@ -227,7 +227,7 @@ HistoryArchiveReport describe(const Chain& chain) {
     result.parameter_hash = parameter_hash(chain.params());
     result.tip = chain.tip();
     result.work = chain.work();
-    result.block_records = chain.arrival_order().size();
+    result.block_records = chain.arrival_count();
     return result;
 }
 Bytes header_bytes(const HistoryArchiveReport& report) {
@@ -241,7 +241,7 @@ Bytes header_bytes(const HistoryArchiveReport& report) {
 }
 void check_selected(const Chain& chain, const HistoryArchiveReport& report) {
     if (chain.genesis_id() != report.genesis || chain.tip() != report.tip ||
-        chain.work() != report.work || chain.arrival_order().size() != report.block_records)
+        chain.work() != report.work || chain.arrival_count() != report.block_records)
         throw Error("history archive selected state or record count disagrees with replay");
 }
 
@@ -251,12 +251,12 @@ void check_selected(const Chain& chain, const HistoryArchiveReport& report) {
  */
 Hash derived_state_digest(const Chain& chain) {
     auto digest = tagged_hash("CupidCoin/history-derived-header/v1", header_bytes(describe(chain)));
-    for (const auto& id : chain.arrival_order()) {
+    chain.visit_arrivals([&](const Hash& id) {
         const auto& entry = chain.entry(id);
         const auto undo = chainstate_codec::delta(*chain.delta(id));
         digest = tagged_hash_parts("CupidCoin/history-derived-block/v1",
                                    {digest, id, entry.work, entry.body_hash, undo});
-    }
+    });
     for (const auto& [point, coin] : chain.ledger().coins) {
         const auto key = chainstate_codec::outpoint(point);
         const auto value = chainstate_codec::coin(coin);
@@ -292,7 +292,7 @@ HistoryArchiveReport stream_chain(const Chain& chain, ReadBlock&& read, int fd =
     report.commitment = tagged_hash("CupidCoin/history-header/v1", header);
     report.archive_bytes = HEADER_BYTES + FOOTER_BYTES;
     if (fd >= 0) write_exact(fd, header);
-    for (const auto& id : chain.arrival_order()) {
+    chain.visit_arrivals([&](const Hash& id) {
         const auto body = encode_block(read(id));
         const auto prefix = record_prefix(body);
         add_record(report, prefix, body.size());
@@ -301,7 +301,7 @@ HistoryArchiveReport stream_chain(const Chain& chain, ReadBlock&& read, int fd =
             write_exact(fd, body);
             ARCHIVE_EVENT(archive_written);
         }
-    }
+    });
     if (fd >= 0) {
         write_exact(fd, END);
         write_exact(fd, report.commitment);
@@ -395,7 +395,7 @@ HistoryArchiveReport export_chain(const Chain& source, ReadBlock&& read, const f
             throw Error("history archive replay disagrees with source block index");
     }, written.commitment);
     check_selected(replay, checked);
-    if (checked != written || replay.arrival_order() != source.arrival_order())
+    if (checked != written || !replay.same_arrivals(source))
         throw Error("history archive replay disagrees with source ledger or history");
     if (source.disk_selected()) {
         if (!node) throw Error("disk-selected archive export requires the owning node");

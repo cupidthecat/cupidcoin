@@ -102,7 +102,7 @@ void run(const std::filesystem::path& directory, const Workload& load,
     const auto after = block_body_alloc::snapshot()[0];
     sqlite3_trace_v2(capture.get(), 0, nullptr, nullptr);
     require(stored.chain.tip() == selected && stored.chain.ledger() == reference.ledger() &&
-            stored.chain.arrival_order() == reference.arrival_order() &&
+            stored.chain.same_arrivals(reference) &&
             reads.inserts == candidates.size(), "benchmark preserves ordinary selected ledger and every arrival");
     for (const auto& block : candidates)
         require(*stored.chain.delta(id(block)) == *reference.delta(id(block)),
