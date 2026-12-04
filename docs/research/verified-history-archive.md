@@ -108,6 +108,37 @@ only. It does not prove archive completeness, freshness, membership, or block
 validity when the expected identity came from an unverified source. It does not
 insert a block into a live node or recover missing parent state.
 
+### Repair one stored body
+
+For an existing schema v4 node with a damaged body and intact metadata, stop
+the node and make a complete backup of its directory, including any SQLite
+sidecars. Recover the canonical body as described above. Run the repair on a
+stopped copy first.
+
+```sh
+cupidcoin-history repair-body regtest ./node-copy BLOCK-ID BODY-HASH ./block.bin
+cupidcoin --network regtest --datadir ./node-copy verify
+```
+
+Use the same independently retained block ID and checksum as for
+`recover-body`. The repair takes the node's directory lock and reads the
+replacement as a bounded canonical block. Its identity must agree with both
+stored commitments and the durable header. The operation replaces only the
+body of the existing record. It revalidates all retained history, including
+inactive branches, and checks undo, branch roots, the selected ledger and
+indexes within the same SQLite write transaction before committing. Wallet
+and pending files are outside the repair. [SQLite WAL](https://www.sqlite.org/wal.html)
+
+The node stays offline for a full history scan. Plan for the memory used by
+ordinary resident startup and the disk space needed by the write transaction.
+
+If validation fails elsewhere in the database, the attempted replacement
+rolls back. After an interrupted commit, reopen the stopped copy and retry
+with the same exact bytes. The command validates an exact repeat without
+rewriting the body. A missing block row or damaged metadata requires a
+different recovery path, such as restoring a verified archive to a fresh
+directory. Schema v4 still requires a body for every accepted block.
+
 GCC 13.3 Release and Clang 18.1 Debug with address and undefined-behavior sanitizers each
 passed the expanded 220-check archive suite and 34-check CLI suite. The tests
 cover both active and inactive bodies, malformed offsets and lengths, incorrect

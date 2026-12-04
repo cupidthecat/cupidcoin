@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/history_archive.hpp"
+#include "cupid/chainstate.hpp"
 #include "cupid/crypto.hpp"
 #include <charconv>
 #include <iostream>
@@ -16,11 +17,13 @@ void usage() {
         "  cupidcoin-history locate PROFILE ARCHIVE EXPECTED-COMMITMENT BLOCK-ID\n"
         "  cupidcoin-history locate-disk PROFILE ARCHIVE SCRATCH-PARENT EXPECTED-COMMITMENT BLOCK-ID\n"
         "  cupidcoin-history recover-body PROFILE ARCHIVE OFFSET BLOCK-ID BODY-HASH NEW-FILE\n"
+        "  cupidcoin-history repair-body PROFILE STOPPED-DIRECTORY BLOCK-ID BODY-HASH BODY-FILE\n"
         "Profiles: regtest, private-test, testnet-v1\n"
         "Keep the exported commitment independently. Verification without it does not\n"
         "establish completeness relative to a source. Locate verifies the full archive.\n"
         "Disk variants replay into a disposable store inside an owner-controlled parent.\n"
         "Recover-body checks one record against an independently retained ID and checksum.\n"
+        "Repair-body checks those same values and validates the full schema v4 history.\n"
         "No operation prunes history.\n";
 }
 std::uint64_t parse_offset(std::string_view value) {
@@ -87,6 +90,13 @@ int main(int argc, char** argv) {
                 id, hash, argv[7]);
             std::cout << "{\"id\":\"" << hex(id) << "\",\"body_hash\":\"" << hex(hash)
                       << "\",\"body_bytes\":" << length << "}\n";
+        } else if (command == "repair-body" && argc == 7) {
+            const auto id = hash_from_hex(argv[4]);
+            const auto hash = hash_from_hex(argv[5]);
+            const auto body = read_file(argv[6], MAX_BLOCK_BYTES);
+            Chainstate::repair_block_body(argv[3], *profile, id, hash, body);
+            std::cout << "{\"id\":\"" << hex(id) << "\",\"body_hash\":\"" << hex(hash)
+                      << "\",\"body_bytes\":" << body.size() << "}\n";
         } else throw Error("unknown operation or wrong argument count; use --help");
         return 0;
     } catch (const std::exception& error) {

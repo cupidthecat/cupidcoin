@@ -59,11 +59,12 @@ change the selected chain or publish recovered bytes.
 
 ## Remaining recovery work
 
-The existing schema requires a retained body. An absent or corrupted known
-body is still a storage error; intentional absence must first be represented
-in authenticated durable metadata. A later recovery operation must restore
-exact accepted bytes atomically against the retained commitment and retain
-the original arrival order, work and selected state. A runtime recovery
-session will need the shared block-download lease and outbound slot accounting
-used by synchronization. This extension does not schedule runtime recovery,
-reconstruct parent state, enable pruning or relax verification of any branch.
+Schema v4 requires a retained body and treats a missing or damaged body as a
+storage error. A stopped node can use [offline repair](verified-history-archive.md#repair-one-stored-body)
+when the record and its metadata are intact. The repair validates the exact
+replacement and all retained history before committing. The one-shot request
+returns candidate bytes to its caller.
+
+Intentional absence still needs a durable representation and a recovery
+path for missing parent state. A runtime session will need the shared
+block-download lease and outbound slot accounting used by synchronization.

@@ -73,6 +73,12 @@ public:
     Chainstate& operator=(const Chainstate&) = delete;
     void load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
               std::optional<RestartAnchor> anchor = std::nullopt, bool disk_selected = false);
+    /** Repair one retained body in a stopped v4 store. The ID and checksum
+     * must come from independently retained, validated history. Readback and
+     * unanchored startup validation run in the write transaction. An exact
+     * repeat validates the store without rewriting the body. */
+    static void repair_block_body(const std::filesystem::path& directory, const ConsensusParams& params,
+                                  const Hash& id, const Hash& expected_body_hash, const Bytes& canonical);
     /** Validate, persist and publish one block using the store's parameter set.
      * Direct extensions and winning forks compare the selected base in one
      * owned SQLite write transaction. In persistent mode, losing forks read
@@ -163,6 +169,9 @@ public:
      * private file commits independently; the durable store is only read. */
     PrivateIndexCollectionReport collect_private_indexes(const Chain& chain);
 private:
+    struct BodyRepair;
+    void load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
+                   std::optional<RestartAnchor> anchor, bool disk_selected, const BodyRepair* repair);
     friend class detail::RestartMetadataShadow;
     void with_metadata_shadow(const Chain& selected,
         const std::function<void(const detail::MetadataShadowBinding&,

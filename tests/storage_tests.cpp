@@ -1869,6 +1869,41 @@ void durable_block_metadata(const std::filesystem::path& directory, const KeyPai
     { Node node(directory, params); compare(node);
       require(node.collect_branch_garbage().roots_verified == history.size(), "v4 garbage collection revalidates all bodies"); }
     rows(4);
+    const auto repair_id = block_id(history[1].header);
+    const auto replacement = encode_block(history[1]);
+    const auto repair_hash = block_body_checksum(replacement);
+    const auto repair = [&] { Chainstate::repair_block_body(directory, params, repair_id, repair_hash, replacement); };
+    {
+        Node node(directory, params);
+        require(!node.chain().is_active(repair_id), "repair target is an inactive signed block");
+        rejects("repair respects the offline lock", repair, "already open");
+    }
+    {
+        Database db(directory);
+        db.execute("UPDATE blocks SET body=zeroblob(136) WHERE arrival IN (1,2)");
+    }
+    rejects("ordinary startup still rejects the damaged body", [&] { Node bad(directory, params); });
+    rejects("repair rolls back when another body fails validation", repair, "checksum");
+    {
+        Database db(directory);
+        require(db.scalar("SELECT body=zeroblob(136) FROM blocks WHERE arrival=2") == 1,
+                "failed repair leaves the target body as it was");
+        db.replace_body(block_id(history.front().header), history.front());
+        db.execute("UPDATE block_metadata SET body_hash=zeroblob(48) WHERE arrival=2");
+    }
+    rejects("repair refuses a conflicting metadata commitment", repair, "metadata");
+    {
+        Database db(directory);
+        db.execute("UPDATE block_metadata SET body_hash=(SELECT body_hash FROM blocks WHERE arrival=2) WHERE arrival=2");
+    }
+    repair();
+    repair();
+    {
+        Node node(directory, params);
+        compare(node);
+        require(node.restart_anchor() == latest && node.pending().size() == 1,
+                "body repair preserves the accepted history commitment and pending payment");
+    }
     const auto corrupt = [&](const char* mutation, const char* repair) {
         { Database db(directory); db.execute(mutation); }
         rejects("v4 startup rejects metadata corruption", [&] { Node bad(directory, params); });
@@ -1952,6 +1987,56 @@ void block_metadata_migration_faults(const std::filesystem::path& base, const Ke
           require(node.restart_anchor() == anchor, "migration can be retried after recovery"); node.verify(); }
     }
 }
+
+void block_body_repair_faults(const std::filesystem::path& directory, const KeyPair& owner) {
+    const ConsensusParams params;
+    RestartAnchor anchor;
+    Block block;
+    {
+        Node node(directory, params, ChainstateMode::persistent_branches);
+        block = node.mine(owner.owner(), params.genesis_timestamp + 1);
+        anchor = node.restart_anchor();
+    }
+    { Node node(directory, params, ChainstateMode::block_metadata); }
+    const auto id = block_id(block.header);
+    const auto body = encode_block(block);
+    const auto checksum = block_body_checksum(body);
+    const auto repair = [&] { Chainstate::repair_block_body(directory, params, id, checksum, body); };
+    for (const auto kind : {Fault::disk_full, Fault::sync_error, Fault::crash_sync}) {
+        { Database db(directory); db.execute("UPDATE blocks SET body=zeroblob(136) WHERE arrival=1"); }
+        if (kind == Fault::crash_sync) {
+            const auto child = ::fork();
+            if (child < 0) throw Error("cannot fork body repair test");
+            if (child == 0) {
+                try {
+                    FaultVfs vfs;
+                    injection = {kind, 1, 0, true, false};
+                    repair();
+                } catch (...) { ::_exit(90); }
+                ::_exit(89);
+            }
+            int status = 0;
+            require(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 88,
+                    "body repair interruption reaches a WAL sync");
+        } else {
+            FaultVfs vfs;
+            injection = {kind, 1, 0, true, false};
+            rejects("body repair WAL write failure", repair);
+            require(injection.fired, "body repair reaches injected WAL failure");
+        }
+        {
+            Database db(directory);
+            const auto size = db.scalar("SELECT length(body) FROM blocks WHERE arrival=1");
+            require(size == 136 || (kind != Fault::disk_full && size == static_cast<sqlite3_int64>(body.size())),
+                    "WAL recovery sees either the old body or the complete replacement");
+        }
+        repair();
+        Node node(directory, params);
+        require(node.restart_anchor() == anchor && encode_block(node.block(id)) == body,
+                "body repair retries without changing accepted history");
+        node.verify();
+    }
+}
 }
 
 int main() {
@@ -1986,6 +2071,7 @@ int main() {
         storage_faults(temporary.path, alice);
         durable_block_metadata(temporary.path / "durable-block-metadata", alice, bob);
         block_metadata_migration_faults(temporary.path, alice);
+        block_body_repair_faults(temporary.path / "body-repair-faults", alice);
         std::cout << "storage: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

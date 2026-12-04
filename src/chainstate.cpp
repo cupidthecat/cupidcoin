@@ -404,6 +404,13 @@ void check_regular(const std::filesystem::path& path, bool optional) {
 }
 }
 
+struct Chainstate::BodyRepair {
+    const Hash& id;
+    const Hash& checksum;
+    const Bytes& canonical;
+    Bytes header;
+};
+
 struct Chainstate::Impl {
     sqlite3* database = nullptr;
     ConsensusParams params;
@@ -931,6 +938,28 @@ struct Chainstate::Impl {
         return block_metadata::read_block(database, durable_metadata, id, expected_body_hash);
     }
 
+    void replace_body(const BodyRepair& repair) {
+        Statement query(database, "SELECT arrival,body_hash,body IS ?2 FROM blocks WHERE id=?1");
+        query.bytes(1, repair.id);
+        query.bytes(2, repair.canonical);
+        if (!query.row()) throw Error("body repair requires an existing block record");
+        const auto arrival = query.number(0);
+        if (fixed<48>(query.bytes(1, 48)) != repair.checksum)
+            throw Error("body repair checksum differs from the stored block commitment");
+        const bool identical = query.number(2) == 1;
+        if (query.row()) throw Error("body repair found duplicate block records");
+        block_metadata::check_record(database, arrival, repair.id, repair.header, repair.checksum);
+        if (identical) return;
+
+        const auto before = sqlite3_total_changes64(database);
+        Statement update(database, "UPDATE blocks SET body=?1 WHERE arrival=?2 AND id=?3");
+        update.bytes(1, repair.canonical);
+        update.number(2, arrival);
+        update.bytes(3, repair.id);
+        update.done();
+        require_changes(before, 1);
+    }
+
     /** Consume one owned record at a time. The query is finalized on return,
      * before a reindex can begin writing repaired derived state.
      */
@@ -1141,6 +1170,26 @@ Chainstate::~Chainstate() = default;
 
 void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                       std::optional<RestartAnchor> anchor, bool disk_selected) {
+    load_impl(chain, legacy, mode, anchor, disk_selected, nullptr);
+}
+
+void Chainstate::repair_block_body(const std::filesystem::path& directory, const ConsensusParams& params,
+                                  const Hash& id, const Hash& expected_body_hash, const Bytes& canonical) {
+    if (canonical.size() < BLOCK_HEADER_BYTES + 4 || canonical.size() > MAX_BLOCK_BYTES)
+        throw Error("body repair requires a body within the canonical size limits");
+    Chain chain(params);
+    if (id == chain.genesis_id()) throw Error("genesis has no stored body to repair");
+    const BodyRepair repair{id, expected_body_hash, canonical,
+        encode_header(checked_block(id, canonical, expected_body_hash).header)};
+    for (const auto* name : {"blocks.log", "chainstate.required", "chainstate.sqlite"})
+        check_regular(directory / name, false);
+    BlockLog legacy(directory, chain.genesis_id(), params.network);
+    Chainstate store(directory, params);
+    store.load_impl(chain, legacy, ChainstateMode::normal, std::nullopt, false, &repair);
+}
+
+void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
+                          std::optional<RestartAnchor> anchor, bool disk_selected, const BodyRepair* repair) {
     auto& state = *impl_;
     if (state.operation_active) throw CoinViewError("cannot load chainstate while an operation is active");
     if (state.failed) throw CoinViewError("chainstate is unavailable; reopen the node");
@@ -1159,6 +1208,8 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     const auto version = scalar(state.database, "PRAGMA user_version");
     const auto ready = state.metadata("ready", 1);
     state.durable_metadata = version == block_metadata::VERSION;
+    if (repair && (!state.durable_metadata || ready != Bytes{1} || !state.marker_present))
+        throw Error("body repair requires an existing schema v4 chainstate");
     if (mode == ChainstateMode::block_metadata && (!branch_version(version) || ready != Bytes{1} || !state.marker_present))
         throw Error("block metadata requires an existing activated branch-state database");
     const bool indexed_metadata = mode == ChainstateMode::indexed_metadata;
@@ -1253,6 +1304,15 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
             report.selected_transaction_ids = restored->selected_counts().transaction_ids;
             restored_cache = true;
         };
+        if (repair) {
+            TransactionScope transaction(state.database);
+            state.replace_body(*repair);
+            // Validate the staged view of all accepted history before committing.
+            restore(fixed<48>(state.metadata("tip", 48)));
+            state.check_owner_index();
+            transaction.commit();
+            return;
+        }
         if (version == 1) {
             TransactionScope upgrade(state.database);
             restore(fixed<48>(state.metadata("tip", 48)));

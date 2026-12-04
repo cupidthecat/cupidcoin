@@ -1,6 +1,7 @@
 """Offline archive commands bind profiles and never replace existing destinations."""
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -99,6 +100,22 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     restored = json.loads(run(core, "--datadir", target, "verify"))
     check(restored["tip"] == info["tip"] and restored["stored_blocks"] == 3,
           "ordinary node can fully verify restored history")
+    repair_args = ("repair-body", "regtest", target, location["id"], location["body_hash"], recovered)
+    run(archive, *repair_args, success=False)
+    run(core, "--datadir", target, "enable-branch-state")
+    run(core, "--datadir", target, "enable-block-metadata")
+    target_pending = target / "mempool.dat"
+    target_pending.write_bytes(b"invalid pending policy")
+    with sqlite3.connect(target / "chainstate.sqlite") as db:
+        db.execute("UPDATE blocks SET body=zeroblob(136) WHERE arrival=3")
+    run(archive, "repair-body", "private-test", *repair_args[2:], success=False)
+    run(archive, *repair_args[:4], "00" * 48, recovered, success=False)
+    check(json.loads(run(archive, *repair_args)) == recovery, "repair publishes the verified body")
+    check(json.loads(run(archive, *repair_args)) == recovery, "repair can be retried")
+    check(target_pending.read_bytes() == b"invalid pending policy", "repair leaves pending policy untouched")
+    target_pending.unlink()
+    check(json.loads(run(core, "--datadir", target, "verify")) == restored,
+          "ordinary node fully verifies the repaired chain")
     run(archive, "restore", "regtest", output, target, commitment, success=False)
     run(archive, "export", "regtest", source, output, success=False)
     check(output.read_bytes() == original, "existing source archive is unchanged")
