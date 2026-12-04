@@ -42,6 +42,41 @@ including an empty directory. Wallets, private keys, pending transactions,
 peer records and configuration are outside this format. Back them up by their
 own supported methods.
 
+### Verify using disk-selected state
+
+The ordinary `verify` and `locate` commands retain a resident reference chain.
+For larger archives, the explicit disk variants replay into a fresh v3
+chainstate with authenticated indexed metadata and disk-selected state:
+
+```sh
+mkdir -m 700 ./verification-scratch
+cupidcoin-history verify-disk regtest ./history-archive.bin ./verification-scratch EXPECTED_COMMITMENT
+cupidcoin-history locate-disk regtest ./history-archive.bin ./verification-scratch EXPECTED_COMMITMENT BLOCK-ID
+```
+
+The scratch parent must already exist and belong to the operator. It may be on
+a different filesystem from the read-only archive. The verifier activates v3
+with only genesis present, closes it, then opens the combined indexed mode
+before accepting the first record. Each body is independently validated against
+its authenticated parent through ordinary chainstate acceptance. No source
+database, restart anchor, checkpoint or externally supplied delta participates.
+The footer, expected commitment, selected tip, cumulative work and arrival
+count have the same checks as resident replay. Omitting the commitment on
+`verify-disk` reports `source_bound: false` just as `verify` does.
+
+The temporary store is never published or reused. On successful verification,
+database handles close and directory removal is checked before reporting the
+result. Keep the scratch parent, its ancestors and the disposable directory
+unchanged during replay, including inside a location visitor. Cleanup uses
+the opened parent descriptor, checks the created directory's identity and
+keeps that directory open to prevent inode reuse. It does not follow symlinks.
+A changed pathname fails verification. Cleanup
+after an exception is best effort. A killed process or storage
+failure can leave a hidden `.cupid-history-*.partial` directory; inspect it and
+remove it only after the verifier has stopped. The archive is never changed.
+Both location visitors return provisional offsets until the complete replay
+and final checks succeed.
+
 ### Recover one known body
 
 The archive utility can also recover a single canonical block body to a new
@@ -57,9 +92,10 @@ cupidcoin-history recover-body regtest ./history-archive.bin OFFSET BLOCK-ID BOD
 the record offset, block ID, body checksum and export commitment only after
 verification succeeds. Keep the ID and checksum independently of the archive.
 The offset is a lookup hint, not authority. A caller building an index through
-`verify_history_archive_locations` must stage its results until the whole replay
-and commitment comparison succeeds. The existing full replay still requires
-history-dependent memory; the visitor does not require a second resident index.
+`verify_history_archive_locations` or `verify_history_archive_locations_disk`
+must stage its results until the whole replay and commitment comparison succeeds.
+The resident visitor does not require a second resident index; the disk variant
+also avoids retaining the reference ledger and complete metadata in C++ maps.
 
 `recover-body` reads the fixed archive header and seeks to the supplied record
 prefix. It bounds the length by the canonical block limit and file extent,
@@ -163,11 +199,18 @@ derived-state comparison uses one encoded undo record at a time (existing
 body; it stores no derived state. These are logical bytes rather than actual
 filesystem allocation, SQLite page usage or total working memory.
 
-Verification still retains a chain index, undo and selected ledger. Export
-also retains the source index and ledger during independent replay. Restore
-needs disk space for the complete new SQLite database and transient WAL and
-uses a cached reopen after replay. These costs grow with history. No
-constant-memory or bounded-time startup claim is made.
+Ordinary verification retains a chain index, undo and selected ledger. Export
+also retains the source index and ledger during independent replay. The disk
+verifier moves these growing structures to a temporary v3 store and private
+indexes, at the cost of writing another copy of the bodies, undo and derived
+state. Its winning-reorganization preparation uses the existing indexed disk
+workspace. SQLite's [cache size documentation](https://www.sqlite.org/pragma.html#pragma_cache_size)
+describes page-cache targets as suggestions; SQLite and system allocations,
+WAL bookkeeping, temporary files (which may use a separate temporary filesystem)
+and obsolete index paths still have resource costs. This is not a total memory
+or disk-space bound. Restore still uses the resident path and needs space for
+the complete new SQLite database and transient WAL. No startup authority or
+pruning policy changes.
 
 ## Measurements and failure tests
 
@@ -232,6 +275,37 @@ object can be verified. The production library contains no test hook.
 These tests exercise process interruption, not actual device power loss,
 disk-full conditions or native Darwin publication. The growth measurements do
 not cover adversarial forks or maximum-sized records.
+
+The December 4 disk-verification extension passed 382 archive checks and 45
+CLI checks in both GCC Release and Clang Debug with address and
+undefined-behavior sanitizers. The new cases compare complete resident and
+indexed replay reports and all streamed locations, exercise a signed fork
+that wins and then loses again, reject an invalid signature with valid archive
+framing, and check cleanup after a visitor exception and a renamed scratch
+parent. The latter test preserves an unrelated replacement directory and the
+archive. These tests assume a stable, owner-controlled scratch workspace;
+they are not a guarantee against a malicious concurrent process running as
+the same user.
+
+The [December 4 measurements](../benchmarks/history-archive-disk-verification-2026-12-04.json)
+compare both verification modes on the same archive at each size, using the
+GCC Release build and the same WSL2 environment. Reproduce with the collector
+above, adding `--disk-verify` to its arguments.
+
+| Stored blocks | 100 | 1,000 | 3,000 |
+| --- | ---: | ---: | ---: |
+| Resident peak RSS, KiB | 8,168 | 9,728 | 12,324 |
+| Disk-selected peak RSS, KiB | 11,096 | 21,544 | 21,832 |
+| Resident wall time, ms | 88.3 | 176.5 | 356.2 |
+| Disk-selected wall time, ms | 371.2 | 3,022.4 | 11,459.1 |
+
+Both modes reproduced the export report and the disk verifier removed its
+scratch directory. The disk mode used more memory and took longer at every
+tested size. Its indexed representation avoids the growing resident reference
+maps, but the cost of the database and indexes dominates these small fixtures.
+These single-run observations do not establish a crossover point, a memory
+bound or a maximum temporary disk requirement. Keep resident verification
+as the default until larger and more varied workloads justify a change.
 
 An archive by itself authorizes no pruning. Independent consensus validation
 still needs the complete canonical history. The live store also serves bodies,
