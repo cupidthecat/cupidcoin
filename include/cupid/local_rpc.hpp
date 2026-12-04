@@ -67,6 +67,7 @@ public:
     PendingHistory watch_pending(const WatchOwners& owners) const;
     WatchUtxoPage watch_utxos(const WatchOwners& owners, std::uint64_t count,
                              std::optional<WatchUtxoCursor> cursor = std::nullopt) const;
+    /** Throws BlockBodyUnavailable with the required ID if a selected body is omitted. */
     WatchHistoryPage watch_history(const WatchOwners& owners, std::uint64_t first, std::uint64_t count,
                                   std::optional<Hash> expected_tip = std::nullopt) const;
     PaymentRequest prepare_payment(const Hash& owner, const Hash& recipient,
@@ -91,7 +92,8 @@ public:
      * before exposing an unsigned request to the wallet. */
     PaymentRequest prepare_payment_batches_economical(std::span<const Hash> owners, const Hash& expected_tip,
         const Hash& change_owner, const Hash& recipient, Amount amount, const EconomicalPaymentPolicy& policy) const;
-    /** Historical fee observation at the selected tip, not a confirmation forecast. */
+    /** Historical fee observation at the selected tip. Throws BlockBodyUnavailable
+     * if a selected body in the requested range is omitted. */
     FeeObservation fee_observe(std::uint64_t blocks = MAX_FEE_OBSERVATION_BLOCKS,
                                std::optional<Hash> expected_tip = std::nullopt) const;
     /** Query the local admission-to-confirmation estimator at the exact target. */

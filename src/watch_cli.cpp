@@ -209,7 +209,7 @@ bool is_watch_command(std::string_view command) noexcept {
 
 void run_watch_command(const std::filesystem::path& directory, std::string_view command,
                        std::span<const std::string_view> args, std::ostream& output, bool rpc,
-                       ConsensusParams params) {
+                       ConsensusParams params, const WatchNodeOptions& startup) {
     if (!is_watch_command(command)) throw Error("unknown watch command");
     const bool indexed = command == "watch-history-indexed";
     if (rpc && indexed) throw Error("indexed history requires direct access to the stopped node");
@@ -275,7 +275,8 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
             print_history(record, owner_set, client.watch_history(owners, first_height, count, tip).history);
         }
     } else {
-        const Node node(directory, params);
+        const Node node(directory, params, startup.mode, {}, unix_time, startup.anchor,
+                        startup.disk_selected, startup.body_policy);
         if (command == "watch-balance") {
             print_balance(record, owner_set, node.watch_balance(owners));
         } else if (command == "watch-pending") {

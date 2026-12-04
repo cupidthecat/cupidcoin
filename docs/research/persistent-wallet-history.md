@@ -162,6 +162,13 @@ therefore reads the entire selected source once, even when the cache already
 exists. A small history page may be cheaper to obtain through the direct
 command; indexed recovery can avoid reading that source once per owner page.
 
+A checked body omission stops an indexed refresh at the missing block ID
+and rolls back any tentative index updates. The prior durable checkpoint
+stays intact. A direct or indexed scan of a vault restored from an older
+backup also stops at an omission without a recovery summary or a change
+to the vault's issuance counters. Restore the bodies and rescan before
+using the recovery result.
+
 Index construction and refresh retain one digest and block ID per selected
 height in memory, bounded working records per block, and database pages.
 The index grows with confirmed public owner activity. Query storage is

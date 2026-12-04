@@ -370,6 +370,10 @@ if(BUILD_TESTING)
         add_test(NAME local_rpc_cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/local_rpc_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(local_rpc_cli PROPERTIES TIMEOUT 90)
+        add_test(NAME wallet_history_availability_cli COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/wallet_history_availability_cli_tests.py
+            $<TARGET_FILE:cupidcoin> $<TARGET_FILE:cupidcoin-history>)
+        set_tests_properties(wallet_history_availability_cli PROPERTIES TIMEOUT 180 RESOURCE_LOCK loopback_tcp)
         add_test(NAME local_rpc_runtime COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/local_rpc_runtime_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(local_rpc_runtime PROPERTIES TIMEOUT 120)

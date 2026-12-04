@@ -26,7 +26,7 @@ enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history =
                         prepare_batches = 10, mining_header = 11, mining_proof = 12, transaction_status = 13,
                         prepare_batches_rate = 14, estimate_fee = 15, mining_template = 16,
                         prepare_batches_economical = 17, collect_private_indexes = 18 };
-constexpr Byte ok = 0, rejected = 1;
+constexpr Byte ok = 0, rejected = 1, history_unavailable = 2;
 constexpr auto max_history_entries = MAX_HISTORY_BLOCKS * (MAX_BLOCK_SIGNATURES + 1);
 constexpr auto max_mining_request = 2 + sizeof(std::uint32_t) + 2 * Hash{}.size() + sizeof(std::uint64_t);
 constexpr auto max_collection_reply = 3 + 2 * (1 + 7 * sizeof(std::uint64_t));
@@ -36,6 +36,10 @@ constexpr auto scope_size = sizeof(std::uint32_t) + Hash{}.size();
 bool mining_operation(Byte operation) noexcept {
     return operation == Operation::mining_header || operation == Operation::mining_proof ||
            operation == Operation::mining_template;
+}
+
+bool scans_confirmed_history(Byte operation) noexcept {
+    return operation == Operation::history || operation == Operation::observe_fee;
 }
 
 std::size_t mining_reply_limit(Byte operation) noexcept {
@@ -771,6 +775,16 @@ Bytes dispatch_request(Node& node, std::span<const Byte> request, bool wallet_en
             dispatch(node, operation, reader, reply);
             if (mining && operation == Operation::submit) mining->invalidate();
         }
+    } catch (const BlockBodyUnavailable& missing) {
+        reply.data = {version, operation, rejected};
+        if (scans_confirmed_history(operation)) {
+            reply.data.back() = history_unavailable;
+            if (scoped) {
+                reply.integer(chain.params().network);
+                reply.hash(chain.genesis_id());
+            }
+            reply.hash(missing.id);
+        }
     } catch (const Error&) {
         reply.data = {version, operation, rejected};
     }
@@ -1032,9 +1046,15 @@ Bytes LocalRpcClient::exchange(Byte operation, std::span<const Byte> body, Milli
         reader.finish();
         throw Error("Local RPC request rejected by node");
     }
-    if (status != ok) throw Error("Invalid local RPC reply status");
+    if (status != ok && (status != history_unavailable || !scans_confirmed_history(operation)))
+        throw Error("Invalid local RPC reply status");
     if (scoped && (reader.integer<std::uint32_t>() != network_ || reader.hash() != *genesis_))
         throw Error("Local RPC reply network or genesis mismatch");
+    if (status == history_unavailable) {
+        const auto id = reader.hash();
+        reader.finish();
+        throw BlockBodyUnavailable(id);
+    }
     const auto payload = reader.rest();
     return Bytes(payload.begin(), payload.end());
 }

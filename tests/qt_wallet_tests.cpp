@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "branch_support.hpp"
 #include "cupid/amount.hpp"
+#include "network_runtime_support.hpp"
 #include "qt_wallet_controller.hpp"
 #include "qt_wallet_window.hpp"
 #include <QApplication>
@@ -789,6 +790,70 @@ void check_rpc_widgets(const std::filesystem::path& root) {
     server.stop();
 }
 
+void check_omitted_history_widgets(const std::filesystem::path& root) {
+    const auto directory = root / "partial-rpc";
+    const auto vault = root / "partial-rpc.chd";
+    const ConsensusParams rules;
+    RegtestHdWallet::create(vault, bytes(pass));
+    const auto receiving = RegtestHdWallet::issue(vault, bytes(pass), WalletPurpose::receive);
+    Block omitted;
+    {
+        Node node(directory, rules, ChainstateMode::persistent_branches);
+        node.mine(receiving.owner, rules.genesis_timestamp + 1);
+        omitted = node.mine(receiving.owner, rules.genesis_timestamp + 2);
+        node.mine(receiving.owner, rules.genesis_timestamp + 3);
+    }
+    { Node node(directory, rules, ChainstateMode::block_metadata); }
+    RestartAnchor anchor;
+    { Node node(directory, rules, ChainstateMode::separate_bodies); anchor = node.restart_anchor(); }
+    {
+        Database db(directory);
+        Bytes arrival;
+        append_integer(arrival, 2, 8);
+        const auto marker = tagged_hash_parts("CupidCoin/chainstate-body-omission/v1",
+            {arrival, id(omitted), block_body_checksum(encode_block(omitted))});
+        db.execute("UPDATE block_bodies SET body=NULL,omitted=" + blob(marker) + " WHERE arrival=2");
+    }
+
+    QProcess service;
+    const auto core = QApplication::applicationDirPath() + QStringLiteral("/cupidcoin");
+    const auto endpoint = runtime_test::free_endpoint("127.0.0.1");
+    service.start(core, {"--network", "regtest", "--datadir", QString::fromStdString(directory.string()),
+        "--restart-anchor", QString::fromStdString(std::to_string(anchor.blocks) + ':' + hex(anchor.digest)),
+        "--allow-omitted-bodies", "run", "--listen", QString::fromStdString(endpoint.to_string()), "--local-rpc"});
+    require(service.waitForStarted(5000) && service.waitForReadyRead(5000) &&
+            service.readLine().startsWith("Running regtest"),
+            "wallet fixture starts a real RPC node on its authenticated prefix");
+
+    WalletWindow window;
+    window.show();
+    QApplication::processEvents();
+    widget<QLineEdit>(window, "nodePath").setText(QString::fromStdString(directory.string()));
+    widget<QPushButton>(window, "rpcConnect").click();
+    widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString(vault.string()));
+    password_click(window, widget<QPushButton>(window, "vaultOpen"));
+    const auto missing_id = QString::fromStdString(hex(id(omitted)));
+    const auto balance = widget<QLabel>(window, "balanceText").text();
+    require(balance.contains(QStringLiteral("Selected height: 3")) &&
+            widget<QTableWidget>(window, "utxoTable").rowCount() == 3,
+            "wallet refresh keeps verified balance and UTXOs available");
+    require(widget<QTableWidget>(window, "historyTable").rowCount() == 0 &&
+            widget<QLabel>(window, "historyRange").text().contains(missing_id),
+            "missing confirmed history displays the required block without a partial page");
+    widget<QPushButton>(window, "historyLatest").click();
+    require(widget<QLabel>(window, "historyRange").text().contains(missing_id),
+            "refreshing history alone keeps its specific unavailability");
+    widget<QPushButton>(window, "feeObserve").click();
+    require(widget<QLabel>(window, "feeEvidence").text().contains(missing_id) &&
+            widget<QLabel>(window, "balanceText").text() == balance &&
+            widget<QTableWidget>(window, "utxoTable").rowCount() == 3,
+            "fee observation reports the omission without clearing other wallet views");
+    widget<QPushButton>(window, "nodeDisconnect").click();
+    service.terminate();
+    require(service.waitForFinished(5000) && service.exitStatus() == QProcess::NormalExit &&
+            service.exitCode() == 0, "authenticated RPC node stops normally");
+}
+
 void submission_child(const std::filesystem::path& root) {
     require(std::cin.get() == 'g', "parent starts the disposable payment");
     Controller wallet;
@@ -1273,6 +1338,7 @@ constexpr TestGroup groups[] = {
     {"rpc", [](const auto& root) {
         check_rpc_controller(root);
         check_rpc_widgets(root);
+        check_omitted_history_widgets(root);
     }},
     {"interrupted_submission", check_killed_submitter},
     {"suspended_submission", check_suspended_submission_recovery},

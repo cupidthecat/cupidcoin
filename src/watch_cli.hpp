@@ -1,6 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #pragma once
-#include "cupid/types.hpp"
+#include "cupid/chainstate.hpp"
 #include <filesystem>
 #include <iosfwd>
 #include <span>
@@ -9,6 +9,13 @@
 namespace cupid {
 /** Recognize the public watch-only commands before any wallet handling. */
 bool is_watch_command(std::string_view command) noexcept;
+
+struct WatchNodeOptions {
+    ChainstateMode mode = ChainstateMode::normal;
+    std::optional<RestartAnchor> anchor;
+    bool disk_selected = false;
+    OmittedBodyPolicy body_policy = OmittedBodyPolicy::require_all;
+};
 
 /** Execute one test-network watch-only command and write its JSON result.
  * The caller supplies the resolved data directory, command name and only its
@@ -44,5 +51,5 @@ bool is_watch_command(std::string_view command) noexcept;
  */
 void run_watch_command(const std::filesystem::path& directory, std::string_view command,
                        std::span<const std::string_view> args, std::ostream& output, bool rpc = false,
-                       ConsensusParams params = {});
+                       ConsensusParams params = {}, const WatchNodeOptions& startup = {});
 } // namespace cupid

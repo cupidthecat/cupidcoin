@@ -1590,8 +1590,9 @@ owner. The parent undo map supplies external prevouts; preceding regular
 transactions in the same body supply outputs created and consumed within
 that block. Gross amounts include change. Confirmations are computed against
 the returned selected tip, which the caller can supply to reject a stale
-continuation. The query requires retained block bodies and undo data and
-excludes pending or disconnected payments.
+continuation. The query reads selected bodies and undo data. Direct and
+local RPC history and fee scans report a checked omission by block ID
+without a partial page or fee sample.
 
 A separate pending address query scans payments in the bounded local pool
 and reports the same gross owner amounts, together with the selected tip.
@@ -1620,7 +1621,8 @@ public owner history. Each height binds a block identifier and an ordered
 digest of its owner events. A fresh process derives those events from the
 selected block bodies and undo data and checks the complete cache against
 that source. Refresh replaces a reorganized suffix in one transaction and
-checks the resulting snapshot. Queries remain bound to the selected tip.
+checks the resulting snapshot. An omitted source body preserves the previous
+index checkpoint. Queries remain bound to the selected tip.
 An indexed recovery scan can find the first confirmed receipt for each
 owner across several bounded address pages. Saved addresses without chain
 activity still require independent issuance records. The index stores no

@@ -50,6 +50,11 @@ available to other peers. With outbound peers configured, `run` requests
 the required body, restores it, and retries the blocked sync through ordinary
 validation. Full verification and archive export require the complete bodies.
 
+Direct wallet history, recovery scans, and fee observation accept the same
+startup options on a stopped node. On a running node, local RPC reports the
+required block ID if a history page or fee observation hits an omission.
+Neither query returns a partial result.
+
 To recover omissions ahead of demand, stop the node and use
 [`restore-peer`](historical-body-requests.md#recover-a-stopped-node-from-peers)
 or [a bound archive](verified-history-archive.md#restore-all-omitted-bodies),
