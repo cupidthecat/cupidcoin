@@ -406,6 +406,9 @@ if(BUILD_TESTING)
         add_test(NAME restart_anchor_cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/restart_anchor_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(restart_anchor_cli PROPERTIES TIMEOUT 180)
+        add_test(NAME indexed_metadata_cli COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/indexed_metadata_cli_tests.py $<TARGET_FILE:cupidcoin>)
+        set_tests_properties(indexed_metadata_cli PROPERTIES TIMEOUT 180 RESOURCE_LOCK loopback_tcp)
         add_executable(disk_selected_tests tests/disk_selected_tests.cpp)
         target_link_libraries(disk_selected_tests PRIVATE cupid_core)
         target_compile_options(disk_selected_tests PRIVATE -Wall -Wextra -Wpedantic)
