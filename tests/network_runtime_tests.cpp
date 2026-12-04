@@ -5,6 +5,7 @@
 #include "../src/peer_discovery.hpp"
 #include "../src/peer_cache.hpp"
 #include <cstdio>
+#include <set>
 
 // Only explicitly armed owner-thread scopes fail ordinary C++ allocations.
 // SQLite/OpenSSL C allocation and aligned allocation forms are not instrumented.
@@ -1048,24 +1049,14 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
         Node node(directory, rules, ChainstateMode::undo_omissions);
         anchor = node.restart_anchor();
     }
-    const std::array omitted{&fixture.a2, &fixture.a3};
-    const auto reference = fixture.before_win();
-    {
-        persistent_test::Database db(directory);
-        std::uint64_t arrival = 2;
-        for (const auto* block : omitted) {
-            const auto key = id(*block);
-            (void)branch_test::mark_undo_omitted(db, key, reference.entry(key).undo_items());
-            const auto body_hash = block_body_checksum(encode_block(*block));
-            Bytes position;
-            persistent_test::append_integer(position, arrival, 8);
-            const auto marker = tagged_hash_parts("CupidCoin/chainstate-body-omission/v1", {position, key, body_hash});
-            db.execute("UPDATE block_bodies SET body=NULL,omitted=" + persistent_test::blob(marker) +
-                       " WHERE arrival=" + std::to_string(arrival++));
-        }
-        const auto inactive = id(fixture.b3);
-        (void)branch_test::mark_undo_omitted(db, inactive, reference.entry(inactive).undo_items());
-    }
+    const auto pruned = Chainstate::prune_history(directory, rules, anchor, 1, [&](const auto& consume) {
+        for (const auto* block : {&fixture.funding, &fixture.a2, &fixture.a3, &fixture.a4,
+                                  &fixture.b2, &fixture.b3, &fixture.b4})
+            consume(*block, block_body_checksum(encode_block(*block)));
+    });
+    require(pruned.through_height == 3 && pruned.omitted_bodies == 5 && pruned.omitted_undo == 5,
+            "prune removes bodies and undo below the recent window on both branches");
+    const std::array omitted{&fixture.a2, &fixture.a3, &fixture.b2, &fixture.b3};
     persistent_test::ConnectionCapture capture;
     Node node(directory, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
               OmittedBodyPolicy::allow_anchored);
@@ -1157,7 +1148,8 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
         inbound_served.set();
         require(finished.wait(Clock::now() + 10s), "runtime restores both omissions and retries the winner");
     });
-    bool needed_first = false, needed_second = false, won = false;
+    std::set<Hash> needed;
+    bool won = false;
     Probe probe;
     probe.database = capture.get();
     drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
@@ -1165,8 +1157,7 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
         if (const auto* failure = std::get_if<std::exception_ptr>(&outcome.outcome)) {
             try { std::rethrow_exception(*failure); }
             catch (const BlockBodyUnavailable& missing) {
-                needed_first |= missing.id == id(fixture.a2);
-                needed_second |= missing.id == id(fixture.a3);
+                needed.insert(missing.id);
                 require(node.chain().tip() == id(fixture.a4) && !node.chain().contains(id(fixture.b5)),
                         "missing history defers the winning candidate without publishing it");
             }
@@ -1176,10 +1167,13 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
             control.request_stop();
         }
     }}, threads, probe);
-    require(won && needed_first && needed_second && unavailable >= 2 && recovery_requests == 4 && winner_downloads >= 3,
-            "the runtime fetches bodies needed to rebuild undo, then retries the same winner");
+    require(won && needed == std::set<Hash>{id(fixture.a2), id(fixture.a3), id(fixture.b2), id(fixture.b3)} &&
+                unavailable >= omitted.size() && recovery_requests == omitted.size() + 2 &&
+                winner_downloads >= omitted.size() + 1,
+            "the runtime fetches bodies from both branches before retrying the winner");
     require(probe.max_active_sockets <= 3, "one outbound slot covers both sync and by-ID recovery");
     branch_test::pending_is(node.pending(), {transaction_id(fixture.t), transaction_id(fixture.s)});
+    require(node.restore_omitted_body(fixture.funding), "the common-ancestor body remained omitted during the fork");
     verify(node, fixture.states.at(id(fixture.b5)), id(fixture.b5));
 }
 

@@ -460,6 +460,45 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
           run(core, "--datadir", target, "restart-anchor") == fork_anchor,
           "peer recovery reproduces both retained branches, the verified tip and the restart anchor")
 
+    prune = ("prune-history", "regtest", fork_archive, target, fork_commitment, fork_anchor)
+    run(archive, *prune, 0, success=False, reason="retain at least one recent block")
+    run(archive, *prune[:-1], restart, 2, success=False, reason="complete accepted history")
+    zero = {"through_height": 0, "omitted_bodies": 0, "omitted_undo": 0, "archive_commitment": fork_commitment}
+    check(json.loads(run(archive, *prune, 20)) == zero, "a retention window covering the chain omits nothing")
+    bad_fork = root / "bad-fork.archive"
+    fork_bytes = fork_archive.read_bytes()
+    bad_fork.write_bytes(fork_bytes[:-1] + bytes([fork_bytes[-1] ^ 1]))
+    run(archive, *prune[:2], bad_fork, *prune[3:], 2, success=False, reason="final commitment failed")
+    run(archive, *prune[:2], output, *prune[3:4], commitment, fork_anchor, 2,
+        success=False, reason="archive lacks a requested block")
+    check(body_rows() == retained_bodies and derived_rows() == retained_state,
+          "a damaged or incomplete archive rolls back body and undo changes together")
+
+    run(core, *omit, first)
+    omit_bodies(2)
+    applied = json.loads(run(archive, *prune, 2))
+    check(applied == {"through_height": 3, "omitted_bodies": 4, "omitted_undo": 4,
+                      "archive_commitment": fork_commitment}, "prune fills in earlier partial omissions on both branches")
+    markers = derived_rows()[1]
+    missing = [arrival for arrival, body, _ in body_rows() if body is None]
+    # The fixed canonical header stores the height at bytes 116 through 123.
+    expected_missing = [arrival for arrival, body, _ in retained_bodies
+                        if int.from_bytes(body[116:124], "little") <= 3]
+    check(len(missing) == 5 and missing == expected_missing and
+          [arrival for arrival, (_, undo, _) in enumerate(markers, 1) if undo.startswith(b"UND1")] == missing,
+          "the selected and inactive branches both keep bodies and undo above the cutoff")
+    check(json.loads(run(archive, *prune, 2)) == {**zero, "through_height": 3},
+          "repeating the same policy agrees with existing markers")
+    keeper = ("--datadir", target, "--restart-anchor", fork_anchor, "--allow-omitted-bodies")
+    check(json.loads(run(core, *keeper, "info")) == after_recovery and
+          run(core, *keeper, "restart-anchor") == fork_anchor,
+          "anchored startup verifies the pruned chain at the same selected tip")
+    report = json.loads(run(archive, "restore-omissions", "regtest", fork_archive, target,
+                            fork_commitment, "--reindex"))
+    check(report["restored_bodies"] == 5 and derived_rows() == retained_state and body_rows() == retained_bodies and
+          json.loads(run(core, "--datadir", target, "verify")) == after_recovery,
+          "reindex restores exact body and undo rows from both branches")
+
     run(archive, "restore", "regtest", output, target, commitment, success=False)
     run(archive, "export", "regtest", source, output, success=False)
     check(output.read_bytes() == original, "existing source archive is unchanged")

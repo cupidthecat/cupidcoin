@@ -79,6 +79,12 @@ struct OmittedBodyIdentity {
     Hash body_hash{};
 };
 
+struct HistoryPruneReport {
+    std::uint64_t through_height = 0;
+    std::size_t omitted_bodies = 0;
+    std::size_t omitted_undo = 0;
+};
+
 /** Durable local validation cache. Blocks and every selected-state change share
  * one SQLite transaction. The caller serializes operations and holds the BlockLog
  * directory lock.
@@ -109,6 +115,12 @@ public:
     static std::size_t omit_block_bodies(const std::filesystem::path& directory, const ConsensusParams& params,
                                          const RestartAnchor& anchor, std::span<const Hash> blocks,
                                          const BodySource& read);
+    /** Prune bodies and undo through selected tip height minus keep_recent.
+     * Requires a stopped v6 store, a full local restart anchor and a bound
+     * archive covering every selected and inactive block through that height.
+     * History and state commitments are preserved. */
+    static HistoryPruneReport prune_history(const std::filesystem::path& directory, const ConsensusParams& params,
+        const RestartAnchor& anchor, std::uint64_t keep_recent, const BodySource& read);
     /** Stream candidate bodies into a stopped v5 or v6 store. Only checked omissions
      * can be replaced. The source runs synchronously in the write transaction
      * and must finish checking its input before returning. It must use local
@@ -226,6 +238,9 @@ public:
 private:
     struct Impl;
     struct BodyRepair;
+    static HistoryPruneReport omit_archived_history(const std::filesystem::path& directory,
+        const ConsensusParams& params, const RestartAnchor& anchor, std::span<const Hash> blocks,
+        std::optional<std::uint64_t> keep_recent, const BodySource& read);
     using RepairStage = std::function<void(Impl&)>;
     static void repair_history(const std::filesystem::path& directory, const ConsensusParams& params,
                                const RepairStage& repair, ChainstateMode mode = ChainstateMode::normal);

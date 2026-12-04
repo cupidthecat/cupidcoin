@@ -21,7 +21,6 @@
 #include <charconv>
 #include <cstring>
 #include <limits>
-#include <map>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -1048,6 +1047,16 @@ struct Chainstate::Impl {
         return block;
     }
 
+    LedgerDelta replay_undo(const Chain& chain, const Block& block, const CoinViewScope* scope) {
+        return coin_view_read([&] {
+            const auto parent = require_root(block.header.previous);
+            const SqliteBranchNodes nodes(database, false, scope);
+            const detail::PersistentBranchView view(nodes, parent);
+            const auto headers = chain.validation_ancestry(block.header.previous);
+            return validate_block_delta(block, headers, view, params, std::max(unix_time(), block.header.timestamp));
+        });
+    }
+
     LedgerDelta replay_omitted_undo(const Chain& chain, const Hash& id, std::size_t items) {
         const auto entry = chain.entry(id);
         if (items != entry.undo_items())
@@ -1056,18 +1065,48 @@ struct Chainstate::Impl {
             // Preserve the typed absence so the peer runtime can fetch this
             // body before trying the reorganization again.
             const auto block = read_block(id, entry.body_hash);
-            return coin_view_read([&] {
-                const auto parent = require_root(entry.header.previous);
-                const SqliteBranchNodes nodes(database, false, scope);
-                const detail::PersistentBranchView view(nodes, parent);
-                const auto headers = chain.validation_ancestry(entry.header.previous);
-                return validate_block_delta(block, headers, view, params, std::max(unix_time(), block.header.timestamp));
-            });
+            return replay_undo(chain, block, scope);
         };
         if (operation_active) return replay(nullptr);
         LedgerDelta result;
         read_snapshot(std::nullopt, [&](const ReadTransactionScope& snapshot) { result = replay(&snapshot); });
         return result;
+    }
+
+    bool omit_undo_record(const Chain& chain, const Hash& id, Statement& lookup, Statement& update,
+                          const Block* archived = nullptr) {
+        lookup.bytes(1, id);
+        if (!lookup.row()) throw Error("undo omission requires an accepted non-genesis block");
+        const auto arrival = lookup.number(0);
+        if (arrival <= 0 || !undo_omission_prefix || static_cast<std::uint64_t>(arrival) > *undo_omission_prefix)
+            throw Error("undo omission is outside the restart anchor");
+        if (chain.arrival_id(static_cast<std::size_t>(arrival - 1)) != id)
+            throw CoinViewError("undo arrival differs from the loaded chain index");
+        const auto entry = chain.entry(id);
+        const auto state_hash = fixed<48>(lookup.bytes(2, 48));
+        if (fixed<64>(lookup.bytes(1, 64)) != entry.work || entry.undo_hash() != state_hash)
+            throw CoinViewError("persistent undo commitment differs from the loaded chain index");
+        const auto retained = lookup.bytes(3, codec::MAX_DELTA_BYTES);
+        if (lookup.row()) throw CoinViewError("persistent undo record is duplicated");
+        lookup.reset();
+
+        // An archive caller has already matched the complete block against
+        // its authenticated header and body commitment.
+        const auto delta = archived ? replay_undo(chain, *archived, nullptr)
+                                    : replay_omitted_undo(chain, id, entry.undo_items());
+        const auto canonical = codec::delta(delta);
+        const auto items = delta.spent.size() + delta.created.size() + delta.transaction_ids.size();
+        if (items != entry.undo_items() || codec::state_hash(id, entry.work, canonical) != state_hash)
+            throw CoinViewError("replayed undo differs from the loaded chain index");
+        const auto marker = undo_omission::encode(static_cast<std::uint64_t>(arrival), id, state_hash, items);
+        if (retained == marker) return false;
+        if (retained != canonical) throw CoinViewError("stored undo differs from replayed bytes");
+
+        update.bytes(1, marker);
+        update.bytes(2, id);
+        update.done();
+        update.reset();
+        return true;
     }
 
     bool replace_body(const BodyRepair& repair, bool omissions_only = false) {
@@ -2128,37 +2167,89 @@ std::size_t Chainstate::omit_block_bodies(const std::filesystem::path& directory
                                          const RestartAnchor& anchor, std::span<const Hash> blocks,
                                          const BodySource& read) {
     if (blocks.empty()) throw Error("body omission requires at least one block ID");
+    return omit_archived_history(directory, params, anchor, blocks, std::nullopt, read).omitted_bodies;
+}
+
+HistoryPruneReport Chainstate::prune_history(const std::filesystem::path& directory, const ConsensusParams& params,
+    const RestartAnchor& anchor, std::uint64_t keep_recent, const BodySource& read) {
+    if (keep_recent == 0) throw Error("pruning must retain at least one recent block");
+    return omit_archived_history(directory, params, anchor, {}, keep_recent, read);
+}
+
+HistoryPruneReport Chainstate::omit_archived_history(const std::filesystem::path& directory,
+    const ConsensusParams& params, const RestartAnchor& anchor, std::span<const Hash> blocks,
+    std::optional<std::uint64_t> keep_recent, const BodySource& read) {
     check_history_directory(directory);
     Chain chain(params);
     BlockLog legacy(directory, chain.genesis_id(), params.network);
     Chainstate store(directory, params);
     auto& state = *store.impl_;
-    if (!detached_body_version(scalar(state.database, "PRAGMA user_version")))
+    const auto version = scalar(state.database, "PRAGMA user_version");
+    const bool prune = keep_recent.has_value();
+    if (prune && version != undo_omission::VERSION) throw Error("pruning bodies and undo requires schema v6");
+    if (!detached_body_version(version))
         throw Error("omitting bodies requires schema v5 or v6");
-    store.load(chain, legacy, ChainstateMode::normal, anchor, false, OmittedBodyPolicy::allow_anchored);
-    std::map<Hash, bool> matched;
-    for (const auto& id : blocks) {
-        if (id == state.genesis || !chain.contains(id))
-            throw Error("body omission requires an accepted non-genesis block");
-        if (!matched.try_emplace(id, false).second)
-            throw Error("duplicate body omission block: " + hex(id));
+    store.load(chain, legacy, prune ? ChainstateMode::indexed_metadata : ChainstateMode::normal,
+               anchor, prune, OmittedBodyPolicy::allow_anchored);
+    if (prune && anchor.blocks != chain.arrival_count())
+        throw Error("pruning requires a restart anchor for the complete accepted history");
+    if (prune) {
+        execute(state.database, "PRAGMA temp_store=FILE; PRAGMA temp.cache_size=-8192");
+        if (scalar(state.database, "PRAGMA temp_store") != 1 ||
+            scalar(state.database, "PRAGMA temp.cache_size") != -8192)
+            throw Error("cannot configure file-backed omission workspace");
     }
 
     WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
     state.require_tip(chain.tip());
+    execute(state.database, "CREATE TEMP TABLE omission_targets(id BLOB PRIMARY KEY,"
+                            " matched INTEGER NOT NULL DEFAULT 0) STRICT, WITHOUT ROWID");
+    HistoryPruneReport report;
+    const auto height = chain.tip_header().height;
+    {
+        Statement insert(state.database, "INSERT OR IGNORE INTO temp.omission_targets(id) VALUES(?1)");
+        const auto schedule = [&](const Hash& id) {
+            insert.bytes(1, id);
+            insert.done();
+            if (sqlite3_changes64(state.database) != 1) throw Error("duplicate body omission block: " + hex(id));
+            insert.reset();
+        };
+        if (prune) {
+            if (*keep_recent < height) {
+                report.through_height = height - *keep_recent;
+                chain.visit_arrivals([&](const Hash& id) {
+                    if (chain.entry(id).header.height <= report.through_height) schedule(id);
+                });
+            }
+        } else {
+            for (const auto& id : blocks) {
+                if (id == state.genesis || !chain.contains(id))
+                    throw Error("body omission requires an accepted non-genesis block");
+                schedule(id);
+            }
+        }
+    }
     transaction.begin_apply();
     const auto before = sqlite3_total_changes64(state.database);
-    std::size_t omitted = 0;
+    std::size_t matched = 0;
     {
+        Statement target(state.database, "SELECT matched FROM temp.omission_targets WHERE id=?1");
+        Statement mark(state.database, "UPDATE temp.omission_targets SET matched=1 WHERE id=?1");
         Statement lookup(state.database, "SELECT b.arrival,b.body_hash,p.body IS NOT NULL,p.omitted,p.body IS ?2 "
                                          "FROM blocks b LEFT JOIN block_bodies p ON p.arrival=b.arrival WHERE b.id=?1");
         Statement update(state.database, "UPDATE block_bodies SET body=NULL,omitted=?1 WHERE arrival=?2");
+        Statement undo_lookup(state.database, "SELECT arrival,work,state_hash,undo FROM blocks WHERE id=?1");
+        Statement undo_update(state.database, "UPDATE blocks SET undo=?1 WHERE id=?2");
         read([&](const Block& block, const Hash& checksum) {
             const auto id = block_id(block.header);
-            const auto match = matched.find(id);
-            if (match == matched.end()) return;
-            if (match->second) throw Error("archive repeats a requested block: " + hex(id));
             transaction.require_phase(WritePhase::applying);
+            target.bytes(1, id);
+            if (!target.row()) {
+                target.reset();
+                return;
+            }
+            if (target.number(0) != 0) throw Error("archive repeats a requested block: " + hex(id));
+            target.reset();
             const auto entry = chain.entry(id);
             const auto header = encode_header(block.header);
             const auto canonical = encode_block(block);
@@ -2180,26 +2271,32 @@ std::size_t Chainstate::omit_block_bodies(const std::filesystem::path& directory
             if (lookup.row()) throw CoinViewError("accepted body record is duplicated");
             lookup.reset();
             block_metadata::check_record(state.database, arrival, id, header, checksum);
+            if (prune && state.omit_undo_record(chain, id, undo_lookup, undo_update, &block))
+                ++report.omitted_undo;
             if (retained) {
                 update.bytes(1, block_bodies::omission_checksum(arrival, id, checksum));
                 update.number(2, arrival);
                 update.done();
                 update.reset();
-                ++omitted;
+                ++report.omitted_bodies;
             }
-            match->second = true;
+            mark.bytes(1, id);
+            mark.done();
+            mark.reset();
+            ++matched;
         });
+        Statement missing(state.database, "SELECT id FROM temp.omission_targets WHERE matched=0 LIMIT 1");
+        if (missing.row()) throw Error("archive lacks a requested block: " + hex(fixed<48>(missing.bytes(0, 48))));
     }
-    for (const auto& [id, seen] : matched)
-        if (!seen) throw Error("archive lacks a requested block: " + hex(id));
-    state.require_changes(before, omitted);
+    const auto omitted = report.omitted_bodies + report.omitted_undo;
+    state.require_changes(before, matched + omitted);
     if (omitted == 0) {
-        if (!transaction.close()) throw CoinViewError("body omission transaction cleanup failed");
-        return 0;
+        if (!transaction.close()) throw CoinViewError("omission transaction cleanup failed");
+        return report;
     }
     transaction.begin_selected();
     transaction.commit();
-    return omitted;
+    return report;
 }
 
 std::size_t Chainstate::omit_undo(const std::filesystem::path& directory, const ConsensusParams& params,
@@ -2224,36 +2321,7 @@ std::size_t Chainstate::omit_undo(const std::filesystem::path& directory, const 
         Statement update(state.database, "UPDATE blocks SET undo=?1 WHERE id=?2");
         for (const auto& id : blocks) {
             transaction.require_phase(WritePhase::applying);
-            lookup.bytes(1, id);
-            if (!lookup.row()) throw Error("undo omission requires an accepted non-genesis block");
-            const auto arrival = lookup.number(0);
-            if (arrival <= 0 || static_cast<std::uint64_t>(arrival) > anchor.blocks)
-                throw Error("undo omission is outside the restart anchor");
-            if (chain.arrival_id(static_cast<std::size_t>(arrival - 1)) != id)
-                throw CoinViewError("undo arrival differs from the loaded chain index");
-            const auto entry = chain.entry(id);
-            const auto state_hash = fixed<48>(lookup.bytes(2, 48));
-            if (fixed<64>(lookup.bytes(1, 64)) != entry.work || entry.undo_hash() != state_hash)
-                throw CoinViewError("persistent undo commitment differs from the loaded chain index");
-            const auto retained = lookup.bytes(3, codec::MAX_DELTA_BYTES);
-            if (lookup.row()) throw CoinViewError("persistent undo record is duplicated");
-            lookup.reset();
-
-            const auto delta = state.replay_omitted_undo(chain, id, entry.undo_items());
-            const auto canonical = codec::delta(delta);
-            const auto items = delta.spent.size() + delta.created.size() + delta.transaction_ids.size();
-            if (items != entry.undo_items() || codec::state_hash(id, entry.work, canonical) != state_hash)
-                throw CoinViewError("replayed undo differs from the loaded chain index");
-            const auto marker = undo_omission::encode(static_cast<std::uint64_t>(arrival), id, state_hash, items);
-            if (retained == marker) continue;
-            if (retained != canonical) throw CoinViewError("stored undo differs from replayed bytes");
-
-            transaction.require_phase(WritePhase::applying);
-            update.bytes(1, marker);
-            update.bytes(2, id);
-            update.done();
-            update.reset();
-            ++omitted;
+            if (state.omit_undo_record(chain, id, lookup, update)) ++omitted;
         }
     }
     state.require_changes(before, omitted);
