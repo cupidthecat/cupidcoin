@@ -1,0 +1,585 @@
+{
+  "source_revision": "54c1806a825b1dfee720cfc791dc0f9e469525a8",
+  "compilers": {
+    "gcc": {
+      "wall_seconds": 82.77,
+      "suite": {
+        "name": "Linux-g++",
+        "tests": "40",
+        "failures": "0",
+        "disabled": "0",
+        "skipped": "0",
+        "time": "82",
+        "timestamp": "2026-12-03T19:53:40"
+      },
+      "tests": [
+        {
+          "name": "consensus",
+          "seconds": 0.106583,
+          "check_reports": [
+            "consensus: 4014 checks passed"
+          ]
+        },
+        {
+          "name": "node",
+          "seconds": 0.738268,
+          "check_reports": [
+            "node: 170 checks passed"
+          ]
+        },
+        {
+          "name": "network",
+          "seconds": 24.0591,
+          "check_reports": [
+            "network checks passed: 311"
+          ]
+        },
+        {
+          "name": "storage",
+          "seconds": 1.46514,
+          "check_reports": [
+            "storage: 394 checks passed"
+          ]
+        },
+        {
+          "name": "history_archive",
+          "seconds": 0.757243,
+          "check_reports": [
+            "history archive: 176 checks passed"
+          ]
+        },
+        {
+          "name": "lazy_undo",
+          "seconds": 0.267687,
+          "check_reports": [
+            "lazy undo: 209 checks passed"
+          ]
+        },
+        {
+          "name": "history_archive_cli",
+          "seconds": 0.24691,
+          "check_reports": [
+            "history archive CLI: 20 checks passed"
+          ]
+        },
+        {
+          "name": "cli",
+          "seconds": 4.44572,
+          "check_reports": [
+            "cli: 71 checks passed; mined 102 blocks and confirmed a 1.25000000-coin payment"
+          ]
+        },
+        {
+          "name": "network_server",
+          "seconds": 4.492,
+          "check_reports": [
+            "network_server: 369 checks passed"
+          ]
+        },
+        {
+          "name": "endpoint_cli",
+          "seconds": 1.51143,
+          "check_reports": [
+            "endpoint_cli: 137 checks passed"
+          ]
+        },
+        {
+          "name": "network_runtime",
+          "seconds": 10.0946,
+          "check_reports": [
+            "network_runtime: 1498 checks passed"
+          ]
+        },
+        {
+          "name": "network_relay",
+          "seconds": 8.71037,
+          "check_reports": []
+        },
+        {
+          "name": "network_download",
+          "seconds": 3.16059,
+          "check_reports": []
+        },
+        {
+          "name": "persistent_tip",
+          "seconds": 1.66581,
+          "check_reports": [
+            "persistent_tip: 516 checks passed"
+          ]
+        },
+        {
+          "name": "owner_balance",
+          "seconds": 0.727169,
+          "check_reports": []
+        },
+        {
+          "name": "wallet_history",
+          "seconds": 0.335435,
+          "check_reports": []
+        },
+        {
+          "name": "wallet_history_index",
+          "seconds": 2.41392,
+          "check_reports": []
+        },
+        {
+          "name": "local_rpc",
+          "seconds": 2.34216,
+          "check_reports": []
+        },
+        {
+          "name": "local_rpc_cli",
+          "seconds": 1.32814,
+          "check_reports": []
+        },
+        {
+          "name": "local_rpc_runtime",
+          "seconds": 24.9899,
+          "check_reports": []
+        },
+        {
+          "name": "watch_cli",
+          "seconds": 0.329004,
+          "check_reports": []
+        },
+        {
+          "name": "fee_estimate",
+          "seconds": 0.19895,
+          "check_reports": []
+        },
+        {
+          "name": "wallet_economics",
+          "seconds": 0.132971,
+          "check_reports": []
+        },
+        {
+          "name": "confirmation_fee",
+          "seconds": 2.75594,
+          "check_reports": []
+        },
+        {
+          "name": "branch",
+          "seconds": 4.78946,
+          "check_reports": []
+        },
+        {
+          "name": "staged_fork",
+          "seconds": 2.82841,
+          "check_reports": [
+            "staged fork: 41019 checks passed"
+          ]
+        },
+        {
+          "name": "persistent_branch",
+          "seconds": 1.60526,
+          "check_reports": [
+            "persistent branch: 52879 checks passed"
+          ]
+        },
+        {
+          "name": "persistent_branch_cli",
+          "seconds": 0.177592,
+          "check_reports": []
+        },
+        {
+          "name": "restart_anchor",
+          "seconds": 0.213997,
+          "check_reports": [
+            "restart anchor: 64 checks passed"
+          ]
+        },
+        {
+          "name": "restart_anchor_cli",
+          "seconds": 0.165749,
+          "check_reports": []
+        },
+        {
+          "name": "indexed_metadata_cli",
+          "seconds": 1.19409,
+          "check_reports": [
+            "indexed_metadata_cli: 181 checks passed"
+          ]
+        },
+        {
+          "name": "disk_selected",
+          "seconds": 1.21459,
+          "check_reports": [
+            "disk selected: 759 checks passed"
+          ]
+        },
+        {
+          "name": "root_authority",
+          "seconds": 0.924745,
+          "check_reports": [
+            "root authority: 6054 checks passed"
+          ]
+        },
+        {
+          "name": "chain_metadata_index",
+          "seconds": 12.0434,
+          "check_reports": [
+            "indexed metadata: 38548 checks passed"
+          ]
+        },
+        {
+          "name": "owner_coin_index",
+          "seconds": 2.32833,
+          "check_reports": [
+            "owner index: 209 checks passed"
+          ]
+        },
+        {
+          "name": "staged_sync",
+          "seconds": 7.30347,
+          "check_reports": [
+            "staged sync: 748 checks passed"
+          ]
+        },
+        {
+          "name": "mining",
+          "seconds": 2.29351,
+          "check_reports": [
+            "mining: 549 checks passed"
+          ]
+        },
+        {
+          "name": "mining_work_cli",
+          "seconds": 0.722779,
+          "check_reports": []
+        },
+        {
+          "name": "pending_recovery",
+          "seconds": 0.0716541,
+          "check_reports": [
+            "pending recovery: 21 checks passed"
+          ]
+        },
+        {
+          "name": "hd_submission_cli",
+          "seconds": 9.00082,
+          "check_reports": [
+            "hd_submission_cli: 116 checks passed"
+          ]
+        }
+      ],
+      "source_manifest_sha256": "04fc55392d28c59eeadc29aab533af5a8e1475b690720f193e4e85e4c830cebd",
+      "source_files_verified": 234,
+      "binaries": [
+        {
+          "filename": "cupidcoin",
+          "sha256": "27d5611b570e751b50b34e9a24c25010e6b09de612747e7a23601e95b64c69fb"
+        },
+        {
+          "filename": "block_body_bench",
+          "sha256": "0ce3d55f8368019422faa4d0eb13a2fbfa5eae44c4b6c8f7a3c61aeae0545c35"
+        },
+        {
+          "filename": "chain_metadata_index_tests",
+          "sha256": "29d8cf599a743bbeaa1298f6bccc7600991c6fa179dabd9830c9d639660a96b6"
+        },
+        {
+          "filename": "owner_coin_index_tests",
+          "sha256": "f523bcccd645fd304461a75be4eb6a8d7c2ea8d25f69f541b744a80ddcfab646"
+        },
+        {
+          "filename": "disk_selected_tests",
+          "sha256": "082385e005ce08e5557d053141e72ee1dcf194d4a31b3275c04f62b5719fa6a8"
+        }
+      ]
+    },
+    "clang": {
+      "wall_seconds": 131.05,
+      "suite": {
+        "name": "Linux-clang++",
+        "tests": "40",
+        "failures": "0",
+        "disabled": "0",
+        "skipped": "0",
+        "time": "131",
+        "timestamp": "2026-12-03T19:57:04"
+      },
+      "tests": [
+        {
+          "name": "consensus",
+          "seconds": 0.867368,
+          "check_reports": [
+            "consensus: 4014 checks passed"
+          ]
+        },
+        {
+          "name": "node",
+          "seconds": 1.07649,
+          "check_reports": [
+            "node: 170 checks passed"
+          ]
+        },
+        {
+          "name": "network",
+          "seconds": 24.6144,
+          "check_reports": [
+            "network checks passed: 311"
+          ]
+        },
+        {
+          "name": "storage",
+          "seconds": 1.94971,
+          "check_reports": [
+            "storage: 394 checks passed"
+          ]
+        },
+        {
+          "name": "history_archive",
+          "seconds": 1.1977,
+          "check_reports": [
+            "history archive: 176 checks passed"
+          ]
+        },
+        {
+          "name": "lazy_undo",
+          "seconds": 0.405977,
+          "check_reports": [
+            "lazy undo: 209 checks passed"
+          ]
+        },
+        {
+          "name": "history_archive_cli",
+          "seconds": 0.498503,
+          "check_reports": [
+            "history archive CLI: 20 checks passed"
+          ]
+        },
+        {
+          "name": "cli",
+          "seconds": 7.80452,
+          "check_reports": [
+            "cli: 71 checks passed; mined 102 blocks and confirmed a 1.25000000-coin payment"
+          ]
+        },
+        {
+          "name": "network_server",
+          "seconds": 4.77313,
+          "check_reports": [
+            "network_server: 369 checks passed"
+          ]
+        },
+        {
+          "name": "endpoint_cli",
+          "seconds": 3.23162,
+          "check_reports": [
+            "endpoint_cli: 137 checks passed"
+          ]
+        },
+        {
+          "name": "network_runtime",
+          "seconds": 10.3945,
+          "check_reports": [
+            "network_runtime: 1498 checks passed"
+          ]
+        },
+        {
+          "name": "network_relay",
+          "seconds": 8.77809,
+          "check_reports": []
+        },
+        {
+          "name": "network_download",
+          "seconds": 3.22282,
+          "check_reports": []
+        },
+        {
+          "name": "persistent_tip",
+          "seconds": 2.00785,
+          "check_reports": [
+            "persistent_tip: 516 checks passed"
+          ]
+        },
+        {
+          "name": "owner_balance",
+          "seconds": 2.90053,
+          "check_reports": []
+        },
+        {
+          "name": "wallet_history",
+          "seconds": 0.474273,
+          "check_reports": []
+        },
+        {
+          "name": "wallet_history_index",
+          "seconds": 2.66882,
+          "check_reports": []
+        },
+        {
+          "name": "local_rpc",
+          "seconds": 3.74122,
+          "check_reports": []
+        },
+        {
+          "name": "local_rpc_cli",
+          "seconds": 1.92955,
+          "check_reports": []
+        },
+        {
+          "name": "local_rpc_runtime",
+          "seconds": 28.1053,
+          "check_reports": []
+        },
+        {
+          "name": "watch_cli",
+          "seconds": 0.799927,
+          "check_reports": []
+        },
+        {
+          "name": "fee_estimate",
+          "seconds": 0.276528,
+          "check_reports": []
+        },
+        {
+          "name": "wallet_economics",
+          "seconds": 0.213671,
+          "check_reports": []
+        },
+        {
+          "name": "confirmation_fee",
+          "seconds": 3.88821,
+          "check_reports": []
+        },
+        {
+          "name": "branch",
+          "seconds": 24.5547,
+          "check_reports": []
+        },
+        {
+          "name": "staged_fork",
+          "seconds": 14.5947,
+          "check_reports": [
+            "staged fork: 41019 checks passed"
+          ]
+        },
+        {
+          "name": "persistent_branch",
+          "seconds": 4.07515,
+          "check_reports": [
+            "persistent branch: 52807 checks passed"
+          ]
+        },
+        {
+          "name": "persistent_branch_cli",
+          "seconds": 0.562887,
+          "check_reports": []
+        },
+        {
+          "name": "restart_anchor",
+          "seconds": 0.354221,
+          "check_reports": [
+            "restart anchor: 64 checks passed"
+          ]
+        },
+        {
+          "name": "restart_anchor_cli",
+          "seconds": 0.522286,
+          "check_reports": []
+        },
+        {
+          "name": "indexed_metadata_cli",
+          "seconds": 2.45368,
+          "check_reports": [
+            "indexed_metadata_cli: 181 checks passed"
+          ]
+        },
+        {
+          "name": "disk_selected",
+          "seconds": 1.92497,
+          "check_reports": [
+            "disk selected: 759 checks passed"
+          ]
+        },
+        {
+          "name": "root_authority",
+          "seconds": 1.90728,
+          "check_reports": [
+            "root authority: 6054 checks passed"
+          ]
+        },
+        {
+          "name": "chain_metadata_index",
+          "seconds": 43.0581,
+          "check_reports": [
+            "indexed metadata: 38548 checks passed"
+          ]
+        },
+        {
+          "name": "owner_coin_index",
+          "seconds": 5.65778,
+          "check_reports": [
+            "owner index: 209 checks passed"
+          ]
+        },
+        {
+          "name": "staged_sync",
+          "seconds": 10.5253,
+          "check_reports": [
+            "staged sync: 748 checks passed"
+          ]
+        },
+        {
+          "name": "mining",
+          "seconds": 7.95567,
+          "check_reports": [
+            "mining: 549 checks passed"
+          ]
+        },
+        {
+          "name": "mining_work_cli",
+          "seconds": 2.99166,
+          "check_reports": []
+        },
+        {
+          "name": "pending_recovery",
+          "seconds": 0.100675,
+          "check_reports": [
+            "pending recovery: 21 checks passed"
+          ]
+        },
+        {
+          "name": "hd_submission_cli",
+          "seconds": 12.5662,
+          "check_reports": [
+            "hd_submission_cli: 116 checks passed"
+          ]
+        }
+      ],
+      "source_manifest_sha256": "04fc55392d28c59eeadc29aab533af5a8e1475b690720f193e4e85e4c830cebd",
+      "source_files_verified": 234,
+      "binaries": [
+        {
+          "filename": "cupidcoin",
+          "sha256": "cc716a6ead94c5cd63653f58be94690f868f7419f078ee70289ea0bcd3eb4358"
+        },
+        {
+          "filename": "block_body_bench",
+          "sha256": "b9554ba7cf83470ada65a90be4958d1b47e015677feb74459bc0acb7c63f2f7a"
+        },
+        {
+          "filename": "chain_metadata_index_tests",
+          "sha256": "cde8c2c919d5e9a24bfda0aa0509c3bf3f1bc9fe59bc6d646d60982e95b94b41"
+        },
+        {
+          "filename": "owner_coin_index_tests",
+          "sha256": "f7cdcbaa4a6f9b70e1654e57c32240d5fa2113a0269835f6789dd0cea22df277"
+        },
+        {
+          "filename": "disk_selected_tests",
+          "sha256": "ca1865f96e4face8dd39abe264b3ec1b05f196f416cb87dc333b974050653f73"
+        }
+      ]
+    }
+  },
+  "scope": "40 selected suites; Qt, cryptographic interop and fuzzing disabled in these builds",
+  "local_date": "2026-12-03",
+  "timezone": "America/New_York",
+  "publication_changes": [
+    "Hostname omitted from JUnit and summary metadata.",
+    "Absolute build paths replaced with binary filenames in the summary; hashes unchanged.",
+    "Raw startup samples and source hash manifest copied byte for byte."
+  ]
+}

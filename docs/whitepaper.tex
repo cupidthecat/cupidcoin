@@ -367,15 +367,17 @@ Cumulative work uses a checked 512-bit representation. The selected chain
 has the greatest valid accumulated work; an equal-work arrival leaves the
 current tip unchanged.
 
-The selected branch also has a height index $A$, with $A[0]$ equal to the
-configured genesis identifier and $A[H]$ equal to the selected tip at height
-$H$. An active-membership query looks up a block's stored height and compares
-its identifier with that index entry. A reorganization preserves the common
-prefix and replaces only the changed suffix. Any required capacity is reserved
-before the durability callback; index publication follows successful persistence
-together with the tip and ledger. Cached startup reconstructs the index from
-the checked selected branch. The index retains one 48-byte identifier per
-active height, plus allocation capacity; it does not bound total node memory.
+The selected branch also has a logical height index $A$, with $A[0]$ equal to
+the configured genesis identifier and $A[H]$ equal to the selected tip at
+height $H$. An active-membership query looks up a block's stored height and
+compares its identifier with that binding. A reorganization preserves the
+common prefix and replaces the changed suffix. The default representation
+retains one 48-byte identifier per active height in a resident vector, plus
+allocation capacity. The optional indexed representation described below
+authenticates each height binding under an immutable root. Both prepare the
+replacement before persistence and publish it with the selected tip after
+acknowledgement. Startup reconstructs the mapping from the checked selected
+ancestry; neither representation establishes a total node-memory bound.
 
 Regtest fixes the easy target \texttt{0x300fffff} and disables retargeting.
 The separate private integration network retains these deliberately
@@ -640,8 +642,9 @@ some SQLite errors can automatically end a transaction~\cite{sqlitetransaction}.
 Statements and the read transaction close before pending transactions or
 their file can change, or mining can construct its reward and begin nonce search.
 Unresolved cleanup makes the store unusable until
-reopen while preserving an existing caller exception. These point reads
-retain the full startup comparison and do not remove the resident ledger.
+reopen while preserving an existing caller exception. Default-mode point reads
+compare with the resident ledger. The optional disk-selected mode instead
+checks the independently authenticated selected root, as described below.
 
 The balance query reads an owner's unspent outputs once at the selected tip.
 For each output it adds the amount to the confirmed balance. It also adds the
@@ -649,9 +652,11 @@ amount to the next-block balance if the output meets the coinbase maturity
 rule or comes from an ordinary transaction. Pending input reservations affect
 coin selection separately. Schema version 2 indexes the 48 owner bytes at
 offset 10 in each encoded coin. SQLite maintains this expression index as
-outputs enter or leave the active chain~\cite{sqliteexpression}. Core verifies
-each returned row's checksum and compares its decoded value with the selected
-ledger. On opening a version 1 cache, Core builds and checks the index in
+outputs enter or leave the active chain~\cite{sqliteexpression}. In the default
+resident mode, Core verifies each returned row's checksum and compares its
+decoded value with the selected ledger. The
+disk-selected mode supplies a separate authenticated comparison source.
+On opening a version 1 cache, Core builds and checks the index in
 the transaction that advances the schema version. On a normal version 2 open
 it checks the index definition and its agreement with the coin table.
 
@@ -670,7 +675,8 @@ match the selected chain inside that transaction. Parent lookups require
 autocommit to be disabled and the main database to remain in
 \texttt{SQLITE\_TXN\_WRITE}~\cite{sqlitetxnstate}. Selected-base SQL results,
 including absence and transaction history, are compared with the resident
-ledger. Authenticated parent views instead verify the requested tree path.
+ledger or the independently authenticated selected root. Authenticated parent
+views verify the requested tree path.
 Neither view substitutes an unchecked value for a failed or different stored result.
 
 The shared validator produces the same net change $D_b$. After preparing
@@ -698,10 +704,11 @@ durable~\cite{sqlitewalhook}. Following successful acknowledgement, only
 prepared Chain publication and a nonthrowing pending-state move remain;
 the separate pending-file write retains its later failure boundary.
 
-Known bodies keep their identity check and no-op path. The resident ledger
-supplies an independent comparison for requested SQL rows, including those
-read during pending-file recovery. An individual point comparison covers only the
-requested key. The private storage mutation path accepts only validated updates.
+Known bodies keep their identity check and no-op path. The selected authority,
+either the resident ledger or a verified tree root, supplies an independent
+comparison for requested SQL rows, including those read during pending-file
+recovery. An individual point comparison covers only the requested key.
+The private storage mutation path accepts only validated updates.
 
 Block validation keeps the parent ledger immutable and stages only changed
 coins and introduced identifiers. For partial changes $(R,A,T)$ and outpoint
@@ -724,12 +731,12 @@ coinbase is added last, so even a zero-maturity test profile cannot spend it
 within its own block. All transaction identifiers remain in $T$, including
 those whose outputs were created and consumed within the block.
 
-Normal active-tip acceptance prepares this owned delta for undo and allocates
-separate publication nodes before persistence. Its synchronous persistence
-callback may inspect the chain but cannot mutate it or retain borrowed update
-references. After success, known spent entries are erased and prepared nodes
+With resident selected state, active-tip acceptance prepares this owned delta
+for undo and allocates separate publication nodes before persistence. Its
+synchronous persistence callback may inspect the chain but cannot mutate it
+or retain borrowed update references. After success, known spent entries are erased and prepared nodes
 are transferred into the ledger without allocation. A failed validation or
-callback leaves accepted state unchanged. The compatibility API returning a
+callback leaves the live Chain unchanged. The compatibility API returning a
 complete ledger applies the same validator's delta to a copy; it does not
 maintain a second set of acceptance rules.
 
@@ -794,8 +801,11 @@ coinbase-only fixture. The procedure is in
 \path{docs/research/persistent-forks.md}. Fork depth imposes no consensus
 validity limit.
 
-The chain index retains each header, canonical-body digest and accumulated work.
-Standalone chains retain their reversible deltas. Persistent chains retain the
+The logical chain index retains each header, canonical-body digest and
+accumulated work. Its accessors return owned values. The default representation
+keeps these records in memory; optional indexed metadata reads them from
+authenticated temporary storage. Standalone chains retain their reversible
+deltas. Persistent chains retain the
 checked undo commitment and item count, and retrieve an immutable, owned delta
 from the store's connection when required. The provider verifies the record
 against its index entry and retains no decoded cache. The index does not own
@@ -833,8 +843,8 @@ allocation failure can still occur after the block is saved, but cannot leave
 the old pending set paired with the new chain. Known-block retry does not repeat
 the file write. Restart checks the framing of the entire file (at most 8 MiB),
 then decodes one payment at a time. One snapshot binds all lookups to the
-selected tip. Each lookup must agree with the restored ledger, including on
-absence. Filtering can replace the file only after snapshot cleanup succeeds.
+selected tip. Each lookup must agree with the selected authority, including
+on absence. Filtering can replace the file only after snapshot cleanup succeeds.
 In a 16-payment restart with two slots, peak simultaneous 3,309-byte C++
 allocations fell from 18 to three. Both versions retained the same pair.
 An unsaved payment from a disconnected branch may still need rebroadcast.
@@ -870,9 +880,10 @@ diagnostic fixture read 1,473,350 body bytes and 274,125 undo bytes. These
 are logical payload quantities, not disk I/O or total memory measurements.
 See \path{docs/research/startup-storage-report.md}.
 
-The database persists UTXOs, but the current application still materializes
-headers, selected transaction identifiers and the active ledger in memory.
-Persistent undo is retrieved on demand. Ordinary
+The default representation materializes headers, selected transaction
+identifiers and the active ledger in memory. The independent optional modes
+below replace the metadata and selected-state containers. Persistent undo is
+retrieved on demand in either representation. Ordinary
 active-tip block acceptance and side-branch reconstruction use sparse changes;
 the compatibility API returning a complete ledger still makes a separate copy.
 Within a pinned reference-format view, point lookups reuse prepared SQL statements,
@@ -932,16 +943,25 @@ disconnect/connect suffix to the selected materialization and prepare
 pending policy before publication. The body, undo, root, nodes and selected
 changes share the SQLite transaction. The independently verified root bindings
 are held in a private file-backed SQLite workspace with a requested 1 MiB
-page cache. Each binding authenticates its fixed-width block identifier and
-root with HMAC-SHA3-384 under a fresh process-local key. The bounded prepared
-set is written to that workspace immediately before the main commit;
-uncertainty in either commit requires reopening and deriving a fresh authority
-from committed history. No root is trusted merely because it is present in
-the durable database. See \path{docs/research/disk-root-authority.md}.
+page cache, dirty-page spilling enabled and memory mapping disabled.
+Each binding authenticates its fixed-width block identifier and root with
+HMAC-SHA3-384 under a fresh 48-byte process-local key. A read verifies the tag
+and compares the authenticated root with its durable row. After the main
+database mutations and validation checks, the bounded prepared set of at
+most 16 bindings commits to the scratch workspace before the main commit.
+Scratch failure or an uncertain main acknowledgement requires reopening and
+deriving a fresh authority from committed history. Publication requires no
+scratch write or allocation after the main acknowledgement. The key stays in
+memory; its MAC neither validates untrusted history nor protects a compromised process.
+No root is trusted merely because it is present in the durable database.
+The temporary file is discarded on close and cannot supply restart authority
+~\cite{sqlitetemporary}. See \path{docs/research/disk-root-authority.md}.
 
 Ordinary version-3 startup streams the accepted history, revalidates each block and
 its delta and independently derives the canonical tree and root mappings.
-The selected materialization is compared against a reconstructed ledger.
+The selected materialization is compared against a reconstructed ledger or,
+in disk-selected mode, an exhaustive traversal of the independently derived
+selected tree.
 Explicit verification independently replays the reference chain, while
 reindex can rebuild derived tables from valid canonical bodies in a
 transaction. Authentication of a requested path does not check every
@@ -966,32 +986,147 @@ No peer or centralized checkpoint supplies authority. Startup reads bounded
 header and undo framing fields, checks header rules and cumulative work, and
 matches the complete prefix commitment before using its roots. It independently
 validates the appended suffix, traverses the selected authenticated tree, and
-compares the complete selected ledger. Historical bodies and undo records are
+checks the complete selected SQL materialization. The default mode also
+constructs a resident selected ledger. Historical bodies and undo records are
 checked against their committed digests when read; unread corruption can be
 detected later by explicit full verification. An older anchor does not prove
 that every later accepted block remains present.
 
-An experimental disk-selected operating mode removes the resident selected
+\subsection*{Selected state and metadata without resident maps}
+
+The experimental \texttt{--disk-selected-state} operating mode removes the resident selected
 coin map and historical identifier set. It streams the independently
 authenticated tree and ordered SQL materialization at startup, checking
 both streams through exhaustion. It retains cardinalities and uses scoped
 authenticated point views during operation. Before publishing a winning
 transition, it compares each changed key against the old-root-derived
 overlay, new authenticated root and materialized SQL state. The visible
-counts follow the acknowledged database commit. Owner enumeration still
-requires a walk of the coin domain to prove completeness; the request
-charges unrelated nodes and refuses work beyond its finite budget rather
-than returning partial results. This is an interim design: an authenticated
-owner index, bounded chain metadata and reorganization working sets,
-and bounded administrative replay remain necessary. Neither schema v3 nor
-this mode becomes the default.
+counts follow the acknowledged database commit. Neither schema v3 nor this
+mode becomes the default.
+
+Disk-selected owner enumeration uses an additional authenticated radix tree.
+Its 800-bit key concatenates the 48-byte owner commitment and canonical
+52-byte outpoint. Each leaf contains the 67-byte coin value; decoding requires
+the value's owner to match the key. Under the existing output-count limit,
+valid indices fit in one byte, so the little-endian outpoint index preserves
+the required ordering. The node hash domain is
+\path{CupidCoin/owner-coin-index-node/v1}. The private publication binds its
+owner root to the selected tip, primary state root and coin count. Startup
+builds this tree while independently checking the selected primary tree and
+SQL materialization, committing batches of 256 streamed coins and reclaiming
+superseded private paths. No selected owner root becomes visible before the
+complete source and its cardinality have been checked.
+
+A query verifies the owner prefix and walks only its authenticated subtree
+in outpoint order. Prefix disagreement proves that a range is empty;
+missing referenced data remains an error. Each consumed leaf must equal the
+next row from the SQL owner index. A complete traversal requires SQL
+exhaustion, including for an absent owner, which detects both omitted and
+extra rows. Early termination verifies only the consumed prefix and makes
+no claim about the unread suffix. Unreachable extra scratch rows cannot
+change the sequence bound by the trusted root.
+
+For an owner with $m>0$ coins, traversal reads at most 384 owner-prefix
+ancestors and $2m-1$ nodes in its subtree. An absent owner requires at most
+385 authenticated node reads; an empty global tree requires none. These are
+tree-read bounds independent of unrelated UTXO count, not bounds on database
+latency. Reads are charged before they begin. Payment and watch requests
+retain the shared experimental allowance of 8,192 node visits and a
+cooperative 500 ms deadline, alongside their existing preparation limits.
+Exhaustion returns an error without a partial balance or payment. Caller
+budget exceptions and early stops leave the workspace usable; they do not
+indicate corruption or preempt an individual storage operation.
+
+Owner preparation follows successful policy callbacks, primary-root checks
+and affected-row checks. It verifies the current selected binding, reverses
+each disconnect delta, then applies the connect and candidate deltas. Removal
+requires the exact previous coin and insertion requires authenticated absence,
+including when a fork changes a surviving outpoint's height. Each delta is
+consumed before the next is loaded. Its scratch transaction commits before
+the primary database COMMIT while the old owner root remains published.
+Successful primary acknowledgement permits only a nonthrowing snapshot
+assignment. Ordinary earlier policy or preflight failures leave the old
+publication usable for retry. Scratch corruption, scratch transaction
+failure, or failed root-authority publication after owner preparation requires
+reopen, as does an uncertain primary acknowledgement. Reconstruction uses
+whichever primary state actually became durable.
+
+The owner workspace has a separate requested 1 MiB page cache, dirty-page
+spilling and disabled memory mapping. Live immutable updates retain obsolete
+paths until reopen, when a compact selected tree is rebuilt. This representation
+does not reclaim live-process scratch history or bound the reorganization
+path vectors and independent reference replay. See
+\path{docs/research/authenticated-owner-index.md}.
+
+The separate \texttt{--indexed-chain-metadata} option replaces the resident
+non-genesis entry map, arrival vector and active-height vector. Both options
+require an existing activated version-3 store; neither initializes a directory
+or activates a format. They can be combined with an independently retained
+local restart anchor. An ordinary open still uses the default resident
+representation after an indexed process has added blocks. The CLI exposes
+the choice through its information response without changing RPC operation
+identifiers, consensus rules or durable schema. See
+\path{docs/research/indexed-chain-metadata-cli.md}.
+
+Three compressed binary radix trees share one private SQLite temporary
+database. The entry tree keys each fixed-size record by its 384-bit block ID
+and commits to its header, body digest, cumulative work, undo digest and undo
+item count. Ordered leaves contain a one-byte domain, an eight-byte big-endian
+ordinal and the block ID. Their 384-bit keys consist of that domain and ordinal
+followed by 312 zero bits. Arrival domain 2 starts at ordinal zero and excludes
+genesis; active domain 3 maps height zero to genesis. Branches commit to a
+canonical masked prefix and two child hashes. Canonical nodes are addressed by
+SHA3-384 in the \path{CupidCoin/entry-index-node/v1} domain. Reads check the
+content digest, node encoding and incoming prefix constraint. Authenticated
+prefix divergence establishes entry absence; a missing referenced node is a
+storage failure. The three trusted roots remain in process memory.
+
+For $N$ accepted non-genesis blocks and selected height $H$, each Chain owns
+the snapshot
+\[
+ M=(r_E,r_L,r_A,N,H),
+\]
+where $r_E$, $r_L$ and $r_A$ authenticate entries, arrival order and active
+heights. A copy retains that entire snapshot. Before an update, the writer
+must match the complete published $M$; comparing only the selected tip would
+miss a later losing-branch import. Startup inserts entries and arrival
+bindings in batches of 256. It walks the checked selected ancestry backward
+to build active bindings without collecting the full path. Superseded nodes
+can be removed during this private reconstruction, before a reader receives
+any root. When an anchor is supplied, the reconstructed snapshot becomes live
+authority only after its complete prefix commitment matches the independently
+retained value.
+
+Live acceptance prepares $M'$ in a scratch transaction. A losing import
+extends the entry and arrival trees. A winner also removes each disconnected
+height binding after checking its old block ID, then inserts the connecting
+suffix. Scratch preparation commits before the main durable callback; the
+old $M$ remains visible if that callback fails. After main acknowledgement,
+publication assigns the already prepared fixed-size snapshot, with no metadata
+SQL read or C++ allocation. A scratch write or authentication failure requires
+reopen. An uncertain durable commit also requires reopen to recover the actual
+committed history. Immutable old nodes remain available to copied snapshots
+and failed-callback retries. This safety property retains disk space until a
+future reclamation mechanism or workspace closure.
+
+The metadata workspace requests a 1 MiB page cache, enables dirty-page
+spilling and disables memory mapping. An empty SQLite filename creates a
+private temporary file; configurations forcing temporary databases wholly
+into memory are rejected~\cite{sqlitetemporary}. SQLite's cache setting is a
+requested allowance with page and allocator overhead, not a total process
+memory limit~\cite{sqlitepragma}. Production arrival consumers use counts,
+checked ordinal lookups or a synchronous stream. The resident-vector accessor
+rejects indexed mode, so callers cannot silently materialize complete history.
+Metadata, owner and verified-root workspaces are rebuilt after every reopen.
+See \path{docs/research/indexed-chain-metadata.md}.
 
 In three fresh-process trials on a 1,024-block signed fixture with eight
 spends per regular block, median constructor latency was 2,830 ms for ordinary
 startup, 1,523 ms with a half-history anchor and 136 ms with a current anchor.
 At 256 regular blocks these medians were 652, 363 and 28 ms. The fixture has
-one live UTXO. Resident memory still grows with retained metadata and state;
-SQLite checks still scan storage. Cache conditions were uncontrolled. See
+one live UTXO and used resident metadata and selected state; it predates the
+combined optional modes above. SQLite checks still scan storage. Cache
+conditions were uncontrolled. See
 \path{docs/research/local-restart-anchor.md} for the transcript, trust boundary,
 reproduction commands and raw samples.
 
@@ -1013,9 +1148,13 @@ atomically deleting only unreachable rows. It preserves every accepted root,
 body and undo record. It does not prune healthy historical versions, compact
 the physical database or run automatically. See
 \path{docs/research/verified-branch-gc.md}. The root authority requires
-temporary disk space proportional to retained roots; resident header and
-arrival/active indexes still grow, as does the ledger outside disk-selected
-mode. Reorganization cost depends on the winning suffix.
+temporary disk space proportional to retained roots. Default metadata and
+selected-state containers still grow with history or state. Optional metadata
+and owner indexes retain immutable path copies on disk, including unreferenced
+nodes from prepared updates whose durable callback failed. Winning reorganizations
+still allocate disconnect/connect paths and distinct touched records; their
+cost depends on the divergent suffix. Full verification, reindex and archive
+export still construct an independent resident reference replay.
 Even anchored startup scans retained metadata and SQLite checks database rows~\cite{sqlitepragma}.
 Production qualification requires measured long-history operation, bounded
 resident state, a recoverable pruning or archival design, migration recovery
@@ -1083,13 +1222,15 @@ backup~\cite{fips204,opensslapi,rfc9881}. The seed buffer is erased on
 transfer and destruction. The caller remains responsible for its copies
 and for authenticating the expected owner.
 
-The command-line recovery workflow uses an intact encrypted backup and
-its passphrase. It provides no seed import or export commands. The original
-single-key format has no network field and is restricted to regtest.
+The legacy single-key CLI recovery workflow uses an intact encrypted backup
+and its passphrase. It provides no seed import or export commands. That
+original format has no network field and is restricted to regtest.
 Private-test and testnet-v1 mining and balance commands require explicit
 network-specific addresses. The deterministic vault supports all three
 profiles and remains experimental.
-Linux and WSL are the initial targets. Native publication tests, hardware
+The measurements below use Linux under WSL. Separate native wallet-storage
+test targets cover Windows x64 and macOS x86-64 and ARM64; their scope does
+not qualify the full node or graphical wallet on those platforms. Hardware
 signers and independent review remain open.
 
 The separate deterministic test wallet generates a uniformly random
@@ -1168,8 +1309,9 @@ The finished transaction passes through the same consensus validator.
 The legacy key-session interface retains its 256-owner bound; paginated
 direct preparation and signing support the full issued ranges. A reserved
 change index remains consumed even if preparation, signing or submission
-fails. Indexed historical recovery, multi-input change minimization and
-privacy grouping remain separate work.
+fails. Indexed history can find confirmed receipts but cannot recover the
+issuance of an unfunded address. Multi-input change minimization and privacy
+grouping remain separate work.
 
 For fee observation, the node checks up to 16 recent selected non-genesis
 blocks. It replays their consensus validation from the retained external
@@ -1205,7 +1347,7 @@ selected chain, maturity or current unspent status. The receiving node
 validates the transaction independently. Preparation does not reserve inputs.
 
 Version three retains the same encoding and parent authentication but
-permits inputs from several owners on either test profile. The unsigned
+permits inputs from several owners on all three enabled test profiles. The unsigned
 transaction and each parent must match the independently selected network.
 The offline deterministic wallet locates matching issued owners in an
 authenticated local vault snapshot and derives their signing keys.
@@ -1248,9 +1390,11 @@ Its history cursor binds the canonical owner set and selected tip. A coin
 inspection query returns at most 128 selected UTXOs per page, ordered by
 owner and outpoint, with value, creation height, next-block maturity and
 local reservation state. It checks matching indexed ranges against the
-resident ledger and does not collect every UTXO in the result. The checks
-still scan the matching ranges and resident ledger for each page, and
-reservation state can change at the same tip. These queries require no
+selected authority and does not collect every UTXO in the result. Default
+mode scans the resident ledger to establish range completeness; disk-selected
+mode supplies the authenticated comparison described above. A page's result
+limit does not itself bound that work, and reservation state can change at
+the same tip. These queries require no
 wallet secret; they do not establish completeness of a recovered address
 set or acceptance of a pending payment by other nodes. Removal notifications
 and explicit coin control remain open.
@@ -1275,20 +1419,52 @@ bounded request and response. The peer runtime allows 64 KiB and 16 socket
 I/O attempts per local round within a five-second deadline. The node owner
 dispatches requests synchronously. An I/O deadline cannot interrupt validation
 or storage. Private keys and passphrases stay in the wallet, and the client
-checks payment preparation and fee responses. Before submitting, the Qt wallet
-saves the exact signed transaction in an owner-only record bound to the vault
-and genesis. After restart it can look up the ID in the local pool and
-selected chain. Unknown outcomes keep the record. Wallet requests and
-successful replies bind the network and genesis on private-test and testnet-v1.
+checks payment preparation and fee responses. Wallet requests and successful
+replies bind the network and genesis on private-test and testnet-v1.
 Regtest keeps its original framing. A node with both wallet and mining
 operations rebuilds its template after accepting a wallet submission.
 See \path{docs/research/local-rpc.md}.
+
+The Qt wallet and direct \texttt{hd-send} command share one unresolved
+submission record per vault identity and directory. Before admission, they
+save the exact signed transaction with its vault identity, profile genesis,
+selected tip, reviewed fee, reserved change and issuance counts. The direct
+CLI holds the wallet directory lock from preparation and signing through
+record publication, local admission, receipt output and removal. It flushes
+the record file and containing directory before the node can receive the
+transaction~\cite{linuxfsync,linuxrename}. After admission it writes and
+flushes its JSON receipt, then removes the exact record and flushes the
+directory. Interruption or an uncertain receipt leaves a recoverable record.
+A nonzero command exit does not establish rejection, and a flushed receipt
+does not prove that another program read or durably stored it.
+
+Recovery checks the exact transaction ID against the local pool and selected
+chain at the returned tip. An unknown result cannot distinguish rejection,
+eviction or an unobserved copy at another peer. Qt retains the record for an
+unknown outcome. A positive status or acknowledgement permits removal only
+after the restored vault includes both recorded issuance bounds. Offline CLI
+commands can inspect the record, export the exact signed bytes, advance
+independently established bounds and explicitly abandon tracking under the
+wallet lock. Abandonment does not cancel a queued or confirmed transaction.
+It also does not resume a suspended private-test or testnet-v1 vault.
+
+The public record uses a versioned, domain-separated checksum to detect
+corruption; private filesystem permissions supply its local write-authority
+boundary. It does not contain the wallet root and is not included in an
+encrypted vault backup. A valid record from a newer vault preserves minimum
+issuance counts, but cannot reveal addresses issued afterward or by another
+copy. Damaged records block issuance, signing and removal until recovery;
+unknown outcomes preserve the signed bytes. Standalone transaction submission
+and offline export do not create this record. A complete wallet journal and
+periodic rebroadcast remain separate work. See
+\path{docs/research/wallet-submission-recovery.md}.
 
 The bounded payment preparation operation accepts a sorted, distinct public
 manifest of up to 1024 owners, including fresh change, and an expected selected
 tip. The response binds the manifest and tip and is independently checked for
 parent hashes, owner membership, recipient, amount, fee and change. The node
-limits preparation to 8192 processed coin rows, 16 parent blocks and a 500 ms
+limits preparation to 8192 visited coin rows in resident mode or authenticated
+owner nodes in disk-selected mode, 16 parent blocks and a 500 ms
 cooperative work deadline; the deadline does not preempt storage or codec work.
 The Qt wallet derives its manifest from an authenticated vault snapshot and
 signs selected inputs locally. Finite RPC queries do not prove chain validity
@@ -1381,8 +1557,8 @@ Greetings use the indexed
 genesis identifier. Locator construction reads selected heights directly, and
 page serving checks at most 80 candidates against active membership before
 copying at most 16 headers. These operations do not allocate a temporary path
-proportional to chain height. The accepted-block map still incurs lookup costs,
-and retained history still grows.
+proportional to chain height. The selected metadata backend still incurs
+lookup costs, and retained history still grows on disk or in resident indexes.
 
 Inbound service and coordinated outbound passes use one nonblocking
 \texttt{poll} owner loop. It admits at most
@@ -1816,14 +1992,16 @@ public-key-sized and signature-sized requests and 256 or 1,024 held body
 buffers, then detected their release. The larger control returned total
 C++ live bytes to 2,502,248 even though process RSS remained high. These
 observations support removal of permanently retained bodies on the measured
-paths, while the growing total C++ values expose the remaining metadata cost.
+paths, while the growing total C++ values expose the resident metadata cost
+at that revision.
 \end{samepage}
 
 C++ counters exclude direct C allocations, observer headers and allocator
 overhead. SQLite's separate counters include its own allocation overhead,
 and Linux's RSS includes mappings and retained allocator pages
-~\cite{sqlitememory,linuxproc}. Cached open still scans all stored bodies;
-full verification constructs comparison state. Timers exclude subsequent
+~\cite{sqlitememory,linuxproc}. The cached-open path measured at that revision
+scans all stored bodies; full verification constructs comparison state.
+Timers exclude subsequent
 identity checks, reporting and destruction. Caches were not evicted, and
 the host was not isolated or pinned to a CPU. The report and complete raw
 captures at \path{docs/benchmarks/block-bodies-2026-12-02.md} retain ranges,
@@ -1837,10 +2015,125 @@ an ordered comparison against SQLite. Both binaries opened the same 514-block
 fixture with one live UTXO and 1,538 historical identifiers. Across three
 fresh processes per binary, peak live C++ requests fell from 884,899 to
 762,029 bytes. The constructor returned with 761,170 bytes live in both
-builds. These counters exclude SQLite and OpenSSL allocations. The fixture
-primarily measures transaction history. We have yet to measure the peak
+builds. These counters exclude SQLite and OpenSSL allocations. That comparison
+primarily measured transaction history; it did not measure peak C++ allocations
 on a chain with a large unspent set. The samples and fixture commitment are
 in \path{docs/benchmarks/cached-ledger-2026-12-02.json}.
+
+A separate GCC 13.3 Release component check built 25,000 entry records,
+25,000 arrival bindings and 25,000 active bindings in the metadata workspace.
+The compact private trees retained 149,997 nodes and occupied 37,363,712
+logical database bytes. SQLite reported 1,075,472 page-cache bytes after
+dispersed reads. The regression requires file spilling and at most 2 MiB of
+measured page-cache memory at its two observation points. This checks the
+configured cache under the fixture; it does not account for all allocators,
+rollback journals or peak process RSS. The construction and corruption
+checks are described in \path{docs/research/indexed-chain-metadata.md}.
+
+The owner-index component fixture held three coins under one owner while
+increasing unrelated state. Both sizes required six authenticated node reads
+to enumerate the owner's complete range and two to establish absence of a
+second owner. The implementation and fixture are described in
+\path{docs/research/authenticated-owner-index.md}.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Owner-index quantity & 64 total coins & 25,000 total coins\\
+\midrule
+Retained nodes & 127 & 49,999\\
+Logical database bytes & 45,056 & 14,151,680\\
+Page-cache bytes after queries & 52,752 & 1,075,472\\
+Reads for three owned coins & 6 & 6\\
+Reads for an absent owner & 2 & 2\\
+\bottomrule
+\end{tabular}
+\caption{Owner-index component observations with GCC 13.3 Release, OpenSSL
+3.5.10 and SQLite 3.54.1 under WSL Ubuntu. These quantities exclude the
+primary database, root authority, metadata workspace and retained live-update
+paths.}
+\end{table}
+
+A subsequent startup experiment at revision
+\path{54c1806a825b1dfee720cfc791dc0f9e469525a8} used two activated v3 fixtures.
+Each had two initial blocks followed by 256 or 1,024 regular blocks with eight
+ML-DSA-65-signed spends per block. Each spend retained an additional output,
+producing 2,049 and 8,193 live UTXOs. The ordinary GCC 13.3 Release benchmark
+used OpenSSL 3.5.10 and SQLite 3.54.1 under WSL2 Linux 5.15 on x86-64, without
+sanitizers or the C++ allocation observer. Its two fixture preparations and
+42 fresh-process opens passed the expected state, representation and anchor
+checks.
+
+The growing fixtures use one owner. Startup checks enumerate selected state,
+not wallet owner queries. They do not establish that a complete query for
+8,193 owned coins fits the separate 8,192-node request allowance.
+
+Table~\ref{tab:indexed-startup} gives the median of three constructor samples
+for each mode and fixture. The \texttt{open} mode and its two anchored variants
+keep selected state and metadata resident; \texttt{open-disk-selected} adds the authenticated owner
+index and removes resident selected state; \texttt{open-indexed-metadata}
+also replaces the resident entry, arrival and active-height containers.
+The half anchor covers half the regular blocks, and the current anchor covers
+the complete stored history. Constructor timing ends before the independent
+state checks and node destruction. RSS is the \texttt{Rss} snapshot from
+\path{/proc/self/smaps_rollup} at constructor completion.\footnote{The raw
+reports also retain \texttt{VmHWM} from \path{/proc/self/status}. Those
+approximate values are lower than the RSS snapshots in this run. Linux
+documents asynchronous RSS accounting and the imprecision of \texttt{VmHWM};
+these values are not used as peak-memory bounds~\cite{linuxproc,linuxprocstatus}.}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{256 regular blocks}
+& \multicolumn{2}{c}{1,024 regular blocks}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Mode & Time, ms & RSS, MiB & Time, ms & RSS, MiB\\
+\midrule
+\texttt{open} & 720.692 & 18.949 & 3,591.597 & 21.211\\
+\texttt{open-half-anchor} & 423.284 & 18.754 & 2,058.038 & 21.148\\
+\texttt{open-anchored} & 42.730 & 18.828 & 221.833 & 20.875\\
+\texttt{open-disk-selected} & 792.492 & 19.543 & 3,949.042 & 19.973\\
+\texttt{open-disk-selected-anchor} & 100.478 & 19.281 & 580.656 & 19.914\\
+\texttt{open-indexed-metadata} & 858.462 & 19.836 & 4,453.568 & 20.477\\
+\texttt{open-indexed-metadata-anchor} & 159.194 & 19.656 & 909.166 & 20.551\\
+\bottomrule
+\end{tabular}
+\caption{Constructor elapsed time and resident memory after opening the same
+signed fixture in seven storage modes. One MiB is $2^{20}$ bytes. RSS is a
+point observation, not a process peak or a bound on future memory use.}
+\label{tab:indexed-startup}
+\end{table}
+
+The optional indexes use more constructor time at both sizes. They also use
+more RSS than the resident modes at 256 blocks, while their RSS is lower at
+1,024 blocks. These observations expose the cache and rebuild costs without
+establishing an asymptotic memory bound. Current anchors reduce historical
+validation work but still require construction of the temporary indexes.
+Modes ran in a fixed order, and OS caches were not flushed. No other project
+build, test or document render ran concurrently. The results do not measure
+cold starts, deep reorganizations, sustained peer traffic, live-update path
+retention or wallet query throughput.
+
+For the 1,024-block non-anchor opens, the median \path{/proc/self/io}
+\texttt{write\_bytes} increments were 32,768, 74,887,168 and 83,689,472 bytes
+for resident, disk-selected and combined indexed modes respectively.
+The corresponding \texttt{cancelled\_write\_bytes} increments were zero,
+70,201,344 and 77,447,168 bytes. All 42 constructor samples recorded zero
+\texttt{read\_bytes}. These process counters include scratch and journal
+activity. Writes are accounted when pages are dirtied, and later truncation
+can cancel pending writeback~\cite{linuxproc}. The reported counters therefore
+do not measure device-level write amplification or cold-storage read cost.
+The raw samples are retained at
+\path{docs/research/data/indexed-storage-2026-12-03/growing-startup.json};
+\path{summary.json} and \path{validation-summary.json} in the same directory
+retain grouped measurements and qualification provenance. Methods and
+limitations are recorded in
+\path{docs/research/indexed-storage-qualification.md}.
 
 \section{Validation status and reproducibility}
 
@@ -2085,6 +2378,39 @@ execute on each build. They cover the two IP address families on one
 host. Public discovery, multi-host uptime and operator independence
 remain outside the tested conditions.
 
+The optional metadata regressions compare independently specified signed
+branches, 260-block forward and reverse reorganizations, shorter higher-work
+winners and copied snapshots. They reject missing nodes, substituted ordinals
+and domains, stale writers and scratch write failures. Actual commit vetoes
+and lost WAL acknowledgements exercise their different durable outcomes.
+Publication guards deny ordinary C++ allocation and metadata SQL reads after the WAL
+acknowledgement. CLI checks exercise ordinary and anchored startup, combined
+storage options, real peer synchronization and local RPC, and verify that
+rejected options or unactivated stores do not alter directory contents or
+permissions. These are internal regression checks, not an independent audit.
+
+Owner-index tests compare complete and absent ranges with independent
+fixtures, detect missing or extra SQL rows, and require unchanged read counts
+as unrelated state grows. They cover final-coin removal, fork changes to an
+outpoint's metadata, exact and exhausted budgets, policy refusal, scratch
+transaction failure, commit veto, lost acknowledgement and reopen. A
+post-policy primary-read fault must permit immediate retry; a separate guard
+denies primary-root reads after owner preparation. Submission tests run the
+production CLI across record-publication, local-admission, receipt and removal
+fault boundaries, preserving the exact signed bytes and recovery bounds when
+the outcome remains uncertain. Process exits and injected file failures do
+not establish physical power-loss durability.
+
+At implementation revision
+\path{54c1806a825b1dfee720cfc791dc0f9e469525a8}, the combined storage and wallet
+integration passed all 40 selected CTest suites under GCC 13.3 Release in
+82.77 seconds. The same 40 suites passed under Clang 18.1.3 Debug in
+131.05 seconds with address and undefined-behavior sanitizers, leak detection
+enabled and sanitizer errors configured to halt execution. Both runs used
+fresh build directories and two parallel jobs; the checked source manifests
+still matched after qualification. Qt, optional independent cryptographic
+interoperability and fuzz targets were disabled in these local builds.
+
 The repository's
 \path{docs/validation.md} records commands, suite counts, and limits of
 these checks. Public deployment additionally needs independent review,
@@ -2269,6 +2595,11 @@ SQLite developers. \emph{Status parameters for prepared statements}.
 SQLite developers. \emph{PRAGMA statements}, synchronous policy and integrity
 checks. \url{https://www.sqlite.org/pragma.html}
 
+\bibitem{sqlitetemporary}
+SQLite developers. \emph{In-Memory Databases}, temporary-database filenames,
+lifetime and spill behavior.
+\url{https://www.sqlite.org/inmemorydb.html}
+
 \bibitem{sqliteisolation}
 SQLite developers. \emph{Isolation in SQLite}.
 \url{https://www.sqlite.org/isolation.html}
@@ -2290,6 +2621,13 @@ SQLite developers. \emph{Memory Allocator Statistics}.
 The Linux kernel contributors. \emph{The /proc Filesystem},
 process status and memory accounting.
 \url{https://docs.kernel.org/filesystems/proc.html}
+Kernel 5.15 reference:
+\url{https://www.kernel.org/doc/html/v5.15/filesystems/proc.html}
+
+\bibitem{linuxprocstatus}
+Linux man-pages project. \emph{proc\_pid\_status(5)}, process memory counters
+and their accounting limits.
+\url{https://man7.org/linux/man-pages/man5/proc_pid_status.5.html}
 
 \bibitem{linuxflock}
 Linux man-pages project. \emph{flock(2)}, advisory locking and open file descriptions.

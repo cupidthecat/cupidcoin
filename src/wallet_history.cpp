@@ -106,8 +106,8 @@ WatchBalance Node::watch_balance(const WatchOwners& owners) const {
         accumulate(result.confirmed, funds.confirmed);
         accumulate(result.mature_next_block, funds.mature_next_block);
     }
-    // Disk-selected enumeration walks the authenticated coin domain itself;
-    // it cannot omit an owner coin because a secondary SQL index is damaged.
+    // Disk-selected enumeration checks the complete authenticated owner range
+    // against SQL, including exhaustion, so omitted owner rows cannot pass.
     if (selected.disk_selected()) return result;
     // Indexed reads check returned rows against the selected ledger but cannot
     // by themselves detect omitted rows. Check completeness with one pass.
