@@ -181,10 +181,11 @@ public:
     void restore_cached(const CachedBlockSource& source, const Hash& tip, Ledger ledger);
 private:
     friend class Chainstate;
-    /** Derive one candidate ledger from cached active deltas. The caller must
-     * verify the independently stored selected state before publication. An
-     * optional verifier checks each record against its already verified parent
-     * while the ordered record scan still owns the body and delta.
+    /** Restore cached metadata and obtain selected state from the supplied
+     * loader or selected undo records. The caller must compare the independently
+     * stored selected state before publication. An optional verifier checks each
+     * record against its already verified parent while the ordered scan still
+     * owns the body and delta.
      */
     using CachedRecordVerifier = std::function<void(const Hash&, const CachedBlock&,
                                                     const std::vector<BlockHeader>&)>;

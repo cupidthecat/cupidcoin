@@ -1272,7 +1272,7 @@ void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                     prefix = [&](const auto& consume) { state.anchored_entries(*anchor, *verified, consume); };
                     report.anchored_blocks = anchor->blocks;
                 }
-                if (anchor || disk_selected) selected = [&](const Hash& selected_tip) {
+                selected = [&](const Hash& selected_tip) {
                     const auto root = state.require_root(*verified, selected_tip);
                     if (!disk_selected) return detail::read_branch_ledger(nodes, root);
                     state.owner_index = std::make_unique<detail::OwnerCoinIndex>();
