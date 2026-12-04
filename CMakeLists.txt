@@ -126,8 +126,13 @@ if(BUILD_TESTING)
         target_link_libraries(qt_wallet_tests PRIVATE cupid_qt_wallet)
         target_compile_options(qt_wallet_tests PRIVATE -Wall -Wextra -Wpedantic)
         target_link_options(qt_wallet_tests PRIVATE -Wl,--wrap=send)
-        add_test(NAME qt_wallet COMMAND qt_wallet_tests)
-        set_tests_properties(qt_wallet PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180)
+        # Each group initializes its own fixtures. Keep the Argon2-heavy Qt
+        # groups from competing with one another in a parallel CTest run.
+        foreach(group direct rpc interrupted_submission suspended_submission testnet offline large)
+            add_test(NAME qt_wallet_${group} COMMAND qt_wallet_tests --group ${group})
+            set_tests_properties(qt_wallet_${group} PROPERTIES
+                ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180 RESOURCE_LOCK qt_wallet)
+        endforeach()
     endif()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME source_sbom COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/contrib/source-sbom.py --check)
