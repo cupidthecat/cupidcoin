@@ -43,6 +43,40 @@ HistoryArchiveReport export_history_archive(const std::filesystem::path& source,
 HistoryArchiveReport verify_history_archive(const std::filesystem::path& archive,
                                             const ConsensusParams& params,
                                             std::optional<Hash> expected = std::nullopt);
+/** Location of a canonical body in a version 1 archive. The offset addresses
+ * the record prefix, including its length and checksum, rather than the body.
+ * A location is only a lookup hint and cannot establish block validity. */
+struct HistoryArchiveLocation {
+    std::uint64_t offset = 0;
+    Hash id{};
+    Hash body_hash{};
+};
+
+/** Replay and verify the entire source-bound archive while streaming locations
+ * in arrival order. Stage any index built by the visitor until this call returns
+ * successfully: a later record, commitment or selected-state check can fail.
+ * The visitor must not modify the archive. Its references expire on return.
+ */
+HistoryArchiveReport verify_history_archive_locations(const std::filesystem::path& archive,
+    const ConsensusParams& params, const Hash& expected,
+    const std::function<void(const HistoryArchiveLocation&)>& visit);
+
+/** Recover one canonical body at an untrusted offset, using the ID and body
+ * checksum obtained independently from an already validated block index.
+ * Reads only the header and requested record; does not establish archive
+ * completeness, membership, freshness, or consensus validity. A caller that
+ * has not validated the block must still run ordinary consensus validation.
+ * Never changes the archive or publishes recovered state.
+ */
+Block read_history_archive_body(const std::filesystem::path& archive,
+    const ConsensusParams& params, std::uint64_t offset,
+    const Hash& expected_id, const Hash& expected_body_hash);
+/** Recover the same independently identified body to a new canonical binary
+ * file, with verified bytes, file sync and exclusive publication. Returns its
+ * byte length. This does not restore the block into a chainstate. */
+std::uint64_t recover_history_archive_body(const std::filesystem::path& archive,
+    const ConsensusParams& params, std::uint64_t offset, const Hash& expected_id,
+    const Hash& expected_body_hash, const std::filesystem::path& destination);
 /** Rebuild a new authoritative chainstate from canonical bodies, never overwrite
  * any existing destination, and publish only after full verification, commitment
  * comparison and cached reopen/readback. Source archives are read-only.

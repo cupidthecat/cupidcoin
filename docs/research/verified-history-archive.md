@@ -42,6 +42,54 @@ including an empty directory. Wallets, private keys, pending transactions,
 peer records and configuration are outside this format. Back them up by their
 own supported methods.
 
+### Recover one known body
+
+The archive utility can also recover a single canonical block body to a new
+file. Locate it while the archive is intact, using the independently retained
+export commitment and the desired non-genesis block ID:
+
+```sh
+cupidcoin-history locate regtest ./history-archive.bin EXPECTED-COMMITMENT BLOCK-ID
+cupidcoin-history recover-body regtest ./history-archive.bin OFFSET BLOCK-ID BODY-HASH ./block.bin
+```
+
+`locate` replays the complete archive, including inactive branches, and reports
+the record offset, block ID, body checksum and export commitment only after
+verification succeeds. Keep the ID and checksum independently of the archive.
+The offset is a lookup hint, not authority. A caller building an index through
+`verify_history_archive_locations` must stage its results until the whole replay
+and commitment comparison succeeds. The existing full replay still requires
+history-dependent memory; the visitor does not require a second resident index.
+
+`recover-body` reads the fixed archive header and seeks to the supplied record
+prefix. It bounds the length by the canonical block limit and file extent,
+checks the record checksum, canonical encoding, block ID and independently
+supplied body checksum, then syncs and rereads the staged binary file before
+exclusive publication. The destination parent must be owner-controlled. An
+existing destination is never replaced. Recovery can succeed even if an
+unrelated archive record is damaged: it establishes the identity of these bytes
+only. It does not prove archive completeness, freshness, membership, or block
+validity when the expected identity came from an unverified source. It does not
+insert a block into a live node or recover missing parent state.
+
+GCC 13.3 Release and Clang 18.1 Debug with address and undefined-behavior sanitizers each
+passed the expanded 220-check archive suite and 34-check CLI suite. The tests
+cover both active and inactive bodies, malformed offsets and lengths, incorrect
+profiles and independent identities, recomputed local checksums, unrelated
+record damage, incomplete location streams, destination collisions and process
+interruption around publication. The new direct lookup is bounded by one
+canonical body; these tests do not measure a live archival index or physical
+device failure.
+
+For future live history recovery, separate knowledge of a validated block from
+local availability of its body. Bitcoin's [BIP 159](https://github.com/bitcoin/bips/blob/master/bip-0159.mediawiki)
+is an example of peers advertising a limited block-serving capability. Its
+288-block service promise is a networking policy, not a consensus fork horizon.
+CupidCoin has no such negotiated service today. Before deleting accepted bodies,
+we need durable availability metadata, a bounded lookup into verified local
+archives or a retryable peer request, and independent validation of reconstructed
+parent state. A missing body in the current schema remains a storage error.
+
 ## Version 1 format
 
 All integer fields are unsigned little-endian. The 224-byte header is:

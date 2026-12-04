@@ -3,6 +3,7 @@
 #include "history_archive_hooks.hpp"
 #include "branch_support.hpp"
 #include <iostream>
+#include <limits>
 #include <sys/stat.h>
 #include <sys/wait.h>
 
@@ -60,6 +61,46 @@ HistoryArchiveReport signed_forks(const fs::path& root, const KeyPair& alice, co
             "export preserves live selected and pending state");
     require(verify_history_archive(archive, params, report.commitment) == report,
             "independent full replay reproduces the exported commitment");
+    std::vector<HistoryArchiveLocation> locations;
+    require(verify_history_archive_locations(archive, params, report.commitment,
+                [&](const HistoryArchiveLocation& location) { locations.push_back(location); }) == report,
+            "location verification reproduces the complete source-bound archive");
+    require(locations.size() == source.chain().arrival_count(),
+            "locations cover active and inactive arrivals");
+    std::uint64_t offset = HEADER;
+    for (std::size_t i = 0; i < locations.size(); ++i) {
+        const auto& location = locations[i];
+        const auto expected_id = source.chain().arrival_id(i);
+        const auto expected_hash = source.chain().entry(expected_id).body_hash;
+        const auto body = encode_block(source.block(expected_id));
+        require(location.offset == offset && location.id == expected_id && location.body_hash == expected_hash,
+                "verified location matches canonical record boundary and independently known identity");
+        require(encode_block(read_history_archive_body(archive, params, location.offset,
+                    expected_id, expected_hash)) == body,
+                "direct recovery returns canonical active or inactive body");
+        offset += PREFIX + body.size();
+    }
+    require(offset + FOOTER == report.archive_bytes, "location coverage reaches the footer exactly");
+    const auto first = locations.front();
+    const auto second = locations[1];
+    rejects("wrong location cannot recover a different block", [&] {
+        read_history_archive_body(archive, params, second.offset, first.id, first.body_hash);
+    });
+    rejects("body checksum alone cannot authorize the wrong block ID", [&] {
+        read_history_archive_body(archive, params, first.offset, second.id, first.body_hash);
+    });
+    rejects("wrong independently retained checksum", [&] {
+        read_history_archive_body(archive, params, first.offset, first.id, second.body_hash);
+    });
+    for (const auto invalid_offset : {std::uint64_t{0}, report.archive_bytes - FOOTER,
+                                      std::numeric_limits<std::uint64_t>::max()}) {
+        rejects("invalid archive record offset", [&] {
+            read_history_archive_body(archive, params, invalid_offset, first.id, first.body_hash);
+        });
+    }
+    rejects("direct recovery from a different profile", [&] {
+        read_history_archive_body(archive, private_test_params(), first.offset, first.id, first.body_hash);
+    }, "different consensus parameters");
     require(restore_history_archive(archive, target, params, report.commitment) == report,
             "restore independently verifies the archive and staged store");
     {
@@ -114,6 +155,56 @@ HistoryArchiveReport signed_forks(const fs::path& root, const KeyPair& alice, co
 void corruptions(const fs::path& root, const HistoryArchiveReport& report) {
     const auto archive = root / "complete.archive";
     const auto original = read_file(archive, FIXTURE_LIMIT);
+    std::vector<HistoryArchiveLocation> locations;
+    verify_history_archive_locations(archive, params, report.commitment,
+        [&](const HistoryArchiveLocation& location) { locations.push_back(location); });
+    const auto first = locations.front();
+    const auto second = locations[1];
+    const auto recover_first = [&](const fs::path& path) {
+        return read_history_archive_body(path, params, first.offset, first.id, first.body_hash);
+    };
+    auto changed = original;
+    changed[first.offset + PREFIX + 20] ^= 1;
+    const auto bad_first = root / "direct-bad-first.archive";
+    write_file_new(bad_first, changed);
+    rejects("direct recovery rejects corrupt requested bytes", [&] { recover_first(bad_first); }, "checksum");
+    const auto reframed_hash = block_body_checksum(std::span<const Byte>(changed).subspan(
+        static_cast<std::size_t>(first.offset + PREFIX),
+        static_cast<std::size_t>(second.offset - first.offset - PREFIX)));
+    std::copy(reframed_hash.begin(), reframed_hash.end(), changed.begin() + static_cast<std::ptrdiff_t>(first.offset + 4));
+    const auto reframed = root / "direct-reframed.archive";
+    write_file_new(reframed, changed);
+    rejects("locally recomputed checksum cannot replace independently retained identity", [&] {
+        recover_first(reframed);
+    }, "independently retained checksum");
+    const auto last = locations.back();
+    const auto remaining = report.archive_bytes - FOOTER - last.offset - PREFIX;
+    for (const auto length : {std::uint64_t{0}, std::uint64_t{MAX_BLOCK_BYTES} + 1, remaining + 1}) {
+        changed = original;
+        Bytes size_field;
+        append_integer(size_field, length, 4);
+        std::copy(size_field.begin(), size_field.end(), changed.begin() + static_cast<std::ptrdiff_t>(last.offset));
+        const auto bad_length = root / ("direct-length-" + std::to_string(length) + ".archive");
+        write_file_new(bad_length, changed);
+        rejects("direct recovery bounds requested record length before allocation", [&] {
+            read_history_archive_body(bad_length, params, last.offset, last.id, last.body_hash);
+        }, "body length");
+    }
+    changed = original;
+    changed[second.offset + PREFIX + 20] ^= 1;
+    const auto bad_second = root / "direct-bad-second.archive";
+    write_file_new(bad_second, changed);
+    require(encode_block(recover_first(bad_second)) == encode_block(recover_first(archive)),
+            "direct recovery of independently known bytes does not depend on unrelated records");
+    std::size_t tentative = 0;
+    rejects("a location stream must not be published after failed replay", [&] {
+        verify_history_archive_locations(bad_second, params, report.commitment,
+            [&](const HistoryArchiveLocation&) { ++tentative; });
+    }, "checksum");
+    require(tentative == 1, "a later failure can invalidate a partially built location index");
+    rejects("location verification rejects wrong expected commitment", [&] {
+        verify_history_archive_locations(archive, params, Hash{}, [](const HistoryArchiveLocation&) {});
+    }, "expected export commitment");
     const auto corrupt = [&](std::string_view name, Bytes bytes, std::string_view reason) {
         const auto path = root / (std::string(name) + ".archive");
         write_file_new(path, bytes);
@@ -244,6 +335,22 @@ template<class Action> void crash(Event event, Action action) {
 void interruptions(const fs::path& root, const HistoryArchiveReport& report) {
     const auto original = root / "complete.archive";
     const auto source_path = root / "source";
+    std::optional<HistoryArchiveLocation> first;
+    verify_history_archive_locations(original, params, report.commitment,
+        [&](const HistoryArchiveLocation& location) { if (!first) first = location; });
+    require(first.has_value(), "interruption fixture contains a verified body location");
+    const auto expected_body = encode_block(read_history_archive_body(original, params,
+        first->offset, first->id, first->body_hash));
+    for (const auto event : {Event::before_publish, Event::after_publish}) {
+        const auto name = root / ("crash-body-" + std::to_string(static_cast<int>(event)));
+        crash(event, [&] {
+            recover_history_archive_body(original, params, first->offset, first->id, first->body_hash, name);
+        });
+        require(fs::exists(name) == (event == Event::after_publish),
+                "recovered body appears only after exclusive publication");
+        if (fs::exists(name))
+            require(read_file(name, FIXTURE_LIMIT) == expected_body, "published body is complete after interruption");
+    }
     for (const auto event : {Event::archive_written, Event::before_publish, Event::after_publish}) {
         const auto name = root / ("crash-export-" + std::to_string(static_cast<int>(event)));
         crash(event, [&] {
@@ -287,6 +394,21 @@ public:
     ~HookScope() { history_archive_testing::set_event_hook(nullptr); }
 };
 void publication_races(const fs::path& root, const HistoryArchiveReport& report) {
+    {
+        const auto archive = root / "complete.archive";
+        std::optional<HistoryArchiveLocation> first;
+        verify_history_archive_locations(archive, params, report.commitment,
+            [&](const HistoryArchiveLocation& location) { if (!first) first = location; });
+        require(first.has_value(), "publication collision fixture contains a verified location");
+        collision = root / "race-body";
+        collide_directory = false;
+        HookScope hook(race_destination);
+        rejects("body recovery collision after preflight", [&] {
+            recover_history_archive_body(archive, params, first->offset, first->id, first->body_hash, collision);
+        }, "exclusively publish");
+        require(read_file(collision, 3) == Bytes{9, 8, 7},
+                "exclusive recovery preserves concurrently created destination");
+    }
     {
         Node source(root / "source", params);
         collision = root / "race-export.archive";
