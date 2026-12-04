@@ -1,10 +1,10 @@
 # Exact-generation metadata shadow files
 
-Status: internal implementation for [issue #158](https://github.com/cupidthecat/cupidcoin/issues/158), with qualification in progress. This reversible experiment sits under [issue #155](https://github.com/cupidthecat/cupidcoin/issues/155) and the [proposed restart-authority decision](restart-cache-authority.md). A shadow file is compared with an index rebuilt by ordinary startup. It supplies no authority to skip that startup or establish freshness.
+Status: implemented and locally qualified at `ec5117a4d357bffe94ae7b7906f75f7c60425722` for [issue #158](https://github.com/cupidthecat/cupidcoin/issues/158). This reversible experiment sits under [issue #155](https://github.com/cupidthecat/cupidcoin/issues/155) and the [proposed restart-authority decision](restart-cache-authority.md). A shadow file is compared with an index rebuilt by ordinary startup. It supplies no authority to skip that startup or establish freshness. The measurements and qualification records are retained in the [evidence package](data/metadata-shadow-2026-12-04/README.md).
 
 ## Contract and capture
 
-First complete the existing unanchored v3 open with `ChainstateMode::indexed_metadata`, no supplied anchor, and either resident or disk-selected state. Preserve every history, root, selected-SQL and structural check. Record the successful open's provenance internally: a zero anchored-record count does not distinguish an unanchored open from a supplied zero-record anchor. Only afterward may an internal test/benchmark operation export or compare a shadow file. Missing or rejected shadow input never substitutes for normal startup.
+First complete the existing unanchored v3 open with `ChainstateMode::indexed_metadata`, no supplied anchor, and either resident or disk-selected state. Preserve every history, root, selected-SQL and structural check, including input-signature verification in every retained block and losing branch. Record the successful open's provenance internally: a zero anchored-record count does not distinguish an unanchored open from a supplied zero-record anchor. Only afterward may an internal test/benchmark operation export or compare a shadow file. Missing or rejected shadow input never substitutes for normal startup.
 
 Capture from the idle owning Node: require loaded activated v3 state, matching parameters, the store's undo source and metadata-index identity, and the current published metadata lease. Reject a superseded Chain, active operation, preparation, borrowed reader or collection before opening an output or changing scratch storage. Hold an owning index pointer, existing lease and explicit non-reentrant shadow-session guard throughout; an ordinary Reader alone permits nested readers. Do not register another live generation.
 
@@ -89,3 +89,41 @@ The Linux CTest `metadata_shadow_observer` runs `contrib/check-metadata-shadow-b
 Each invocation measures normal unanchored indexed construction first. Export and comparison then measure one complete owning call. Native steady-clock boundaries divide that call into capture, the full callback operation, and final checks plus snapshot/session release. Capture includes the complete restart transcript and selected binding; the operation includes checked artifact and scratch close. The last interval includes more than primary rollback. The three integer intervals must sum exactly to the whole call. Complete fixture checks run afterward, followed by a separately observed Node close.
 
 C++ allocation requests, SQLite allocator use, process memory and process-attributed I/O describe the whole call. They do not identify scratch-owned pages, a spool-only cache peak or device write amplification. The allocation executable changes allocation layout and timing; its samples are reported separately. OS caches are uncontrolled. Added shadow cost cannot establish avoided reconstruction, faster restart or an authoritative-cache performance threshold. Those questions remain in issue #155.
+
+## Measured costs
+
+The GCC 13.3 Release capture uses OpenSSL 3.5.10 and SQLite 3.54.1 on WSL2 x86-64. Two signed fixtures contain 64 or 256 regular blocks, two spends per regular block and two initial blocks. The larger fixture adds two inactive branches of depth 32. They therefore retain 66 and 322 accepted arrivals at selected heights 66 and 258. Both retain one live UTXO; their selected transaction histories contain 194 and 770 identifiers. This is a small fixed-UTXO experiment, not long-history or large-state qualification.
+
+Each command uses a fresh process and a complete, byte-identical closed clone. Clone and artifact basenames have equal length. Three ordinary rounds rotate the six combinations of selected-state mode and operation; one separate allocation round follows. The complete capture has two preparations, two seed exports, 36 ordinary samples and 12 allocation samples: 52 commands. All 34 artifact operations, including the seeds, succeed. Exported artifacts are byte-identical for each fixture across both executables, both selected-state modes and every repetition; comparison calls consume those existing files.
+
+| Accepted arrivals / selected height | Selected state | Open-only constructor ms | Added export call ms | Added comparison call ms |
+| --- | --- | ---: | ---: | ---: |
+| 66 / 66 | Resident | 54.361 [54.220, 57.698] | 8.619 [6.442, 11.463] | 4.701 [4.535, 4.731] |
+| 66 / 66 | Disk-selected | 56.502 [48.973, 56.681] | 7.182 [6.405, 8.849] | 5.780 [5.746, 6.828] |
+| 322 / 258 | Resident | 312.010 [297.153, 323.334] | 34.605 [31.877, 38.198] | 25.932 [25.252, 26.833] |
+| 322 / 258 | Disk-selected | 331.295 [279.486, 338.203] | 34.606 [29.282, 39.431] | 26.940 [23.791, 27.005] |
+
+Values are median [minimum, maximum] from three ordinary observations, rounded to three decimals. The constructor column uses `shadow-open` controls. Export and comparison have their own preceding ordinary constructors; the raw records retain those times too. Adding medians from different processes would not reconstruct a measured end-to-end sample. Fixture preparation, copying, hashing and post-call checks are outside the observed intervals and warm caches.
+
+The smaller artifact contains 395 nodes in 80,487 bytes; the larger contains 1,803 nodes in 372,071 bytes. Both include the 520-byte header. The native clock period is one nanosecond. Every call's three intervals sum exactly to its whole-call duration. For example, the third large disk-selected comparison spends 6,356,214 ns in capture, 20,576,811 ns in the operation and 7,265 ns in final checks and release, totaling 26,940,290 ns. The final interval is not a measurement of SQL rollback alone.
+
+The cumulative C++ allocation request counts and requested bytes match across resident and disk-selected modes for each fixture and operation:
+
+| Arrivals | Operation | Cumulative C++ allocation requests | Cumulative requested bytes |
+| ---: | --- | ---: | ---: |
+| 66 | Export | 930 | 362,257 |
+| 66 | Compare | 926 | 241,057 |
+| 322 | Export | 4,004 | 482,871 |
+| 322 | Compare | 4,000 | 361,671 |
+
+In these eight observations, peak live C++ bytes exceed the call's initial live bytes by 80,856, and the endpoint live bytes and call counts return to their initial values. This measures the instrumented allocation class, not total memory or a proven bound. Global SQLite peaks during the ordinary shadow calls range from 1,982,072 to 7,937,240 bytes and include the already-open Node. Every ordinary constructor and shadow call reports zero kernel-attributed read bytes. Write and cancelled-write counters vary; they do not establish physical device write amplification or cold-cache cost.
+
+The [package checker](data/metadata-shadow-2026-12-04/verify-package.py) separately reconstructs the measurement schedule, retained SQL identities and restart transcripts, metadata trees and complete generation bindings, native timing arithmetic and all 24 comparison groups. It hashes the two measured executables as data and never executes archived code. These checks establish the consistency of retained evidence; they do not provide an independent consensus implementation or compilation attestation.
+
+## Local qualification
+
+Fresh builds of the frozen source passed all 56 selected CTest suites under GCC 13.3 Release in 102.25 seconds and Clang 18.1.3 Debug in 212.73 seconds. Clang enabled AddressSanitizer, UndefinedBehaviorSanitizer and runtime leak detection. Each compiler also completed the 58-command startup smoke and the signed 16-block collection record plus four replays. Its metadata observer completed 39 commands: 27 successes, 12 expected artifact rejections and a normal reopen after each rejection. The qualification reconciler checked 4,330 input files, including 266 catalogued source files per build, 51 binary artifacts per build and 328 captured diagnostic streams per compiler.
+
+Both earlier GCC attempts remain failed: the first passed 52 of 56 suites, and the second 55 of 56, before Unix socket pathname limits stopped CLI fixtures. The final attempt uses a shorter owned temporary root and an explicit byte budget. No production code or test assertion changed for that correction. The earlier development observer expected the wrong substring for a content-hash rejection; its corrected assertion passed with the same compiled binaries. Two record-reconciliation attempts are also retained: one failed while formatting an integer checkpoint label, and one misclassified binary ledger files as diagnostic text. Their fixes did not rerun or alter qualification. The first publication-check command stopped at Python parsing because two list expressions lacked closing brackets. Its source and terminal failure remain recorded; the corrected checker passed the complete initial archive without rerunning its programs.
+
+The local builds exclude Qt, optional independent cryptographic interoperability and fuzzing. The pinned OpenSSL and SQLite archives are not themselves sanitizer-instrumented. Compiler/system dependencies are recorded but not completely archived or independently attested. Deterministic local faults, finite measurements and internal review do not establish physical power-loss behavior, sustained public-network operation, an authoritative restart cache or production readiness.

@@ -1,0 +1,57 @@
+{
+  "allocation_samples": 12,
+  "archived_code_executed": false,
+  "artifact_calls": 34,
+  "commands": 52,
+  "comparison_groups": 24,
+  "distinct_artifact_contents": 2,
+  "distinct_database_contents_checked": 2,
+  "fixtures": 2,
+  "independent_restart_transcripts_checked": 2,
+  "limits": [
+    "Checks retained bytes and internal consistency; supplied revision labels and receipts do not attest compilation ancestry.",
+    "Fixed read-only SQL queries check retained logical state and commitments. This is not an independent consensus or ML-DSA implementation.",
+    "Literal unanchored schema-v3 opens validate retained block transactions, including input signatures on losing branches.",
+    "Command outcomes and past before/after observations are retained evidence, not rerun measurements or atomic-snapshot proofs.",
+    "Native ticks are compared only within each call; process clock epochs and independent memory peaks are not combined.",
+    "Both measured GCC executables are hashed as data. Other qualification binaries need not be archived; no local qualification rerun is claimed."
+  ],
+  "mapped_measured_binaries": [
+    {
+      "archive_path": "external/home/imike/ms3/gcc/build/block_body_bench",
+      "bytes": 8810880,
+      "path": "/home/imike/ms3/gcc/build/block_body_bench",
+      "sha256": "5b8418e46fba1a18017942576b02c0c22a0e6374e2d457101fdea41c2f3df986",
+      "variant": "ordinary"
+    },
+    {
+      "archive_path": "external/home/imike/ms3/gcc/build/block_body_alloc_bench",
+      "bytes": 8816280,
+      "path": "/home/imike/ms3/gcc/build/block_body_alloc_bench",
+      "sha256": "22a9af2206341558db6b57e0ad297a508729b23a3e1c5ad6d53c336171ca24f6",
+      "variant": "allocation"
+    }
+  ],
+  "native_clock_period": {
+    "denominator": 1000000000,
+    "numerator": 1
+  },
+  "ordinary_groups": 12,
+  "ordinary_repetitions_per_group": 3,
+  "ordinary_samples": 36,
+  "preparations": 2,
+  "qualification_reexecuted": false,
+  "runner_sha256": "9998282a948ef480a08f144d6a92ed255610d16ce773316ed71e6537c9aee5fc",
+  "runtime": {
+    "build_type": "Release",
+    "compiler": "13.3.0",
+    "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+    "sanitizers": false,
+    "sqlite": "3.54.1",
+    "system": "Linux 5.15.153.1-microsoft-standard-WSL2 x86_64"
+  },
+  "schema": "metadata-shadow-independent-reconciliation-v1",
+  "seed_exports": 2,
+  "source_revision": "ec5117a4d357bffe94ae7b7906f75f7c60425722",
+  "status": "passed"
+}

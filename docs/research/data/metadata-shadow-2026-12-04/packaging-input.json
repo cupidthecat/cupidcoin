@@ -1,0 +1,52 @@
+{
+  "files": [
+    {
+      "path": "external/home/imike/ms3/gcc/build/block_body_bench",
+      "source": "/home/imike/ms3/gcc/build/block_body_bench"
+    },
+    {
+      "path": "external/home/imike/ms3/gcc/build/block_body_alloc_bench",
+      "source": "/home/imike/ms3/gcc/build/block_body_alloc_bench"
+    }
+  ],
+  "schema": "metadata-shadow-evidence-package-v1",
+  "source_epoch": 1796342400,
+  "trees": [
+    {
+      "prefix": "measurements",
+      "source": "/home/imike/ms3/measurements-01"
+    },
+    {
+      "prefix": "qualification",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/metadata-shadow-files/build/qualification/ec5117a4d357bffe94ae7b7906f75f7c60425722"
+    },
+    {
+      "prefix": "development",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/metadata-shadow-files/build/development"
+    },
+    {
+      "prefix": "paper",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/metadata-shadow-files/build/paper-metadata-shadow-02"
+    },
+    {
+      "prefix": "sources",
+      "source": "/mnt/c/Users/imike/cupidcoin/build/metadata-shadow-files/build/package-sources-02"
+    },
+    {
+      "prefix": "metadata-observers/attempt-01/gcc",
+      "source": "/home/imike/.local/state/cupidcoin-validation/metadata-shadow-ec5117a4d357/gcc/tmp/cupid-metadata-shadow-bench-_y9lt18l"
+    },
+    {
+      "prefix": "metadata-observers/attempt-02/gcc",
+      "source": "/home/imike/ccv/ms-ec5117a4d357-02/gcc/tmp/cupid-metadata-shadow-bench-j_5tcxpw"
+    },
+    {
+      "prefix": "metadata-observers/attempt-03/gcc",
+      "source": "/home/imike/ms3/gcc/tmp/cupid-metadata-shadow-bench-a6nn91o0"
+    },
+    {
+      "prefix": "metadata-observers/attempt-03/clang",
+      "source": "/home/imike/ms3/clang/tmp/cupid-metadata-shadow-bench-xjvplqxh"
+    }
+  ]
+}

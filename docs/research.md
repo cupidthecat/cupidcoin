@@ -64,7 +64,7 @@ Bitcoin Core's pinned `src/validation.cpp`, `src/coins.h`, and `src/undo.h` desc
 
 The pinned SQLite dependency is 3.54.1. The [upstream download page](https://www.sqlite.org/download.html) publishes SHA3-256 `b6ced585c750916b1052667239a12c25a7ff34e7f06e1e6e01ecb0427657d9c4` for [sqlite-autoconf-3540100.tar.gz](https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz). The builder verifies that digest and compiles a fresh extraction, with extension loading disabled. The minimum supported version is 3.51.3: SQLite documents a [WAL-reset corruption bug](https://www.sqlite.org/wal.html#walreset) fixed in that release, with backports to some older branches. Requiring a newer version avoids depending on platform-specific backport identification.
 
-The database has one commit boundary for accepted blocks and their state changes. An old block journal is fully validated during an atomic import and then retained unchanged. Normal restart checks the database format, consensus parameter binding, checksums and cached-state consistency; it does not repeat historical ML-DSA verification. Explicit verification and reindex do validate all retained block bodies. Database checksums detect corruption under the trusted-local-storage model; they do not authenticate an attacker-rewritten database. Recovery from unreadable canonical block storage needs a sound backup or independent peers.
+The database has one commit boundary for accepted blocks and their state changes. An old block journal is fully validated during an atomic import and then retained unchanged. Reference-format restart checks the database format, consensus parameter binding, checksums and cached-state consistency without repeating historical ML-DSA verification. Unanchored schema-v3 startup also validates every retained block against its authenticated parent state, including input signatures on losing branches. Explicit verification and reindex validate all retained block bodies. Database checksums detect corruption under the trusted-local-storage model; they do not authenticate an attacker-rewritten database. Recovery from unreadable canonical block storage needs a sound backup or independent peers.
 
 For a public testnet, evaluate [ASERT](https://upgradespecs.bitcoincashnode.org/2020-11-15-asert/) and its [published vectors](https://download.bitcoincashnode.org/misc/data/asert/test_vectors/). Its fixed-anchor exponential adjustment avoids waiting for a complete retarget interval after hashrate changes. The specification uses integer arithmetic with a cubic approximation; adapting it to 384-bit targets requires independent vectors, explicit anchor conventions, and extreme-value tests. [BIP 94](https://github.com/bitcoin/bips/blob/master/bip-0094.mediawiki) documents problems with special minimum-difficulty and timestamp rules on Bitcoin test networks. No public difficulty parameters are approved yet.
 
@@ -307,6 +307,12 @@ one fully verified generation, exports reachable metadata nodes, reopens
 normally and compares an isolated import with the rebuilt index. Its internal
 implementation uses canonical framing, complete dependency checks and an owning
 session that refuses reentry. Tests distinguish disposable-file failures from
-live-store failures that require reopening. Qualification remains in progress
-under issue #158. The authority decision is still a proposal: these files supply
-no startup shortcut, persisted authority or production guarantee.
+live-store failures that require reopening. Source `ec5117a4d357` passed all 56
+selected suites under GCC and Clang sanitizers, along with startup, collection
+and metadata-observer smokes. A 52-command experiment records added export and
+comparison costs after ordinary verification. Its two fixed-UTXO fixtures retain
+66 and 322 arrivals; neither establishes large-history performance or a restart
+speedup. The [retained evidence](research/data/metadata-shadow-2026-12-04/README.md)
+includes the failed development and qualification attempts. The authority
+decision remains a proposal: these files supply no startup shortcut, persisted
+authority or production guarantee.
