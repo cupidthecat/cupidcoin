@@ -302,6 +302,16 @@ Measurements growing_fork(const std::filesystem::path& path, const KeyPair& key,
     return measured;
 }
 
+void compare_fork_depths(const std::filesystem::path& path, const KeyPair& key, std::size_t outputs) {
+    const auto short_fork = growing_fork(path / ("short-" + std::to_string(outputs)), key, 64, outputs);
+    const auto long_fork = growing_fork(path / ("long-" + std::to_string(outputs)), key, 512, outputs);
+    require(long_fork.forward.peak <= short_fork.forward.peak + 64 * 1024 &&
+            long_fork.reverse.peak <= short_fork.reverse.peak + 64 * 1024,
+            "eightfold fork depth does not retain its paths or all touched keys");
+    require(long_fork.forward.peak < 512 * 1024 && long_fork.reverse.peak < 512 * 1024,
+            "signed fixture preparation stays within its fixed C++ working allocation allowance");
+}
+
 std::size_t fixture_size(std::string_view value, std::size_t maximum) {
     std::size_t result = 0;
     const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), result);
@@ -326,20 +336,17 @@ int main(int argc, char** argv) {
                 option == "--record" ? FixtureStream::Mode::record : FixtureStream::Mode::replay, argv[2]);
             require(measured.forward.peak < 512 * 1024 && measured.reverse.peak < 512 * 1024,
                     "recorded signed fixture stays within the same fixed C++ allocation allowance");
+        } else if (argc == 3 && std::string_view(argv[1]) == "--group") {
+            const auto outputs = fixture_size(argv[2], 8);
+            require(outputs == 1 || outputs == 8, "fixture group has one or eight payment outputs");
+            compare_fork_depths(temp.path, key, outputs);
         } else if (argc == 3) {
             (void)growing_fork(temp.path / "requested", key,
                 fixture_size(argv[1], 4096), fixture_size(argv[2], 16));
         } else {
-            require(argc == 1, "optional arguments are fork depth and payment output count");
-            for (const std::size_t outputs : {1U, 8U}) {
-                const auto short_fork = growing_fork(temp.path / ("short-" + std::to_string(outputs)), key, 64, outputs);
-                const auto long_fork = growing_fork(temp.path / ("long-" + std::to_string(outputs)), key, 512, outputs);
-                require(long_fork.forward.peak <= short_fork.forward.peak + 64 * 1024 &&
-                        long_fork.reverse.peak <= short_fork.reverse.peak + 64 * 1024,
-                        "eightfold fork depth does not retain its paths or all touched keys");
-                require(long_fork.forward.peak < 512 * 1024 && long_fork.reverse.peak < 512 * 1024,
-                        "signed fixture preparation stays within its fixed C++ working allocation allowance");
-            }
+            require(argc == 1, "optional arguments are --group 1|8 or fork depth and payment output count");
+            for (const std::size_t outputs : {1U, 8U})
+                compare_fork_depths(temp.path, key, outputs);
         }
         std::cout << "reorganization memory: " << checks << " checks passed\n";
         return 0;
