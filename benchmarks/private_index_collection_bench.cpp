@@ -424,9 +424,9 @@ IndexStats index_stats(sqlite3* database, const char* table) {
             auto_vacuum >= 0 && auto_vacuum <= 2 &&
             static_cast<std::uint64_t>(pages) <= std::numeric_limits<std::uint64_t>::max() / static_cast<std::uint64_t>(page_size),
             "private index page or node accounting is invalid");
-    int cache = 0, writes = 0, ignored = 0;
-    require(sqlite3_db_status(database, SQLITE_DBSTATUS_CACHE_USED, &cache, &ignored, 0) == SQLITE_OK &&
-            sqlite3_db_status(database, SQLITE_DBSTATUS_CACHE_WRITE, &writes, &ignored, 0) == SQLITE_OK && cache >= 0 && writes >= 0,
+    sqlite3_int64 cache = 0, writes = 0, ignored = 0;
+    require(sqlite3_db_status64(database, SQLITE_DBSTATUS_CACHE_USED, &cache, &ignored, 0) == SQLITE_OK &&
+            sqlite3_db_status64(database, SQLITE_DBSTATUS_CACHE_WRITE, &writes, &ignored, 0) == SQLITE_OK && cache >= 0 && writes >= 0,
             "cannot read private connection cache counters");
     const auto width = static_cast<std::uint64_t>(page_size);
     return {static_cast<std::uint64_t>(nodes), static_cast<std::uint64_t>(pages), width,

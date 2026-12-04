@@ -1,67 +1,24 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #pragma once
 
+#include "checked_clock.hpp"
 #include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <limits>
-#include <ratio>
-#include <type_traits>
 
 /** Benchmark-only observation. Probes never affect collector error handling. */
 namespace private_index_timing {
-using Clock = std::chrono::steady_clock;
-using Tick = std::int64_t;
-using Duration = std::uint64_t;
-static_assert(Clock::is_steady && noexcept(Clock::now()));
-static_assert(std::is_integral_v<Clock::rep> && std::is_signed_v<Clock::rep> &&
-              std::numeric_limits<Clock::rep>::digits <= std::numeric_limits<Tick>::digits);
-inline constexpr auto clock_period_num = Clock::period::num;
-inline constexpr auto clock_period_den = Clock::period::den;
-
-/** Floor a nonnegative rational conversion; leave output intact on overflow. */
-template<class Ratio>
-constexpr bool scale_ticks(Duration ticks, Duration& result) noexcept {
-    static_assert(Ratio::num > 0 && Ratio::den > 0);
-    constexpr auto numerator = static_cast<Duration>(Ratio::num);
-    constexpr auto denominator = static_cast<Duration>(Ratio::den);
-    constexpr auto maximum = std::numeric_limits<Duration>::max();
-    const auto whole = ticks / denominator;
-    if (whole > maximum / numerator) return false;
-    Duration fractional = 0;
-    if constexpr (numerator != 1 && denominator != 1) {
-        const auto addend = ticks % denominator;
-        Duration remainder = 0;
-        // Divide the fractional product as its numerator bits arrive. Keeping
-        // the remainder below denominator avoids a wide intermediate product.
-        for (unsigned bit = std::numeric_limits<Duration>::digits; bit != 0; --bit) {
-            if (fractional > maximum / 2) return false;
-            fractional += fractional;
-            if (remainder >= denominator - remainder) {
-                remainder -= denominator - remainder;
-                if (fractional == maximum) return false;
-                ++fractional;
-            } else remainder += remainder;
-            if ((numerator & (Duration{1} << (bit - 1))) != 0) {
-                if (remainder >= denominator - addend) {
-                    remainder -= denominator - addend;
-                    if (fractional == maximum) return false;
-                    ++fractional;
-                } else remainder += addend;
-            }
-        }
-    }
-    const auto integral = whole * numerator;
-    if (fractional > maximum - integral) return false;
-    result = integral + fractional;
-    return true;
-}
-
-constexpr bool ticks_to_nanoseconds(Duration ticks, Duration& result) noexcept {
-    return scale_ticks<std::ratio_divide<Clock::period, std::nano>>(ticks, result);
-}
+using checked_clock::Clock;
+using checked_clock::Tick;
+using checked_clock::Duration;
+using checked_clock::Stamp;
+using checked_clock::stamp;
+using checked_clock::now;
+using checked_clock::clock_period_num;
+using checked_clock::clock_period_den;
+using checked_clock::scale_ticks;
+using checked_clock::ticks_to_nanoseconds;
 
 enum class Index : unsigned { owner, metadata };
 enum class Phase : unsigned { setup, mark, sweep, rewalk, finalization };
@@ -83,13 +40,6 @@ enum Error : std::uint32_t {
     invalid_index = 1U << 11,
     inactive_capture = 1U << 12
 };
-
-/** Explicit stamps also let tests exercise clock failures without callbacks. */
-struct Stamp { Tick tick = 0; bool valid = true; };
-inline Stamp stamp(Clock::time_point point) noexcept {
-    return {static_cast<Tick>(point.time_since_epoch().count()), true};
-}
-inline Stamp now() noexcept { return stamp(Clock::now()); }
 
 struct Span {
     // Entry, mark, sweep, rewalk, finalization, exit. On unwind, only the
@@ -225,14 +175,12 @@ private:
         observed_ = true;
     }
     static constexpr Duration elapsed(Tick begin, Tick end, std::uint32_t& errors) noexcept {
-        if (end < begin) { errors |= backward_clock; return 0; }
-        // Unsigned subtraction also handles an interval crossing signed zero
-        // without overflowing the native signed clock representation.
-        return static_cast<Duration>(end) - static_cast<Duration>(begin);
+        Duration result = 0;
+        if (!checked_clock::elapsed(begin, end, result)) errors |= backward_clock;
+        return result;
     }
     static constexpr void add(Duration& total, Duration amount, std::uint32_t& errors) noexcept {
-        if (amount > std::numeric_limits<Duration>::max() - total) { errors |= arithmetic_overflow; return; }
-        total += amount;
+        if (!checked_clock::add(total, amount)) errors |= arithmetic_overflow;
     }
 };
 

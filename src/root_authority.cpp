@@ -1,6 +1,9 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "root_authority.hpp"
 #include "cupid/consensus.hpp"
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+#include "startup_timing.hpp"
+#endif
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
@@ -132,9 +135,20 @@ struct RootAuthority::Impl {
     }
 };
 
-RootAuthority::RootAuthority() : impl_(std::make_unique<Impl>()) {}
-RootAuthority::~RootAuthority() = default;
+RootAuthority::RootAuthority() : impl_(std::make_unique<Impl>()) {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+    startup_timing::register_workspace(startup_timing::Workspace::root_authority, impl_->db());
+#endif
+}
+RootAuthority::~RootAuthority() {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+    startup_timing::unregister_workspace(startup_timing::Workspace::root_authority, impl_->db());
+#endif
+}
 void RootAuthority::begin() {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+    startup_timing::PhaseScope timing(startup_timing::Phase::root_authority_build);
+#endif
     auto& state = *impl_;
     try {
         state.check();
@@ -145,6 +159,9 @@ void RootAuthority::begin() {
     } catch (...) { state.invalidate(); throw; }
 }
 void RootAuthority::insert(const Hash& id, const Hash& root) {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+    startup_timing::PhaseScope timing(startup_timing::Phase::root_authority_build);
+#endif
     auto& state = *impl_;
     try {
         state.check();
@@ -163,6 +180,9 @@ void RootAuthority::insert(const Hash& id, const Hash& root) {
     } catch (...) { state.invalidate(); throw; }
 }
 void RootAuthority::commit() {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+    startup_timing::PhaseScope timing(startup_timing::Phase::root_authority_build);
+#endif
     auto& state = *impl_;
     try {
         state.check();
@@ -200,15 +220,15 @@ RootAuthorityStats RootAuthority::stats() const {
     if (state.writing) throw CoinViewError("root authority statistics require an idle connection");
     const auto pages = number(state.db(), "PRAGMA page_count");
     const auto page_size = number(state.db(), "PRAGMA page_size");
-    int cache = 0, writes = 0, unused = 0;
+    sqlite3_int64 cache = 0, writes = 0, unused = 0;
     if (pages < 0 || page_size <= 0 ||
         static_cast<std::uint64_t>(pages) > std::numeric_limits<std::uint64_t>::max() /
                                            static_cast<std::uint64_t>(page_size) ||
-        sqlite3_db_status(state.db(), SQLITE_DBSTATUS_CACHE_USED, &cache, &unused, 0) != SQLITE_OK ||
-        sqlite3_db_status(state.db(), SQLITE_DBSTATUS_CACHE_WRITE, &writes, &unused, 0) != SQLITE_OK ||
+        sqlite3_db_status64(state.db(), SQLITE_DBSTATUS_CACHE_USED, &cache, &unused, 0) != SQLITE_OK ||
+        sqlite3_db_status64(state.db(), SQLITE_DBSTATUS_CACHE_WRITE, &writes, &unused, 0) != SQLITE_OK ||
         cache < 0 || writes < 0)
         throw CoinViewError("cannot measure root authority workspace");
     return {state.count, static_cast<std::uint64_t>(pages) * static_cast<std::uint64_t>(page_size),
-            static_cast<std::size_t>(cache), static_cast<std::size_t>(writes)};
+            static_cast<std::uint64_t>(cache), static_cast<std::uint64_t>(writes)};
 }
 } // namespace cupid::detail

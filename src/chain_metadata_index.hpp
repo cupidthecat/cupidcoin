@@ -11,8 +11,8 @@ inline constexpr int METADATA_INDEX_CACHE_KIB = 1024;
 inline constexpr std::size_t METADATA_INDEX_BUILD_BATCH = 256;
 struct MetadataIndexStats {
     std::uint64_t file_bytes = 0;
-    std::size_t cache_bytes = 0;
-    std::size_t cache_writes = 0;
+    std::uint64_t cache_bytes = 0;
+    std::uint64_t cache_writes = 0;
     std::uint64_t nodes = 0;
     std::size_t live_leases = 0;
     std::size_t lease_registrations = 0;

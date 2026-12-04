@@ -3,6 +3,10 @@
 #include "block_body_alloc.hpp"
 #include "block_body_startup.hpp"
 #include "restart_metadata_shadow_access.hpp"
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+#include "startup_timing.hpp"
+#include "startup_workspace.hpp"
+#endif
 
 #include <sqlite3.h>
 #include <algorithm>
@@ -61,6 +65,7 @@ struct Options {
     std::size_t inactive_depth = 0;
     bool observe_startup = false;
     std::optional<bool> shadow_disk_selected;
+    std::optional<std::string> startup_anchor;
     std::filesystem::path shadow_file;
     std::optional<std::uint64_t> shadow_max_nodes, shadow_max_bytes;
     std::string revision = "unspecified";
@@ -68,6 +73,7 @@ struct Options {
     bool preparing() const { return mode == "prepare" || mode == "prepare-authenticated"; }
     bool shadow() const { return mode == "shadow-open" || mode == "shadow-export" || mode == "shadow-compare"; }
     bool shadow_artifact() const { return mode == "shadow-export" || mode == "shadow-compare"; }
+    bool startup() const { return mode == "startup-open"; }
 };
 
 Options options(int argc, char** argv) {
@@ -103,6 +109,9 @@ Options options(int argc, char** argv) {
         } else if (name == "--selected-state") {
             require(value == "resident" || value == "disk-selected", "invalid shadow selected-state choice");
             result.shadow_disk_selected = value == "disk-selected";
+        } else if (name == "--startup-anchor") {
+            require(value == "none" || value == "half" || value == "full", "invalid startup anchor choice");
+            result.startup_anchor = value;
         } else if (name == "--shadow-file") {
             require(!value.empty(), "empty shadow artifact path");
             result.shadow_file = value;
@@ -120,7 +129,7 @@ Options options(int argc, char** argv) {
         } else throw Error("unknown benchmark option");
     }
     require(!result.directory.empty(), "--directory is required");
-    require(result.preparing() || result.shadow() || result.mode == "open" || result.mode == "verify" ||
+    require(result.preparing() || result.shadow() || result.startup() || result.mode == "open" || result.mode == "verify" ||
             result.mode == "open-anchored" || result.mode == "open-half-anchor" ||
             result.mode == "open-disk-selected" || result.mode == "open-disk-selected-anchor" ||
             result.mode == "open-indexed-metadata" || result.mode == "open-indexed-metadata-anchor" ||
@@ -134,8 +143,14 @@ Options options(int argc, char** argv) {
             "selected and inactive regular blocks exceed the fixture limit");
     require(!result.observe_startup || (!result.preparing() && result.mode != "reindex"),
             "startup observation requires a cached-open mode");
-    require(result.shadow() == result.shadow_disk_selected.has_value(),
-            "--selected-state is required only for shadow modes");
+    if (result.startup()) {
+        require(result.shadow_disk_selected && result.startup_anchor,
+                "startup-open requires --selected-state and --startup-anchor");
+    } else {
+        require(result.shadow() == result.shadow_disk_selected.has_value(),
+                "--selected-state is required only for shadow modes");
+        require(!result.startup_anchor, "--startup-anchor requires startup-open");
+    }
     if (result.shadow_artifact()) {
         require(!result.shadow_file.empty() && result.shadow_max_nodes && result.shadow_max_bytes,
                 "shadow export/compare requires a file and explicit node/byte limits");
@@ -668,6 +683,14 @@ struct ShadowObservation {
     unsigned callbacks = 0;
 };
 
+struct StartupAttribution {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+    startup_timing::Result timing;
+    startup_workspace::Snapshot workspaces;
+    bool workspaces_closed = false;
+#endif
+};
+
 void check_shadow_binding(const detail::MetadataShadowBinding& binding, const Fixture& fixture,
                           const RestartAnchor& anchor) {
     require(binding.arrivals == fixture.stored_blocks() && binding.height == fixture.blocks + INITIAL_BLOCKS &&
@@ -935,11 +958,60 @@ void shadow_json(const Options& config, const std::optional<ShadowObservation>& 
                  "\"Normal startup remains complete. These are added shadow costs, not avoided reconstruction or authoritative recovery.\"]}";
 }
 
+void attribution_json(const Options& config, const Phase& constructor, const StartupAttribution& value) {
+    std::cout << ",\n  \"startup_attribution\":{\"selected_state\":";
+    json_string(std::cout, *config.shadow_disk_selected ? "disk-selected" : "resident");
+    std::cout << ",\"anchor\":";
+    json_string(std::cout, *config.startup_anchor);
+    std::cout << ",\"constructor\":{\"clock\":\"steady_clock\",\"period_numerator\":" << Clock::period::num
+              << ",\"period_denominator\":" << Clock::period::den
+              << ",\"begin\":" << native_tick(constructor.begin) << ",\"end\":" << native_tick(constructor.end)
+              << ",\"ticks\":" << elapsed_ticks(native_tick(constructor.begin), native_tick(constructor.end)) << '}';
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+    const auto& timing = value.timing;
+    std::cout << ",\"probes_compiled\":true,\"timing\":{\"status\":";
+    json_string(std::cout, startup_timing::status_name(timing.status));
+    std::cout << ",\"errors\":" << timing.errors
+              << ",\"constructor_returned\":" << (timing.constructor_returned ? "true" : "false")
+              << ",\"call_begin\":" << timing.call_begin << ",\"call_end\":" << timing.call_end
+              << ",\"load_begin\":" << timing.load_begin << ",\"load_end\":" << timing.load_end
+              << ",\"call_ticks\":" << timing.call_ticks << ",\"load_ticks\":" << timing.load_ticks
+              << ",\"phase_ticks\":" << timing.phase_ticks
+              << ",\"outside_load_ticks\":" << timing.outside_load_ticks
+              << ",\"maximum_depth\":" << timing.maximum_depth
+              << ",\"event_count\":" << timing.event_count << ",\"phases\":[";
+    for (std::size_t index = 0; index < timing.phases.size(); ++index) {
+        if (index != 0) std::cout << ',';
+        const auto& phase = timing.phases[index];
+        std::cout << "{\"name\":";
+        json_string(std::cout, startup_timing::phase_name(static_cast<startup_timing::Phase>(index)));
+        std::cout << ",\"exclusive_ticks\":" << phase.exclusive_ticks
+                  << ",\"inclusive_ticks\":" << phase.inclusive_ticks
+                  << ",\"calls\":" << phase.calls << ",\"unwound_calls\":" << phase.unwound_calls << '}';
+    }
+    std::cout << "]},\"workspaces\":";
+    startup_workspace::json(std::cout, value.workspaces);
+    std::cout << ",\"workspace_lifetimes_closed\":" << (value.workspaces_closed ? "true" : "false");
+#else
+    (void)value;
+    std::cout << ",\"probes_compiled\":false,\"timing\":null,\"workspaces\":null,\"workspace_lifetimes_closed\":null";
+#endif
+    std::cout << ",\"limits\":["
+                 "\"Only exclusive phase ticks partition Chainstate::load. Inclusive spans overlap when construction calls validation or validation calls construction.\","
+                 "\"History verification includes decoding, commitments, consensus and branch-root derivation; it does not isolate signature verification or SQL.\","
+                 "\"Constructor-minus-load includes member initialization and later Node setup. The load_other bucket includes snapshot handling and uncategorized load work.\","
+                 "\"The dedicated profiling core adds clock and lifecycle probes. Compare ordinary and profiled constructors on byte-identical closed clones to measure their aggregate overhead.\","
+                 "\"Workspace counters are sampled after successful construction and before diagnostic SQL. Cache bytes are approximate current pager use; cumulative cache writes count dirty pages, not device bytes, peaks or durability.\","
+                 "\"Page allocation is logical page_count times page_size. Diagnostic reads and Node cleanup follow the constructor timer. Failed startup produces no successful workspace-cost report.\","
+                 "\"Every requested startup check still runs. These observations do not establish cache authority, freshness, deferred corruption checks or avoidable work.\"]}";
+}
+
 void report(const Options& config, const Fixture& fixture, std::span<const Phase> phases,
             bool streaming_ok, bool control_ok,
             const std::optional<block_body_startup::Counts>& startup = std::nullopt,
             const std::optional<StartupStorageReport>& storage = std::nullopt,
-            const std::optional<ShadowObservation>& shadow = std::nullopt) {
+            const std::optional<ShadowObservation>& shadow = std::nullopt,
+            const std::optional<StartupAttribution>& attribution = std::nullopt) {
     struct utsname system{};
     const bool have_system = ::uname(&system) == 0;
     std::cout.imbue(std::locale::classic());
@@ -1003,8 +1075,9 @@ void report(const Options& config, const Fixture& fixture, std::span<const Phase
         std::cout << (control_ok ? "true" : "false");
     else std::cout << "null";
     if (startup && storage) startup_json(*startup, *storage);
-    else if (config.shadow() && storage) storage_json(*storage);
+    else if ((config.shadow() || config.startup()) && storage) storage_json(*storage);
     if (config.shadow()) shadow_json(config, shadow);
+    if (attribution) attribution_json(config, phases.front(), *attribution);
     std::cout << ",\n  \"phases\":[";
     for (std::size_t i = 0; i < phases.size(); ++i) {
         if (i != 0) std::cout << ',';
@@ -1035,6 +1108,8 @@ int main(int argc, char** argv) {
                          "  cached-open modes accept --observe-startup 0|1 (default 0) for primary SQL and startup payload counts\n"
                          "  --mode shadow-open|shadow-export|shadow-compare requires --selected-state resident|disk-selected\n"
                          "  shadow-export/compare also require --shadow-file PATH --shadow-max-nodes N --shadow-max-bytes B; the file must be outside the node directory\n"
+                         "  --mode startup-open requires --selected-state resident|disk-selected and --startup-anchor none|half|full\n"
+                         "  block_body_startup_bench adds exclusive startup phases and private workspace counters to startup-open.\n"
                          "  optional --source-revision LABEL --source-sha256 HEX\n"
                          "  block_body_alloc_bench adds live C++ request-size observations.\n";
             return 0;
@@ -1055,18 +1130,28 @@ int main(int argc, char** argv) {
         const auto fixture_anchor = config.shadow_artifact()
             ? std::optional<RestartAnchor>(load_benchmark_anchor(config.directory / FULL_ANCHOR)) : std::nullopt;
         block_body_alloc::set_body_size(fixture.body_bytes);
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        // Keep capture ownership outside Node, including constructor unwind and
+        // post-measurement fixture checks that may create unrelated workspaces.
+        std::optional<startup_timing::Capture> startup_capture;
+        if (config.startup()) startup_capture.emplace();
+#endif
         std::optional<Node> node;
+        std::optional<StartupAttribution> attribution;
+        if (config.startup()) attribution.emplace();
         std::array<Phase, 4> phases{};
         std::size_t phase_count = 0;
         const auto reindex = config.mode == "reindex";
-        const bool indexed_metadata = config.shadow() || config.mode == "open-indexed-metadata" ||
+        const bool indexed_metadata = config.shadow() || config.startup() || config.mode == "open-indexed-metadata" ||
                                       config.mode == "open-indexed-metadata-anchor";
-        const bool disk_selected = config.shadow() ? *config.shadow_disk_selected :
+        const bool disk_selected = (config.shadow() || config.startup()) ? *config.shadow_disk_selected :
             indexed_metadata || config.mode == "open-disk-selected" || config.mode == "open-disk-selected-anchor";
         std::optional<RestartAnchor> anchor;
         if (config.mode == "open-anchored" || config.mode == "open-half-anchor" ||
             config.mode == "open-disk-selected-anchor" || config.mode == "open-indexed-metadata-anchor")
             anchor = load_benchmark_anchor(config.directory / (config.mode == "open-half-anchor" ? HALF_ANCHOR : FULL_ANCHOR));
+        if (config.startup() && *config.startup_anchor != "none")
+            anchor = load_benchmark_anchor(config.directory / (*config.startup_anchor == "half" ? HALF_ANCHOR : FULL_ANCHOR));
         std::optional<block_body_startup::Observer> startup_observer;
         if (config.observe_startup) {
             const auto primary = std::filesystem::absolute(config.directory / "chainstate.sqlite").lexically_normal().string();
@@ -1074,11 +1159,35 @@ int main(int argc, char** argv) {
         }
         phases[phase_count++] = observe(reindex ? "reindex_constructor" : anchor ? "anchored_constructor" : "cached_constructor", [&] {
             if (startup_observer) startup_observer->arm();
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+            if (startup_capture) startup_capture->arm();
+            try {
+#endif
             node.emplace(config.directory, parameters(), reindex ? ChainstateMode::reindex :
                          indexed_metadata ? ChainstateMode::indexed_metadata : ChainstateMode::normal,
                          MempoolLimits{}, unix_time, anchor, disk_selected);
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+            } catch (...) {
+                if (startup_capture) startup_capture->stop(false);
+                throw;
+            }
+            if (startup_capture) startup_capture->stop(true);
+#endif
             if (startup_observer) startup_observer->stop();
         });
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        if (startup_capture) {
+            attribution->timing = startup_capture->result(phases[0].begin, phases[0].end);
+            require(attribution->timing.successful(), "startup phase observation did not complete successfully");
+            const auto mask = startup_timing::root_mask | startup_timing::metadata_mask |
+                              (disk_selected ? startup_timing::owner_mask : 0U);
+            const auto handles = startup_capture->workspaces(mask);
+            require(handles.valid(), "startup workspace lifetime observation is invalid");
+            attribution->workspaces = startup_workspace::sample(handles.connections, disk_selected);
+            require(attribution->workspaces[0]->rows == fixture.stored_blocks(),
+                    "root authority rows differ from the verified fixture");
+        }
+#endif
         std::optional<block_body_startup::Counts> startup_counts;
         std::optional<StartupStorageReport> storage_report;
         if (startup_observer) {
@@ -1102,6 +1211,17 @@ int main(int argc, char** argv) {
             require(report && report->anchored_blocks == anchor->blocks &&
                     report->branch_roots_verified == fixture.stored_blocks() - anchor->blocks,
                     "anchored startup did not validate the expected suffix");
+        }
+        if (config.startup()) {
+            if (!storage_report) storage_report = node->startup_storage_report();
+            const auto anchored = anchor ? anchor->blocks : 0;
+            require(storage_report && storage_report->tip == fixture.tip &&
+                    storage_report->anchored_blocks == anchored &&
+                    storage_report->block_records == fixture.stored_blocks() - anchored &&
+                    storage_report->branch_roots_verified == fixture.stored_blocks() - anchored &&
+                    storage_report->selected_coins == fixture.live_coins() &&
+                    storage_report->selected_transaction_ids == fixture.history_count,
+                    "startup attribution did not complete the requested indexed restoration");
         }
         std::optional<ShadowObservation> shadow;
         if (config.shadow()) {
@@ -1147,8 +1267,16 @@ int main(int argc, char** argv) {
             check_state(*node, fixture);
         }
         phases[phase_count++] = observe("close_node", [&] { node.reset(); });
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        if (startup_capture) {
+            attribution->workspaces_closed = startup_capture->fully_closed();
+            attribution->timing = startup_capture->result(phases[0].begin, phases[0].end);
+            require(attribution->workspaces_closed && attribution->timing.successful(),
+                    "startup workspace lifetime did not close cleanly");
+        }
+#endif
         report(config, fixture, std::span<const Phase>(phases).first(phase_count), streaming_ok, control_ok,
-               startup_counts, storage_report, shadow);
+               startup_counts, storage_report, shadow, attribution);
         return streaming_ok && control_ok ? 0 : 1;
     } catch (const std::exception& error) {
         std::cerr << "block_body_bench: " << error.what() << '\n';

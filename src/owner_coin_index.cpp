@@ -5,6 +5,9 @@
 #if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
 #include "private_index_collection_timing.hpp"
 #endif
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+#include "startup_timing.hpp"
+#endif
 #include <sqlite3.h>
 #include <algorithm>
 #include <limits>
@@ -411,9 +414,20 @@ struct OwnerCoinIndex::Impl {
     }
 };
 
-OwnerCoinIndex::OwnerCoinIndex() : impl_(std::make_unique<Impl>()) {}
-OwnerCoinIndex::~OwnerCoinIndex() = default;
+OwnerCoinIndex::OwnerCoinIndex() : impl_(std::make_unique<Impl>()) {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+    startup_timing::register_workspace(startup_timing::Workspace::owner, impl_->db());
+#endif
+}
+OwnerCoinIndex::~OwnerCoinIndex() {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+    startup_timing::unregister_workspace(startup_timing::Workspace::owner, impl_->db());
+#endif
+}
 void OwnerCoinIndex::build(const Hash& tip, const Hash& primary, const CoinSource& source) {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+    startup_timing::PhaseScope timing(startup_timing::Phase::owner_build);
+#endif
     auto& state = *impl_;
     if (state.preparing || state.collecting || state.readers != 0)
         corrupt("owner build requires no active operation");
@@ -422,6 +436,9 @@ void OwnerCoinIndex::build(const Hash& tip, const Hash& primary, const CoinSourc
         if (state.built || state.ready) corrupt("owner index was already built");
         state.begin();
         const auto count = source([&](const OutPoint& point, const Coin& coin) {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+            startup_timing::PhaseScope insertion(startup_timing::Phase::owner_build);
+#endif
             state.add(point, coin, true);
             if (state.pending.coins % OWNER_INDEX_BUILD_BATCH == 0) { state.commit(); state.begin(); }
         });
@@ -571,12 +588,12 @@ OwnerIndexStats OwnerCoinIndex::stats() const {
     if (state.writing) corrupt("owner statistics require an idle connection");
     const auto space = state.space();
     const auto nodes = number(state.db(), "SELECT count(*) FROM owner_nodes");
-    int cache = 0, writes = 0, unused = 0;
+    sqlite3_int64 cache = 0, writes = 0, unused = 0;
     if (nodes < 0 ||
-        sqlite3_db_status(state.db(), SQLITE_DBSTATUS_CACHE_USED, &cache, &unused, 0) != SQLITE_OK ||
-        sqlite3_db_status(state.db(), SQLITE_DBSTATUS_CACHE_WRITE, &writes, &unused, 0) != SQLITE_OK || cache < 0 || writes < 0)
+        sqlite3_db_status64(state.db(), SQLITE_DBSTATUS_CACHE_USED, &cache, &unused, 0) != SQLITE_OK ||
+        sqlite3_db_status64(state.db(), SQLITE_DBSTATUS_CACHE_WRITE, &writes, &unused, 0) != SQLITE_OK || cache < 0 || writes < 0)
         corrupt("cannot measure owner index workspace");
-    return {state.published.coins, space.file, static_cast<std::size_t>(cache),
-            static_cast<std::size_t>(writes), static_cast<std::uint64_t>(nodes), space.reusable, space.auto_vacuum};
+    return {state.published.coins, space.file, static_cast<std::uint64_t>(cache),
+            static_cast<std::uint64_t>(writes), static_cast<std::uint64_t>(nodes), space.reusable, space.auto_vacuum};
 }
 } // namespace cupid::detail

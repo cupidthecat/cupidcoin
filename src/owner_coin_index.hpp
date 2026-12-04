@@ -12,8 +12,8 @@ inline constexpr std::size_t OWNER_INDEX_BUILD_BATCH = 256;
 struct OwnerIndexStats {
     std::size_t coins = 0;
     std::uint64_t file_bytes = 0;
-    std::size_t cache_bytes = 0;
-    std::size_t cache_writes = 0;
+    std::uint64_t cache_bytes = 0;
+    std::uint64_t cache_writes = 0;
     std::uint64_t nodes = 0;
     /** Main-database page accounting; reusable pages need not shrink the file. */
     std::uint64_t reusable_bytes = 0;

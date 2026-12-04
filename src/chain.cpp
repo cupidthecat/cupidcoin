@@ -2,6 +2,9 @@
 #include "cupid/chain.hpp"
 #include "branch_state.hpp"
 #include "chain_metadata_index.hpp"
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+#include "startup_timing.hpp"
+#endif
 #include "chain_paths.hpp"
 #include "persistent_undo.hpp"
 #include "reorg_state.hpp"
@@ -220,6 +223,9 @@ AnchoredIndexRecord indexed_record(const Hash& id, const ChainEntry& entry) {
 } // namespace
 void Chain::append_restored(const Hash& id, ChainEntry entry) {
     if (metadata_index_) {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        startup_timing::PhaseScope timing(startup_timing::Phase::metadata_records);
+#endif
         metadata_index_->require_private_builder();
         if (metadata_build_.arrival_count == std::numeric_limits<std::size_t>::max())
             throw Error("arrival index capacity exhausted");
@@ -859,6 +865,9 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
         restored.persistent_undo_ = true;
     }
     if (indexed_metadata) {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        startup_timing::PhaseScope timing(startup_timing::Phase::metadata_records);
+#endif
         if (!undo || !verify) throw Error("indexed metadata requires authenticated restoration");
         restored.metadata_index_ = std::make_shared<detail::ChainMetadataIndex>();
         metadata_builder.emplace(restored.metadata_index_->prepare(true));
@@ -868,79 +877,92 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
     // The source must authenticate the entire prefix before returning. This
     // tentative index is not published and cannot be used to validate a suffix
     // until the caller's independent commitment has matched.
-    if (prefix) prefix([&](const AnchoredIndexRecord& value) {
-        const auto& header = value.header;
-        if (block_id(header) != value.id || restored.contains(value.id) ||
-            !restored.contains(header.previous))
-            throw Error("anchored block order or identity is inconsistent");
-        const auto headers = restored.validation_ancestry(header.previous);
-        validate_header(header, headers, params_, std::max(unix_time(), header.timestamp));
-        if (value.work != add_work(restored.entry(header.previous).work, block_work(header.bits)))
-            throw Error("anchored cumulative work is inconsistent");
-        if (value.work > restored.work()) restored.tip_ = value.id;
-        restored.append_restored(value.id, ChainEntry{header, value.body_hash, value.work,
-                                                     value.undo_hash, value.undo_items});
-    });
-    source([&](CachedBlock value) {
-        const auto& block = value.block;
-        const auto id = block_id(block.header);
-        if (restored.contains(id) || !restored.contains(block.header.previous))
-            throw Error("cached block order or parent is inconsistent");
-        const auto headers = restored.validation_ancestry(block.header.previous);
-        validate_header(block.header, headers, params_,
-                        std::max(unix_time(), block.header.timestamp));
-        if (value.work != add_work(restored.entry(block.header.previous).work,
-                                   block_work(block.header.bits)))
-            throw Error("cached cumulative work is inconsistent");
-        if (block.transactions.empty() || !block.transactions.front().coinbase ||
-            block.header.merkle != merkle_root(block.transactions))
-            throw Error("cached block commitment is inconsistent");
+    if (prefix) {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        startup_timing::PhaseScope timing(startup_timing::Phase::history_verification);
+#endif
+        prefix([&](const AnchoredIndexRecord& value) {
+            const auto& header = value.header;
+            if (block_id(header) != value.id || restored.contains(value.id) ||
+                !restored.contains(header.previous))
+                throw Error("anchored block order or identity is inconsistent");
+            const auto headers = restored.validation_ancestry(header.previous);
+            validate_header(header, headers, params_, std::max(unix_time(), header.timestamp));
+            if (value.work != add_work(restored.entry(header.previous).work, block_work(header.bits)))
+                throw Error("anchored cumulative work is inconsistent");
+            if (value.work > restored.work()) restored.tip_ = value.id;
+            restored.append_restored(value.id, ChainEntry{header, value.body_hash, value.work,
+                                                         value.undo_hash, value.undo_items});
+        });
+    }
+    {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        startup_timing::PhaseScope timing(startup_timing::Phase::history_verification);
+#endif
+        source([&](CachedBlock value) {
+            const auto& block = value.block;
+            const auto id = block_id(block.header);
+            if (restored.contains(id) || !restored.contains(block.header.previous))
+                throw Error("cached block order or parent is inconsistent");
+            const auto headers = restored.validation_ancestry(block.header.previous);
+            validate_header(block.header, headers, params_,
+                            std::max(unix_time(), block.header.timestamp));
+            if (value.work != add_work(restored.entry(block.header.previous).work,
+                                       block_work(block.header.bits)))
+                throw Error("cached cumulative work is inconsistent");
+            if (block.transactions.empty() || !block.transactions.front().coinbase ||
+                block.header.merkle != merkle_root(block.transactions))
+                throw Error("cached block commitment is inconsistent");
 
-        std::set<Hash> ids;
-        Utxos outputs;
-        std::set<OutPoint> inputs;
-        for (const auto& tx : block.transactions) {
-            const auto txid = transaction_id(tx);
-            if (!ids.insert(txid).second) throw Error("cached transaction identifier is duplicated");
-            for (const auto& input : tx.inputs)
-                if (!inputs.insert(input.previous).second)
-                    throw Error("cached block spends an output twice");
-            for (std::size_t index = 0; index < tx.outputs.size(); ++index) {
-                const auto& output = tx.outputs[index];
-                if (output.amount == 0 || output.amount > MAX_MONEY ||
-                    output.scheme != ML_DSA_65 || is_zero(output.owner))
-                    throw Error("cached output is invalid");
-                outputs.emplace(OutPoint{txid, static_cast<std::uint32_t>(index)},
-                                Coin{output, block.header.height, tx.coinbase});
+            std::set<Hash> ids;
+            Utxos outputs;
+            std::set<OutPoint> inputs;
+            for (const auto& tx : block.transactions) {
+                const auto txid = transaction_id(tx);
+                if (!ids.insert(txid).second) throw Error("cached transaction identifier is duplicated");
+                for (const auto& input : tx.inputs)
+                    if (!inputs.insert(input.previous).second)
+                        throw Error("cached block spends an output twice");
+                for (std::size_t index = 0; index < tx.outputs.size(); ++index) {
+                    const auto& output = tx.outputs[index];
+                    if (output.amount == 0 || output.amount > MAX_MONEY ||
+                        output.scheme != ML_DSA_65 || is_zero(output.owner))
+                        throw Error("cached output is invalid");
+                    outputs.emplace(OutPoint{txid, static_cast<std::uint32_t>(index)},
+                                    Coin{output, block.header.height, tx.coinbase});
+                }
             }
-        }
-        for (auto it = inputs.begin(); it != inputs.end();) {
-            if (outputs.erase(*it) != 0) it = inputs.erase(it);
-            else ++it;
-        }
-        if (value.delta.created != outputs || value.delta.transaction_ids != ids ||
-            value.delta.spent.size() != inputs.size())
-            throw Error("cached ledger delta does not match its block");
-        for (const auto& [point, coin] : value.delta.spent) {
-            if (!inputs.contains(point) || coin.height >= block.header.height ||
-                coin.output.amount == 0 || coin.output.amount > MAX_MONEY ||
-                coin.output.scheme != ML_DSA_65 || is_zero(coin.output.owner))
-                throw Error("cached spent output is invalid");
-        }
-        if (verify) verify(id, value, headers);
-        if (value.work > restored.work()) restored.tip_ = id;
-        const auto body_hash = block_body_checksum(encode_block(block));
-        if (undo) {
-            // The storage source verified the encoded row and its checksum
-            // before yielding it. Retain only that independently checked hash.
-            restored.append_restored(id, ChainEntry{block.header, body_hash, value.work,
-                                                    value.state_hash, undo_items(value.delta)});
-        } else {
-            restored.append_restored(id, ChainEntry{block.header, body_hash, value.work, std::move(value.delta)});
-        }
-    });
+            for (auto it = inputs.begin(); it != inputs.end();) {
+                if (outputs.erase(*it) != 0) it = inputs.erase(it);
+                else ++it;
+            }
+            if (value.delta.created != outputs || value.delta.transaction_ids != ids ||
+                value.delta.spent.size() != inputs.size())
+                throw Error("cached ledger delta does not match its block");
+            for (const auto& [point, coin] : value.delta.spent) {
+                if (!inputs.contains(point) || coin.height >= block.header.height ||
+                    coin.output.amount == 0 || coin.output.amount > MAX_MONEY ||
+                    coin.output.scheme != ML_DSA_65 || is_zero(coin.output.owner))
+                    throw Error("cached spent output is invalid");
+            }
+            if (verify) verify(id, value, headers);
+            if (value.work > restored.work()) restored.tip_ = id;
+            const auto body_hash = block_body_checksum(encode_block(block));
+            if (undo) {
+                // The storage source verified the encoded row and its checksum
+                // before yielding it. Retain only that independently checked hash.
+                restored.append_restored(id, ChainEntry{block.header, body_hash, value.work,
+                                                        value.state_hash, undo_items(value.delta)});
+            } else {
+                restored.append_restored(id, ChainEntry{block.header, body_hash, value.work, std::move(value.delta)});
+            }
+        });
+    }
     if (restored.tip_ != tip) throw Error("cached selected tip disagrees with cumulative work");
     if (restored.metadata_index_) {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        startup_timing::PhaseScope timing(startup_timing::Phase::metadata_active);
+#endif
         auto current = tip;
         auto height = restored.tip_header().height;
         restored.metadata_build_.active_height = height;
@@ -969,6 +991,9 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
         }
     }
     if (restored.metadata_index_) {
+#if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+        startup_timing::PhaseScope timing(startup_timing::Phase::metadata_records);
+#endif
         restored.metadata_index_->commit();
         restored.metadata_ = restored.metadata_index_->pin(restored.metadata_build_, restored.genesis_);
         restored.metadata_build_ = {};
