@@ -1,0 +1,17 @@
++ sha256sum <working-tree>/tests/reorg_preparation_tests.cpp
++ rsync -a --checksum <working-tree>/tests/reorg_preparation_tests.cpp <validation-root>/bounded-reorg-development/src/tests/
++ cmake --build <validation-root>/bounded-reorg-development/gcc -j2 --target reorg_preparation_tests
+[1/2] Building CXX object CMakeFiles/reorg_preparation_tests.dir/tests/reorg_preparation_tests.cpp.o
+[2/2] Linking CXX executable reorg_preparation_tests
++ ctest --test-dir <validation-root>/bounded-reorg-development/gcc --output-on-failure --output-junit <working-tree>/build/shorter-regression/ctest.xml -R '^reorg_preparation$'
+Internal ctest changing into directory: <validation-root>/bounded-reorg-development/gcc
+Test project <validation-root>/bounded-reorg-development/gcc
+    Start 61: reorg_preparation
+1/1 Test #61: reorg_preparation ................   Passed    0.53 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.53 sec
++ sha256sum -c <working-tree>/build/shorter-regression/source-sha256.txt
+<working-tree>/tests/reorg_preparation_tests.cpp: OK
++ sha256sum <validation-root>/bounded-reorg-development/gcc/reorg_preparation_tests

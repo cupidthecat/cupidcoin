@@ -60,7 +60,7 @@ endif()
 add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp src/amount.cpp
     src/chain.cpp src/branch_state.cpp src/persistent_branch_tree.cpp src/root_authority.cpp src/chain_metadata_index.cpp
-    src/owner_coin_index.cpp
+    src/owner_coin_index.cpp src/reorg_workspace.cpp
     src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp src/persistent_undo.cpp
     src/node.cpp src/wallet_history.cpp src/wallet_history_index.cpp
     src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/wallet_submission.cpp src/fee_estimate.cpp
@@ -430,6 +430,26 @@ if(BUILD_TESTING)
         target_compile_options(owner_coin_index_tests PRIVATE -Wall -Wextra -Wpedantic)
         add_test(NAME owner_coin_index COMMAND owner_coin_index_tests)
         set_tests_properties(owner_coin_index PROPERTIES TIMEOUT 180)
+        add_executable(reorg_tree_tests tests/reorg_tree_tests.cpp)
+        target_link_libraries(reorg_tree_tests PRIVATE cupid_core)
+        target_compile_options(reorg_tree_tests PRIVATE -Wall -Wextra -Wpedantic)
+        add_test(NAME reorg_tree COMMAND reorg_tree_tests)
+        set_tests_properties(reorg_tree PROPERTIES TIMEOUT 180)
+        add_executable(reorg_workspace_tests tests/reorg_workspace_tests.cpp)
+        target_link_libraries(reorg_workspace_tests PRIVATE cupid_core)
+        target_compile_options(reorg_workspace_tests PRIVATE -Wall -Wextra -Wpedantic)
+        add_test(NAME reorg_workspace COMMAND reorg_workspace_tests)
+        set_tests_properties(reorg_workspace PROPERTIES TIMEOUT 180)
+        add_executable(reorg_preparation_tests tests/reorg_preparation_tests.cpp)
+        target_link_libraries(reorg_preparation_tests PRIVATE cupid_core)
+        target_compile_options(reorg_preparation_tests PRIVATE -Wall -Wextra -Wpedantic)
+        add_test(NAME reorg_preparation COMMAND reorg_preparation_tests)
+        set_tests_properties(reorg_preparation PROPERTIES TIMEOUT 180)
+        add_executable(reorg_memory_tests tests/reorg_memory_tests.cpp)
+        target_link_libraries(reorg_memory_tests PRIVATE cupid_core)
+        target_compile_options(reorg_memory_tests PRIVATE -Wall -Wextra -Wpedantic)
+        add_test(NAME reorg_memory COMMAND reorg_memory_tests)
+        set_tests_properties(reorg_memory PROPERTIES TIMEOUT 180)
         add_executable(staged_sync_tests tests/staged_sync_tests.cpp)
         target_link_libraries(staged_sync_tests PRIVATE cupid_core)
         target_compile_options(staged_sync_tests PRIVATE -Wall -Wextra -Wpedantic)

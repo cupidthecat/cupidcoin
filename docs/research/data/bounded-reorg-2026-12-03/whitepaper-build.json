@@ -1,0 +1,14 @@
+{
+  "compiler": "Tectonic 0.17.0, cached resources only",
+  "source_date_epoch": 1796256000,
+  "independent_output_directories": 2,
+  "comparison": "byte-identical",
+  "warnings": 0,
+  "pages": 45,
+  "pdf_bytes": 282387,
+  "pdf_sha256": "f3c89015096acfd732766d3235f1a95e3bf904be79d746bcca537b9432556005",
+  "tex_sha256": "a194c10a7143b5e52faa1a3c185929b30c0f6eacbd324a2bffb484869713f17d",
+  "rendering": "Poppler pdftoppm, 90 dpi PNG",
+  "unchanged_rendered_pages": "1-10",
+  "visually_checked_changed_pages": "11-45"
+}

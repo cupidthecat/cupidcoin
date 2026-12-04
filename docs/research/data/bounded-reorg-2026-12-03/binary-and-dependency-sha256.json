@@ -1,0 +1,9 @@
+{
+  "memory_fixture_source": "2364737729829ecf6fa9577157f220e7c966082adcff8158f812d7040b28885f",
+  "baseline_fixture_binary": "8f7838caf10816704308cf4fb9f43f7530296e99a935663fb620967044f026be",
+  "new_fixture_binary": "2871505946b1fd4fe68da55c6f97686a6e06e01877be9ccac010045312a8e91c",
+  "baseline_core_library": "c68d98847641bd22ac663163a4db1cacb42d01915804b635c74acc24cbf005a5",
+  "new_core_library": "9e70c9831e12925da01f0d638e709605aa636036acc7614d4141928ec2dd6883",
+  "openssl_static_library": "b6288265707441109095238d9d610b23c082f52bfa572ecc5b48c87e6c72e2ee",
+  "sqlite_static_library": "231a901ebb8d1005a4ea582fbf19cf77e6416ea2c60d9dbc58f2ce099fa48b43"
+}

@@ -17,6 +17,8 @@ inline constexpr std::size_t MAX_BRANCH_NODE_BYTES = 1 + 2 + BRANCH_KEY_BYTES + 
 class BranchNodeStore {
 public:
     virtual ~BranchNodeStore() = default;
+    /** Check a borrowed read phase even when a view needs no node lookup. */
+    virtual void require_readable() const {}
     virtual Bytes read(const Hash& id) const = 0;
     /** Store canonical bytes or independently check an existing identical row.
      * A verifying store must not create missing rows. */
@@ -39,12 +41,18 @@ private:
     Hash root_;
 };
 
-/** Apply the complete net delta in one sorted path-copy pass. All spent values
- * and absence preconditions are checked. Unchanged subtrees are shared; only
- * final replacement nodes are emitted, never per-key intermediate roots.
+/** Direction for a block delta authenticated by the caller. */
+enum class BranchDeltaDirection { forward, reverse };
+
+/** Apply or undo a complete net delta in one sorted path-copy pass. Forward
+ * checks spent values and insertion absence; reverse checks created values and
+ * history membership while restoring the original state. Both
+ * directions check the exact value or absence required by every mutation.
+ * Unchanged subtrees are shared; only final replacement nodes are emitted.
  * An exception requires abandoning the enclosing database transaction.
  */
-Hash apply_branch_delta(BranchNodeStore& store, const Hash& parent, const LedgerDelta& delta);
+Hash apply_branch_delta(BranchNodeStore& store, const Hash& root, const LedgerDelta& delta,
+                        BranchDeltaDirection direction = BranchDeltaDirection::forward);
 
 /** Enumerate every leaf under an independently authenticated root, checking
  * hashes and prefix constraints. Only the resulting selected ledger and the

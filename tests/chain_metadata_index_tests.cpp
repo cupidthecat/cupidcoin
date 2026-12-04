@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "../src/chain_metadata_index.hpp"
+#include "../src/chain_paths.hpp"
 #include "branch_support.hpp"
 #include <chrono>
 #include <iostream>
@@ -29,6 +30,9 @@ static_assert(std::is_same_v<decltype(std::declval<const Chain&>().entry(Hash{})
 static_assert(std::is_same_v<decltype(std::declval<const Chain&>().header(Hash{})), BlockHeader>);
 static_assert(std::is_same_v<decltype(std::declval<const Chain&>().tip_header()), BlockHeader>);
 static_assert(std::is_same_v<decltype(std::declval<const Chain&>().work()), Work>);
+static_assert(std::is_same_v<decltype(std::declval<const BlockPath&>().at(0)), Hash>);
+static_assert(noexcept(std::declval<const BlockPath&>().size()));
+static_assert(noexcept(std::declval<const BlockPath&>().empty()));
 
 std::array<sqlite3*, 8> workspaces{};
 std::size_t workspace_count = 0;
@@ -154,6 +158,89 @@ void bounded_history() {
               << " cache_writes=" << before.cache_writes
               << " build_ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(built - start).count()
               << " lookup_ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(read - built).count() << '\n';
+}
+
+void path_views() {
+    const std::array<Hash, 5> ids{record(0).id, record(1).id, record(2).id, record(3).id, record(4).id};
+    const detail::SpanBlockPath resident(ids);
+    const detail::SpanBlockPath empty_resident(std::span<const Hash>{});
+    require(resident.size() == ids.size() && !resident.empty() && empty_resident.empty(),
+            "resident paths expose their exact borrowed extent");
+    for (std::uint64_t i = 0; i < resident.size(); ++i)
+        require(resident.at(i) == ids[i], "resident path ordinals preserve the supplied order");
+    rejects("resident path rejects its end ordinal", [&] { (void)resident.at(resident.size()); });
+    rejects("empty resident path has no valid ordinal", [&] { (void)empty_resident.at(0); });
+
+    ChainMetadataIndex index;
+    Hash original{};
+    index.begin();
+    for (std::uint64_t height = 0; height < ids.size(); ++height)
+        original = index.insert_ordered(original, OrderedMetadata::active, height, ids[height]);
+    index.commit();
+    index.publish(MetadataSnapshot{.active = original, .active_height = 4});
+    const detail::IndexedBlockPath descending(index, original, 4, 4, true);
+    const detail::IndexedBlockPath ascending(index, original, 1, 4, false);
+    const detail::IndexedBlockPath empty(index, original, 0, 0, true);
+    require(descending.size() == 4 && ascending.size() == 4 && empty.empty(),
+            "indexed paths retain exact scalar counts");
+    for (std::uint64_t i = 0; i < descending.size(); ++i) {
+        require(descending.at(i) == ids[4 - i], "disconnect path reads the captured heights downward");
+        require(ascending.at(i) == ids[i + 1], "connect path reads the captured heights upward");
+        require(descending.at(descending.size() - 1 - i) == ascending.at(i),
+                "reverse disconnect preserves ancestor-to-tip priority");
+    }
+    auto owned = descending.at(0);
+    owned.front() ^= 1;
+    require(owned != ids[4] && descending.at(0) == ids[4], "path results own their identifiers");
+    rejects("indexed path rejects its end ordinal", [&] { (void)descending.at(descending.size()); });
+    rejects("empty indexed path has no valid ordinal", [&] { (void)empty.at(0); });
+    rejects("ascending height extent cannot overflow", [&] {
+        (void)detail::IndexedBlockPath(index, original, std::numeric_limits<std::uint64_t>::max(), 2, false);
+    });
+    rejects("descending height extent cannot underflow", [&] {
+        (void)detail::IndexedBlockPath(index, original, 0, 2, true);
+    });
+    require(descending.at(0) == ids[4], "caller range errors leave the authenticated workspace usable");
+
+    index.begin();
+    auto next = index.erase_ordered(original, OrderedMetadata::active, 4, ids[4]);
+    next = index.erase_ordered(next, OrderedMetadata::active, 3, ids[3]);
+    next = index.insert_ordered(next, OrderedMetadata::active, 4, record(9).id);
+    next = index.insert_ordered(next, OrderedMetadata::active, 3, record(8).id);
+    index.commit();
+    index.publish(MetadataSnapshot{.active = next, .active_height = 4});
+    const detail::IndexedBlockPath replacement(index, next, 3, 2, false);
+    require(replacement.at(0) == record(8).id && replacement.at(1) == record(9).id,
+            "backward insertion still provides the exact forward parent path");
+    require(descending.at(0) == ids[4] && descending.at(1) == ids[3] && ascending.at(0) == ids[1],
+            "publishing another active root cannot redirect captured paths");
+    struct CallerFailure {};
+    bool stopped = false;
+    try {
+        for (std::uint64_t i = 0; i < ascending.size(); ++i) {
+            (void)ascending.at(i);
+            throw CallerFailure{};
+        }
+    } catch (const CallerFailure&) { stopped = true; }
+    require(stopped && descending.at(0) == ids[4],
+            "an external path consumer failure leaves the workspace usable");
+}
+
+void path_corruption() {
+    for (const bool wrong_domain : {false, true}) {
+        ChainMetadataIndex index;
+        index.begin();
+        const auto root = index.insert_ordered({},
+            wrong_domain ? OrderedMetadata::arrival : OrderedMetadata::active, 0, record(0).id);
+        index.commit();
+        const detail::IndexedBlockPath path(index, root, 0, wrong_domain ? 1 : 2, false);
+        if (!wrong_domain) require(path.at(0) == record(0).id, "first path binding exists before the missing ordinal");
+        rejects("a missing or wrong-domain binding cannot shorten a path", [&] {
+            (void)path.at(wrong_domain ? 0 : 1);
+        });
+        require(path.size() == (wrong_domain ? 1U : 2U), "failed path lookup preserves its declared extent");
+        rejects("path authentication failure latches the workspace unavailable", [&] { index.require_usable(); });
+    }
 }
 
 void corruption() {
@@ -634,6 +721,8 @@ int main() {
     try {
         require_crypto();
         bounded_history();
+        path_views();
+        path_corruption();
         corruption();
         ordered_corruption();
         TemporaryDirectory temp;

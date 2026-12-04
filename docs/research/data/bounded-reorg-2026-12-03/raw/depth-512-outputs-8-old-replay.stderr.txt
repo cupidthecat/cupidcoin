@@ -1,0 +1,1 @@
+test failed: recorded signed fixture stays within the same fixed C++ allocation allowance

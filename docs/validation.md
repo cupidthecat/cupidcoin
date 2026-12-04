@@ -807,3 +807,93 @@ those resources were cached, both final builds completed without warnings.
 Poppler rendered every page at 90 dpi. Pages 1-5 match the preceding PDF;
 changed pages 6-42 were visually checked for text flow, equations, tables,
 footnotes and references.
+
+## Bounded winning-reorganization preparation, December 3, 2026
+
+Production source and the memory fixture at
+`36f7fc96a16eecdc703b688fa34b10f2a93bf866` passed 44 selected CTest suites
+in a fresh GCC 13.3.0 Release build in 88.07 seconds. The build and tests
+used two parallel jobs on WSL x86-64 with OpenSSL 3.5.10 and SQLite 3.54.1.
+All 243 captured source hashes matched again after qualification. Qt,
+optional independent cryptographic interoperability and fuzz targets were
+disabled; this is a selected-suite result, not a full-project qualification.
+
+The new suites reported 1,220 tree, 139 workspace, 726 integration and
+28,483 memory-fixture checks in the GCC run. They cover inverse coin and history changes,
+complete replacement values, authenticated absence, malformed scratch data,
+phase guards at empty roots, allocation retry and cleanup failure, original
+and final checks of transient candidate outputs, pending recovery order,
+commit veto, lost acknowledgement and publication with allocation and SQL
+disabled after acknowledgement. The assertion counts describe finite
+internal fixtures, not independent security review.
+
+The subsequent test-only commit
+`6df18e4d1b5f4dfefddb4f7130ea7b4fc3646076` adds a shorter higher-work
+winner to `tests/reorg_preparation_tests.cpp`. An incremental GCC check of
+that exact test source passed 1/1 selected suite in 0.53 seconds. Its actual
+development-source manifest is retained separately: `src/reorg_state.hpp`,
+`src/reorg_workspace.cpp`, `src/reorg_workspace.hpp`,
+`tests/reorg_tree_tests.cpp` and `tests/reorg_workspace_tests.cpp` each had
+one extra trailing blank line. That check is not represented as a fresh
+build of byte-identical committed source.
+
+A fresh Clang 18.1.3 Debug build at `6df18e4` passed the same 44 selected
+suites in 181.14 seconds. ASan used
+`detect_leaks=1:halt_on_error=1`; UBSan used
+`halt_on_error=1:print_stacktrace=1`. All 243 captured source hashes
+matched afterward. The new suites reported 1,220 tree, 139 workspace,
+798 integration and 28,483 memory-fixture checks. Full raw test logs retain
+the complete output omitted from JUnit's truncated entries. Between the
+fresh GCC and Clang source manifests, only the integration test differs;
+the production implementation and memory fixture are unchanged. Both fresh
+builds used the same dependency versions, parallelism and target exclusions.
+
+The identical-input negative control compiled the unchanged memory fixture
+against baseline `54c1806a825b1dfee720cfc791dc0f9e469525a8`, using its
+original headers and core library. Both binaries replayed the same recorded
+canonical signed blocks. Fixture commitments, selected tips, work and
+coin/history counts matched across the new recording, new replay and
+baseline replay. The fixture checked complete selected state and active
+heights with resident reference Chains and checked the final reopened state.
+
+| Fork depth | Outputs per payment | Baseline forward bytes | Baseline reverse bytes | New forward bytes | New reverse bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 1 | 129,254 | 136,806 | 32,262 | 32,094 |
+| 512 | 1 | 803,046 | 853,606 | 32,262 | 32,094 |
+| 64 | 8 | 370,894 | 382,142 | 35,510 | 35,342 |
+| 512 | 8 | 2,700,494 | 2,754,750 | 35,510 | 35,342 |
+
+These are peak simultaneously live requested C++ bytes allocated during
+`Node::accept_block`. Both baseline depth-512 cases reached the unchanged
+524,288-byte allowance assertion and exited 1 after their state checks;
+baseline depth-64 and every new recording/replay passed. New recording and
+replay peaks and allocation-call counts matched exactly. Allocation calls
+still grow with fork depth, and the new implementation used more calls than
+the baseline in every compared operation. No speed improvement is claimed.
+
+The counter excludes earlier retained allocations, allocator metadata and
+padding, SQLite and OpenSSL C allocations, stack space and process RSS. It
+assumes synchronous allocation and release on one thread. Only the two
+depths and output counts above were measured; unrelated shared history was
+not varied independently. These results do not bound total process memory,
+long-running scratch disk use or deep-fork execution time.
+
+The [research note](research/bounded-reorganization-preparation.md) explains
+the implementation and measurement limits. The retained
+[comparison](research/data/bounded-reorg-2026-12-03/comparison.json),
+[qualification summary](research/data/bounded-reorg-2026-12-03/validation-summary.json),
+[environment](research/data/bounded-reorg-2026-12-03/environment.json) and
+[fixture manifest](research/data/bounded-reorg-2026-12-03/fixture-manifest.json)
+bind the results to source and exact signed input bytes. The same directory
+contains raw logs, JUnit records, separate source manifests, binary and
+dependency hashes, deterministic compressed fixtures and replay commands.
+
+The updated 45-page whitepaper was compiled twice with cached Tectonic 0.17.0
+resources and `SOURCE_DATE_EPOCH=1796256000`. Both builds completed without
+warnings and produced byte-identical PDFs with SHA-256
+`f3c89015096acfd732766d3235f1a95e3bf904be79d746bcca537b9432556005`.
+The LaTeX source SHA-256 is
+`a194c10a7143b5e52faa1a3c185929b30c0f6eacbd324a2bffb484869713f17d`.
+Poppler rendered all pages at 90 dpi. Pages 1-10 match the preceding PDF;
+changed pages 11-45 were visually checked, including the reconstructed-root
+equations, allocation table, qualification record and references.

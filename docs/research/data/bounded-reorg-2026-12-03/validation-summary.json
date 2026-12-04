@@ -1,0 +1,513 @@
+{
+  "scope": "44 selected suites, not every configured test; Qt, optional crypto interop and fuzzing disabled locally",
+  "source_difference": "Only tests/reorg_preparation_tests.cpp differs between the two qualification revisions",
+  "normalization": "CTest hostname attributes omitted. In command and full test transcripts only, absolute local roots and hostname are replaced, trailing horizontal whitespace is removed, and the final newline is normalized. Per-case stdout/stderr/exit files are copied unchanged.",
+  "ctest_timestamps_timezone": "America/New_York",
+  "runs": {
+    "gcc": {
+      "revision": "36f7fc96a16eecdc703b688fa34b10f2a93bf866",
+      "wall_seconds": 88.07,
+      "suite": {
+        "name": "Linux-g++",
+        "tests": "44",
+        "failures": "0",
+        "disabled": "0",
+        "skipped": "0",
+        "time": "88",
+        "timestamp": "2026-12-03T20:51:15"
+      },
+      "source_files": 243,
+      "source_manifest_sha256": "e1f4520017558e755487ccd1f554da0ca93fd198c53da4ee5610bdd4a05784bd",
+      "source_recheck": "Every recorded file matched after qualification",
+      "tests": [
+        {
+          "name": "consensus",
+          "seconds": 0.103329,
+          "output": "consensus: 4014 checks passed"
+        },
+        {
+          "name": "node",
+          "seconds": 0.747322,
+          "output": "node: 170 checks passed"
+        },
+        {
+          "name": "network",
+          "seconds": 24.0974,
+          "output": "network checks passed: 311"
+        },
+        {
+          "name": "storage",
+          "seconds": 1.42587,
+          "output": "storage: 394 checks passed"
+        },
+        {
+          "name": "history_archive",
+          "seconds": 0.739432,
+          "output": "history archive: 176 checks passed"
+        },
+        {
+          "name": "lazy_undo",
+          "seconds": 0.253448,
+          "output": "lazy undo: 209 checks passed"
+        },
+        {
+          "name": "history_archive_cli",
+          "seconds": 0.235668,
+          "output": "history archive CLI: 20 checks passed"
+        },
+        {
+          "name": "cli",
+          "seconds": 4.43592,
+          "output": "cli: 71 checks passed; mined 102 blocks and confirmed a 1.25000000-coin payment"
+        },
+        {
+          "name": "network_server",
+          "seconds": 4.47616,
+          "output": "network_server: 369 checks passed"
+        },
+        {
+          "name": "endpoint_cli",
+          "seconds": 1.46711,
+          "output": "endpoint_cli: 137 checks passed"
+        },
+        {
+          "name": "network_runtime",
+          "seconds": 10.3914,
+          "output": "network_runtime: 1498 checks passed"
+        },
+        {
+          "name": "network_relay",
+          "seconds": 8.79223,
+          "output": "2753 runtime transaction relay checks passed"
+        },
+        {
+          "name": "network_download",
+          "seconds": 3.27116,
+          "output": "379 shared download checks passed"
+        },
+        {
+          "name": "persistent_tip",
+          "seconds": 1.54789,
+          "output": "persistent_tip: 516 checks passed"
+        },
+        {
+          "name": "owner_balance",
+          "seconds": 0.680626,
+          "output": "payment owner-query VM steps before/after: 17/17\nowner queries, VM steps, full-scan steps before/after: 1/1, 17/17, 0/0\ncontrol full-scan steps: 4096\nowner index pages released: 126, SQLite page size: 4096\nfragmented payment bytes, 99 and 1199 units plus fee: 5482/10749\nexact match with 0 reserved, owner VM steps: 15 versus 1033 for all outputs\nexact match with 1 reserved, owner VM steps: 23 versus 1033 for all outputs\n196 owner balance checks passed"
+        },
+        {
+          "name": "wallet_history",
+          "seconds": 0.314389,
+          "output": "478 wallet history checks passed"
+        },
+        {
+          "name": "wallet_history_index",
+          "seconds": 2.35482,
+          "output": "1479 persistent history checks passed"
+        },
+        {
+          "name": "local_rpc",
+          "seconds": 2.26756,
+          "output": "1024-owner RPC prepare: 5 ms\nTwo capped RPC rejections: 35 ms\n252 local RPC checks passed"
+        },
+        {
+          "name": "local_rpc_cli",
+          "seconds": 1.2238,
+          "output": "92 local RPC CLI checks passed"
+        },
+        {
+          "name": "local_rpc_runtime",
+          "seconds": 25.6777,
+          "output": "1024-owner RPC preparation and TCP sync: 0.212s\n649 concurrent local RPC runtime checks passed"
+        },
+        {
+          "name": "watch_cli",
+          "seconds": 0.258453,
+          "output": "87 watch CLI checks passed"
+        },
+        {
+          "name": "fee_estimate",
+          "seconds": 0.195835,
+          "output": "127 fee observation and quote checks passed"
+        },
+        {
+          "name": "wallet_economics",
+          "seconds": 0.12927,
+          "output": "512-coin bounded policy search: 1 ms\n39 economical wallet selection checks passed"
+        },
+        {
+          "name": "confirmation_fee",
+          "seconds": 2.86325,
+          "output": "300 confirmation fee estimator checks passed"
+        },
+        {
+          "name": "branch",
+          "seconds": 4.76851,
+          "output": "fork depth 8, common outputs 8, losing coin/history reads 100/108, winner 18/19, losing coin/history statements 8/8, winner statements 1/1, automatic reprepares 0\nfork depth 8, common outputs 1024, losing coin/history reads 100/108, winner 18/19, losing coin/history statements 8/8, winner statements 1/1, automatic reprepares 0\nfork depth 32, common outputs 8, losing coin/history reads 1552/1584, winner 66/67, losing coin/history statements 32/32, winner statements 1/1, automatic reprepares 0\nfork depth 32, common outputs 1024, losing coin/history reads 1552/1584, winner 66/67, losing coin/history statements 32/32, winner statements 1/1, automatic reprepares 0\nalternating fork depth 16, losing coin/history reads 784/816, statements 32/32, peak point statement bytes 7792, automatic reprepares 0\nbranch: 176 Chain prepublication allocation failures checked\nbranch: 1346 Node precommit allocation failures checked\nbranch allocation: coins=64 history=64 stage=1 ordinary_new=107/2048 failed=0\nbranch allocation: coins=...\n[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]"
+        },
+        {
+          "name": "staged_fork",
+          "seconds": 2.80667,
+          "output": "staged import allocation failures: 825\nstaged fork: 41019 checks passed"
+        },
+        {
+          "name": "persistent_branch",
+          "seconds": 1.51101,
+          "output": "persistent branch: 52753 checks passed"
+        },
+        {
+          "name": "persistent_branch_cli",
+          "seconds": 0.181212,
+          "output": "persistent branch CLI activation, reopen, import, verification, collection and reindex passed"
+        },
+        {
+          "name": "restart_anchor",
+          "seconds": 0.211665,
+          "output": "restart anchor: 64 checks passed"
+        },
+        {
+          "name": "restart_anchor_cli",
+          "seconds": 0.164229,
+          "output": "local restart anchor CLI: prefix, suffix, independent verification and argument rejection passed"
+        },
+        {
+          "name": "indexed_metadata_cli",
+          "seconds": 1.43636,
+          "output": "indexed_metadata_cli: 181 checks passed"
+        },
+        {
+          "name": "disk_selected",
+          "seconds": 1.00326,
+          "output": "disk selected: 759 checks passed"
+        },
+        {
+          "name": "root_authority",
+          "seconds": 0.935112,
+          "output": "root authority records=100000 logical_file_bytes=17907712 cache_bytes=1075472 cache_writes=135412 build_ms=810 read_ms=24\nroot authority: 6054 checks passed"
+        },
+        {
+          "name": "chain_metadata_index",
+          "seconds": 12.5187,
+          "output": "metadata index entries=25000 nodes=149997 logical_file_bytes=37363712 cache_bytes=1075472 cache_writes=1258494 build_ms=8959 lookup_ms=824\nindexed metadata: 38585 checks passed"
+        },
+        {
+          "name": "owner_coin_index",
+          "seconds": 2.61732,
+          "output": "owner index coins=64 nodes=127 file_bytes=45056 cache_bytes=52752 owner_reads=6 absent_reads=2 elapsed_ms=1\nowner index coins=25000 nodes=49999 file_bytes=14151680 cache_bytes=1075472 owner_reads=6 absent_reads=2 elapsed_ms=2114\nowner index: 209 checks passed"
+        },
+        {
+          "name": "reorg_tree",
+          "seconds": 0.0444402,
+          "output": "reorg tree: 1220 checks passed"
+        },
+        {
+          "name": "reorg_workspace",
+          "seconds": 0.143893,
+          "output": "reorg workspace cache: 1075472 bytes; private pages: 7012352 bytes; cache writes: 34758\nreorg workspace: 139 checks passed"
+        },
+        {
+          "name": "reorg_preparation",
+          "seconds": 0.581264,
+          "output": "reorg preparation: 726 checks passed"
+        },
+        {
+          "name": "reorg_memory",
+          "seconds": 24.8752,
+          "output": "{\"depth\":64,\"payment_outputs\":1,\"fixture_commitment\":\"1999e80f4eb3ac80193781225342554a1290de0ded5b40b72fbb4840b24015307362273dee9974b41578c88ecc09847d\",\"old_tip\":\"08dd8f7e1669c841cc49fa38109569fa2827c7417e3d32c591b6e7ccc8fb72194d53747015aea2597054a9d80fe0acb6\",\"old_work\":\"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000420\",\"old_coins\":65,\"old_history\":129,\"forward_tip\":\"0ec308c5e8512e13ff35e69cb60f6afb0d8f03d1aa24725eaea628a9b8965586e2f9bdd3b35d22a30ddd83f8ee9345b6\",\"forward_work\":\"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000430\",\"forward_coins\":66,\"forward_history\":131,\"reverse_tip\":\"00d3ef7f26a8462efba193fafc351b8a2474b716c7cbe8dc48f99a0ce36c9068d9b28aae12bcde0aa8727f5653e8d27d\",\"reverse_work\":\"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000440\",\"reverse_coins\":67,\"reverse_h...\n[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]"
+        },
+        {
+          "name": "staged_sync",
+          "seconds": 7.60454,
+          "output": "wire work ordinary: 50176 coin reads, 408 history reads, 16 commits, 126426 charged bytes, max group 1\nwire work staged: 16384 coin reads, 144 history reads, 2 commits, 126426 charged bytes, max group 8\nstaged sync: 748 checks passed"
+        },
+        {
+          "name": "mining",
+          "seconds": 2.55957,
+          "output": "mining: 8192 UTXOs, 628 ordinary allocations within 2048 budget\nmining: byte fixture 4191156 block bytes, 463 signatures\nmining: 549 checks passed"
+        },
+        {
+          "name": "mining_work_cli",
+          "seconds": 0.830821,
+          "output": "231 mining work CLI checks passed"
+        },
+        {
+          "name": "pending_recovery",
+          "seconds": 0.0823515,
+          "output": "pending recovery: 21 checks passed"
+        },
+        {
+          "name": "hd_submission_cli",
+          "seconds": 9.38154,
+          "output": "hd_submission_cli: 116 checks passed"
+        }
+      ]
+    },
+    "clang": {
+      "revision": "6df18e4d1b5f4dfefddb4f7130ea7b4fc3646076",
+      "wall_seconds": 181.14,
+      "suite": {
+        "name": "Linux-clang++",
+        "tests": "44",
+        "failures": "0",
+        "disabled": "0",
+        "skipped": "0",
+        "time": "181",
+        "timestamp": "2026-12-03T21:01:03"
+      },
+      "source_files": 243,
+      "source_manifest_sha256": "4e563ebdb8fdd20bab63609e2fe0d1879401871a0df5c8c1125a6b1712115d54",
+      "source_recheck": "Every recorded file matched after qualification",
+      "tests": [
+        {
+          "name": "consensus",
+          "seconds": 0.896733,
+          "output": "consensus: 4014 checks passed"
+        },
+        {
+          "name": "node",
+          "seconds": 1.07544,
+          "output": "node: 170 checks passed"
+        },
+        {
+          "name": "network",
+          "seconds": 24.8795,
+          "output": "network checks passed: 311"
+        },
+        {
+          "name": "storage",
+          "seconds": 1.89353,
+          "output": "storage: 394 checks passed"
+        },
+        {
+          "name": "history_archive",
+          "seconds": 1.10251,
+          "output": "history archive: 176 checks passed"
+        },
+        {
+          "name": "lazy_undo",
+          "seconds": 0.372551,
+          "output": "lazy undo: 209 checks passed"
+        },
+        {
+          "name": "history_archive_cli",
+          "seconds": 0.480297,
+          "output": "history archive CLI: 20 checks passed"
+        },
+        {
+          "name": "cli",
+          "seconds": 8.46362,
+          "output": "cli: 71 checks passed; mined 102 blocks and confirmed a 1.25000000-coin payment"
+        },
+        {
+          "name": "network_server",
+          "seconds": 4.70143,
+          "output": "network_server: 369 checks passed"
+        },
+        {
+          "name": "endpoint_cli",
+          "seconds": 3.411,
+          "output": "endpoint_cli: 137 checks passed"
+        },
+        {
+          "name": "network_runtime",
+          "seconds": 10.6656,
+          "output": "network_runtime: 1498 checks passed"
+        },
+        {
+          "name": "network_relay",
+          "seconds": 8.91188,
+          "output": "2094 runtime transaction relay checks passed"
+        },
+        {
+          "name": "network_download",
+          "seconds": 3.22741,
+          "output": "375 shared download checks passed"
+        },
+        {
+          "name": "persistent_tip",
+          "seconds": 1.9947,
+          "output": "persistent_tip: 516 checks passed"
+        },
+        {
+          "name": "owner_balance",
+          "seconds": 2.95891,
+          "output": "payment owner-query VM steps before/after: 17/18\nowner queries, VM steps, full-scan steps before/after: 1/1, 17/18, 0/0\ncontrol full-scan steps: 4096\nowner index pages released: 125, SQLite page size: 4096\nfragmented payment bytes, 99 and 1199 units plus fee: 5482/10749\nexact match with 0 reserved, owner VM steps: 15 versus 1033 for all outputs\nexact match with 1 reserved, owner VM steps: 23 versus 1033 for all outputs\n196 owner balance checks passed"
+        },
+        {
+          "name": "wallet_history",
+          "seconds": 0.494792,
+          "output": "478 wallet history checks passed"
+        },
+        {
+          "name": "wallet_history_index",
+          "seconds": 2.49958,
+          "output": "1479 persistent history checks passed"
+        },
+        {
+          "name": "local_rpc",
+          "seconds": 3.83546,
+          "output": "1024-owner RPC prepare: 17 ms\nTwo capped RPC rejections: 246 ms\n251 local RPC checks passed"
+        },
+        {
+          "name": "local_rpc_cli",
+          "seconds": 2.13271,
+          "output": "92 local RPC CLI checks passed"
+        },
+        {
+          "name": "local_rpc_runtime",
+          "seconds": 28.0844,
+          "output": "1024-owner RPC preparation and TCP sync: 0.255s\n507 concurrent local RPC runtime checks passed"
+        },
+        {
+          "name": "watch_cli",
+          "seconds": 0.814091,
+          "output": "87 watch CLI checks passed"
+        },
+        {
+          "name": "fee_estimate",
+          "seconds": 0.290683,
+          "output": "127 fee observation and quote checks passed"
+        },
+        {
+          "name": "wallet_economics",
+          "seconds": 0.223606,
+          "output": "512-coin bounded policy search: 27 ms\n39 economical wallet selection checks passed"
+        },
+        {
+          "name": "confirmation_fee",
+          "seconds": 3.90846,
+          "output": "300 confirmation fee estimator checks passed"
+        },
+        {
+          "name": "branch",
+          "seconds": 25.7821,
+          "output": "fork depth 8, common outputs 8, losing coin/history reads 100/108, winner 18/19, losing coin/history statements 8/8, winner statements 1/1, automatic reprepares 0\nfork depth 8, common outputs 1024, losing coin/history reads 100/108, winner 18/19, losing coin/history statements 8/8, winner statements 1/1, automatic reprepares 0\nfork depth 32, common outputs 8, losing coin/history reads 1552/1584, winner 66/67, losing coin/history statements 32/32, winner statements 1/1, automatic reprepares 0\nfork depth 32, common outputs 1024, losing coin/history reads 1552/1584, winner 66/67, losing coin/history statements 32/32, winner statements 1/1, automatic reprepares 0\nalternating fork depth 16, losing coin/history reads 784/816, statements 32/32, peak point statement bytes 7792, automatic reprepares 0\nbranch: 176 Chain prepublication allocation failures checked\nbranch: 1346 Node precommit allocation failures checked\nbranch allocation: coins=64 history=64 stage=1 ordinary_new=107/2048 failed=0\nbranch allocation: coins=...\n[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]"
+        },
+        {
+          "name": "staged_fork",
+          "seconds": 16.7091,
+          "output": "staged import allocation failures: 825\nstaged fork: 41019 checks passed"
+        },
+        {
+          "name": "persistent_branch",
+          "seconds": 3.78554,
+          "output": "persistent branch: 52771 checks passed"
+        },
+        {
+          "name": "persistent_branch_cli",
+          "seconds": 0.578902,
+          "output": "persistent branch CLI activation, reopen, import, verification, collection and reindex passed"
+        },
+        {
+          "name": "restart_anchor",
+          "seconds": 0.35517,
+          "output": "restart anchor: 64 checks passed"
+        },
+        {
+          "name": "restart_anchor_cli",
+          "seconds": 0.634327,
+          "output": "local restart anchor CLI: prefix, suffix, independent verification and argument rejection passed"
+        },
+        {
+          "name": "indexed_metadata_cli",
+          "seconds": 2.52849,
+          "output": "indexed_metadata_cli: 181 checks passed"
+        },
+        {
+          "name": "disk_selected",
+          "seconds": 2.35542,
+          "output": "disk selected: 759 checks passed"
+        },
+        {
+          "name": "root_authority",
+          "seconds": 2.05772,
+          "output": "root authority records=100000 logical_file_bytes=17907712 cache_bytes=1075472 cache_writes=135412 build_ms=1800 read_ms=62\nroot authority: 6054 checks passed"
+        },
+        {
+          "name": "chain_metadata_index",
+          "seconds": 50.1619,
+          "output": "metadata index entries=25000 nodes=149997 logical_file_bytes=37363712 cache_bytes=1075472 cache_writes=1258494 build_ms=31814 lookup_ms=5991\nindexed metadata: 38585 checks passed"
+        },
+        {
+          "name": "owner_coin_index",
+          "seconds": 9.18852,
+          "output": "owner index coins=64 nodes=127 file_bytes=45056 cache_bytes=52752 owner_reads=6 absent_reads=2 elapsed_ms=5\nowner index coins=25000 nodes=49999 file_bytes=14151680 cache_bytes=1075472 owner_reads=6 absent_reads=2 elapsed_ms=8143\nowner index: 209 checks passed"
+        },
+        {
+          "name": "reorg_tree",
+          "seconds": 0.539233,
+          "output": "reorg tree: 1220 checks passed"
+        },
+        {
+          "name": "reorg_workspace",
+          "seconds": 0.751559,
+          "output": "reorg workspace cache: 1075472 bytes; private pages: 7012352 bytes; cache writes: 34758\nreorg workspace: 139 checks passed"
+        },
+        {
+          "name": "reorg_preparation",
+          "seconds": 1.43347,
+          "output": "reorg preparation: 798 checks passed"
+        },
+        {
+          "name": "reorg_memory",
+          "seconds": 73.4504,
+          "output": "{\"depth\":64,\"payment_outputs\":1,\"fixture_commitment\":\"da7f3f7a0b09c693973bc4ccad2493c706a03499c0e7fd9f0530ca40482c7340602107167715ed97a18931946ca69a19\",\"old_tip\":\"0b2b44bcbc9cd81834907c9ec04df3ee03f0fba0970a96d2a0e1b7811e9b37e433d95fe66dd623cc565d770d1ff951e4\",\"old_work\":\"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000420\",\"old_coins\":65,\"old_history\":129,\"forward_tip\":\"06625898490344178dbf68560ed1df29e30d3664e2ef0f68ed0f4b7443331a2e83d9172cd9ea976500970e25cdde62ac\",\"forward_work\":\"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000430\",\"forward_coins\":66,\"forward_history\":131,\"reverse_tip\":\"07d5e3996e5d555a9d1d38b7ed3e66b1b954c58c7bccce530e78f3c943e2a5ed35912e886a8d57b2508dc11ae7ea0ff1\",\"reverse_work\":\"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000440\",\"reverse_coins\":67,\"reverse_h...\n[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]"
+        },
+        {
+          "name": "staged_sync",
+          "seconds": 10.6286,
+          "output": "wire work ordinary: 50176 coin reads, 408 history reads, 16 commits, 126426 charged bytes, max group 1\nwire work staged: 16384 coin reads, 144 history reads, 2 commits, 126426 charged bytes, max group 8\nstaged sync: 748 checks passed"
+        },
+        {
+          "name": "mining",
+          "seconds": 8.31269,
+          "output": "mining: 8192 UTXOs, 628 ordinary allocations within 2048 budget\nmining: byte fixture 4191156 block bytes, 463 signatures\nmining: 549 checks passed"
+        },
+        {
+          "name": "mining_work_cli",
+          "seconds": 2.64592,
+          "output": "231 mining work CLI checks passed"
+        },
+        {
+          "name": "pending_recovery",
+          "seconds": 0.111389,
+          "output": "pending recovery: 21 checks passed"
+        },
+        {
+          "name": "hd_submission_cli",
+          "seconds": 11.5246,
+          "output": "hd_submission_cli: 116 checks passed"
+        }
+      ]
+    },
+    "shorter_gcc": {
+      "revision_basis": "6df18e4d1b5f4dfefddb4f7130ea7b4fc3646076",
+      "source_files_verified": 243,
+      "build": "Incremental GCC Release build; the test source matches the stated revision. Five other files retain one extra newline after EOF from before commit formatting cleanup; all remaining source bytes match.",
+      "extra_trailing_newline_files": [
+        "src/reorg_state.hpp",
+        "src/reorg_workspace.cpp",
+        "src/reorg_workspace.hpp",
+        "tests/reorg_tree_tests.cpp",
+        "tests/reorg_workspace_tests.cpp"
+      ],
+      "source_manifest_sha256": "3614c7c9057d0628b30bb7d585f72081655430df7869b755e984ca04888d3690",
+      "suite": {
+        "name": "Linux-g++",
+        "tests": "1",
+        "failures": "0",
+        "disabled": "0",
+        "skipped": "0",
+        "time": "0",
+        "timestamp": "2026-12-03T20:58:53"
+      },
+      "test_source_sha256": "dd9e5d230fb63e9e3846f0946d724c8750ed274d645b31b653ca65f7a85cdf90",
+      "binary_sha256": "c8953f043622a5f92a46b2b6896b072085473a9c021d4b4d84ccb8e91bcd53bc",
+      "test_seconds": 0.526204,
+      "output": "reorg preparation: 798 checks passed"
+    }
+  },
+  "changed_source_files": [
+    "tests/reorg_preparation_tests.cpp"
+  ]
+}

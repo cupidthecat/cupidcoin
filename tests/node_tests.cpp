@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <initializer_list>
 #include <iostream>
 #include <string_view>
 #include <system_error>
@@ -15,6 +16,14 @@ std::size_t checks = 0;
 void require(bool condition, std::string_view label) {
     if (!condition) throw Error("test failed: " + std::string(label));
     ++checks;
+}
+
+bool path_is(const BlockPath& path, std::initializer_list<Hash> expected) {
+    if (path.size() != expected.size()) return false;
+    std::uint64_t ordinal = 0;
+    for (const auto& id : expected)
+        if (path.at(ordinal++) != id) return false;
+    return true;
 }
 
 template<class Function>
@@ -275,8 +284,8 @@ void chain_reorg_test(const KeyPair& alice, const KeyPair& bob) {
     const auto extension = next_block(chain, alternative_id, alice.owner(), time + 5, 101);
     bool disconnect_checked = false;
     const auto switched = chain.add_persistent(extension, now, [&](const ChainUpdate& update) {
-        require(update.disconnect == std::vector<Hash>{original_tip} &&
-                update.connect == std::vector<Hash>{alternative_id},
+        require(path_is(update.disconnect, {original_tip}) &&
+                path_is(update.connect, {alternative_id}),
                 "reorganization exposes ordered block paths before persistence");
         require(encode_header(update.entry.header) == encode_header(extension.header) &&
                 update.entry.body_hash == block_body_checksum(encode_block(extension)) &&

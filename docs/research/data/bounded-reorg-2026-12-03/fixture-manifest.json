@@ -1,0 +1,34 @@
+{
+  "format": "CUPRORG1 canonical signed block frames",
+  "compression": "gzip level 9, empty embedded filename, mtime 0",
+  "fixtures": [
+    {
+      "name": "depth-64-outputs-1",
+      "uncompressed_bytes": 743164,
+      "sha256": "ede4bc81d5dcd9fd7a1279eb85cc5dafdcafc26e39a750518eab5a96a35e97a9",
+      "gzip_bytes": 460801,
+      "gzip_sha256": "b3d6a13f0a77a0e2ebe568a6f1926afcfbc203eccb85afe974e9e2df26925bf1"
+    },
+    {
+      "name": "depth-512-outputs-1",
+      "uncompressed_bytes": 5824380,
+      "sha256": "9b9d8474cbdbb22cf22a310e06913cce3083a4edfa0a153bfe9fe76e2c7336a1",
+      "gzip_bytes": 3598913,
+      "gzip_sha256": "c383f8d8b07a78e2c53183721fba3317af7b02a711704c67ebd57572860aa8c4"
+    },
+    {
+      "name": "depth-64-outputs-8",
+      "uncompressed_bytes": 796350,
+      "sha256": "ad717338457a64525fc3dcae02880debdfd8dc5b031a86ecca3bcba8bb9a1adf",
+      "gzip_bytes": 461644,
+      "gzip_sha256": "347cef90331eac675b17d07ed49c8fa9aef28ccb854076bc527bc1a88a8cd950"
+    },
+    {
+      "name": "depth-512-outputs-8",
+      "uncompressed_bytes": 6241342,
+      "sha256": "c3cf49a99a2789fd709e75fb91e6a1002bc3ba1628b12f344a43b83a507ddd1a",
+      "gzip_bytes": 3604043,
+      "gzip_sha256": "4441e743b5e9cf32bb6d1c604cf0488447899e666a6cd6ad408a19c16f616788"
+    }
+  ]
+}

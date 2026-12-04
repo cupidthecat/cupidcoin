@@ -308,7 +308,10 @@ void mark_branch_tree(const BranchNodeStore& store, const Hash& root,
     if (!is_zero(root)) mark_tree(store, root, {}, mark);
 }
 
-Hash apply_branch_delta(BranchNodeStore& store, const Hash& parent, const LedgerDelta& delta) {
+Hash apply_branch_delta(BranchNodeStore& store, const Hash& root, const LedgerDelta& delta,
+                        BranchDeltaDirection direction) {
+    if (direction != BranchDeltaDirection::forward && direction != BranchDeltaDirection::reverse)
+        throw Error("unknown branch delta direction");
     std::vector<Mutation> changes;
     const auto limit = changes.max_size();
     if (delta.spent.size() > limit || delta.created.size() > limit - delta.spent.size() ||
@@ -324,8 +327,10 @@ Hash apply_branch_delta(BranchNodeStore& store, const Hash& parent, const Ledger
         if (!delta.spent.contains(point)) changes.push_back({coin_key(point), std::nullopt, coin_value(coin)});
     for (const auto& id : delta.transaction_ids)
         changes.push_back({history_key(id), std::nullopt, Value{}});
+    if (direction == BranchDeltaDirection::reverse)
+        for (auto& change : changes) std::swap(change.before, change.after);
     std::sort(changes.begin(), changes.end(), [](const auto& a, const auto& b) { return a.key < b.key; });
-    return update(store, parent, {}, changes);
+    return update(store, root, {}, changes);
 }
 Ledger read_branch_ledger(const BranchNodeStore& store, const Hash& root) {
     Ledger ledger;
