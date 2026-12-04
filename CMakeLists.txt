@@ -71,6 +71,7 @@ endfunction()
 add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp src/amount.cpp
     src/chain.cpp src/branch_state.cpp src/persistent_branch_tree.cpp src/root_authority.cpp src/chain_metadata_index.cpp
+    src/chain_metadata_tree.cpp src/restart_metadata_shadow.cpp src/restart_metadata_shadow_access.cpp
     src/owner_coin_index.cpp src/reorg_workspace.cpp
     src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp src/persistent_undo.cpp
     src/node.cpp src/wallet_history.cpp src/wallet_history_index.cpp
@@ -442,6 +443,16 @@ if(BUILD_TESTING)
         target_compile_options(chain_metadata_index_tests PRIVATE -Wall -Wextra -Wpedantic)
         add_test(NAME chain_metadata_index COMMAND chain_metadata_index_tests)
         set_tests_properties(chain_metadata_index PROPERTIES TIMEOUT 180)
+        foreach(suite restart_metadata_shadow restart_metadata_shadow_integration)
+            add_executable(${suite}_tests tests/${suite}_tests.cpp)
+            target_include_directories(${suite}_tests PRIVATE src)
+            target_link_libraries(${suite}_tests PRIVATE cupid_core)
+            target_compile_options(${suite}_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+            add_test(NAME ${suite} COMMAND ${suite}_tests)
+            set_tests_properties(${suite} PROPERTIES TIMEOUT 180)
+        endforeach()
+        target_link_options(restart_metadata_shadow_tests PRIVATE
+            -Wl,--wrap=fwrite -Wl,--wrap=fflush -Wl,--wrap=fclose -Wl,--wrap=fread -Wl,--wrap=sqlite3_close)
         add_executable(owner_coin_index_tests tests/owner_coin_index_tests.cpp)
         target_link_libraries(owner_coin_index_tests PRIVATE cupid_core)
         target_compile_options(owner_coin_index_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -649,6 +660,7 @@ if(CUPID_BENCHMARKS)
         CUPID_BENCH_SANITIZERS=$<OR:$<BOOL:${CUPID_SANITIZERS}>,$<BOOL:${CUPID_FUZZING}>>)
     foreach(body_bench block_body_bench block_body_alloc_bench)
         add_executable(${body_bench} benchmarks/block_body_bench.cpp)
+        target_include_directories(${body_bench} PRIVATE src)
         target_link_libraries(${body_bench} PRIVATE cupid_core)
         target_compile_options(${body_bench} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
         target_compile_definitions(${body_bench} PRIVATE
@@ -656,6 +668,12 @@ if(CUPID_BENCHMARKS)
             CUPID_BENCH_SANITIZERS=$<OR:$<BOOL:${CUPID_SANITIZERS}>,$<BOOL:${CUPID_FUZZING}>>)
     endforeach()
     target_compile_definitions(block_body_alloc_bench PRIVATE CUPID_BENCH_ALLOCATIONS=1)
+    if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_test(NAME metadata_shadow_observer COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/contrib/check-metadata-shadow-bench.py
+            --ordinary $<TARGET_FILE:block_body_bench> --allocation $<TARGET_FILE:block_body_alloc_bench>)
+        set_tests_properties(metadata_shadow_observer PROPERTIES TIMEOUT 240)
+    endif()
     add_executable(chainstate_bench benchmarks/chainstate_bench.cpp)
     target_link_libraries(chainstate_bench PRIVATE cupid_core)
     target_compile_options(chainstate_bench PRIVATE -Wall -Wextra -Wpedantic)

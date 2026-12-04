@@ -7,6 +7,11 @@
 #include <optional>
 
 namespace cupid {
+namespace detail {
+class RestartMetadataShadow;
+class MetadataShadowSession;
+struct MetadataShadowBinding;
+}
 /** Explicit persistent_branches activation upgrades the database once, after
  * validating all canonical history. Subsequent normal opens use the new format.
  */
@@ -156,6 +161,10 @@ public:
      * private file commits independently; the durable store is only read. */
     PrivateIndexCollectionReport collect_private_indexes(const Chain& chain);
 private:
+    friend class detail::RestartMetadataShadow;
+    void with_metadata_shadow(const Chain& selected,
+        const std::function<void(const detail::MetadataShadowBinding&,
+                                 const detail::MetadataShadowSession&)>& consume) const;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

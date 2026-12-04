@@ -302,9 +302,11 @@ and external descriptor retention as separate durability events. A stale
 independent descriptor can authenticate its retained prefix without proving
 that no later accepted records were lost.
 
-The [metadata shadow proposal](research/restart-metadata-shadow.md) is the first
-bounded experiment: capture one fully verified generation, export reachable
-metadata nodes, reopen normally and compare an isolated import with the rebuilt
-index. It specifies canonical framing, complete dependency checks, ownership
-and failure cases. These documents describe proposed work. They introduce no
-startup shortcut, persisted authority, new measurement or production guarantee.
+The [metadata shadow experiment](research/restart-metadata-shadow.md) captures
+one fully verified generation, exports reachable metadata nodes, reopens
+normally and compares an isolated import with the rebuilt index. Its internal
+implementation uses canonical framing, complete dependency checks and an owning
+session that refuses reentry. Tests distinguish disposable-file failures from
+live-store failures that require reopening. Qualification remains in progress
+under issue #158. The authority decision is still a proposal: these files supply
+no startup shortcut, persisted authority or production guarantee.

@@ -188,6 +188,7 @@ public:
      * summed across the owners. Resolve every input in one checked snapshot. */
     PendingHistory pending_history(const WatchOwners& owners) const;
 private:
+    friend class detail::RestartMetadataShadow;
     std::function<void()> disk_owner_scan_budget() const;
     WalletBalance balances_with_work(const Hash& owner, const std::function<void()>& charge) const;
     using PendingScore = FeePoolEntry;

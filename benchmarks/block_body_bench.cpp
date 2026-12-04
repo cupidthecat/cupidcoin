@@ -2,12 +2,14 @@
 #include "cupid/node.hpp"
 #include "block_body_alloc.hpp"
 #include "block_body_startup.hpp"
+#include "restart_metadata_shadow_access.hpp"
 
 #include <sqlite3.h>
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <iomanip>
@@ -17,6 +19,7 @@
 #include <optional>
 #include <sstream>
 #include <string_view>
+#include <type_traits>
 #include <sys/stat.h>
 #include <sys/utsname.h>
 
@@ -57,9 +60,14 @@ struct Options {
     std::size_t inactive_branches = 0;
     std::size_t inactive_depth = 0;
     bool observe_startup = false;
+    std::optional<bool> shadow_disk_selected;
+    std::filesystem::path shadow_file;
+    std::optional<std::uint64_t> shadow_max_nodes, shadow_max_bytes;
     std::string revision = "unspecified";
     std::string source_sha256 = "unspecified";
     bool preparing() const { return mode == "prepare" || mode == "prepare-authenticated"; }
+    bool shadow() const { return mode == "shadow-open" || mode == "shadow-export" || mode == "shadow-compare"; }
+    bool shadow_artifact() const { return mode == "shadow-export" || mode == "shadow-compare"; }
 };
 
 Options options(int argc, char** argv) {
@@ -92,6 +100,16 @@ Options options(int argc, char** argv) {
             shape_option = true;
         } else if (name == "--observe-startup") {
             result.observe_startup = number(value, 0, 1) != 0;
+        } else if (name == "--selected-state") {
+            require(value == "resident" || value == "disk-selected", "invalid shadow selected-state choice");
+            result.shadow_disk_selected = value == "disk-selected";
+        } else if (name == "--shadow-file") {
+            require(!value.empty(), "empty shadow artifact path");
+            result.shadow_file = value;
+        } else if (name == "--shadow-max-nodes") {
+            result.shadow_max_nodes = number(value, 0, std::numeric_limits<std::uint64_t>::max());
+        } else if (name == "--shadow-max-bytes") {
+            result.shadow_max_bytes = number(value, 0, std::numeric_limits<std::uint64_t>::max());
         } else if (name == "--source-revision") {
             require(!value.empty() && value.size() <= 128, "invalid source revision label");
             result.revision = value;
@@ -102,7 +120,7 @@ Options options(int argc, char** argv) {
         } else throw Error("unknown benchmark option");
     }
     require(!result.directory.empty(), "--directory is required");
-    require(result.preparing() || result.mode == "open" || result.mode == "verify" ||
+    require(result.preparing() || result.shadow() || result.mode == "open" || result.mode == "verify" ||
             result.mode == "open-anchored" || result.mode == "open-half-anchor" ||
             result.mode == "open-disk-selected" || result.mode == "open-disk-selected-anchor" ||
             result.mode == "open-indexed-metadata" || result.mode == "open-indexed-metadata-anchor" ||
@@ -116,6 +134,24 @@ Options options(int argc, char** argv) {
             "selected and inactive regular blocks exceed the fixture limit");
     require(!result.observe_startup || (!result.preparing() && result.mode != "reindex"),
             "startup observation requires a cached-open mode");
+    require(result.shadow() == result.shadow_disk_selected.has_value(),
+            "--selected-state is required only for shadow modes");
+    if (result.shadow_artifact()) {
+        require(!result.shadow_file.empty() && result.shadow_max_nodes && result.shadow_max_bytes,
+                "shadow export/compare requires a file and explicit node/byte limits");
+        const auto directory = std::filesystem::canonical(result.directory);
+        const auto requested = std::filesystem::absolute(result.shadow_file).lexically_normal();
+        require(!requested.filename().empty() && requested.filename() != "." && requested.filename() != "..",
+                "shadow artifact needs a file name");
+        const auto parent = std::filesystem::canonical(requested.parent_path());
+        const auto resolved = parent / requested.filename();
+        const auto match = std::mismatch(directory.begin(), directory.end(), resolved.begin(), resolved.end());
+        require(match.first != directory.end(), "shadow artifact must be outside the node directory");
+        result.shadow_file = resolved;
+    } else {
+        require(result.shadow_file.empty() && !result.shadow_max_nodes && !result.shadow_max_bytes,
+                "artifact options require shadow-export or shadow-compare");
+    }
     return result;
 }
 
@@ -581,6 +617,7 @@ struct Phase {
     ProcessMemory process_before;
     ProcessMemory process_after;
     ProcessIo io_before, io_after;
+    Clock::time_point begin{}, end{};
 };
 
 template<class Operation> Phase observe(std::string_view name, Operation&& operation) {
@@ -595,6 +632,8 @@ template<class Operation> Phase observe(std::string_view name, Operation&& opera
     const auto start = Clock::now();
     operation();
     const auto end = Clock::now();
+    result.begin = start;
+    result.end = end;
     result.after = block_body_alloc::snapshot();
     result.sqlite_after = sqlite3_memory_used();
     result.sqlite_peak = sqlite3_memory_highwater(0);
@@ -605,6 +644,74 @@ template<class Operation> Phase observe(std::string_view name, Operation&& opera
     result.process_after = process_memory();
     result.io_after = process_io();
     return result;
+}
+
+using NativeTick = std::int64_t;
+static_assert(Clock::is_steady && noexcept(Clock::now()));
+static_assert(std::is_integral_v<Clock::rep> && std::is_signed_v<Clock::rep> &&
+              sizeof(Clock::rep) <= sizeof(NativeTick));
+NativeTick native_tick(Clock::time_point value) noexcept {
+    return static_cast<NativeTick>(value.time_since_epoch().count());
+}
+std::uint64_t elapsed_ticks(NativeTick begin, NativeTick end) {
+    require(begin <= end, "shadow timing moved backward");
+    // Unsigned subtraction also handles a valid interval crossing tick zero.
+    return static_cast<std::uint64_t>(end) - static_cast<std::uint64_t>(begin);
+}
+
+struct ShadowObservation {
+    detail::MetadataShadowBinding binding;
+    detail::MetadataShadowReport artifact;
+    std::array<NativeTick, 4> boundaries{};
+    std::array<std::uint64_t, 3> intervals{};
+    std::uint64_t total_ticks = 0;
+    unsigned callbacks = 0;
+};
+
+void check_shadow_binding(const detail::MetadataShadowBinding& binding, const Fixture& fixture,
+                          const RestartAnchor& anchor) {
+    require(binding.arrivals == fixture.stored_blocks() && binding.height == fixture.blocks + INITIAL_BLOCKS &&
+            binding.tip == fixture.tip && binding.work == fixture.work && binding.coins == fixture.live_coins() &&
+            binding.transaction_ids == fixture.history_count && anchor.blocks == binding.arrivals &&
+            anchor.digest == binding.anchor, "shadow binding differs from the frozen fixture");
+}
+
+Phase shadow_operation(const Options& config, const Fixture& fixture, const RestartAnchor& anchor,
+                       const Node& node, ShadowObservation& observation) {
+    const detail::MetadataShadowLimits limits{*config.shadow_max_nodes, *config.shadow_max_bytes};
+    auto phase = observe("metadata_shadow_call", [&] {
+        detail::RestartMetadataShadow::with_snapshot(node, node.chain(), [&](const auto& binding, const auto& source) {
+            const auto entered = Clock::now();
+            require(observation.callbacks == 0, "shadow owning callback repeated");
+            observation.callbacks = 1;
+            observation.boundaries[1] = native_tick(entered);
+            check_shadow_binding(binding, fixture, anchor);
+            observation.binding = binding;
+            observation.artifact = config.mode == "shadow-export"
+                ? detail::export_metadata_shadow(config.shadow_file, binding, source, limits)
+                : detail::compare_metadata_shadow(config.shadow_file, binding, source, limits);
+            observation.boundaries[2] = native_tick(Clock::now());
+        });
+    });
+    require(observation.callbacks == 1, "shadow owning callback did not complete exactly once");
+    observation.boundaries[0] = native_tick(phase.begin);
+    observation.boundaries[3] = native_tick(phase.end);
+    std::uint64_t sum = 0;
+    for (std::size_t i = 0; i < observation.intervals.size(); ++i) {
+        const auto ticks = elapsed_ticks(observation.boundaries[i], observation.boundaries[i + 1]);
+        require(ticks <= std::numeric_limits<std::uint64_t>::max() - sum, "shadow timing interval sum overflows");
+        observation.intervals[i] = ticks;
+        sum += ticks;
+    }
+    observation.total_ticks = elapsed_ticks(observation.boundaries.front(), observation.boundaries.back());
+    require(sum == observation.total_ticks && std::isfinite(phase.milliseconds) && phase.milliseconds >= 0,
+            "shadow timing envelope differs from its intervals");
+    require(observation.artifact.frame_bytes <= std::numeric_limits<std::uint64_t>::max() -
+                detail::METADATA_SHADOW_HEADER_BYTES &&
+            std::filesystem::file_size(config.shadow_file) ==
+                detail::METADATA_SHADOW_HEADER_BYTES + observation.artifact.frame_bytes,
+            "completed shadow artifact size differs from its report");
+    return phase;
 }
 
 void check_observer() {
@@ -739,6 +846,22 @@ void point_reads_json(const block_body_startup::PointReads& reads) {
               << ",\"branch_node_point_queries\":" << reads.branch_nodes << '}';
 }
 
+void storage_json(const StartupStorageReport& storage) {
+    std::cout << ",\n  \"startup_storage_report\":{\"tip\":";
+    json_string(std::cout, hex(storage.tip));
+    std::cout << ",\"block_records\":" << storage.block_records
+              << ",\"body_bytes\":" << storage.body_bytes
+              << ",\"undo_bytes\":" << storage.undo_bytes
+              << ",\"largest_record_payload_bytes\":" << storage.largest_record_payload_bytes
+              << ",\"selected_coins\":" << storage.selected_coins
+              << ",\"selected_transaction_ids\":" << storage.selected_transaction_ids
+              << ",\"branch_roots_verified\":" << storage.branch_roots_verified
+              << ",\"anchored_blocks\":" << storage.anchored_blocks
+              << ",\"limits\":["
+                 "\"Block and payload counts cover the ordered suffix after any anchored prefix, including inactive branches. Body and undo bytes are canonical BLOB payload totals, not I/O or memory.\","
+                 "\"branch_roots_verified counts fully revalidated suffix roots. anchored_blocks separately counts prefix records authenticated by the supplied local anchor.\"]}";
+}
+
 void startup_json(const block_body_startup::Counts& counts, const StartupStorageReport& storage) {
     std::cout << ",\n  \"startup_observation\":{\"scope\":\"primary_database_node_constructor\","
                  "\"primary_connections\":" << counts.primary_connections
@@ -757,26 +880,66 @@ void startup_json(const block_body_startup::Counts& counts, const StartupStorage
     std::cout << ",\"limits\":["
                  "\"Counts are executions of recognized primary SQL statements. They exclude scratch connections and incremental BLOB reads, and do not measure pages or device I/O.\","
                  "\"PROFILE identifies the ordered statement's observed end. Constructor success and state reconciliation are separate checks; this event alone does not prove row exhaustion.\","
-                 "\"The trace callback uses fixed storage. Auto-extension registration and observer removal are outside the constructor measurement; per-connection hook attachment and callback overhead are included. No disjoint semantic phase times are inferred.\"]},"
-                 "\n  \"startup_storage_report\":{\"tip\":";
-    json_string(std::cout, hex(storage.tip));
-    std::cout << ",\"block_records\":" << storage.block_records
-              << ",\"body_bytes\":" << storage.body_bytes
-              << ",\"undo_bytes\":" << storage.undo_bytes
-              << ",\"largest_record_payload_bytes\":" << storage.largest_record_payload_bytes
-              << ",\"selected_coins\":" << storage.selected_coins
-              << ",\"selected_transaction_ids\":" << storage.selected_transaction_ids
-              << ",\"branch_roots_verified\":" << storage.branch_roots_verified
-              << ",\"anchored_blocks\":" << storage.anchored_blocks
-              << ",\"limits\":["
-                 "\"Block and payload counts cover the ordered suffix after any anchored prefix, including inactive branches. Body and undo bytes are canonical BLOB payload totals, not I/O or memory.\","
-                 "\"branch_roots_verified counts fully revalidated suffix roots. anchored_blocks separately counts prefix records authenticated by the supplied local anchor.\"]}";
+                 "\"The trace callback uses fixed storage. Auto-extension registration and observer removal are outside the constructor measurement; per-connection hook attachment and callback overhead are included. No disjoint semantic phase times are inferred.\"]}";
+    storage_json(storage);
+}
+
+void shadow_json(const Options& config, const std::optional<ShadowObservation>& observation) {
+    std::cout << ",\n  \"metadata_shadow\":{\"selected_state\":";
+    json_string(std::cout, *config.shadow_disk_selected ? "disk-selected" : "resident");
+    std::cout << ",\"literal_unanchored_open\":true,\"completed\":true,\"artifact\":";
+    if (!observation) {
+        std::cout << "null,\"timing\":null}";
+        return;
+    }
+    const auto& value = *observation;
+    std::cout << "{\"path\":";
+    json_string(std::cout, config.shadow_file.string());
+    std::cout << ",\"nodes\":" << value.artifact.nodes
+              << ",\"frame_bytes\":" << value.artifact.frame_bytes
+              << ",\"file_bytes\":" << detail::METADATA_SHADOW_HEADER_BYTES + value.artifact.frame_bytes
+              << ",\"max_nodes\":" << *config.shadow_max_nodes
+              << ",\"max_file_bytes\":" << *config.shadow_max_bytes
+              << ",\"binding\":{\"network\":" << value.binding.network << ",\"schema\":3";
+    const auto hash = [&](std::string_view name, const auto& bytes) {
+        std::cout << ",\"" << name << "\":";
+        json_string(std::cout, hex(bytes));
+    };
+    hash("parameters", value.binding.parameters);
+    hash("genesis", value.binding.genesis);
+    std::cout << ",\"arrivals\":" << value.binding.arrivals;
+    hash("anchor", value.binding.anchor);
+    hash("tip", value.binding.tip);
+    std::cout << ",\"height\":" << value.binding.height;
+    hash("work", value.binding.work);
+    hash("selected_root", value.binding.selected_root);
+    std::cout << ",\"coins\":" << value.binding.coins << ",\"transaction_ids\":" << value.binding.transaction_ids;
+    hash("entries", value.binding.entries);
+    hash("arrival_root", value.binding.arrival_root);
+    hash("active", value.binding.active);
+    std::cout << "}},\"timing\":{\"clock\":\"steady_clock\",\"period_numerator\":" << Clock::period::num
+              << ",\"period_denominator\":" << Clock::period::den << ",\"callback_count\":" << value.callbacks
+              << ",\"boundaries\":[";
+    for (std::size_t i = 0; i < value.boundaries.size(); ++i) {
+        if (i != 0) std::cout << ',';
+        std::cout << value.boundaries[i];
+    }
+    std::cout << "],\"capture_ticks\":" << value.intervals[0]
+              << ",\"operation_ticks\":" << value.intervals[1]
+              << ",\"final_checks_and_release_ticks\":" << value.intervals[2]
+              << ",\"whole_call_ticks\":" << value.total_ticks << "},\"limits\":["
+                 "\"Capture includes owner guards, primary read acquisition, the full restart transcript and selected binding before callback entry.\","
+                 "\"The callback checks its fixed fixture binding and runs the complete export or import/comparison, including checked artifact and scratch close.\","
+                 "\"The final interval includes source/published-state checks, primary snapshot cleanup and session release; it is not pure rollback time.\","
+                 "\"Resource observations cover the whole call. Segment times do not isolate allocation ownership, SQL time or filesystem I/O.\","
+                 "\"Normal startup remains complete. These are added shadow costs, not avoided reconstruction or authoritative recovery.\"]}";
 }
 
 void report(const Options& config, const Fixture& fixture, std::span<const Phase> phases,
             bool streaming_ok, bool control_ok,
             const std::optional<block_body_startup::Counts>& startup = std::nullopt,
-            const std::optional<StartupStorageReport>& storage = std::nullopt) {
+            const std::optional<StartupStorageReport>& storage = std::nullopt,
+            const std::optional<ShadowObservation>& shadow = std::nullopt) {
     struct utsname system{};
     const bool have_system = ::uname(&system) == 0;
     std::cout.imbue(std::locale::classic());
@@ -840,6 +1003,8 @@ void report(const Options& config, const Fixture& fixture, std::span<const Phase
         std::cout << (control_ok ? "true" : "false");
     else std::cout << "null";
     if (startup && storage) startup_json(*startup, *storage);
+    else if (config.shadow() && storage) storage_json(*storage);
+    if (config.shadow()) shadow_json(config, shadow);
     std::cout << ",\n  \"phases\":[";
     for (std::size_t i = 0; i < phases.size(); ++i) {
         if (i != 0) std::cout << ',';
@@ -868,6 +1033,8 @@ int main(int argc, char** argv) {
                          "  prepare requires a new directory; optional --blocks 1..16384 --spends 1..16 --grow-state 0|1\n"
                          "  prepare-authenticated also accepts --inactive-branches 0..8 --inactive-depth 0..1024; both zero or positive, depth < blocks, total regular blocks <= 16384\n"
                          "  cached-open modes accept --observe-startup 0|1 (default 0) for primary SQL and startup payload counts\n"
+                         "  --mode shadow-open|shadow-export|shadow-compare requires --selected-state resident|disk-selected\n"
+                         "  shadow-export/compare also require --shadow-file PATH --shadow-max-nodes N --shadow-max-bytes B; the file must be outside the node directory\n"
                          "  optional --source-revision LABEL --source-sha256 HEX\n"
                          "  block_body_alloc_bench adds live C++ request-size observations.\n";
             return 0;
@@ -885,13 +1052,17 @@ int main(int argc, char** argv) {
             return 0;
         }
         const auto fixture = read_manifest(config.directory);
+        const auto fixture_anchor = config.shadow_artifact()
+            ? std::optional<RestartAnchor>(load_benchmark_anchor(config.directory / FULL_ANCHOR)) : std::nullopt;
         block_body_alloc::set_body_size(fixture.body_bytes);
         std::optional<Node> node;
         std::array<Phase, 4> phases{};
         std::size_t phase_count = 0;
         const auto reindex = config.mode == "reindex";
-        const bool indexed_metadata = config.mode == "open-indexed-metadata" || config.mode == "open-indexed-metadata-anchor";
-        const bool disk_selected = indexed_metadata || config.mode == "open-disk-selected" || config.mode == "open-disk-selected-anchor";
+        const bool indexed_metadata = config.shadow() || config.mode == "open-indexed-metadata" ||
+                                      config.mode == "open-indexed-metadata-anchor";
+        const bool disk_selected = config.shadow() ? *config.shadow_disk_selected :
+            indexed_metadata || config.mode == "open-disk-selected" || config.mode == "open-disk-selected-anchor";
         std::optional<RestartAnchor> anchor;
         if (config.mode == "open-anchored" || config.mode == "open-half-anchor" ||
             config.mode == "open-disk-selected-anchor" || config.mode == "open-indexed-metadata-anchor")
@@ -932,6 +1103,24 @@ int main(int argc, char** argv) {
                     report->branch_roots_verified == fixture.stored_blocks() - anchor->blocks,
                     "anchored startup did not validate the expected suffix");
         }
+        std::optional<ShadowObservation> shadow;
+        if (config.shadow()) {
+            if (!storage_report) storage_report = node->startup_storage_report();
+            require(!anchor && storage_report && storage_report->anchored_blocks == 0 &&
+                    storage_report->branch_roots_verified == fixture.stored_blocks() &&
+                    storage_report->block_records == fixture.stored_blocks() && storage_report->tip == fixture.tip &&
+                    storage_report->selected_coins == fixture.live_coins() &&
+                    storage_report->selected_transaction_ids == fixture.history_count,
+                    "shadow benchmark did not complete ordinary unanchored indexed startup");
+            if (config.shadow_artifact()) {
+                shadow.emplace();
+                phases[phase_count++] = shadow_operation(config, fixture, *fixture_anchor, *node, *shadow);
+            }
+            require(read_manifest(config.directory).manifest_hash == fixture.manifest_hash,
+                    "frozen fixture manifest changed during shadow observation");
+        }
+        // Shadow modes defer their post-startup fixture walks until after the
+        // timed owning call. The complete fixture oracle follows that measurement.
         check_state(*node, fixture);
         bool streaming_ok = streamed(phases[0], fixture);
         bool control_ok = true;
@@ -959,7 +1148,7 @@ int main(int argc, char** argv) {
         }
         phases[phase_count++] = observe("close_node", [&] { node.reset(); });
         report(config, fixture, std::span<const Phase>(phases).first(phase_count), streaming_ok, control_ok,
-               startup_counts, storage_report);
+               startup_counts, storage_report, shadow);
         return streaming_ok && control_ok ? 0 : 1;
     } catch (const std::exception& error) {
         std::cerr << "block_body_bench: " << error.what() << '\n';
