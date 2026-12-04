@@ -167,16 +167,35 @@ writes only explicit omissions. Use `repair-body` for a damaged retained
 body. A repeat after successful recovery validates the store and reports
 zero replacements. [SQLite transaction handling](https://www.sqlite.org/lang_transaction.html)
 
+If the store has checked omissions and damaged derived state, add
+`--reindex` to the restore command.
+
+```sh
+cupidcoin-history restore-omissions regtest ./history-archive.bin ./node-copy EXPECTED-COMMITMENT --reindex
+cupidcoin --network regtest --datadir ./node-copy verify
+```
+
+This mode replays all accepted bodies in arrival order, including bodies
+retained only in the local directory. It rebuilds cumulative work, undo,
+the selected ledger, the owner index and authenticated branch state from
+the replay. Recovery and reindex commit together after verification. A
+failure leaves the omissions and derived state as they were before the
+command. The report adds `"reindexed":true`, including on a successful
+repeat with zero replacements. Allow WAL space for the rebuild as well as
+the restored bodies. The accepted headers, body identities and retained
+bodies must still pass validation.
+
 The node stays offline for the archive read and full history scan. Allow
 space for the batch in the WAL and memory for an ordinary unanchored
 startup. The archive utility's `verify` command qualifies the archive
 as a standalone source of history.
 
 The storage fixtures inject disk-full and WAL sync failures and interrupt
-the process during sync. Reopen sees the original omissions or both restored
-bodies. A separate signed-fork fixture restores an active and an inactive
-body, then runs a 34-block disconnection on the indexed node and verifies
-the resulting chain. A rehearsal on a fresh 14-block public testnet copy
+the process during sync. Reopen sees the original state or the restored
+bodies and rebuilt indexes together. A separate signed-fork fixture restores
+an active and an inactive body, rebuilds damaged undo and branch state,
+then runs a 34-block disconnection and verifies the resulting chain. A
+rehearsal on a fresh 14-block public testnet copy
 restored arrivals 1 and 14 together. The verified tip, chainwork, restart
 anchor, and export commitment matched the original copy.
 

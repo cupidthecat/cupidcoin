@@ -131,9 +131,11 @@ struct PeerBodyRecoveryReport {
 /** Recover every omission in a stopped v5 store from explicit numeric peers.
  * All connections share one request, byte and time budget. Candidates are
  * staged on local disk before the repair transaction starts. That transaction
- * matches the current accepted identities and validates all local history. */
+ * matches the current accepted identities and validates all local history.
+ * Reindex mode also rebuilds derived state from that replay. */
 PeerBodyRecoveryReport restore_omissions_from_peers(const std::filesystem::path& directory,
-    const ConsensusParams& params, std::span<const PeerEndpoint> peers, SyncLimits limits = {});
+    const ConsensusParams& params, std::span<const PeerEndpoint> peers, SyncLimits limits = {},
+    HistoryRecoveryMode mode = HistoryRecoveryMode::verify);
 /** Submit a signed transaction to a numeric unicast peer and verify its
  * acknowledgment. Require the selected parameters before opening a socket;
  * transaction bytes cannot select the peer network or genesis.

@@ -415,10 +415,21 @@ void deep_disk_replay(const fs::path& root, const KeyPair& owner) {
             db.execute("UPDATE block_bodies SET body=NULL,omitted=" + blob(marker) +
                        " WHERE arrival=" + std::to_string(arrival));
         }
+        db.execute("UPDATE blocks SET state_hash=zeroblob(48) WHERE id=" + blob(omitted_inactive));
     }
     rejects("ordinary open still requires both bodies", [&] { Node node(target, params); }, "explicitly omitted");
-    require(restore_history_archive_omissions(archive, target, params, report.commitment) == 2,
-            "one repair restores two signed bodies across competing branches");
+    rejects("body-only repair cannot reuse damaged inactive undo", [&] {
+        (void)restore_history_archive_omissions(archive, target, params, report.commitment);
+    }, "undo checksum");
+    {
+        Database db(target);
+        require(db.scalar("SELECT count(*) FROM block_bodies WHERE body IS NULL") == 2,
+                "body-only repair rolled back both replacements");
+        db.execute("DELETE FROM branch_roots WHERE block_id=" + blob(omitted_inactive));
+    }
+    require(restore_history_archive_omissions(archive, target, params, report.commitment,
+                                             HistoryRecoveryMode::reindex) == 2,
+            "one repair restores two signed bodies and rebuilds damaged branch state");
     {
         Node node(target, params);
         compare_nodes(source, node);

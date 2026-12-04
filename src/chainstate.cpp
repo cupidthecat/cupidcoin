@@ -1236,8 +1236,8 @@ struct Chainstate::Impl {
         if (coins.row() || ids.row()) throw CoinViewError("selected tables contain extra unauthenticated entries");
         return counts;
     }
-    void rebuild(const Chain& chain, bool rebuild_branches) {
-        TransactionScope transaction(database);
+    /** Rebuild derived tables inside the transaction that supplied the replay bodies. */
+    std::unique_ptr<detail::RootAuthority> rebuild(const Chain& chain, bool rebuild_branches) {
         check_history(chain, false);
         const auto before = sqlite3_total_changes64(database);
         std::size_t expected_writes = 1; // selected tip metadata
@@ -1290,11 +1290,7 @@ struct Chainstate::Impl {
         require_tip(chain.tip());
         check_integrity();
         check_owner_index();
-        transaction.commit();
-        if (rebuild_branches) {
-            roots = std::move(verified);
-            persistent = true;
-        }
+        return verified;
     }
     /** Append only locally validated records while the caller owns a read snapshot. */
     template<class Records>
@@ -1310,7 +1306,7 @@ struct Chainstate::Impl {
             commitment.add(record, require_root(record.id));
         });
     }
-    template<class Consumer> void read_snapshot(const Hash& expected_tip, Consumer&& consume);
+    template<class Consumer> void read_snapshot(const std::optional<Hash>& expected_tip, Consumer&& consume);
 };
 
 Chainstate::Chainstate(const std::filesystem::path& directory, const ConsensusParams& params)
@@ -1333,19 +1329,21 @@ void Chainstate::repair_block_body(const std::filesystem::path& directory, const
 }
 
 std::uint64_t Chainstate::restore_omitted_bodies(const std::filesystem::path& directory,
-                                              const ConsensusParams& params, const BodySource& read) {
+                                              const ConsensusParams& params, const BodySource& read,
+                                              HistoryRecoveryMode mode) {
     std::uint64_t restored = 0;
-    repair_history(directory, params, [&](Impl& state) { restored = state.restore_omissions(read); });
+    const auto startup = mode == HistoryRecoveryMode::reindex ? ChainstateMode::reindex : ChainstateMode::normal;
+    repair_history(directory, params, [&](Impl& state) { restored = state.restore_omissions(read); }, startup);
     return restored;
 }
 
 void Chainstate::repair_history(const std::filesystem::path& directory, const ConsensusParams& params,
-                               const RepairStage& repair) {
+                               const RepairStage& repair, ChainstateMode mode) {
     check_history_directory(directory);
     Chain chain(params);
     BlockLog legacy(directory, chain.genesis_id(), params.network);
     Chainstate store(directory, params);
-    store.load_impl(chain, legacy, ChainstateMode::normal, std::nullopt, false, OmittedBodyPolicy::require_all, repair);
+    store.load_impl(chain, legacy, mode, std::nullopt, false, OmittedBodyPolicy::require_all, repair);
 }
 
 void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
@@ -1409,13 +1407,24 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     } else if (ready != Bytes{1}) {
         throw Error("chainstate import marker is invalid");
     } else if (mode == ChainstateMode::reindex) {
+        WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
+        transaction.begin_apply();
+        if (repair) repair(state);
+        transaction.require_phase(WritePhase::applying);
         Chain rebuilt(chain.params());
         state.entries(false, [&](CachedBlock entry) {
             rebuilt.add(entry.block, std::max(unix_time(), entry.block.header.timestamp));
             ++state.replayed;
         });
-        state.rebuild(rebuilt, branch_version(version));
-        rebuilt.adopt_persistent_undo(state.undo_source);
+        auto verified = state.rebuild(rebuilt, branch_version(version));
+        if (!repair) rebuilt.adopt_persistent_undo(state.undo_source);
+        transaction.begin_selected();
+        transaction.commit();
+        if (repair) return;
+        if (verified) {
+            state.roots = std::move(verified);
+            state.persistent = true;
+        }
         restored.emplace(std::move(rebuilt));
     } else {
         const auto restore = [&](const Hash& tip) {
@@ -1834,14 +1843,18 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
 }
 
 template<class Consumer>
-void Chainstate::Impl::read_snapshot(const Hash& expected_tip, Consumer&& consume) {
+void Chainstate::Impl::read_snapshot(const std::optional<Hash>& expected_tip, Consumer&& consume) {
     ReadTransactionScope transaction(database, operation_active, failed);
     try {
         // BEGIN alone does not pin a deferred transaction. This first database
-        // read fixes the snapshot and binds every later lookup to its selected tip.
+        // read fixes the snapshot. Selected-state queries also bind its tip.
         coin_view_read([&] {
-            if (fixed<48>(metadata("tip", 48)) != expected_tip)
-                throw Error("persistent tip differs from the requested coin snapshot");
+            if (expected_tip) {
+                if (fixed<48>(metadata("tip", 48)) != *expected_tip)
+                    throw Error("persistent tip differs from the requested coin snapshot");
+            } else if (metadata("ready", 1) != Bytes{1}) {
+                throw Error("chainstate history import is incomplete");
+            }
         });
         transaction.require_pinned();
         consume(transaction);
@@ -1857,7 +1870,8 @@ void Chainstate::Impl::read_snapshot(const Hash& expected_tip, Consumer&& consum
 }
 
 std::vector<OmittedBodyIdentity> Chainstate::omitted_bodies(const std::filesystem::path& directory,
-                                                          const ConsensusParams& params, std::size_t max_bodies) {
+                                                          const ConsensusParams& params, std::size_t max_bodies,
+                                                          HistoryRecoveryMode mode) {
     check_history_directory(directory);
     BlockLog legacy(directory, block_id(genesis_block(params).header), params.network);
     Chainstate store(directory, params);
@@ -1866,11 +1880,20 @@ std::vector<OmittedBodyIdentity> Chainstate::omitted_bodies(const std::filesyste
         throw Error("peer body recovery requires schema v5");
     state.durable_metadata = state.separate_bodies = true;
     std::vector<OmittedBodyIdentity> result;
-    state.read_snapshot(fixed<48>(state.metadata("tip", 48)), [&](const ReadTransactionScope&) {
+    const bool reindex = mode == HistoryRecoveryMode::reindex;
+    const auto tip = reindex ? std::nullopt : std::optional<Hash>(fixed<48>(state.metadata("tip", 48)));
+    state.read_snapshot(tip, [&](const ReadTransactionScope&) {
         if (legacy.size() != decode_size(state.metadata("legacy_size", 8)))
             throw Error("legacy journal changed after migration; reopen with the correct history");
-        state.check_branch_tables();
-        state.check_integrity();
+        if (reindex) {
+            // Only inventory the byte commitments here. The owning write
+            // will replay the history and rebuild its damaged derived state.
+            block_metadata::check_integrity(state.database);
+            block_bodies::check_definition(state.database, true);
+        } else {
+            state.check_branch_tables();
+            state.check_integrity();
+        }
         block_metadata::check_count(state.database);
         block_bodies::check_coverage(state.database);
         Statement query(state.database, "SELECT b.arrival,b.id,b.body_hash,p.omitted FROM blocks b "

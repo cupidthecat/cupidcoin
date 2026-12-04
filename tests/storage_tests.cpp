@@ -2226,7 +2226,8 @@ void block_body_separation_faults(const std::filesystem::path& base, const KeyPa
     }
 }
 
-void bulk_body_recovery_faults(const std::filesystem::path& directory, const KeyPair& owner) {
+void bulk_body_recovery_faults(const std::filesystem::path& directory, const KeyPair& owner,
+                               HistoryRecoveryMode mode = HistoryRecoveryMode::verify) {
     const ConsensusParams params;
     std::array<Block, 2> blocks;
     RestartAnchor anchor;
@@ -2241,7 +2242,7 @@ void bulk_body_recovery_faults(const std::filesystem::path& directory, const Key
     const auto recover = [&] {
         return Chainstate::restore_omitted_bodies(directory, params, [&](const Chainstate::BodyConsumer& consume) {
             for (const auto& block : blocks) consume(block, block_body_checksum(encode_block(block)));
-        });
+        }, mode);
     };
     for (const auto kind : {Fault::disk_full, Fault::sync_error, Fault::crash_sync}) {
         {
@@ -2250,6 +2251,10 @@ void bulk_body_recovery_faults(const std::filesystem::path& directory, const Key
             for (const auto& block : blocks)
                 db.execute(omit_body_sql(++arrival, block_id(block.header),
                                          block_body_checksum(encode_block(block))).c_str());
+            if (mode == HistoryRecoveryMode::reindex) {
+                db.execute("UPDATE blocks SET state_hash=zeroblob(48) WHERE arrival=1");
+                db.execute("UPDATE metadata SET value=X'01' WHERE key='tip'");
+            }
         }
         if (kind == Fault::crash_sync) {
             const auto child = ::fork();
@@ -2275,6 +2280,12 @@ void bulk_body_recovery_faults(const std::filesystem::path& directory, const Key
         {
             Database db(directory);
             absent = db.scalar("SELECT count(*) FROM block_bodies WHERE body IS NULL AND omitted IS NOT NULL");
+            if (mode == HistoryRecoveryMode::reindex) {
+                const auto damaged = absent != 0 ? 1 : 0;
+                require(db.scalar("SELECT count(*) FROM blocks WHERE state_hash=zeroblob(48)") == damaged &&
+                        db.scalar("SELECT length(value) FROM metadata WHERE key='tip'") == (damaged ? 1 : 48),
+                        "body replacement and derived-state rebuild have the same durable outcome");
+            }
         }
         require(absent == 2 || (kind != Fault::disk_full && absent == 0),
                 "WAL recovery publishes both replacements or keeps both omissions");
@@ -2323,6 +2334,7 @@ int main() {
         separate_block_bodies(temporary.path / "separate-bodies", alice, bob);
         block_body_separation_faults(temporary.path, alice);
         bulk_body_recovery_faults(temporary.path / "bulk-body-recovery", alice);
+        bulk_body_recovery_faults(temporary.path / "bulk-body-recovery-reindex", alice, HistoryRecoveryMode::reindex);
         std::cout << "storage: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

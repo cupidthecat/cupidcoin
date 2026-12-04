@@ -312,6 +312,59 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     after_recovery = json.loads(run(core, "--datadir", target, "verify"))
     check(after_recovery["tip"] == higher_fork["tip"] and after_recovery["height"] == 5,
           "ordinary restart and full replay agree after automatic recovery")
+
+    def derived_rows():
+        with closing(sqlite3.connect(db_path)) as db:
+            return (
+                db.execute("SELECT value FROM metadata WHERE key='tip'").fetchone(),
+                db.execute("SELECT work,undo,state_hash FROM blocks ORDER BY arrival").fetchall(),
+                db.execute("SELECT * FROM coins ORDER BY outpoint").fetchall(),
+                db.execute("SELECT * FROM branch_roots ORDER BY block_id").fetchall(),
+            )
+
+    retained_bodies = body_rows()
+    retained_state = derived_rows()
+    fork_anchor = run(core, "--datadir", target, "restart-anchor")
+    omit_bodies(1, 3)
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE blocks SET state_hash=zeroblob(48) WHERE arrival=3")
+        db.execute("DELETE FROM coins WHERE outpoint=(SELECT outpoint FROM coins LIMIT 1)")
+    damaged_state, omitted_rows = derived_rows(), body_rows()
+    run(archive, *restore_omissions, success=False, reason="undo checksum")
+    run(archive, *restore_omissions[:-1], "00" * 48, "--reindex", success=False,
+        reason="expected export commitment")
+    run(archive, "restore-omissions", "regtest", prefix, target, prefix_report["commitment"], "--reindex",
+        success=False, reason="block body is explicitly omitted")
+    check(derived_rows() == damaged_state and body_rows() == omitted_rows,
+          "failed archive recovery leaves both omissions and derived state in place")
+    check(json.loads(run(archive, *restore_omissions, "--reindex")) ==
+          {"restored_bodies": 2, "archive_commitment": commitment, "reindexed": True} and
+          derived_rows() == retained_state and body_rows() == retained_bodies,
+          "archive recovery rebuilds derived state from both branches, including the local suffix")
+
+    omit_bodies(2)
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE metadata SET value=X'01' WHERE key='tip'")
+        db.execute("PRAGMA ignore_check_constraints=ON")
+        db.execute("UPDATE blocks SET work=X'00' WHERE arrival=3")
+    damaged_state, omitted_rows = derived_rows(), body_rows()
+    with serving(full_peer, ipv6=True) as complete:
+        run(archive, *peer_repair, complete, success=False)
+        run(archive, *peer_repair, "--reindex", "--limits", 0, 100000, 10000, complete,
+            success=False, reason="omitted bodies exceed the recovery block allowance")
+        check(derived_rows() == damaged_state and body_rows() == omitted_rows,
+              "failed peer recovery leaves the malformed tip, work and checked omission intact")
+        report = json.loads(run(archive, *peer_repair, "--reindex", "--limits", 8, 100000, 10000, complete))
+        check(report["restored_bodies"] == 1 and report["charged_bytes"] > 0 and report["reindexed"] is True,
+              "IPv6 peer recovery repairs the omitted body and rebuilds the damaged derived state")
+    check(json.loads(run(archive, *peer_repair, "--reindex", complete)) ==
+          {"restored_bodies": 0, "charged_bytes": 0, "reindexed": True},
+          "peer reindex retries locally after the peer has stopped")
+    check(derived_rows() == retained_state and body_rows() == retained_bodies and
+          json.loads(run(core, "--datadir", target, "verify")) == after_recovery and
+          run(core, "--datadir", target, "restart-anchor") == fork_anchor,
+          "peer recovery reproduces both retained branches, the verified tip and the restart anchor")
+
     run(archive, "restore", "regtest", output, target, commitment, success=False)
     run(archive, "export", "regtest", source, output, success=False)
     check(output.read_bytes() == original, "existing source archive is unchanged")

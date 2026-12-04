@@ -25,6 +25,7 @@ struct MetadataShadowBinding;
 enum class ChainstateMode { normal, reindex, persistent_branches, indexed_metadata, block_metadata, separate_bodies };
 
 enum class OmittedBodyPolicy { require_all, allow_anchored };
+enum class HistoryRecoveryMode { verify, reindex };
 
 /** An accepted block has an explicit omission record and needs body recovery. */
 class BlockBodyUnavailable : public Error {
@@ -101,9 +102,11 @@ public:
      * can be replaced. The source runs synchronously in the write transaction
      * and must finish checking its input before returning. It must use local
      * data and must not retain the consumer or reenter the store.
-     * The count is published after complete unanchored validation and commit. */
+     * Reindex mode replays all canonical bodies and rebuilds derived state in
+     * the same transaction. The count is published only after commit. */
     static std::uint64_t restore_omitted_bodies(const std::filesystem::path& directory,
-                                               const ConsensusParams& params, const BodySource& read);
+                                               const ConsensusParams& params, const BodySource& read,
+                                               HistoryRecoveryMode mode = HistoryRecoveryMode::verify);
     /** Fill a checked omission using the authenticated entry of this open chain.
      * Return true when a body was written, or false for an exact retry. */
     bool restore_omitted_body(const Chain& chain, const Block& block);
@@ -111,7 +114,8 @@ public:
      * must match these identities against its own write snapshot and validate
      * the complete history. The directory lock and snapshot end on return. */
     static std::vector<OmittedBodyIdentity> omitted_bodies(const std::filesystem::path& directory,
-                                                          const ConsensusParams& params, std::size_t max_bodies);
+                                                        const ConsensusParams& params, std::size_t max_bodies,
+                                                        HistoryRecoveryMode mode = HistoryRecoveryMode::verify);
     /** Validate, persist and publish one block using the store's parameter set.
      * Direct extensions and winning forks compare the selected base in one
      * owned SQLite write transaction. In persistent mode, losing forks read
@@ -206,7 +210,7 @@ private:
     struct BodyRepair;
     using RepairStage = std::function<void(Impl&)>;
     static void repair_history(const std::filesystem::path& directory, const ConsensusParams& params,
-                               const RepairStage& repair);
+                               const RepairStage& repair, ChainstateMode mode = ChainstateMode::normal);
     void load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                    std::optional<RestartAnchor> anchor, bool disk_selected, OmittedBodyPolicy body_policy,
                    const RepairStage& repair);

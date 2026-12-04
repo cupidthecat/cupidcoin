@@ -204,13 +204,13 @@ HistoricalBodyResult fetch_historical_body(const Node& node, const PeerEndpoint&
 }
 
 PeerBodyRecoveryReport restore_omissions_from_peers(const std::filesystem::path& directory,
-    const ConsensusParams& params, std::span<const PeerEndpoint> peers, SyncLimits limits) {
+    const ConsensusParams& params, std::span<const PeerEndpoint> peers, SyncLimits limits, HistoryRecoveryMode mode) {
     if (peers.empty()) throw Error("peer recovery requires at least one explicit endpoint");
     for (const auto& peer : peers) peer.require_peer();
     validate_sync_limits(limits);
-    const auto omitted = Chainstate::omitted_bodies(directory, params, limits.max_blocks);
+    const auto omitted = Chainstate::omitted_bodies(directory, params, limits.max_blocks, mode);
     if (omitted.empty()) {
-        return {Chainstate::restore_omitted_bodies(directory, params, [](const Chainstate::BodyConsumer&) {}), 0};
+        return {Chainstate::restore_omitted_bodies(directory, params, [](const Chainstate::BodyConsumer&) {}, mode), 0};
     }
     const auto close_stage = [](std::FILE* file) { (void)std::fclose(file); };
     std::unique_ptr<std::FILE, decltype(close_stage)> stage(std::tmpfile(), close_stage);
@@ -237,7 +237,7 @@ PeerBodyRecoveryReport restore_omissions_from_peers(const std::filesystem::path&
             consume(read_candidate(stage.get(), record), record.body_hash);
         if (std::fgetc(stage.get()) != EOF || std::ferror(stage.get()))
             throw Error("invalid end of peer recovery staging file");
-    });
+    }, mode);
     return {count, budget.charged_bytes()};
 }
 
