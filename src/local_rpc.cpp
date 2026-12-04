@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstring>
 #include <limits>
+#include <new>
 #include <type_traits>
 #include <utility>
 #include <fcntl.h>
@@ -24,10 +25,11 @@ enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history =
                         submit = 6, prepare = 7, prepare_multi = 8, observe_fee = 9,
                         prepare_batches = 10, mining_header = 11, mining_proof = 12, transaction_status = 13,
                         prepare_batches_rate = 14, estimate_fee = 15, mining_template = 16,
-                        prepare_batches_economical = 17 };
+                        prepare_batches_economical = 17, collect_private_indexes = 18 };
 constexpr Byte ok = 0, rejected = 1;
 constexpr auto max_history_entries = MAX_HISTORY_BLOCKS * (MAX_BLOCK_SIGNATURES + 1);
 constexpr auto max_mining_request = 2 + sizeof(std::uint32_t) + 2 * Hash{}.size() + sizeof(std::uint64_t);
+constexpr auto max_collection_reply = 3 + 2 * (1 + 7 * sizeof(std::uint64_t));
 constexpr auto mining_refresh = std::chrono::seconds(30);
 constexpr auto scope_size = sizeof(std::uint32_t) + Hash{}.size();
 
@@ -455,6 +457,36 @@ void check_utxo_count(std::uint64_t count) {
     if (count == 0 || count > MAX_WATCH_UTXOS) throw Error("Local RPC UTXO count invalid");
 }
 
+void collection_write(Writer& writer, const std::optional<IndexCollectionReport>& report) {
+    writer.flag(report.has_value());
+    if (!report) return;
+    writer.integer(report->roots_verified);
+    writer.integer(report->nodes_retained);
+    writer.integer(report->nodes_removed);
+    writer.integer(report->file_bytes_before);
+    writer.integer(report->file_bytes_after);
+    writer.integer(report->reusable_bytes_before);
+    writer.integer(report->reusable_bytes_after);
+}
+
+std::optional<IndexCollectionReport> collection_read(Reader& reader) {
+    if (!reader.flag()) return std::nullopt;
+    IndexCollectionReport report;
+    report.roots_verified = reader.integer<std::uint64_t>();
+    report.nodes_retained = reader.integer<std::uint64_t>();
+    report.nodes_removed = reader.integer<std::uint64_t>();
+    report.file_bytes_before = reader.integer<std::uint64_t>();
+    report.file_bytes_after = reader.integer<std::uint64_t>();
+    report.reusable_bytes_before = reader.integer<std::uint64_t>();
+    report.reusable_bytes_after = reader.integer<std::uint64_t>();
+    if (report.roots_verified == 0 ||
+        report.nodes_retained > std::numeric_limits<std::uint64_t>::max() - report.nodes_removed ||
+        report.reusable_bytes_before > report.file_bytes_before ||
+        report.reusable_bytes_after > report.file_bytes_after)
+        throw Error("Invalid local RPC private index collection report");
+    return report;
+}
+
 void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
     switch (operation) {
     case Operation::info:
@@ -462,6 +494,13 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         tip_write(reply, node.chain().tip(), node.chain().tip_header().height);
         reply.integer(static_cast<std::uint64_t>(node.pending().size()));
         return;
+    case Operation::collect_private_indexes: {
+        reader.finish();
+        const auto report = node.collect_private_indexes();
+        collection_write(reply, report.owner);
+        collection_write(reply, report.metadata);
+        return;
+    }
     case Operation::transaction_status: {
         const auto id = reader.hash();
         reader.finish();
@@ -830,7 +869,9 @@ struct LocalRpcRuntime::Impl {
                 auto reply = dispatch_request(node, p.body, wallet_enabled, mining ? &*mining : nullptr);
                 const auto operation = p.body[1]; // dispatch read both request bytes successfully
                 const auto limit = mining_operation(operation) ? mining_reply_limit(operation)
-                    : wallet_enabled ? MAX_LOCAL_RPC_REPLY + wallet_scope_size(node.chain()) : 3;
+                    : wallet_enabled ? (operation == Operation::collect_private_indexes ? max_collection_reply
+                                                                                      : MAX_LOCAL_RPC_REPLY) +
+                                           wallet_scope_size(node.chain()) : 3;
                 if (reply.empty() || reply.size() > limit)
                     throw Error("Local RPC reply exceeds limit");
                 Writer length;
@@ -839,6 +880,10 @@ struct LocalRpcRuntime::Impl {
                 p.body = std::move(length.data);
                 p.phase = Peer::Phase::reply;
                 p.offset = 0;
+                // Maintenance can outlast the request I/O deadline. Give its
+                // bounded response a fresh deadline after synchronous work.
+                if (operation == Operation::collect_private_indexes)
+                    p.expires = Clock::now() + LOCAL_RPC_TIMEOUT;
                 // Give TCP peers another turn before starting the response.
                 return;
             }
@@ -902,6 +947,10 @@ void LocalRpcRuntime::service(Node& node, short events) {
         impl_->advance(node, events);
     } catch (const Error&) {
         impl_->peer.reset();
+    } catch (const std::bad_alloc&) {
+        // An allocation failure can leave the node usable. Drop this
+        // peer without allocating a reply, then check storage health below.
+        impl_->peer.reset();
     }
     // Never suppress poisoned Node state, even on a transport failure.
     (void)node.chain();
@@ -924,9 +973,14 @@ bool LocalRpcServer::serve_one(Milliseconds wait) {
         const auto extra = wallet_scope_size(impl.node.chain());
         const auto request = read_frame(peer.get(), MAX_LOCAL_RPC_REQUEST + extra, deadline);
         const auto reply = dispatch_request(impl.node, request);
-        send_frame(peer.get(), reply, MAX_LOCAL_RPC_REPLY + extra, deadline);
+        const auto reply_deadline = request[1] == Operation::collect_private_indexes
+            ? Clock::now() + impl.timeout : deadline;
+        send_frame(peer.get(), reply, MAX_LOCAL_RPC_REPLY + extra, reply_deadline);
     } catch (const Error&) {
         // Authentication, framing and transport errors affect this peer only.
+    } catch (const std::bad_alloc&) {
+        // Close this peer without allocating an error reply. A latched storage
+        // failure must still stop the owner at the health check below.
     }
     // Fatal storage failures must stop the service, not be hidden by a
     // per-request error. This throws if the node needs reopening.
@@ -945,14 +999,19 @@ LocalRpcClient::LocalRpcClient(std::filesystem::path directory, const ConsensusP
 }
 
 Bytes LocalRpcClient::exchange(Byte operation, std::span<const Byte> body) const {
+    return exchange(operation, body, timeout_);
+}
+
+Bytes LocalRpcClient::exchange(Byte operation, std::span<const Byte> body, Milliseconds timeout) const {
     const bool mining = mining_operation(operation);
     const auto scoped = genesis_.has_value() && !mining;
     const auto version = scoped ? scoped_version : legacy_version;
     const auto extra = scoped ? scope_size : 0;
     const auto request_limit = mining ? max_mining_request : MAX_LOCAL_RPC_REQUEST + extra;
-    const auto reply_limit = mining ? mining_reply_limit(operation) : MAX_LOCAL_RPC_REPLY + extra;
+    const auto reply_limit = mining ? mining_reply_limit(operation)
+        : (operation == Operation::collect_private_indexes ? max_collection_reply : MAX_LOCAL_RPC_REPLY) + extra;
     if (body.size() > request_limit - 2 - extra) throw Error("Local RPC request exceeds limit");
-    const auto deadline = Clock::now() + timeout_;
+    const auto deadline = Clock::now() + timeout;
     const Directory directory(directory_, false);
     const auto fd = connect_peer(directory, deadline);
     Writer request;
@@ -986,6 +1045,18 @@ LocalRpcInfo LocalRpcClient::info() const {
     LocalRpcInfo result{reader.hash(), reader.integer<std::uint64_t>(), reader.integer<std::uint64_t>()};
     reader.finish();
     if (result.pending_count > MAX_MEMPOOL_TXS) throw Error("Invalid local RPC pending count");
+    return result;
+}
+
+PrivateIndexCollectionReport LocalRpcClient::collect_private_indexes(Milliseconds timeout) const {
+    if (timeout.count() <= 0 || timeout > LOCAL_RPC_COLLECTION_TIMEOUT)
+        throw Error("Local RPC collection timeout must be in 1..300000 ms");
+    const auto response = exchange(Operation::collect_private_indexes, {}, timeout);
+    Reader reader(response);
+    PrivateIndexCollectionReport result{collection_read(reader), collection_read(reader)};
+    reader.finish();
+    if (!result.owner && !result.metadata)
+        throw Error("Local RPC collection report has no enabled index");
     return result;
 }
 

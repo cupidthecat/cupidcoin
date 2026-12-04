@@ -10,6 +10,8 @@ class BranchState;
 class ReorgState;
 class UndoSource;
 class ChainMetadataIndex;
+class MetadataLease;
+using MetadataLeasePtr = std::shared_ptr<const MetadataLease>;
 /** Trusted roots and cardinalities published together after durable commit. */
 struct MetadataSnapshot {
     Hash entries{}, arrivals{}, active{};
@@ -194,6 +196,7 @@ private:
                              const std::function<Ledger(const Hash&)>& selected = {},
                              bool indexed_metadata = false) const;
     std::optional<ChainEntry> find_entry(const Hash& id) const;
+    const detail::MetadataSnapshot& metadata_snapshot() const;
     void append_restored(const Hash& id, ChainEntry entry);
     void require_current_metadata() const;
     void adopt_persistent_undo(const std::shared_ptr<const detail::UndoSource>& undo);
@@ -237,8 +240,8 @@ private:
     std::optional<BranchPaths> branch_paths(const Hash& from, const Hash& to,
                                            std::size_t& remaining) const;
     struct IndexedPaths {
-        detail::MetadataSnapshot previous;
-        Hash parent_active{};
+        detail::MetadataLeasePtr previous;
+        detail::MetadataLeasePtr parent;
         std::uint64_t common_height = 0;
         std::uint64_t parent_height = 0;
     };
@@ -251,7 +254,10 @@ private:
     // A copied Chain holds an immutable authenticated root of the shared
     // workspace. In indexed mode entries_ retains genesis only.
     std::shared_ptr<detail::ChainMetadataIndex> metadata_index_;
-    detail::MetadataSnapshot metadata_;
+    detail::MetadataLeasePtr metadata_;
+    // Only the guarded private startup builder may use this mutable descriptor.
+    // It is cleared before the first live snapshot is published.
+    detail::MetadataSnapshot metadata_build_;
     std::vector<Hash> arrival_order_;
     std::vector<Hash> active_; // Genesis through selected tip, indexed by height.
     Hash genesis_{};

@@ -8,9 +8,14 @@
 #include <algorithm>
 #include <limits>
 #include <optional>
+#include <type_traits>
 
 namespace cupid {
 namespace {
+static_assert(std::is_nothrow_move_assignable_v<detail::MetadataLeasePtr>);
+static_assert(noexcept(std::declval<detail::ChainMetadataIndex::Preparation&>().publish(
+    std::declval<const detail::MetadataLeasePtr&>())));
+
 void remove_coins(Ledger& ledger, const Utxos& coins) {
     for (const auto& [point, expected] : coins) {
         const auto current = ledger.coins.find(point);
@@ -180,10 +185,17 @@ std::optional<ChainEntry> Chain::find_entry(const Hash& id) const {
     const auto resident = entries_.find(id);
     if (resident != entries_.end()) return resident->second;
     if (metadata_index_) {
-        if (const auto record = metadata_index_->find(metadata_.entries, id))
+        const auto record = metadata_ ? metadata_index_->find(metadata_, id) :
+                                       metadata_index_->find_private(metadata_build_.entries, id);
+        if (record)
             return ChainEntry{record->header, record->body_hash, record->work, record->undo_hash, record->undo_items};
     }
     return std::nullopt;
+}
+const detail::MetadataSnapshot& Chain::metadata_snapshot() const {
+    if (metadata_) return metadata_->snapshot();
+    if (metadata_index_) metadata_index_->require_private_builder();
+    return metadata_build_;
 }
 bool Chain::contains(const Hash& id) const {
     return metadata_index_ ? find_entry(id).has_value() : entries_.contains(id);
@@ -194,8 +206,8 @@ ChainEntry Chain::entry(const Hash& id) const {
 }
 void Chain::require_current_metadata() const {
     if (metadata_index_) {
-        metadata_index_->require_usable();
-        if (metadata_ != metadata_index_->published())
+        metadata_index_->require_lease(metadata_);
+        if (metadata_->snapshot() != metadata_index_->published())
             throw CoinViewError("cannot update a superseded chain metadata snapshot");
     }
 }
@@ -208,16 +220,17 @@ AnchoredIndexRecord indexed_record(const Hash& id, const ChainEntry& entry) {
 } // namespace
 void Chain::append_restored(const Hash& id, ChainEntry entry) {
     if (metadata_index_) {
-        if (metadata_.arrival_count == std::numeric_limits<std::size_t>::max())
+        metadata_index_->require_private_builder();
+        if (metadata_build_.arrival_count == std::numeric_limits<std::size_t>::max())
             throw Error("arrival index capacity exhausted");
-        metadata_.entries = metadata_index_->insert(metadata_.entries, indexed_record(id, entry), true);
-        metadata_.arrivals = metadata_index_->insert_ordered(metadata_.arrivals, detail::OrderedMetadata::arrival,
-                                                            metadata_.arrival_count, id, true);
-        ++metadata_.arrival_count;
+        metadata_build_.entries = metadata_index_->insert(metadata_build_.entries, indexed_record(id, entry), true);
+        metadata_build_.arrivals = metadata_index_->insert_ordered(metadata_build_.arrivals,
+            detail::OrderedMetadata::arrival, metadata_build_.arrival_count, id, true);
+        ++metadata_build_.arrival_count;
         // The workspace is private until reconstruction succeeds. Bound
         // scratch transaction duration and rollback-journal work by committing
         // chunks without publishing an intermediate root.
-        if (metadata_.arrival_count % detail::METADATA_INDEX_BUILD_BATCH == 0) {
+        if (metadata_build_.arrival_count % detail::METADATA_INDEX_BUILD_BATCH == 0) {
             metadata_index_->commit();
             metadata_index_->begin();
         }
@@ -230,21 +243,28 @@ void Chain::append_restored(const Hash& id, ChainEntry entry) {
 std::size_t Chain::arrival_count() const {
     if (!metadata_index_) return arrival_order_.size();
     metadata_index_->require_usable();
-    return metadata_.arrival_count;
+    return metadata_snapshot().arrival_count;
 }
 Hash Chain::arrival_id(std::size_t ordinal) const {
     if (ordinal >= arrival_count()) throw Error("ordinal is outside the arrival sequence");
-    return metadata_index_ ? metadata_index_->ordered(metadata_.arrivals, detail::OrderedMetadata::arrival, ordinal)
-                           : arrival_order_[ordinal];
+    if (!metadata_index_) return arrival_order_[ordinal];
+    return metadata_ ? metadata_index_->ordered(metadata_, detail::OrderedMetadata::arrival, ordinal) :
+        metadata_index_->ordered_private(metadata_build_.arrivals, detail::OrderedMetadata::arrival, ordinal);
 }
 void Chain::visit_arrivals(const std::function<void(const Hash&)>& visit) const {
     if (!metadata_index_) {
         for (const auto& id : arrival_order_) visit(id);
         return;
     }
-    const auto snapshot = metadata_;
+    const auto pinned = metadata_;
+    const auto snapshot = metadata_snapshot();
+    if (!pinned) {
+        for (std::size_t ordinal = 0; ordinal < snapshot.arrival_count; ++ordinal)
+            visit(metadata_index_->ordered_private(snapshot.arrivals, detail::OrderedMetadata::arrival, ordinal));
+        return;
+    }
     std::size_t ordinal = 0;
-    metadata_index_->visit_ordered(snapshot.arrivals, detail::OrderedMetadata::arrival,
+    metadata_index_->visit_ordered(pinned, detail::OrderedMetadata::arrival,
         [&](std::uint64_t position, const Hash& id) {
             if (ordinal >= snapshot.arrival_count || position != ordinal) {
                 metadata_index_->invalidate();
@@ -303,8 +323,9 @@ ChainEntry Chain::prepare_entry(const Hash& id, const BlockHeader& header_value,
 Hash Chain::active_id(std::uint64_t height) const {
     if (metadata_index_) {
         metadata_index_->require_usable();
-        if (height > metadata_.active_height) throw Error("height is outside the active chain");
-        return metadata_index_->ordered(metadata_.active, detail::OrderedMetadata::active, height);
+        if (height > metadata_snapshot().active_height) throw Error("height is outside the active chain");
+        return metadata_ ? metadata_index_->ordered(metadata_, detail::OrderedMetadata::active, height) :
+            metadata_index_->ordered_private(metadata_build_.active, detail::OrderedMetadata::active, height);
     }
     if (height >= active_.size()) throw Error("height is outside the active chain");
     return active_[static_cast<std::size_t>(height)];
@@ -314,7 +335,7 @@ bool Chain::is_active(const Hash& id) const {
     const auto record = find_entry(id);
     if (!record) return false;
     const auto height = record->header.height;
-    if (metadata_index_) return height <= metadata_.active_height && active_id(height) == id;
+    if (metadata_index_) return height <= metadata_snapshot().active_height && active_id(height) == id;
     return height < active_.size() && active_[static_cast<std::size_t>(height)] == id;
 }
 
@@ -372,13 +393,14 @@ Chain::IndexedPaths Chain::prepare_indexed_paths(const Hash& parent) {
     require_current_metadata();
     IndexedPaths result;
     result.previous = metadata_;
-    result.parent_active = result.previous.active;
+    auto parent_snapshot = metadata_snapshot();
+    const auto previous = parent_snapshot;
     auto left = tip_;
     auto right = parent;
     auto left_header = header(left);
     auto right_header = header(right);
     result.parent_height = right_header.height;
-    if (left_header.height != result.previous.active_height)
+    if (left_header.height != previous.active_height)
         throw CoinViewError("selected metadata height differs from its tip");
     const auto retreat = [this](Hash& id, BlockHeader& current) {
         if (current.height == 0) throw CoinViewError("branch ancestry does not share genesis");
@@ -396,7 +418,7 @@ Chain::IndexedPaths Chain::prepare_indexed_paths(const Hash& parent) {
         if (right_height >= left_height) retreat(right, right_header);
     }
     result.common_height = left_header.height;
-    if (metadata_index_->ordered(result.previous.active, detail::OrderedMetadata::active,
+    if (metadata_index_->ordered(result.previous, detail::OrderedMetadata::active,
                                  result.common_height) != left)
         throw CoinViewError("common ancestor differs from the captured active index");
 
@@ -405,12 +427,12 @@ Chain::IndexedPaths Chain::prepare_indexed_paths(const Hash& parent) {
     metadata_index_->begin();
     try {
         auto current = tip_;
-        for (auto height = result.previous.active_height; height > result.common_height; --height) {
+        for (auto height = previous.active_height; height > result.common_height; --height) {
             const auto record = header(current);
             if (record.height != height ||
-                metadata_index_->ordered(result.previous.active, detail::OrderedMetadata::active, height) != current)
+                metadata_index_->ordered(result.previous, detail::OrderedMetadata::active, height) != current)
                 throw CoinViewError("disconnected path differs from the captured active index");
-            result.parent_active = metadata_index_->erase_ordered(result.parent_active,
+            parent_snapshot.active = metadata_index_->erase_ordered(parent_snapshot.active,
                 detail::OrderedMetadata::active, height, current);
             current = record.previous;
         }
@@ -419,7 +441,7 @@ Chain::IndexedPaths Chain::prepare_indexed_paths(const Hash& parent) {
         for (auto height = result.parent_height; height > result.common_height; --height) {
             const auto record = header(current);
             if (record.height != height) throw CoinViewError("connected path height is inconsistent");
-            result.parent_active = metadata_index_->insert_ordered(result.parent_active,
+            parent_snapshot.active = metadata_index_->insert_ordered(parent_snapshot.active,
                 detail::OrderedMetadata::active, height, current);
             current = record.previous;
         }
@@ -429,6 +451,8 @@ Chain::IndexedPaths Chain::prepare_indexed_paths(const Hash& parent) {
         metadata_index_->invalidate();
         throw;
     }
+    parent_snapshot.active_height = result.parent_height;
+    result.parent = metadata_index_->pin(parent_snapshot, genesis_);
     return result;
 }
 
@@ -463,7 +487,7 @@ ChainChange Chain::add_from_selected(const Block& b, std::uint64_t now,
 
 void Chain::reserve_arrivals(std::size_t count) {
     if (metadata_index_) {
-        if (count > std::numeric_limits<std::size_t>::max() - metadata_.arrival_count)
+        if (count > std::numeric_limits<std::size_t>::max() - metadata_snapshot().arrival_count)
             throw Error("arrival index capacity exhausted");
         return;
     }
@@ -484,6 +508,8 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
     if (expected_tip != tip_) throw CoinViewError("persistent parent does not match the selected tip");
     if (!persist) throw Error("persistent batch validation requires a persistence callback");
     require_current_metadata();
+    std::optional<detail::ChainMetadataIndex::Preparation> metadata_preparation;
+    if (metadata_index_) metadata_preparation.emplace(metadata_index_->prepare());
     if (blocks.size() < 2 || blocks.size() > MAX_STAGED_FORK_BLOCKS) return 0;
     auto previous = blocks.front().header.previous;
     if (previous == tip_ || !contains(previous)) return 0;
@@ -546,7 +572,8 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
     // Publication has no allocation boundary after the durable callback.
     // Resident map nodes and arrival capacity, or the indexed snapshot, are ready.
     reserve_arrivals(bodies.size());
-    auto prepared_metadata = metadata_;
+    auto prepared_metadata = metadata_snapshot();
+    detail::MetadataLeasePtr prepared_lease;
     if (metadata_index_) {
         std::array<AnchoredIndexRecord, MAX_STAGED_FORK_BLOCKS> records{};
         for (std::size_t i = 0; i < bodies.size(); ++i)
@@ -564,6 +591,7 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
             metadata_index_->invalidate();
             throw;
         }
+        prepared_lease = metadata_index_->pin(prepared_metadata, genesis_);
     }
     persist(staged, bodies, overlay);
     if (persistent_undo_)
@@ -572,8 +600,8 @@ std::size_t Chain::add_losing_batch_from_selected(std::span<const Block> blocks,
             entry.resident_.reset();
         }
     if (metadata_index_) {
-        metadata_ = prepared_metadata;
-        metadata_index_->publish(prepared_metadata);
+        metadata_ = std::move(prepared_lease);
+        metadata_preparation->publish(metadata_);
     } else {
         entries_.merge(staged);
         for (const auto& record : bodies) arrival_order_.push_back(record.id);
@@ -589,6 +617,8 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
                             const std::function<detail::ReorgState&()>& prepare_reorg) {
     const auto id = block_id(b.header);
     require_current_metadata();
+    std::optional<detail::ChainMetadataIndex::Preparation> metadata_preparation;
+    if (metadata_index_) metadata_preparation.emplace(metadata_index_->prepare());
     if (const auto known = find_entry(id)) {
         if (known->body_hash != block_body_checksum(encode_block(b)))
             throw Error("known block header has a different body");
@@ -643,11 +673,11 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
         // Full root equality below checks this independently reconstructed parent.
         indexed_paths.emplace(prepare_indexed_paths(b.header.previous));
         const auto& plan = *indexed_paths;
-        const auto disconnected = plan.previous.active_height - plan.common_height;
+        const auto disconnected = plan.previous->snapshot().active_height - plan.common_height;
         const auto connected = plan.parent_height - plan.common_height;
-        indexed_disconnect.emplace(*metadata_index_, plan.previous.active,
-            plan.previous.active_height, disconnected, true);
-        indexed_connect.emplace(*metadata_index_, plan.parent_active,
+        indexed_disconnect.emplace(*metadata_index_, plan.previous,
+            plan.previous->snapshot().active_height, disconnected, true);
+        indexed_connect.emplace(*metadata_index_, plan.parent,
             connected == 0 ? 0 : plan.common_height + 1, connected, false);
     }
     const detail::SpanBlockPath resident_disconnect(paths.disconnect), resident_connect(paths.connect);
@@ -705,7 +735,7 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     std::size_t active_size = 0;
     std::size_t shared_size = 0;
     if (change.tip_changed) {
-        const auto old_height = metadata_index_ ? metadata_.active_height : tip_header().height;
+        const auto old_height = metadata_index_ ? metadata_snapshot().active_height : tip_header().height;
         if (disconnect.size() > old_height)
             throw Error("active-chain reorganization would disconnect genesis");
         const auto shared_height = old_height - disconnect.size();
@@ -725,13 +755,14 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     }
     // Prepare immutable metadata before the main commit. A failed callback
     // leaves the old root visible and unpublished nodes retained for retry.
-    auto prepared_metadata = metadata_;
+    auto prepared_metadata = metadata_snapshot();
+    detail::MetadataLeasePtr prepared_lease;
     if (metadata_index_) {
         require_current_metadata();
         if (indexed_paths) {
-            if (metadata_ != indexed_paths->previous)
+            if (metadata_snapshot() != indexed_paths->previous->snapshot())
                 throw CoinViewError("metadata snapshot changed during reorganization preparation");
-            prepared_metadata.active = indexed_paths->parent_active;
+            prepared_metadata.active = indexed_paths->parent->snapshot().active;
         }
         const auto record = indexed_record(id, entry.mapped());
         metadata_index_->begin();
@@ -742,7 +773,7 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
             ++prepared_metadata.arrival_count;
             if (change.tip_changed) {
                 if (!indexed_paths) {
-                    auto height = metadata_.active_height;
+                    auto height = metadata_snapshot().active_height;
                     for (const auto& old : paths.disconnect) {
                         if (height == 0 || header(old).height != height)
                             throw CoinViewError("disconnected active metadata height is inconsistent");
@@ -767,6 +798,7 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
             metadata_index_->invalidate();
             throw;
         }
+        prepared_lease = metadata_index_->pin(prepared_metadata, genesis_);
     }
     // Complete all consensus checks before any durable or visible state change.
     if (persist) {
@@ -782,8 +814,8 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     }
     auto* installed = &entry.mapped();
     if (metadata_index_) {
-        metadata_ = prepared_metadata;
-        metadata_index_->publish(prepared_metadata);
+        metadata_ = std::move(prepared_lease);
+        metadata_preparation->publish(metadata_);
     } else {
         installed = &entries_.insert(std::move(entry)).position->second;
         arrival_order_.push_back(id);
@@ -819,6 +851,7 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
                                 const std::function<Ledger(const Hash&)>& selected,
                                 bool indexed_metadata) const {
     Chain restored(params_);
+    std::optional<detail::ChainMetadataIndex::Preparation> metadata_builder;
     if ((prefix && !selected) || (selected && (!undo || !verify)))
         throw Error("authenticated index restoration requires verified prefix, suffix and selected state");
     if (undo) {
@@ -828,6 +861,7 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
     if (indexed_metadata) {
         if (!undo || !verify) throw Error("indexed metadata requires authenticated restoration");
         restored.metadata_index_ = std::make_shared<detail::ChainMetadataIndex>();
+        metadata_builder.emplace(restored.metadata_index_->prepare(true));
         restored.metadata_index_->begin();
         restored.active_.clear();
     }
@@ -909,13 +943,13 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
     if (restored.metadata_index_) {
         auto current = tip;
         auto height = restored.tip_header().height;
-        restored.metadata_.active_height = height;
+        restored.metadata_build_.active_height = height;
         std::size_t written = 0;
         for (;;) {
             const auto record = restored.entry(current);
             if (record.header.height != height || (height == 0 && current != restored.genesis_))
                 throw CoinViewError("restored active metadata ancestry is inconsistent");
-            restored.metadata_.active = restored.metadata_index_->insert_ordered(restored.metadata_.active,
+            restored.metadata_build_.active = restored.metadata_index_->insert_ordered(restored.metadata_build_.active,
                 detail::OrderedMetadata::active, height, current, true);
             if (++written == detail::METADATA_INDEX_BUILD_BATCH) {
                 restored.metadata_index_->commit();
@@ -936,7 +970,9 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
     }
     if (restored.metadata_index_) {
         restored.metadata_index_->commit();
-        restored.metadata_index_->publish(restored.metadata_);
+        restored.metadata_ = restored.metadata_index_->pin(restored.metadata_build_, restored.genesis_);
+        restored.metadata_build_ = {};
+        metadata_builder->publish(restored.metadata_);
     }
     return restored;
 }

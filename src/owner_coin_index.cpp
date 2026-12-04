@@ -5,6 +5,7 @@
 #include <sqlite3.h>
 #include <algorithm>
 #include <limits>
+#include <new>
 
 namespace cupid::detail {
 namespace {
@@ -17,6 +18,10 @@ constexpr std::size_t LEAF_BYTES = 1 + KEY_BYTES + Value{}.size();
 constexpr std::size_t BRANCH_BYTES = 3 + KEY_BYTES + 2 * HASH_BYTES;
 constexpr Byte LEAF = 0, BRANCH = 1;
 constexpr std::string_view NODE_TAG = "CupidCoin/owner-coin-index-node/v1";
+
+/** Only the node-byte copy can raise this tag. An allocation failure while
+ * reporting an SQL or authentication error must still invalidate the index. */
+struct RetryableReadAllocation : std::bad_alloc {};
 
 [[noreturn]] void corrupt(const char* message) { throw CoinViewError(message); }
 [[noreturn]] void sql_error(sqlite3* db, const char* action) {
@@ -52,6 +57,27 @@ sqlite3_int64 number(sqlite3* db, const char* sql) {
     if (sqlite3_step(query.get()) != SQLITE_DONE) sql_error(db, "finish owner index setting");
     return result;
 }
+bool exact_changes(sqlite3* db, sqlite3_int64 before, sqlite3_int64 expected) noexcept {
+    const auto after = sqlite3_total_changes64(db);
+    return before >= 0 && expected >= 0 && after >= before && after - before == expected;
+}
+struct FlagGuard {
+    bool& flag;
+    explicit FlagGuard(bool& value) noexcept : flag(value) { flag = true; }
+    ~FlagGuard() { flag = false; }
+    FlagGuard(const FlagGuard&) = delete;
+    FlagGuard& operator=(const FlagGuard&) = delete;
+};
+struct ReaderGuard {
+    std::size_t& readers;
+    explicit ReaderGuard(std::size_t& value) : readers(value) {
+        if (readers == std::numeric_limits<std::size_t>::max()) corrupt("owner reader count overflow");
+        ++readers;
+    }
+    ~ReaderGuard() { --readers; }
+    ReaderGuard(const ReaderGuard&) = delete;
+    ReaderGuard& operator=(const ReaderGuard&) = delete;
+};
 template<std::size_t N>
 std::array<Byte, N> fixed(std::span<const Byte> bytes) {
     if (bytes.size() != N) corrupt("invalid owner node field");
@@ -135,11 +161,17 @@ Node decode(const Hash& id, std::span<const Byte> bytes, const Bound& bound) {
 } // namespace
 
 struct OwnerCoinIndex::Impl {
-    struct Snapshot { Hash root{}, tip{}, primary{}; std::size_t coins = 0; };
+    struct Snapshot {
+        Hash root{}, tip{}, primary{};
+        std::size_t coins = 0;
+        bool operator==(const Snapshot&) const = default;
+    };
     std::unique_ptr<sqlite3, Close> database;
     Statement read, write, remove;
     Snapshot published, pending;
     bool writing = false, failed = false, built = false, ready = false;
+    bool preparing = false, collecting = false, collection_reads_retryable = false;
+    std::size_t readers = 0;
 
     Impl() {
         if (sqlite3_compileoption_used("TEMP_STORE=3"))
@@ -178,6 +210,18 @@ struct OwnerCoinIndex::Impl {
         sqlite3_reset(remove.get());
         if (sqlite3_get_autocommit(db()) == 0) sqlite3_exec(db(), "ROLLBACK", nullptr, nullptr, nullptr);
     }
+    bool rollback_collection() noexcept {
+        bool clean = true;
+        for (auto* statement : {read.get(), write.get(), remove.get()}) {
+            if (sqlite3_reset(statement) != SQLITE_OK) clean = false;
+            if (sqlite3_clear_bindings(statement) != SQLITE_OK) clean = false;
+        }
+        if (sqlite3_get_autocommit(db()) == 0 &&
+            sqlite3_exec(db(), "ROLLBACK", nullptr, nullptr, nullptr) != SQLITE_OK) clean = false;
+        if (sqlite3_get_autocommit(db()) == 0 || sqlite3_txn_state(db(), nullptr) != SQLITE_TXN_NONE) clean = false;
+        if (clean) writing = false;
+        return clean;
+    }
     void begin() {
         check();
         if (writing) corrupt("owner index already has a writer");
@@ -197,6 +241,20 @@ struct OwnerCoinIndex::Impl {
         if (!built || published.tip != tip || published.primary != primary)
             corrupt("owner index does not match the selected primary root");
     }
+    struct Space { std::uint64_t file, reusable; int auto_vacuum; };
+    Space space() const {
+        const auto pages = number(db(), "PRAGMA main.page_count");
+        const auto page_size = number(db(), "PRAGMA main.page_size");
+        const auto free = number(db(), "PRAGMA main.freelist_count");
+        const auto vacuum = number(db(), "PRAGMA main.auto_vacuum");
+        if (pages < 0 || page_size <= 0 || free < 0 || free > pages || vacuum < 0 || vacuum > 2 ||
+            static_cast<std::uint64_t>(pages) > std::numeric_limits<std::uint64_t>::max() /
+                                               static_cast<std::uint64_t>(page_size))
+            corrupt("invalid owner page accounting");
+        return {static_cast<std::uint64_t>(pages) * static_cast<std::uint64_t>(page_size),
+                static_cast<std::uint64_t>(free) * static_cast<std::uint64_t>(page_size),
+                static_cast<int>(vacuum)};
+    }
     Bytes bytes(const Hash& id) {
         auto* stmt = read.get();
         bind_blob(db(), stmt, 1, id);
@@ -206,7 +264,12 @@ struct OwnerCoinIndex::Impl {
         const auto* data = static_cast<const Byte*>(sqlite3_column_blob(stmt, 0));
         if (!data || (size != static_cast<int>(LEAF_BYTES) && size != static_cast<int>(BRANCH_BYTES)))
             corrupt("invalid stored owner node length");
-        Bytes result(data, data + size);
+        Bytes result;
+        try { result.assign(data, data + size); }
+        catch (const std::bad_alloc&) {
+            if (collecting && collection_reads_retryable) throw RetryableReadAllocation{};
+            throw;
+        }
         if (sqlite3_step(stmt) != SQLITE_DONE) sql_error(db(), "finish owner node lookup");
         reset(db(), stmt);
         return result;
@@ -214,6 +277,7 @@ struct OwnerCoinIndex::Impl {
     Node node(const Hash& id, const Bound& bound) {
         // Keep external charge/consumer callbacks outside this failure boundary.
         try { check(); return decode(id, bytes(id), bound); }
+        catch (const RetryableReadAllocation&) { throw; }
         catch (...) { invalidate(); throw; }
     }
     Hash emit(std::span<const Byte> bytes_to_store) {
@@ -293,6 +357,38 @@ struct OwnerCoinIndex::Impl {
         pending.root = change(pending.root, {}, coin_key(point, coin), coin_value(coin), std::nullopt, false);
         --pending.coins;
     }
+    struct TreeSize {
+        std::uint64_t nodes = 0, coins = 0;
+        bool operator==(const TreeSize&) const = default;
+    };
+    template<class Visitor> TreeSize walk(const Hash& root, const Visitor& visit) {
+        TreeSize size;
+        if (is_zero(root)) return size;
+        struct Frame { Hash id; Bound bound; };
+        // Each child adds a prefix bit. The pending sibling stack therefore
+        // depends on key width, not the number of coins or obsolete paths.
+        std::array<Frame, KEY_BITS + 1> stack{};
+        std::size_t used = 1;
+        stack[0] = {root, {}};
+        while (used != 0) {
+            const auto frame = stack[--used];
+            const auto current = node(frame.id, frame.bound);
+            if (size.nodes == std::numeric_limits<std::uint64_t>::max())
+                corrupt("owner collection node count overflow");
+            ++size.nodes;
+            visit(frame.id);
+            if (current.leaf()) {
+                if (size.coins == std::numeric_limits<std::uint64_t>::max())
+                    corrupt("owner collection coin count overflow");
+                ++size.coins;
+            } else {
+                if (used > stack.size() - 2) corrupt("owner collection traversal exceeds key width");
+                stack[used++] = {current.right, child_bound(current, true)};
+                stack[used++] = {current.left, child_bound(current, false)};
+            }
+        }
+        return size;
+    }
     bool visit(const Hash& root, const Bound& bound, const Key& owner,
                const std::function<bool(const OutPoint&, const Coin&)>& consume,
                const std::function<void()>& charge) {
@@ -316,6 +412,9 @@ OwnerCoinIndex::OwnerCoinIndex() : impl_(std::make_unique<Impl>()) {}
 OwnerCoinIndex::~OwnerCoinIndex() = default;
 void OwnerCoinIndex::build(const Hash& tip, const Hash& primary, const CoinSource& source) {
     auto& state = *impl_;
+    if (state.preparing || state.collecting || state.readers != 0)
+        corrupt("owner build requires no active operation");
+    const FlagGuard preparing(state.preparing);
     try {
         if (state.built || state.ready) corrupt("owner index was already built");
         state.begin();
@@ -335,6 +434,9 @@ void OwnerCoinIndex::build(const Hash& tip, const Hash& primary, const CoinSourc
 void OwnerCoinIndex::prepare(const Hash& old_tip, const Hash& old_primary,
                             const Hash& tip, const Hash& primary, const DeltaSource& source) {
     auto& state = *impl_;
+    if (state.preparing || state.collecting || state.readers != 0)
+        corrupt("owner preparation requires no active operation");
+    const FlagGuard preparing(state.preparing);
     try {
         state.source(old_tip, old_primary);
         if (state.ready) corrupt("owner index has an unpublished preparation");
@@ -358,27 +460,102 @@ bool OwnerCoinIndex::visit(const Hash& tip, const Hash& primary, std::size_t coi
                           const std::function<bool(const OutPoint&, const Coin&)>& consume,
                           const std::function<void()>& charge) const {
     auto& state = *impl_;
+    if (state.collecting) corrupt("owner query cannot run during collection");
     state.source(tip, primary);
     if (coins != state.published.coins) corrupt("owner index cardinality differs from selected state");
+    const ReaderGuard reader(state.readers);
     return state.visit(state.published.root, {}, owner_key(owner), consume, charge);
 }
 void OwnerCoinIndex::require_usable() const {
     try { impl_->check(); }
     catch (...) { impl_->invalidate(); throw; }
 }
+void OwnerCoinIndex::require_collectable() const {
+    const auto& state = *impl_;
+    // Check activity before transaction bookkeeping: SQLite callbacks can run
+    // while BEGIN or COMMIT is changing the connection's transaction state.
+    if (state.preparing || state.writing || state.ready || state.readers != 0 || state.collecting || !state.built)
+        corrupt("owner collection requires an idle built index");
+    require_usable();
+}
+IndexCollectionReport OwnerCoinIndex::collect(const Hash& tip, const Hash& primary, std::size_t coins) {
+    auto& state = *impl_;
+    require_collectable();
+    state.source(tip, primary);
+    if (coins != state.published.coins) corrupt("owner index cardinality differs from selected state");
+    const FlagGuard collecting(state.collecting);
+    const FlagGuard retryable_reads(state.collection_reads_retryable);
+    const auto snapshot = state.published;
+    try {
+        const auto before = state.space();
+        if (number(state.db(), "PRAGMA temp_store") != 1)
+            corrupt("owner collection requires file-backed temporary storage");
+        execute(state.db(), "PRAGMA temp.cache_size=-1024; PRAGMA temp.cache_spill=ON");
+        if (number(state.db(), "PRAGMA temp.cache_size") != -OWNER_INDEX_CACHE_KIB ||
+            number(state.db(), "PRAGMA temp.cache_spill") <= 0)
+            corrupt("cannot configure owner collection page cache");
+        state.begin();
+        execute(state.db(), "CREATE TEMP TABLE owner_gc_marks("
+                            "hash BLOB PRIMARY KEY NOT NULL CHECK(length(hash)=48)) WITHOUT ROWID");
+        const auto changes_before_mark = sqlite3_total_changes64(state.db());
+        Impl::TreeSize marked;
+        {
+            const auto mark = prepare_sql(state.db(), "INSERT INTO temp.owner_gc_marks VALUES(?1)");
+            marked = state.walk(snapshot.root, [&](const Hash& id) {
+                bind_blob(state.db(), mark.get(), 1, id);
+                if (sqlite3_step(mark.get()) != SQLITE_DONE || sqlite3_changes64(state.db()) != 1)
+                    sql_error(state.db(), "mark owner collection node");
+                reset(state.db(), mark.get());
+            });
+        }
+        const auto retained = number(state.db(), "SELECT count(*) FROM temp.owner_gc_marks");
+        const auto total = number(state.db(), "SELECT count(*) FROM owner_nodes");
+        if (retained < 0 || total < retained || marked.coins != snapshot.coins ||
+            marked.nodes != static_cast<std::uint64_t>(retained) ||
+            !exact_changes(state.db(), changes_before_mark, retained))
+            corrupt("owner collection marks differ from the authenticated tree");
+        const auto removed = total - retained;
+        const auto changes_before_sweep = sqlite3_total_changes64(state.db());
+        state.collection_reads_retryable = false;
+        execute(state.db(), "DELETE FROM owner_nodes WHERE NOT EXISTS "
+                            "(SELECT 1 FROM temp.owner_gc_marks WHERE owner_gc_marks.hash=owner_nodes.hash)");
+        if (sqlite3_changes64(state.db()) != removed ||
+            !exact_changes(state.db(), changes_before_sweep, removed) ||
+            number(state.db(), "SELECT count(*) FROM owner_nodes") != retained ||
+            number(state.db(), "SELECT count(*) FROM temp.owner_gc_marks WHERE NOT EXISTS "
+                               "(SELECT 1 FROM owner_nodes WHERE owner_nodes.hash=owner_gc_marks.hash)") != 0)
+            corrupt("owner collection sweep differs from authenticated marks");
+        const auto changes_after_sweep = sqlite3_total_changes64(state.db());
+        // Authenticate the retained tree again without using marks to skip any
+        // child. A mistaken deletion must fail while rollback is available.
+        if (state.walk(snapshot.root, [](const Hash&) {}) != marked || state.published != snapshot ||
+            sqlite3_total_changes64(state.db()) != changes_after_sweep)
+            corrupt("owner collection changed the published tree");
+        execute(state.db(), "DROP TABLE temp.owner_gc_marks");
+        if (sqlite3_total_changes64(state.db()) != changes_after_sweep)
+            corrupt("owner collection cleanup changed stored nodes");
+        state.commit();
+        const auto after = state.space();
+        return {1, static_cast<std::uint64_t>(retained), static_cast<std::uint64_t>(removed),
+                before.file, after.file, before.reusable, after.reusable};
+    } catch (const RetryableReadAllocation&) {
+        if (!state.rollback_collection() || state.published != snapshot) state.invalidate();
+        throw;
+    } catch (...) { state.invalidate(); throw; }
+}
 OwnerIndexStats OwnerCoinIndex::stats() const {
     auto& state = *impl_;
+    if (state.collecting) corrupt("owner statistics cannot run during collection");
     state.check();
     if (state.writing) corrupt("owner statistics require an idle connection");
-    const auto pages = number(state.db(), "PRAGMA page_count"), page_size = number(state.db(), "PRAGMA page_size");
+    const auto space = state.space();
     const auto nodes = number(state.db(), "SELECT count(*) FROM owner_nodes");
     int cache = 0, writes = 0, unused = 0;
-    if (pages < 0 || page_size <= 0 || nodes < 0 ||
-        static_cast<std::uint64_t>(pages) > std::numeric_limits<std::uint64_t>::max() / static_cast<std::uint64_t>(page_size) ||
+    if (nodes < 0 ||
         sqlite3_db_status(state.db(), SQLITE_DBSTATUS_CACHE_USED, &cache, &unused, 0) != SQLITE_OK ||
         sqlite3_db_status(state.db(), SQLITE_DBSTATUS_CACHE_WRITE, &writes, &unused, 0) != SQLITE_OK || cache < 0 || writes < 0)
         corrupt("cannot measure owner index workspace");
-    return {state.published.coins, static_cast<std::uint64_t>(pages) * static_cast<std::uint64_t>(page_size),
-            static_cast<std::size_t>(cache), static_cast<std::size_t>(writes), static_cast<std::uint64_t>(nodes)};
+    return {state.published.coins, space.file, static_cast<std::size_t>(cache),
+            static_cast<std::size_t>(writes), static_cast<std::uint64_t>(nodes), space.reusable, space.auto_vacuum};
 }
 } // namespace cupid::detail

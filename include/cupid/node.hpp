@@ -104,6 +104,10 @@ public:
         return chainstate_.visit_selected_state(chain_, coins, history);
     }
     BranchGcReport collect_branch_garbage() { return chainstate_.collect_branch_garbage(chain_); }
+    /** Explicit maintenance for enabled private indexes on the serialized owner. */
+    PrivateIndexCollectionReport collect_private_indexes() {
+        return chainstate_.collect_private_indexes(chain_);
+    }
     ChainChange accept_block(const Block& block, std::uint64_t now = unix_time());
     /** Try an atomic losing/tied fork batch. Zero means the caller must use
      * ordinary per-block acceptance (ineligible batch or a consensus rejection

@@ -89,6 +89,7 @@ void same_record(const AnchoredIndexRecord& actual, const AnchoredIndexRecord& e
 void bounded_history() {
     constexpr std::uint64_t count = 25'000;
     ChainMetadataIndex index;
+    auto preparation = index.prepare(true);
     const auto start = std::chrono::steady_clock::now();
     MetadataSnapshot snapshot;
     index.begin();
@@ -105,7 +106,8 @@ void bounded_history() {
         }
     }
     index.commit();
-    index.publish(snapshot);
+    const auto lease = index.pin(snapshot, record(0).id);
+    preparation.publish(lease);
     const auto built = std::chrono::steady_clock::now();
     const auto before = index.stats();
     require(before.nodes == 3 * (2 * count - 1) && before.file_bytes > 24 * 1024 * 1024 &&
@@ -113,25 +115,25 @@ void bounded_history() {
     for (std::uint64_t i = 0; i < count; i += 13) {
         const auto ordinal = (i * 104729) % count;
         const auto expected = record(ordinal);
-        const auto found = index.find(snapshot.entries, expected.id);
+        const auto found = index.find(lease, expected.id);
         require(found.has_value(), "historical metadata is found after cache eviction");
         same_record(*found, expected);
-        require(!index.find(snapshot.entries, record(count + i).id), "absence is proved from the authenticated root");
-        require(index.ordered(snapshot.arrivals, OrderedMetadata::arrival, ordinal) == expected.id &&
-                index.ordered(snapshot.active, OrderedMetadata::active, ordinal) == expected.id,
+        require(!index.find(lease, record(count + i).id), "absence is proved from the authenticated root");
+        require(index.ordered(lease, OrderedMetadata::arrival, ordinal) == expected.id &&
+                index.ordered(lease, OrderedMetadata::active, ordinal) == expected.id,
                 "ordered bindings remain exact after cache eviction");
     }
     std::uint64_t visited = 0;
-    index.visit_ordered(snapshot.arrivals, OrderedMetadata::arrival, [&](std::uint64_t ordinal, const Hash& id) {
+    index.visit_ordered(lease, OrderedMetadata::arrival, [&](std::uint64_t ordinal, const Hash& id) {
         require(ordinal == visited && id == record(ordinal).id, "visitor streams every arrival in ordinal order");
         ++visited;
     });
     require(visited == count, "ordered stream is complete");
     rejects("a caller may stop an ordered visit", [&] {
-        index.visit_ordered(snapshot.arrivals, OrderedMetadata::arrival,
+        index.visit_ordered(lease, OrderedMetadata::arrival,
             [](std::uint64_t, const Hash&) { throw Error("caller stopped"); });
     }, "caller stopped");
-    require(index.ordered(snapshot.arrivals, OrderedMetadata::arrival, 0) == record(0).id,
+    require(index.ordered(lease, OrderedMetadata::arrival, 0) == record(0).id,
             "caller failure leaves a valid metadata workspace usable");
     const auto read = std::chrono::steady_clock::now();
     const auto after = index.stats();
@@ -146,13 +148,14 @@ void bounded_history() {
     next.active = index.erase_ordered(next.active, OrderedMetadata::active, 0, record(0).id);
     next.active = index.insert_ordered(next.active, OrderedMetadata::active, 0, added.id);
     index.commit();
-    require(!index.find(snapshot.entries, added.id) && index.find(next.entries, added.id).has_value() &&
-            index.ordered(snapshot.active, OrderedMetadata::active, 0) == record(0).id &&
-            index.ordered(next.active, OrderedMetadata::active, 0) == added.id && index.published() == snapshot,
+    const auto next_lease = index.pin(next, added.id);
+    require(!index.find(lease, added.id) && index.find(next_lease, added.id).has_value() &&
+            index.ordered(lease, OrderedMetadata::active, 0) == record(0).id &&
+            index.ordered(next_lease, OrderedMetadata::active, 0) == added.id && index.published() == snapshot,
             "an unpublished metadata root cannot alter the earlier snapshot");
-    index.publish(next);
+    preparation.publish(next_lease);
     require(index.published() == next, "entry, arrival and active roots publish in one snapshot");
-    same_record(*index.find(snapshot.entries, record(0).id), record(0));
+    same_record(*index.find(lease, record(0).id), record(0));
     std::cout << "metadata index entries=" << count << " nodes=" << before.nodes
               << " logical_file_bytes=" << before.file_bytes << " cache_bytes=" << after.cache_bytes
               << " cache_writes=" << before.cache_writes
@@ -172,15 +175,17 @@ void path_views() {
     rejects("empty resident path has no valid ordinal", [&] { (void)empty_resident.at(0); });
 
     ChainMetadataIndex index;
+    auto preparation = index.prepare();
     Hash original{};
     index.begin();
     for (std::uint64_t height = 0; height < ids.size(); ++height)
         original = index.insert_ordered(original, OrderedMetadata::active, height, ids[height]);
     index.commit();
-    index.publish(MetadataSnapshot{.active = original, .active_height = 4});
-    const detail::IndexedBlockPath descending(index, original, 4, 4, true);
-    const detail::IndexedBlockPath ascending(index, original, 1, 4, false);
-    const detail::IndexedBlockPath empty(index, original, 0, 0, true);
+    const auto lease = index.pin(MetadataSnapshot{.active = original, .active_height = 4}, ids[0]);
+    preparation.publish(lease);
+    const detail::IndexedBlockPath descending(index, lease, 4, 4, true);
+    const detail::IndexedBlockPath ascending(index, lease, 1, 4, false);
+    const detail::IndexedBlockPath empty(index, lease, 0, 0, true);
     require(descending.size() == 4 && ascending.size() == 4 && empty.empty(),
             "indexed paths retain exact scalar counts");
     for (std::uint64_t i = 0; i < descending.size(); ++i) {
@@ -195,10 +200,10 @@ void path_views() {
     rejects("indexed path rejects its end ordinal", [&] { (void)descending.at(descending.size()); });
     rejects("empty indexed path has no valid ordinal", [&] { (void)empty.at(0); });
     rejects("ascending height extent cannot overflow", [&] {
-        (void)detail::IndexedBlockPath(index, original, std::numeric_limits<std::uint64_t>::max(), 2, false);
+        (void)detail::IndexedBlockPath(index, lease, std::numeric_limits<std::uint64_t>::max(), 2, false);
     });
     rejects("descending height extent cannot underflow", [&] {
-        (void)detail::IndexedBlockPath(index, original, 0, 2, true);
+        (void)detail::IndexedBlockPath(index, lease, 0, 2, true);
     });
     require(descending.at(0) == ids[4], "caller range errors leave the authenticated workspace usable");
 
@@ -208,8 +213,9 @@ void path_views() {
     next = index.insert_ordered(next, OrderedMetadata::active, 4, record(9).id);
     next = index.insert_ordered(next, OrderedMetadata::active, 3, record(8).id);
     index.commit();
-    index.publish(MetadataSnapshot{.active = next, .active_height = 4});
-    const detail::IndexedBlockPath replacement(index, next, 3, 2, false);
+    const auto next_lease = index.pin(MetadataSnapshot{.active = next, .active_height = 4}, ids[0]);
+    preparation.publish(next_lease);
+    const detail::IndexedBlockPath replacement(index, next_lease, 3, 2, false);
     require(replacement.at(0) == record(8).id && replacement.at(1) == record(9).id,
             "backward insertion still provides the exact forward parent path");
     require(descending.at(0) == ids[4] && descending.at(1) == ids[3] && ascending.at(0) == ids[1],
@@ -229,11 +235,13 @@ void path_views() {
 void path_corruption() {
     for (const bool wrong_domain : {false, true}) {
         ChainMetadataIndex index;
+        auto preparation = index.prepare();
         index.begin();
         const auto root = index.insert_ordered({},
             wrong_domain ? OrderedMetadata::arrival : OrderedMetadata::active, 0, record(0).id);
         index.commit();
-        const detail::IndexedBlockPath path(index, root, 0, wrong_domain ? 1 : 2, false);
+        const auto lease = index.pin(MetadataSnapshot{.active = root}, record(0).id);
+        const detail::IndexedBlockPath path(index, lease, 0, wrong_domain ? 1 : 2, false);
         if (!wrong_domain) require(path.at(0) == record(0).id, "first path binding exists before the missing ordinal");
         rejects("a missing or wrong-domain binding cannot shorten a path", [&] {
             (void)path.at(wrong_domain ? 0 : 1);
@@ -248,19 +256,21 @@ void corruption() {
     for (const bool remove : {false, true}) {
         Capture capture;
         ChainMetadataIndex index;
+        auto preparation = index.prepare();
         index.begin();
         const auto leaf = index.insert({}, first);
         const auto root = index.insert(leaf, second);
         index.commit();
-        index.publish(MetadataSnapshot{.entries = root});
-        require(index.find(root, first.id).has_value(), "original leaf is reachable");
+        const auto lease = index.pin(MetadataSnapshot{.entries = root}, first.id);
+        preparation.publish(lease);
+        require(index.find(lease, first.id).has_value(), "original leaf is reachable");
         auto* db = capture.get();
         if (remove) sql(db, "DELETE FROM metadata_nodes WHERE hash=" + blob(leaf));
         else sql(db, "UPDATE metadata_nodes SET node=zeroblob(length(node)) WHERE hash=" + blob(leaf));
         rejects("missing or corrupt authenticated leaf is not interpreted as absence", [&] {
-            (void)index.find(root, first.id);
+            (void)index.find(lease, first.id);
         });
-        rejects("damaged metadata workspace is unavailable", [&] { (void)index.find(root, second.id); });
+        rejects("damaged metadata workspace is unavailable", [&] { (void)index.find(lease, second.id); });
     }
 }
 
@@ -270,6 +280,7 @@ void ordered_corruption() {
         for (const int fault : {0, 1, 2}) {
             Capture capture;
             ChainMetadataIndex index;
+            auto preparation = index.prepare();
             index.begin();
             const auto first = index.insert_ordered({}, domain, 0, value);
             const auto root = index.insert_ordered(first, domain, 1, record(1).id);
@@ -278,18 +289,22 @@ void ordered_corruption() {
                            : domain,
                 fault == 2 ? 0 : 1, value);
             index.commit();
-            require(index.ordered(root, domain, 0) == value, "original ordered binding is reachable");
+            MetadataSnapshot snapshot;
+            (domain == OrderedMetadata::arrival ? snapshot.arrivals : snapshot.active) = root;
+            const auto lease = index.pin(snapshot, value);
+            require(index.ordered(lease, domain, 0) == value, "original ordered binding is reachable");
             auto* db = capture.get();
             if (fault == 0) sql(db, "DELETE FROM metadata_nodes WHERE hash=" + blob(first));
             else sql(db, "UPDATE metadata_nodes SET node=(SELECT node FROM metadata_nodes WHERE hash=" +
                          blob(replacement) + ") WHERE hash=" + blob(first));
             rejects("missing, wrong-ordinal or wrong-domain record fails authentication", [&] {
-                (void)index.ordered(root, domain, 0);
+                (void)index.ordered(lease, domain, 0);
             });
             rejects("ordered corruption latches the scratch workspace unavailable", [&] { index.require_usable(); });
         }
     }
     ChainMetadataIndex index;
+    auto preparation = index.prepare();
     index.begin();
     const auto root = index.insert_ordered({}, OrderedMetadata::active, 1, value);
     index.commit();
