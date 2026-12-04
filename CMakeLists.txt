@@ -57,6 +57,17 @@ if(CUPID_SANITIZERS)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
+function(cupid_configure_core target)
+    target_include_directories(${target} PUBLIC include)
+    target_link_libraries(${target} PUBLIC OpenSSL::Crypto SQLite::SQLite3 Threads::Threads ${CMAKE_DL_LIBS})
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+endfunction()
+
+function(cupid_configure_core_fuzzing target)
+    target_compile_options(${target} PRIVATE -fsanitize=fuzzer-no-link,address,undefined)
+    target_link_options(${target} INTERFACE -fsanitize=fuzzer-no-link,address,undefined)
+endfunction()
+
 add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp src/amount.cpp
     src/chain.cpp src/branch_state.cpp src/persistent_branch_tree.cpp src/root_authority.cpp src/chain_metadata_index.cpp
@@ -65,9 +76,7 @@ add_library(cupid_core
     src/node.cpp src/wallet_history.cpp src/wallet_history_index.cpp
     src/wallet_file.cpp src/wallet_derivation.cpp src/wallet_payment.cpp src/hd_wallet.cpp src/wallet_submission.cpp src/fee_estimate.cpp
     src/confirmation_fee_estimator.cpp src/wallet_economics.cpp src/wallet_selection.cpp)
-target_include_directories(cupid_core PUBLIC include)
-target_link_libraries(cupid_core PUBLIC OpenSSL::Crypto SQLite::SQLite3 Threads::Threads ${CMAKE_DL_LIBS})
-target_compile_options(cupid_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+cupid_configure_core(cupid_core)
 
 include(CTest)
 if(BUILD_TESTING AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE))
@@ -563,8 +572,7 @@ if(CUPID_FUZZING)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         message(FATAL_ERROR "CUPID_FUZZING requires Clang")
     endif()
-    target_compile_options(cupid_core PRIVATE -fsanitize=fuzzer-no-link,address,undefined)
-    target_link_options(cupid_core INTERFACE -fsanitize=fuzzer-no-link,address,undefined)
+    cupid_configure_core_fuzzing(cupid_core)
     foreach(parser codec chainstate)
         add_executable(${parser}_fuzz tests/${parser}_fuzz.cpp)
         target_compile_options(${parser}_fuzz PRIVATE -fsanitize=fuzzer,address,undefined)
@@ -597,10 +605,40 @@ if(CUPID_BENCHMARKS)
         target_compile_definitions(private_index_collection_bench PRIVATE
             CUPID_BENCH_BUILD_TYPE="$<CONFIG>"
             CUPID_BENCH_SANITIZERS=$<OR:$<BOOL:${CUPID_SANITIZERS}>,$<BOOL:${CUPID_FUZZING}>>)
+
+        # Compile the actual complete core list with private probes. This target
+        # never links cupid_core, whose shared/static selection remains intact.
+        get_target_property(private_index_phase_sources cupid_core SOURCES)
+        add_library(cupid_core_phase_timing STATIC ${private_index_phase_sources})
+        cupid_configure_core(cupid_core_phase_timing)
+        target_include_directories(cupid_core_phase_timing PRIVATE benchmarks)
+        target_compile_definitions(cupid_core_phase_timing PRIVATE CUPID_PRIVATE_INDEX_PHASE_TIMING=1)
+        if(CUPID_FUZZING)
+            cupid_configure_core_fuzzing(cupid_core_phase_timing)
+        endif()
+        add_executable(private_index_collection_phase_bench benchmarks/private_index_collection_bench.cpp)
+        target_link_libraries(private_index_collection_phase_bench PRIVATE cupid_core_phase_timing)
+        target_compile_options(private_index_collection_phase_bench PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_definitions(private_index_collection_phase_bench PRIVATE
+            CUPID_PRIVATE_INDEX_PHASE_TIMING=1
+            CUPID_BENCH_BUILD_TYPE="$<CONFIG>"
+            CUPID_BENCH_SANITIZERS=$<OR:$<BOOL:${CUPID_SANITIZERS}>,$<BOOL:${CUPID_FUZZING}>>)
         if(BUILD_TESTING)
             add_test(NAME private_index_collection_observer
                 COMMAND private_index_collection_bench vfs-self-check)
             set_tests_properties(private_index_collection_observer PROPERTIES TIMEOUT 60)
+            add_test(NAME private_index_collection_phase_observer
+                COMMAND private_index_collection_phase_bench vfs-self-check)
+            set_tests_properties(private_index_collection_phase_observer PROPERTIES TIMEOUT 60)
+            foreach(suite private_index_phase private_index_phase_integration)
+                add_executable(${suite}_tests tests/${suite}_tests.cpp)
+                target_include_directories(${suite}_tests PRIVATE src benchmarks)
+                target_link_libraries(${suite}_tests PRIVATE cupid_core_phase_timing)
+                target_compile_definitions(${suite}_tests PRIVATE CUPID_PRIVATE_INDEX_PHASE_TIMING=1)
+                target_compile_options(${suite}_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+                add_test(NAME ${suite} COMMAND ${suite}_tests)
+                set_tests_properties(${suite} PROPERTIES TIMEOUT 180)
+            endforeach()
         endif()
     endif()
     add_executable(block_validation_bench benchmarks/block_validation_bench.cpp)

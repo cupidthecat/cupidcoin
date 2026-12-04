@@ -1,0 +1,895 @@
+Start testing: Dec 03 23:23 EST
+----------------------------------------------------------
+7/89 Testing: consensus
+7/89 Test: consensus
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/consensus_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"consensus" start time: Dec 03 23:23 EST
+Output:
+----------------------------------------------------------
+consensus: 4014 checks passed
+<end of output>
+Test time =   1.03 sec
+----------------------------------------------------------
+Test Passed.
+"consensus" end time: Dec 03 23:23 EST
+"consensus" time elapsed: 00:00:01
+----------------------------------------------------------
+
+8/89 Testing: node
+8/89 Test: node
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/node_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"node" start time: Dec 03 23:23 EST
+Output:
+----------------------------------------------------------
+node: 170 checks passed
+<end of output>
+Test time =   1.19 sec
+----------------------------------------------------------
+Test Passed.
+"node" end time: Dec 03 23:23 EST
+"node" time elapsed: 00:00:01
+----------------------------------------------------------
+
+10/89 Testing: storage
+10/89 Test: storage
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/storage_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"storage" start time: Dec 03 23:23 EST
+Output:
+----------------------------------------------------------
+storage: 394 checks passed
+<end of output>
+Test time =   2.10 sec
+----------------------------------------------------------
+Test Passed.
+"storage" end time: Dec 03 23:23 EST
+"storage" time elapsed: 00:00:02
+----------------------------------------------------------
+
+11/89 Testing: history_archive
+11/89 Test: history_archive
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/history_archive_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"history_archive" start time: Dec 03 23:23 EST
+Output:
+----------------------------------------------------------
+history archive: 176 checks passed
+<end of output>
+Test time =   1.31 sec
+----------------------------------------------------------
+Test Passed.
+"history_archive" end time: Dec 03 23:24 EST
+"history_archive" time elapsed: 00:00:01
+----------------------------------------------------------
+
+12/89 Testing: lazy_undo
+12/89 Test: lazy_undo
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/lazy_undo_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"lazy_undo" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+lazy undo: 209 checks passed
+<end of output>
+Test time =   0.45 sec
+----------------------------------------------------------
+Test Passed.
+"lazy_undo" end time: Dec 03 23:24 EST
+"lazy_undo" time elapsed: 00:00:00
+----------------------------------------------------------
+
+13/89 Testing: history_archive_cli
+13/89 Test: history_archive_cli
+Command: "/usr/bin/python3" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/history_archive_cli_tests.py" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/cupidcoin" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/cupidcoin-history"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"history_archive_cli" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+history archive CLI: 20 checks passed
+<end of output>
+Test time =   0.59 sec
+----------------------------------------------------------
+Test Passed.
+"history_archive_cli" end time: Dec 03 23:24 EST
+"history_archive_cli" time elapsed: 00:00:00
+----------------------------------------------------------
+
+37/89 Testing: persistent_tip
+37/89 Test: persistent_tip
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/persistent_tip_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"persistent_tip" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+persistent_tip: 516 checks passed
+<end of output>
+Test time =   2.19 sec
+----------------------------------------------------------
+Test Passed.
+"persistent_tip" end time: Dec 03 23:24 EST
+"persistent_tip" time elapsed: 00:00:02
+----------------------------------------------------------
+
+38/89 Testing: owner_balance
+38/89 Test: owner_balance
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/owner_balance_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"owner_balance" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+payment owner-query VM steps before/after: 17/18
+owner queries, VM steps, full-scan steps before/after: 1/1, 17/18, 0/0
+control full-scan steps: 4096
+owner index pages released: 126, SQLite page size: 4096
+fragmented payment bytes, 99 and 1199 units plus fee: 5482/10749
+exact match with 0 reserved, owner VM steps: 15 versus 1033 for all outputs
+exact match with 1 reserved, owner VM steps: 23 versus 1033 for all outputs
+196 owner balance checks passed
+<end of output>
+Test time =   3.30 sec
+----------------------------------------------------------
+Test Passed.
+"owner_balance" end time: Dec 03 23:24 EST
+"owner_balance" time elapsed: 00:00:03
+----------------------------------------------------------
+
+39/89 Testing: wallet_history
+39/89 Test: wallet_history
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/wallet_history_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"wallet_history" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+478 wallet history checks passed
+<end of output>
+Test time =   0.48 sec
+----------------------------------------------------------
+Test Passed.
+"wallet_history" end time: Dec 03 23:24 EST
+"wallet_history" time elapsed: 00:00:00
+----------------------------------------------------------
+
+40/89 Testing: wallet_history_index
+40/89 Test: wallet_history_index
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/wallet_history_index_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"wallet_history_index" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+1479 persistent history checks passed
+<end of output>
+Test time =   2.80 sec
+----------------------------------------------------------
+Test Passed.
+"wallet_history_index" end time: Dec 03 23:24 EST
+"wallet_history_index" time elapsed: 00:00:02
+----------------------------------------------------------
+
+41/89 Testing: local_rpc
+41/89 Test: local_rpc
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/local_rpc_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"local_rpc" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+1024-owner RPC prepare: 15 ms
+Two capped RPC rejections: 263 ms
+251 local RPC checks passed
+<end of output>
+Test time =   4.17 sec
+----------------------------------------------------------
+Test Passed.
+"local_rpc" end time: Dec 03 23:24 EST
+"local_rpc" time elapsed: 00:00:04
+----------------------------------------------------------
+
+42/89 Testing: local_rpc_collection
+42/89 Test: local_rpc_collection
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/local_rpc_collection_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"local_rpc_collection" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+local RPC collection: 29 checks passed
+<end of output>
+Test time =   5.59 sec
+----------------------------------------------------------
+Test Passed.
+"local_rpc_collection" end time: Dec 03 23:24 EST
+"local_rpc_collection" time elapsed: 00:00:05
+----------------------------------------------------------
+
+9/89 Testing: network
+9/89 Test: network
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/network_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"network" start time: Dec 03 23:23 EST
+Output:
+----------------------------------------------------------
+network checks passed: 311
+<end of output>
+Test time =  25.35 sec
+----------------------------------------------------------
+Test Passed.
+"network" end time: Dec 03 23:24 EST
+"network" time elapsed: 00:00:25
+----------------------------------------------------------
+
+43/89 Testing: local_rpc_cli
+43/89 Test: local_rpc_cli
+Command: "/usr/bin/python3" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/local_rpc_cli_tests.py" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/cupidcoin"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"local_rpc_cli" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+92 local RPC CLI checks passed
+<end of output>
+Test time =   2.28 sec
+----------------------------------------------------------
+Test Passed.
+"local_rpc_cli" end time: Dec 03 23:24 EST
+"local_rpc_cli" time elapsed: 00:00:02
+----------------------------------------------------------
+
+46/89 Testing: watch_cli
+46/89 Test: watch_cli
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/watch_cli_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"watch_cli" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+87 watch CLI checks passed
+<end of output>
+Test time =   0.93 sec
+----------------------------------------------------------
+Test Passed.
+"watch_cli" end time: Dec 03 23:24 EST
+"watch_cli" time elapsed: 00:00:00
+----------------------------------------------------------
+
+47/89 Testing: fee_estimate
+47/89 Test: fee_estimate
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/fee_estimate_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"fee_estimate" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+127 fee observation and quote checks passed
+<end of output>
+Test time =   0.31 sec
+----------------------------------------------------------
+Test Passed.
+"fee_estimate" end time: Dec 03 23:24 EST
+"fee_estimate" time elapsed: 00:00:00
+----------------------------------------------------------
+
+48/89 Testing: wallet_economics
+48/89 Test: wallet_economics
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/wallet_economics_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"wallet_economics" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+512-coin bounded policy search: 29 ms
+39 economical wallet selection checks passed
+<end of output>
+Test time =   0.24 sec
+----------------------------------------------------------
+Test Passed.
+"wallet_economics" end time: Dec 03 23:24 EST
+"wallet_economics" time elapsed: 00:00:00
+----------------------------------------------------------
+
+49/89 Testing: confirmation_fee
+49/89 Test: confirmation_fee
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/confirmation_fee_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"confirmation_fee" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+300 confirmation fee estimator checks passed
+<end of output>
+Test time =   4.45 sec
+----------------------------------------------------------
+Test Passed.
+"confirmation_fee" end time: Dec 03 23:24 EST
+"confirmation_fee" time elapsed: 00:00:04
+----------------------------------------------------------
+
+22/89 Testing: cli
+22/89 Test: cli
+Command: "/usr/bin/python3" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/cli_tests.py" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/cupidcoin"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"cli" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+cli: 71 checks passed; mined 102 blocks and confirmed a 1.25000000-coin payment
+<end of output>
+Test time =   7.99 sec
+----------------------------------------------------------
+Test Passed.
+"cli" end time: Dec 03 23:24 EST
+"cli" time elapsed: 00:00:07
+----------------------------------------------------------
+
+23/89 Testing: network_server
+23/89 Test: network_server
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/network_server_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"network_server" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+network_server: 369 checks passed
+<end of output>
+Test time =   4.78 sec
+----------------------------------------------------------
+Test Passed.
+"network_server" end time: Dec 03 23:24 EST
+"network_server" time elapsed: 00:00:04
+----------------------------------------------------------
+
+25/89 Testing: endpoint_cli
+25/89 Test: endpoint_cli
+Command: "/usr/bin/python3" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/endpoint_cli_tests.py" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/cupidcoin"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"endpoint_cli" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+endpoint_cli: 137 checks passed
+<end of output>
+Test time =   3.42 sec
+----------------------------------------------------------
+Test Passed.
+"endpoint_cli" end time: Dec 03 23:24 EST
+"endpoint_cli" time elapsed: 00:00:03
+----------------------------------------------------------
+
+29/89 Testing: network_runtime
+29/89 Test: network_runtime
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/network_runtime_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"network_runtime" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+network_runtime: 1498 checks passed
+<end of output>
+Test time =  10.55 sec
+----------------------------------------------------------
+Test Passed.
+"network_runtime" end time: Dec 03 23:24 EST
+"network_runtime" time elapsed: 00:00:10
+----------------------------------------------------------
+
+50/89 Testing: branch
+50/89 Test: branch
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/branch_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"branch" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+fork depth 8, common outputs 8, losing coin/history reads 100/108, winner 18/19, losing coin/history statements 8/8, winner statements 1/1, automatic reprepares 0
+fork depth 8, common outputs 1024, losing coin/history reads 100/108, winner 18/19, losing coin/history statements 8/8, winner statements 1/1, automatic reprepares 0
+fork depth 32, common outputs 8, losing coin/history reads 1552/1584, winner 66/67, losing coin/history statements 32/32, winner statements 1/1, automatic reprepares 0
+fork depth 32, common outputs 1024, losing coin/history reads 1552/1584, winner 66/67, losing coin/history statements 32/32, winner statements 1/1, automatic reprepares 0
+alternating fork depth 16, losing coin/history reads 784/816, statements 32/32, peak point statement bytes 7792, automatic reprepares 0
+branch: 176 Chain prepublication allocation failures checked
+branch: 1346 Node precommit allocation failures checked
+branch allocation: coins=64 history=64 stage=1 ordinary_new=107/2048 failed=0
+branch allocation: coins=64 history=64 stage=2 ordinary_new=109/2048 failed=0
+branch allocation: coins=64 history=64 stage=3 ordinary_new=117/2048 failed=0
+branch allocation: coins=8192 history=64 stage=1 ordinary_new=107/2048 failed=0
+branch allocation: coins=8192 history=64 stage=2 ordinary_new=109/2048 failed=0
+branch allocation: coins=8192 history=64 stage=3 ordinary_new=117/2048 failed=0
+branch allocation: coins=64 history=8192 stage=1 ordinary_new=107/2048 failed=0
+branch allocation: coins=64 history=8192 stage=2 ordinary_new=109/2048 failed=0
+branch allocation: coins=64 history=8192 stage=3 ordinary_new=117/2048 failed=0
+branch: 79783 checks passed
+<end of output>
+Test time =  25.19 sec
+----------------------------------------------------------
+Test Passed.
+"branch" end time: Dec 03 23:24 EST
+"branch" time elapsed: 00:00:25
+----------------------------------------------------------
+
+30/89 Testing: network_relay
+30/89 Test: network_relay
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/network_relay_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"network_relay" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+2160 runtime transaction relay checks passed
+<end of output>
+Test time =   8.81 sec
+----------------------------------------------------------
+Test Passed.
+"network_relay" end time: Dec 03 23:25 EST
+"network_relay" time elapsed: 00:00:08
+----------------------------------------------------------
+
+31/89 Testing: network_download
+31/89 Test: network_download
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/network_download_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"network_download" start time: Dec 03 23:25 EST
+Output:
+----------------------------------------------------------
+377 shared download checks passed
+<end of output>
+Test time =   3.24 sec
+----------------------------------------------------------
+Test Passed.
+"network_download" end time: Dec 03 23:25 EST
+"network_download" time elapsed: 00:00:03
+----------------------------------------------------------
+
+51/89 Testing: staged_fork
+51/89 Test: staged_fork
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/staged_fork_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"staged_fork" start time: Dec 03 23:24 EST
+Output:
+----------------------------------------------------------
+staged import allocation failures: 825
+staged fork: 41019 checks passed
+<end of output>
+Test time =  15.24 sec
+----------------------------------------------------------
+Test Passed.
+"staged_fork" end time: Dec 03 23:25 EST
+"staged_fork" time elapsed: 00:00:15
+----------------------------------------------------------
+
+52/89 Testing: persistent_branch
+52/89 Test: persistent_branch
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/persistent_branch_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"persistent_branch" start time: Dec 03 23:25 EST
+Output:
+----------------------------------------------------------
+persistent branch: 52861 checks passed
+<end of output>
+Test time =   4.86 sec
+----------------------------------------------------------
+Test Passed.
+"persistent_branch" end time: Dec 03 23:25 EST
+"persistent_branch" time elapsed: 00:00:04
+----------------------------------------------------------
+
+53/89 Testing: persistent_branch_cli
+53/89 Test: persistent_branch_cli
+Command: "/usr/bin/python3" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/persistent_branch_cli_tests.py" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/cupidcoin"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"persistent_branch_cli" start time: Dec 03 23:25 EST
+Output:
+----------------------------------------------------------
+persistent branch CLI activation, reopen, import, verification, collection and reindex passed
+<end of output>
+Test time =   1.39 sec
+----------------------------------------------------------
+Test Passed.
+"persistent_branch_cli" end time: Dec 03 23:25 EST
+"persistent_branch_cli" time elapsed: 00:00:01
+----------------------------------------------------------
+
+54/89 Testing: restart_anchor
+54/89 Test: restart_anchor
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/restart_anchor_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"restart_anchor" start time: Dec 03 23:25 EST
+Output:
+----------------------------------------------------------
+restart anchor: 64 checks passed
+<end of output>
+Test time =   0.87 sec
+----------------------------------------------------------
+Test Passed.
+"restart_anchor" end time: Dec 03 23:25 EST
+"restart_anchor" time elapsed: 00:00:00
+----------------------------------------------------------
+
+55/89 Testing: restart_anchor_cli
+55/89 Test: restart_anchor_cli
+Command: "/usr/bin/python3" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/restart_anchor_cli_tests.py" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/cupidcoin"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"restart_anchor_cli" start time: Dec 03 23:25 EST
+Output:
+----------------------------------------------------------
+local restart anchor CLI: prefix, suffix, independent verification and argument rejection passed
+<end of output>
+Test time =   2.01 sec
+----------------------------------------------------------
+Test Passed.
+"restart_anchor_cli" end time: Dec 03 23:25 EST
+"restart_anchor_cli" time elapsed: 00:00:02
+----------------------------------------------------------
+
+57/89 Testing: disk_selected
+57/89 Test: disk_selected
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/disk_selected_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"disk_selected" start time: Dec 03 23:25 EST
+Output:
+----------------------------------------------------------
+disk selected: 759 checks passed
+<end of output>
+Test time =   4.61 sec
+----------------------------------------------------------
+Test Passed.
+"disk_selected" end time: Dec 03 23:25 EST
+"disk_selected" time elapsed: 00:00:04
+----------------------------------------------------------
+
+58/89 Testing: root_authority
+58/89 Test: root_authority
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/root_authority_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"root_authority" start time: Dec 03 23:25 EST
+Output:
+----------------------------------------------------------
+root authority records=100000 logical_file_bytes=17907712 cache_bytes=1075472 cache_writes=135412 build_ms=2615 read_ms=80
+root authority: 6054 checks passed
+<end of output>
+Test time =   2.93 sec
+----------------------------------------------------------
+Test Passed.
+"root_authority" end time: Dec 03 23:25 EST
+"root_authority" time elapsed: 00:00:02
+----------------------------------------------------------
+
+44/89 Testing: local_rpc_runtime
+44/89 Test: local_rpc_runtime
+Command: "/usr/bin/python3" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/local_rpc_runtime_tests.py" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/cupidcoin"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"local_rpc_runtime" start time: Dec 03 23:25 EST
+Output:
+----------------------------------------------------------
+1024-owner RPC preparation and TCP sync: 0.267s
+402 concurrent local RPC runtime checks passed
+<end of output>
+Test time =  28.07 sec
+----------------------------------------------------------
+Test Passed.
+"local_rpc_runtime" end time: Dec 03 23:25 EST
+"local_rpc_runtime" time elapsed: 00:00:28
+----------------------------------------------------------
+
+45/89 Testing: private_index_collection_cli
+45/89 Test: private_index_collection_cli
+Command: "/usr/bin/python3" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/private_index_collection_cli_tests.py" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/cupidcoin"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"private_index_collection_cli" start time: Dec 03 23:25 EST
+Output:
+----------------------------------------------------------
+private_index_collection_cli: 560 checks passed
+<end of output>
+Test time =  17.39 sec
+----------------------------------------------------------
+Test Passed.
+"private_index_collection_cli" end time: Dec 03 23:25 EST
+"private_index_collection_cli" time elapsed: 00:00:17
+----------------------------------------------------------
+
+56/89 Testing: indexed_metadata_cli
+56/89 Test: indexed_metadata_cli
+Command: "/usr/bin/python3" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/indexed_metadata_cli_tests.py" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/cupidcoin"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"indexed_metadata_cli" start time: Dec 03 23:25 EST
+Output:
+----------------------------------------------------------
+indexed_metadata_cli: 181 checks passed
+<end of output>
+Test time =   3.04 sec
+----------------------------------------------------------
+Test Passed.
+"indexed_metadata_cli" end time: Dec 03 23:25 EST
+"indexed_metadata_cli" time elapsed: 00:00:03
+----------------------------------------------------------
+
+60/89 Testing: owner_coin_index
+60/89 Test: owner_coin_index
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/owner_coin_index_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"owner_coin_index" start time: Dec 03 23:25 EST
+Output:
+----------------------------------------------------------
+owner index coins=64 nodes=127 file_bytes=45056 cache_bytes=52752 owner_reads=6 absent_reads=2 elapsed_ms=8
+owner index coins=25000 nodes=49999 file_bytes=14151680 cache_bytes=1075472 owner_reads=6 absent_reads=2 elapsed_ms=7074
+owner index: 209 checks passed
+<end of output>
+Test time =   8.08 sec
+----------------------------------------------------------
+Test Passed.
+"owner_coin_index" end time: Dec 03 23:26 EST
+"owner_coin_index" time elapsed: 00:00:08
+----------------------------------------------------------
+
+61/89 Testing: owner_collection
+61/89 Test: owner_collection
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/owner_collection_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"owner_collection" start time: Dec 03 23:26 EST
+Output:
+----------------------------------------------------------
+owner collection churn coins=1024 nodes=2047 peak_file_bytes=4591616 file_bytes=4591616 reusable_bytes=3952640 auto_vacuum=0
+owner collection wide coins=12288 nodes=24575 file_bytes=6955008 cache_bytes=2150944
+owner collection tests passed (52077 checks)
+<end of output>
+Test time =   8.10 sec
+----------------------------------------------------------
+Test Passed.
+"owner_collection" end time: Dec 03 23:26 EST
+"owner_collection" time elapsed: 00:00:08
+----------------------------------------------------------
+
+62/89 Testing: metadata_collection
+62/89 Test: metadata_collection
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/metadata_collection_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"metadata_collection" start time: Dec 03 23:26 EST
+Output:
+----------------------------------------------------------
+metadata lease registry live=1 retained_capacity=32
+metadata collection: 35145 checks passed
+<end of output>
+Test time =   0.56 sec
+----------------------------------------------------------
+Test Passed.
+"metadata_collection" end time: Dec 03 23:26 EST
+"metadata_collection" time elapsed: 00:00:00
+----------------------------------------------------------
+
+63/89 Testing: private_index_collection
+63/89 Test: private_index_collection
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/private_index_collection_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"private_index_collection" start time: Dec 03 23:26 EST
+Output:
+----------------------------------------------------------
+private index collection: 2687 checks passed
+<end of output>
+Test time =   2.13 sec
+----------------------------------------------------------
+Test Passed.
+"private_index_collection" end time: Dec 03 23:26 EST
+"private_index_collection" time elapsed: 00:00:02
+----------------------------------------------------------
+
+64/89 Testing: reorg_tree
+64/89 Test: reorg_tree
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/reorg_tree_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"reorg_tree" start time: Dec 03 23:26 EST
+Output:
+----------------------------------------------------------
+reorg tree: 1220 checks passed
+<end of output>
+Test time =   0.38 sec
+----------------------------------------------------------
+Test Passed.
+"reorg_tree" end time: Dec 03 23:26 EST
+"reorg_tree" time elapsed: 00:00:00
+----------------------------------------------------------
+
+65/89 Testing: reorg_workspace
+65/89 Test: reorg_workspace
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/reorg_workspace_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"reorg_workspace" start time: Dec 03 23:26 EST
+Output:
+----------------------------------------------------------
+reorg workspace cache: 1075472 bytes; private pages: 7012352 bytes; cache writes: 34758
+reorg workspace: 139 checks passed
+<end of output>
+Test time =   0.69 sec
+----------------------------------------------------------
+Test Passed.
+"reorg_workspace" end time: Dec 03 23:26 EST
+"reorg_workspace" time elapsed: 00:00:00
+----------------------------------------------------------
+
+66/89 Testing: reorg_preparation
+66/89 Test: reorg_preparation
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/reorg_preparation_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"reorg_preparation" start time: Dec 03 23:26 EST
+Output:
+----------------------------------------------------------
+reorg preparation: 798 checks passed
+<end of output>
+Test time =   1.44 sec
+----------------------------------------------------------
+Test Passed.
+"reorg_preparation" end time: Dec 03 23:26 EST
+"reorg_preparation" time elapsed: 00:00:01
+----------------------------------------------------------
+
+59/89 Testing: chain_metadata_index
+59/89 Test: chain_metadata_index
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/chain_metadata_index_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"chain_metadata_index" start time: Dec 03 23:25 EST
+Output:
+----------------------------------------------------------
+metadata index entries=25000 nodes=149997 logical_file_bytes=37376000 cache_bytes=1075472 cache_writes=1258497 build_ms=37072 lookup_ms=6868
+indexed metadata: 38585 checks passed
+<end of output>
+Test time =  57.15 sec
+----------------------------------------------------------
+Test Passed.
+"chain_metadata_index" end time: Dec 03 23:26 EST
+"chain_metadata_index" time elapsed: 00:00:57
+----------------------------------------------------------
+
+68/89 Testing: staged_sync
+68/89 Test: staged_sync
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/staged_sync_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"staged_sync" start time: Dec 03 23:26 EST
+Output:
+----------------------------------------------------------
+wire work ordinary: 50176 coin reads, 408 history reads, 16 commits, 126426 charged bytes, max group 1
+wire work staged: 16384 coin reads, 144 history reads, 2 commits, 126426 charged bytes, max group 8
+staged sync: 748 checks passed
+<end of output>
+Test time =  11.56 sec
+----------------------------------------------------------
+Test Passed.
+"staged_sync" end time: Dec 03 23:26 EST
+"staged_sync" time elapsed: 00:00:11
+----------------------------------------------------------
+
+69/89 Testing: mining
+69/89 Test: mining
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/mining_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"mining" start time: Dec 03 23:26 EST
+Output:
+----------------------------------------------------------
+mining: 8192 UTXOs, 628 ordinary allocations within 2048 budget
+mining: byte fixture 4191156 block bytes, 463 signatures
+mining: 549 checks passed
+<end of output>
+Test time =   9.44 sec
+----------------------------------------------------------
+Test Passed.
+"mining" end time: Dec 03 23:26 EST
+"mining" time elapsed: 00:00:09
+----------------------------------------------------------
+
+71/89 Testing: mining_work_cli
+71/89 Test: mining_work_cli
+Command: "/usr/bin/python3" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/mining_work_cli_tests.py" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/cupidcoin"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"mining_work_cli" start time: Dec 03 23:26 EST
+Output:
+----------------------------------------------------------
+231 mining work CLI checks passed
+<end of output>
+Test time =   8.01 sec
+----------------------------------------------------------
+Test Passed.
+"mining_work_cli" end time: Dec 03 23:26 EST
+"mining_work_cli" time elapsed: 00:00:08
+----------------------------------------------------------
+
+73/89 Testing: pending_recovery
+73/89 Test: pending_recovery
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/pending_recovery_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"pending_recovery" start time: Dec 03 23:26 EST
+Output:
+----------------------------------------------------------
+pending recovery: 21 checks passed
+<end of output>
+Test time =   0.15 sec
+----------------------------------------------------------
+Test Passed.
+"pending_recovery" end time: Dec 03 23:26 EST
+"pending_recovery" time elapsed: 00:00:00
+----------------------------------------------------------
+
+80/89 Testing: hd_submission_cli
+80/89 Test: hd_submission_cli
+Command: "/usr/bin/python3" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/hd_submission_cli_tests.py" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/cupidcoin" "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/hd_submission_interrupt_cli"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"hd_submission_cli" start time: Dec 03 23:26 EST
+Output:
+----------------------------------------------------------
+hd_submission_cli: 116 checks passed
+<end of output>
+Test time =  13.19 sec
+----------------------------------------------------------
+Test Passed.
+"hd_submission_cli" end time: Dec 03 23:27 EST
+"hd_submission_cli" time elapsed: 00:00:13
+----------------------------------------------------------
+
+86/89 Testing: private_index_collection_observer
+86/89 Test: private_index_collection_observer
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/private_index_collection_bench" "vfs-self-check"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"private_index_collection_observer" start time: Dec 03 23:27 EST
+Output:
+----------------------------------------------------------
+{"schema":"cupid.private-index-collection.v1","kind":"vfs-self-check","overlap_peak_bytes":300,"closed_journal_bytes":200,"reset_baseline_bytes":240,"separate_maxima_sum_bytes":800,"simultaneous_peak_bytes":500,"unlink_recreate_peak_bytes":96,"size_hint_extent_bytes":16384,"chunk_rounded_extent_bytes":4096,"sql_persist_journal_bytes_after_close":12824,"cpp_allocations_in_observed_raw_operations":0,"observation_failures_rejected_with_original_return_codes":7,"sqlite_heap_probe":{"before_bytes":0,"allocated_bytes":4096,"after_free_bytes":0,"allocation_size_bytes":4096}}
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"private_index_collection_observer" end time: Dec 03 23:27 EST
+"private_index_collection_observer" time elapsed: 00:00:00
+----------------------------------------------------------
+
+87/89 Testing: private_index_collection_phase_observer
+87/89 Test: private_index_collection_phase_observer
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/private_index_collection_phase_bench" "vfs-self-check"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"private_index_collection_phase_observer" start time: Dec 03 23:27 EST
+Output:
+----------------------------------------------------------
+{"schema":"cupid.private-index-collection.v1","kind":"vfs-self-check","overlap_peak_bytes":300,"closed_journal_bytes":200,"reset_baseline_bytes":240,"separate_maxima_sum_bytes":800,"simultaneous_peak_bytes":500,"unlink_recreate_peak_bytes":96,"size_hint_extent_bytes":16384,"chunk_rounded_extent_bytes":4096,"sql_persist_journal_bytes_after_close":12824,"cpp_allocations_in_observed_raw_operations":0,"observation_failures_rejected_with_original_return_codes":7,"sqlite_heap_probe":{"before_bytes":0,"allocated_bytes":4096,"after_free_bytes":0,"allocation_size_bytes":4096}}
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"private_index_collection_phase_observer" end time: Dec 03 23:27 EST
+"private_index_collection_phase_observer" time elapsed: 00:00:00
+----------------------------------------------------------
+
+88/89 Testing: private_index_phase
+88/89 Test: private_index_phase
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/private_index_phase_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"private_index_phase" start time: Dec 03 23:27 EST
+Output:
+----------------------------------------------------------
+private index phase checks: 48
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"private_index_phase" end time: Dec 03 23:27 EST
+"private_index_phase" time elapsed: 00:00:00
+----------------------------------------------------------
+
+89/89 Testing: private_index_phase_integration
+89/89 Test: private_index_phase_integration
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/private_index_phase_integration_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"private_index_phase_integration" start time: Dec 03 23:27 EST
+Output:
+----------------------------------------------------------
+private index phase integration: 4857 checks passed
+<end of output>
+Test time =   1.93 sec
+----------------------------------------------------------
+Test Passed.
+"private_index_phase_integration" end time: Dec 03 23:27 EST
+"private_index_phase_integration" time elapsed: 00:00:01
+----------------------------------------------------------
+
+67/89 Testing: reorg_memory
+67/89 Test: reorg_memory
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang/reorg_memory_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang
+"reorg_memory" start time: Dec 03 23:26 EST
+Output:
+----------------------------------------------------------
+{"depth":64,"payment_outputs":1,"fixture_commitment":"530d4150d91764fc8e52b21f4bcab5cf52e06ccf5e40d7931431c50e15e4c23de6a1a3f641e9612036f55f8d117f6aaf","old_tip":"0548c476a8da52fcc617ee2349b443fe3cf8fcdec68b816baf3a7557cb64b834a8237bd464fc44f10ab47ad265642b0f","old_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000420","old_coins":65,"old_history":129,"forward_tip":"009d59203c68341020e56f1184757a1a6308326335d08e74a8f17e973f04f2414672acd274a7d0bba12fb5ff4c7b977f","forward_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000430","forward_coins":66,"forward_history":131,"reverse_tip":"08246dd8ecbfacafa11f837c4dcf6d6faf7e28755dd93e62c4d0554ef8a041097a0a2dc4b38e56ae1d2dcdb2457808a5","reverse_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000440","reverse_coins":67,"reverse_history":133,"forward_peak_cpp_bytes":32822,"forward_allocation_calls":97928,"reverse_peak_cpp_bytes":32590,"reverse_allocation_calls":99497}
+{"depth":512,"payment_outputs":1,"fixture_commitment":"bfb5aa0b7b7e51704530d2f54813e12430930813c65406d21f14012097b227b0ff6da1cf82d641b8a8597b2b2ea5387a","old_tip":"067359f764de8df8a3f7475853552ebaae5ffb64e178eb2be38c785a67278373465b522279ac5f6d442033e98a44e934","old_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002020","old_coins":513,"old_history":1025,"forward_tip":"0688d387c09faa6e0ffbaed6be49508e21be5a293ddeb9464a601c8dac491d23d72e808652b8cebb21525fced55059b4","forward_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002030","forward_coins":514,"forward_history":1027,"reverse_tip":"0aa55c0f2f83e6572a95e26ffd6fd87014fd95149136b64fff29c95061f8adfa4d7daeea12d12bd99dd657268dbc86e2","reverse_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002040","reverse_coins":515,"reverse_history":1029,"forward_peak_cpp_bytes":32822,"forward_allocation_calls":931258,"reverse_peak_cpp_bytes":32590,"reverse_allocation_calls":933035}
+{"depth":64,"payment_outputs":8,"fixture_commitment":"f540a47223225294f6c7fd79e20e1ed46624c06267a1bbf343dfcf22064ca4cf2af4fa619c344a9095e0291a2c3908cc","old_tip":"04dfb09052b8ea76d64d0486bc10f68c2efe77e3468a0737ac0acbab5f16e2dde522869440a36bb3b01bd38436f6bfd7","old_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000420","old_coins":513,"old_history":129,"forward_tip":"04d305bcbc1e37cdf0ff6b19434d741232ad40316cf59ebad01242e446360687b3893292b210a8dd77ee3b8beca00a59","forward_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000430","forward_coins":521,"forward_history":131,"reverse_tip":"06885205780def72bacd79209ef824994a16e71b997a6d086c864f7514c4034f9761d9d320397fa564c2d5a026366048","reverse_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000440","reverse_coins":529,"reverse_history":133,"forward_peak_cpp_bytes":36070,"forward_allocation_calls":234237,"reverse_peak_cpp_bytes":35838,"reverse_allocation_calls":238461}
+{"depth":512,"payment_outputs":8,"fixture_commitment":"d77fbbc9c93999577f40c2711672cfeb6d0ab9951f1cc9cd282232827b29022f0595231e848c1ea4100831e4b7a0502a","old_tip":"06addce89c0253e7a7bfa3dcc48e9d8b1affa4797a002c45beb7f55726aec6a4616443a410ddfbed9620c33f1a27a39b","old_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002020","old_coins":4097,"old_history":1025,"forward_tip":"0e03bc169def35f2e1dc4c8e896a0381525209040b1a83cd8e1b31f150eedbd95d654c24086e998580f144637905ce09","forward_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002030","forward_coins":4105,"forward_history":1027,"reverse_tip":"0e52303fdd6cfce7f5d9f15cf9a6e6c82923d91441488e67765e5e9aa12f60f1d5e4790bec9eabf2c82c4f8707c5dd7f","reverse_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002040","reverse_coins":4113,"reverse_history":1029,"forward_peak_cpp_bytes":36070,"forward_allocation_calls":2122441,"reverse_peak_cpp_bytes":35838,"reverse_allocation_calls":2126134}
+reorganization memory: 28483 checks passed
+<end of output>
+Test time =  78.79 sec
+----------------------------------------------------------
+Test Passed.
+"reorg_memory" end time: Dec 03 23:27 EST
+"reorg_memory" time elapsed: 00:01:18
+----------------------------------------------------------
+
+End testing: Dec 03 23:27 EST

@@ -1,0 +1,24 @@
+Independent phase-verifier review
+UTC: 2026-12-04T04:24:35.313814+00:00
+Python: 3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]
+helper: /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/verify-private-index-phases.py
+helper_sha256: 8fe9f4865ff3556bfe65bc45bb05a12d23beeda9f2ffd0264fe180cab9d3ac96
+base_verifier: /mnt/c/Users/imike/cupidcoin/build/private-index-phases/docs/research/data/private-index-collection-2026-12-03/verify.py
+base_sha256: c3735e8e6e371acce170855b42b623cb545a5206e6f2115b1e37a28076448dd8
+Self-test passed: valid legacy/enhanced synthetic evidence and 52 rejected negative controls.
+Supplemental self-test passed: valid independent timing cases and 127 rejected negative controls.
+Independent positive: unmodified four-mode synthetic case accepted
+REJECTED: all-four boolean maturity | control/off/coinbase_maturity: expected uint64
+REJECTED: all-four float maturity | control/off/coinbase_maturity: expected uint64
+REJECTED: all-four float block count | control/off/blocks: expected uint64
+REJECTED: all-four complete float byte counts | control/off/input_bytes: expected uint64
+REJECTED: all-four float expected owner node counts | control/off/expected_current_owner_nodes: expected uint64
+REJECTED: all-four float signed growth counts | control/off/growth/page_count_change: expected int64
+Independent setup: copied earlier span remains valid in isolation
+REJECTED: stale successful result reused in later collection | phases/collect: serial collection envelopes overlap or run backward
+Independent positive: consecutive envelopes that touch exactly are accepted
+REJECTED: trailing signed fixture bytes | fixture: trailing signed bytes
+REJECTED: duplicate nested timing key | independent duplicate: JSON contains duplicate key call_ticks
+Independent negative controls rejected: 9
+Result: PASS
+Scope: exact-hash synthetic verifier tests and static review only. No compiler, benchmark, Git operation, consensus execution or full archive verification was run.

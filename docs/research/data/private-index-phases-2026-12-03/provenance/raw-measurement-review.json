@@ -1,0 +1,941 @@
+{
+  "cases": {
+    "1024": {
+      "all_profiled_calls": {
+        "call_ns": {
+          "maximum": 37685237,
+          "minimum": 233917,
+          "sum": 581325824
+        },
+        "metadata": {
+          "phase_total_ns": {
+            "finalization": 8166653,
+            "mark": 225339140,
+            "rewalk": 275138178,
+            "setup": 5367897,
+            "sweep": 57228319
+          },
+          "total_ns": {
+            "maximum": 37340412,
+            "minimum": 99711,
+            "sum": 571240187
+          }
+        },
+        "outside_collectors_ns": {
+          "maximum": 94869,
+          "minimum": 17696,
+          "sum": 1699652
+        },
+        "owner": {
+          "phase_total_ns": {
+            "finalization": 1837128,
+            "mark": 954731,
+            "rewalk": 204958,
+            "setup": 2235319,
+            "sweep": 3153849
+          },
+          "total_ns": {
+            "maximum": 482629,
+            "minimum": 116510,
+            "sum": 8385985
+          }
+        },
+        "samples": 34
+      },
+      "cpp_metrics": {
+        "cpp_allocation_calls": {
+          "maximum": 27,
+          "minimum": 23,
+          "sum": 910
+        },
+        "cpp_requested_bytes": {
+          "maximum": 42580,
+          "minimum": 41846,
+          "sum": 1446252
+        },
+        "own_cpp_bytes_live_at_return": {
+          "maximum": 0,
+          "minimum": 0
+        },
+        "peak_live_requested_cpp_bytes": {
+          "maximum": 40392,
+          "minimum": 40392
+        }
+      },
+      "final_height": {
+        "after": {
+          "call_ns": 37685237,
+          "cpp_metrics": {
+            "cpp_allocation_calls": 27,
+            "cpp_requested_bytes": 42580,
+            "own_cpp_bytes_live_at_return": 0,
+            "peak_live_requested_cpp_bytes": 40392
+          },
+          "metadata_phases_ns": {
+            "finalization": 593085,
+            "mark": 14660719,
+            "rewalk": 16051038,
+            "setup": 269511,
+            "sweep": 5766059
+          },
+          "metadata_report": {
+            "file_bytes_after": 2240512,
+            "file_bytes_before": 2097152,
+            "nodes_removed": 1354,
+            "nodes_retained": 6143,
+            "reusable_bytes_after": 405504,
+            "reusable_bytes_before": 233472,
+            "roots_verified": 3
+          },
+          "metadata_total_ns": 37340412,
+          "outside_collectors_ns": 52787,
+          "owner_phases_ns": {
+            "finalization": 60899,
+            "mark": 35925,
+            "rewalk": 5082,
+            "setup": 55889,
+            "sweep": 134243
+          },
+          "owner_report": {
+            "file_bytes_after": 61440,
+            "file_bytes_before": 61440,
+            "nodes_removed": 192,
+            "nodes_retained": 3,
+            "reusable_bytes_after": 53248,
+            "reusable_bytes_before": 4096,
+            "roots_verified": 1
+          },
+          "owner_total_ns": 292038
+        },
+        "repeat": {
+          "call_ns": 32218100,
+          "cpp_metrics": {
+            "cpp_allocation_calls": 27,
+            "cpp_requested_bytes": 42580,
+            "own_cpp_bytes_live_at_return": 0,
+            "peak_live_requested_cpp_bytes": 40392
+          },
+          "metadata_phases_ns": {
+            "finalization": 481979,
+            "mark": 12508715,
+            "rewalk": 17070803,
+            "setup": 326748,
+            "sweep": 1621914
+          },
+          "metadata_report": {
+            "file_bytes_after": 2240512,
+            "file_bytes_before": 2240512,
+            "nodes_removed": 0,
+            "nodes_retained": 6143,
+            "reusable_bytes_after": 405504,
+            "reusable_bytes_before": 405504,
+            "roots_verified": 3
+          },
+          "metadata_total_ns": 32010159,
+          "outside_collectors_ns": 39388,
+          "owner_phases_ns": {
+            "finalization": 46359,
+            "mark": 22855,
+            "rewalk": 4917,
+            "setup": 58560,
+            "sweep": 35862
+          },
+          "owner_report": {
+            "file_bytes_after": 61440,
+            "file_bytes_before": 61440,
+            "nodes_removed": 0,
+            "nodes_retained": 3,
+            "reusable_bytes_after": 53248,
+            "reusable_bytes_before": 53248,
+            "roots_verified": 1
+          },
+          "owner_total_ns": 168553
+        }
+      },
+      "final_identity": {
+        "active_commitment": "376c317b88d30f7259309b227b3556003dcae02ac625b15c878cbc92a756a9bca657893c65e04144038b058e6c578fa8",
+        "active_count": 1025,
+        "arrival_count": 1024,
+        "arrivals_commitment": "96055528fced9669d9108ab924daef700be6bbabe1491752d41a2f341576ba45963bc3a912f9ba58071083d86ce5f804",
+        "coins_commitment": "5cc7821e4841dfc69c8226ce1bc3ca1825f5d29c8eb415820485c28e7c30ba8524e604dbe5af40f197eac48498d67d91",
+        "entries_commitment": "d9d2948e2e65557825affb5b4255e0396ef9534b0e7c7622a27f4854e90b280267e0034e8d43aaaeee79b3726be84304",
+        "entry_count": 1024,
+        "height": 1024,
+        "history_commitment": "3d286fcf7338a191611eb926489e103c15f8b42c40203ffac5886601a38e32c1faed13e2a1b15f4374f0a5e7e4bc7fa4",
+        "selected_coins": 2,
+        "selected_history": 2047,
+        "state_commitment": "49252b964b639ed831cc9cda8d467177e09bff04d36990204f1ffef89fddf90d8b9d08792915ea8d240cd8f882453e69",
+        "tip": "0c701d3a7608f6ba6c77c2b74d977049c6a32f7906619988b917c37da1ed9b3987c9719e861ca734579c474bb271ac23",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004010"
+      },
+      "final_indexes": {
+        "control-collect": {
+          "metadata": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 1076048,
+            "connection_cache_writes_cumulative": 29751,
+            "freelist_count": 99,
+            "logical_file_bytes": 2240512,
+            "main_cache_size_setting": -1024,
+            "nodes": 6143,
+            "page_count": 547,
+            "page_size": 4096,
+            "reusable_bytes": 405504
+          },
+          "owner": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 84896,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 13,
+            "logical_file_bytes": 61440,
+            "main_cache_size_setting": -1024,
+            "nodes": 3,
+            "page_count": 15,
+            "page_size": 4096,
+            "reusable_bytes": 53248
+          }
+        },
+        "control-off": {
+          "metadata": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 1076048,
+            "connection_cache_writes_cumulative": 34780,
+            "freelist_count": 0,
+            "logical_file_bytes": 5378048,
+            "main_cache_size_setting": -1024,
+            "nodes": 22407,
+            "page_count": 1313,
+            "page_size": 4096,
+            "reusable_bytes": 0
+          },
+          "owner": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 932432,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 0,
+            "logical_file_bytes": 872448,
+            "main_cache_size_setting": -1024,
+            "nodes": 3070,
+            "page_count": 213,
+            "page_size": 4096,
+            "reusable_bytes": 0
+          }
+        },
+        "phases-collect": {
+          "metadata": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 1076048,
+            "connection_cache_writes_cumulative": 29751,
+            "freelist_count": 99,
+            "logical_file_bytes": 2240512,
+            "main_cache_size_setting": -1024,
+            "nodes": 6143,
+            "page_count": 547,
+            "page_size": 4096,
+            "reusable_bytes": 405504
+          },
+          "owner": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 84896,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 13,
+            "logical_file_bytes": 61440,
+            "main_cache_size_setting": -1024,
+            "nodes": 3,
+            "page_count": 15,
+            "page_size": 4096,
+            "reusable_bytes": 53248
+          }
+        },
+        "phases-off": {
+          "metadata": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 1076048,
+            "connection_cache_writes_cumulative": 34780,
+            "freelist_count": 0,
+            "logical_file_bytes": 5378048,
+            "main_cache_size_setting": -1024,
+            "nodes": 22407,
+            "page_count": 1313,
+            "page_size": 4096,
+            "reusable_bytes": 0
+          },
+          "owner": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 932432,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 0,
+            "logical_file_bytes": 872448,
+            "main_cache_size_setting": -1024,
+            "nodes": 3070,
+            "page_count": 213,
+            "page_size": 4096,
+            "reusable_bytes": 0
+          }
+        }
+      },
+      "first_collections": {
+        "call_ns": {
+          "maximum": 37685237,
+          "minimum": 323192,
+          "sum": 308901685
+        },
+        "metadata": {
+          "phase_total_ns": {
+            "finalization": 5105628,
+            "mark": 111900658,
+            "rewalk": 139217167,
+            "setup": 2781834,
+            "sweep": 43830647
+          },
+          "total_ns": {
+            "maximum": 37340412,
+            "minimum": 122641,
+            "sum": 302835934
+          }
+        },
+        "outside_collectors_ns": {
+          "maximum": 94869,
+          "minimum": 20240,
+          "sum": 858380
+        },
+        "owner": {
+          "phase_total_ns": {
+            "finalization": 993832,
+            "mark": 507530,
+            "rewalk": 103795,
+            "setup": 1130534,
+            "sweep": 2471680
+          },
+          "total_ns": {
+            "maximum": 482629,
+            "minimum": 180311,
+            "sum": 5207371
+          }
+        },
+        "samples": 17
+      },
+      "frame_commitment": "2d26ffd6d6dc0dd37347dc0fa8eca1c851bee77e300941b165556bfab770ba886cf6b6bd22e76ea896162fd90f02b5da",
+      "input_bytes": 11244010,
+      "input_sha256": "346fa27b05e4421aa97fb37143298a6639b58db3318cfcc440745b364c683e27",
+      "repeat_collections": {
+        "call_ns": {
+          "maximum": 33818626,
+          "minimum": 233917,
+          "sum": 272424139
+        },
+        "metadata": {
+          "phase_total_ns": {
+            "finalization": 3061025,
+            "mark": 113438482,
+            "rewalk": 135921011,
+            "setup": 2586063,
+            "sweep": 13397672
+          },
+          "total_ns": {
+            "maximum": 33610315,
+            "minimum": 99711,
+            "sum": 268404253
+          }
+        },
+        "outside_collectors_ns": {
+          "maximum": 83342,
+          "minimum": 17696,
+          "sum": 841272
+        },
+        "owner": {
+          "phase_total_ns": {
+            "finalization": 843296,
+            "mark": 447201,
+            "rewalk": 101163,
+            "setup": 1104785,
+            "sweep": 682169
+          },
+          "total_ns": {
+            "maximum": 272780,
+            "minimum": 116510,
+            "sum": 3178614
+          }
+        },
+        "samples": 17
+      },
+      "shared_checkpoint_heights": [
+        1,
+        64,
+        128,
+        192,
+        256,
+        320,
+        384,
+        448,
+        512,
+        576,
+        640,
+        704,
+        768,
+        832,
+        896,
+        960,
+        1024
+      ],
+      "variant_pause_ns": {
+        "control": {
+          "maximum": 47377763,
+          "minimum": 354116,
+          "sum": 655785011
+        },
+        "phases": {
+          "maximum": 37685237,
+          "minimum": 233917,
+          "sum": 581325824
+        }
+      }
+    },
+    "256": {
+      "all_profiled_calls": {
+        "call_ns": {
+          "maximum": 11378338,
+          "minimum": 272233,
+          "sum": 44608310
+        },
+        "metadata": {
+          "phase_total_ns": {
+            "finalization": 525640,
+            "mark": 17095158,
+            "rewalk": 17089147,
+            "setup": 519288,
+            "sweep": 6216915
+          },
+          "total_ns": {
+            "maximum": 10883694,
+            "minimum": 105817,
+            "sum": 41446148
+          }
+        },
+        "outside_collectors_ns": {
+          "maximum": 101472,
+          "minimum": 26465,
+          "sum": 539537
+        },
+        "owner": {
+          "phase_total_ns": {
+            "finalization": 545179,
+            "mark": 291695,
+            "rewalk": 68900,
+            "setup": 707738,
+            "sweep": 1009113
+          },
+          "total_ns": {
+            "maximum": 500099,
+            "minimum": 139680,
+            "sum": 2622625
+          }
+        },
+        "samples": 10
+      },
+      "cpp_metrics": {
+        "cpp_allocation_calls": {
+          "maximum": 27,
+          "minimum": 23,
+          "sum": 262
+        },
+        "cpp_requested_bytes": {
+          "maximum": 42580,
+          "minimum": 41846,
+          "sum": 424332
+        },
+        "own_cpp_bytes_live_at_return": {
+          "maximum": 0,
+          "minimum": 0
+        },
+        "peak_live_requested_cpp_bytes": {
+          "maximum": 40392,
+          "minimum": 40392
+        }
+      },
+      "final_height": {
+        "after": {
+          "call_ns": 11378338,
+          "cpp_metrics": {
+            "cpp_allocation_calls": 27,
+            "cpp_requested_bytes": 42580,
+            "own_cpp_bytes_live_at_return": 0,
+            "peak_live_requested_cpp_bytes": 40392
+          },
+          "metadata_phases_ns": {
+            "finalization": 130404,
+            "mark": 3911720,
+            "rewalk": 4150879,
+            "setup": 72268,
+            "sweep": 2618423
+          },
+          "metadata_report": {
+            "file_bytes_after": 716800,
+            "file_bytes_before": 622592,
+            "nodes_removed": 963,
+            "nodes_retained": 1535,
+            "reusable_bytes_after": 163840,
+            "reusable_bytes_before": 0,
+            "roots_verified": 3
+          },
+          "metadata_total_ns": 10883694,
+          "outside_collectors_ns": 101472,
+          "owner_phases_ns": {
+            "finalization": 72571,
+            "mark": 35022,
+            "rewalk": 9916,
+            "setup": 83640,
+            "sweep": 192023
+          },
+          "owner_report": {
+            "file_bytes_after": 61440,
+            "file_bytes_before": 61440,
+            "nodes_removed": 192,
+            "nodes_retained": 3,
+            "reusable_bytes_after": 53248,
+            "reusable_bytes_before": 0,
+            "roots_verified": 1
+          },
+          "owner_total_ns": 393172
+        },
+        "repeat": {
+          "call_ns": 7637480,
+          "cpp_metrics": {
+            "cpp_allocation_calls": 27,
+            "cpp_requested_bytes": 42580,
+            "own_cpp_bytes_live_at_return": 0,
+            "peak_live_requested_cpp_bytes": 40392
+          },
+          "metadata_phases_ns": {
+            "finalization": 69180,
+            "mark": 3707280,
+            "rewalk": 3187158,
+            "setup": 58574,
+            "sweep": 384287
+          },
+          "metadata_report": {
+            "file_bytes_after": 716800,
+            "file_bytes_before": 716800,
+            "nodes_removed": 0,
+            "nodes_retained": 1535,
+            "reusable_bytes_after": 163840,
+            "reusable_bytes_before": 163840,
+            "roots_verified": 3
+          },
+          "metadata_total_ns": 7406479,
+          "outside_collectors_ns": 38928,
+          "owner_phases_ns": {
+            "finalization": 50248,
+            "mark": 28506,
+            "rewalk": 5108,
+            "setup": 65653,
+            "sweep": 42558
+          },
+          "owner_report": {
+            "file_bytes_after": 61440,
+            "file_bytes_before": 61440,
+            "nodes_removed": 0,
+            "nodes_retained": 3,
+            "reusable_bytes_after": 53248,
+            "reusable_bytes_before": 53248,
+            "roots_verified": 1
+          },
+          "owner_total_ns": 192073
+        }
+      },
+      "final_identity": {
+        "active_commitment": "85cacfb93da73f7ba33ab028afc954a1c168c8882104fa417e7471f0e9c8dadd5822c244c53d2219c4c0f0e5b79b94c5",
+        "active_count": 257,
+        "arrival_count": 256,
+        "arrivals_commitment": "e65809814a5d45a989b9111b6d58a43c4baacb68930a2e10a35c4c3b6fd24e0a68b4e647afeff8f2ef1126d048ea2318",
+        "coins_commitment": "ff7f0aabc6881f9d7714be2bab8e84bf2f1b9d5272d5656e0e4ad6ef0f237edfbbbd5335f31d27f827111280c4117c4b",
+        "entries_commitment": "bf4f9b83778787509b22af5bf1faab0e5e46332d2551eb0e0efac6780739665f6804a16e0273f0f4715c7cc24864052a",
+        "entry_count": 256,
+        "height": 256,
+        "history_commitment": "05d234eab2ec9fd0924f1680255709e5890cdb5b665a6cc763fabc046d6b3214c695cca0070348382e833f0726630048",
+        "selected_coins": 2,
+        "selected_history": 511,
+        "state_commitment": "391acaa856a0eb3f27e67d9b4692c3d9c21f2b278b550b89a69625a1c31a5a253537a14df3f28cea6a561ea4029866cd",
+        "tip": "065e75d6cb7b134a62e7e488fb5ee696b0ab4481078e083755ffe827525c86ca41c3b31d0f649bd05d1b18f5033c958f",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001010"
+      },
+      "final_indexes": {
+        "control-collect": {
+          "metadata": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 767056,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 40,
+            "logical_file_bytes": 716800,
+            "main_cache_size_setting": -1024,
+            "nodes": 1535,
+            "page_count": 175,
+            "page_size": 4096,
+            "reusable_bytes": 163840
+          },
+          "owner": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 84896,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 13,
+            "logical_file_bytes": 61440,
+            "main_cache_size_setting": -1024,
+            "nodes": 3,
+            "page_count": 15,
+            "page_size": 4096,
+            "reusable_bytes": 53248
+          }
+        },
+        "control-off": {
+          "metadata": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 1076048,
+            "connection_cache_writes_cumulative": 1634,
+            "freelist_count": 0,
+            "logical_file_bytes": 1130496,
+            "main_cache_size_setting": -1024,
+            "nodes": 4568,
+            "page_count": 276,
+            "page_size": 4096,
+            "reusable_bytes": 0
+          },
+          "owner": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 236112,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 0,
+            "logical_file_bytes": 217088,
+            "main_cache_size_setting": -1024,
+            "nodes": 766,
+            "page_count": 53,
+            "page_size": 4096,
+            "reusable_bytes": 0
+          }
+        },
+        "phases-collect": {
+          "metadata": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 767056,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 40,
+            "logical_file_bytes": 716800,
+            "main_cache_size_setting": -1024,
+            "nodes": 1535,
+            "page_count": 175,
+            "page_size": 4096,
+            "reusable_bytes": 163840
+          },
+          "owner": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 84896,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 13,
+            "logical_file_bytes": 61440,
+            "main_cache_size_setting": -1024,
+            "nodes": 3,
+            "page_count": 15,
+            "page_size": 4096,
+            "reusable_bytes": 53248
+          }
+        },
+        "phases-off": {
+          "metadata": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 1076048,
+            "connection_cache_writes_cumulative": 1634,
+            "freelist_count": 0,
+            "logical_file_bytes": 1130496,
+            "main_cache_size_setting": -1024,
+            "nodes": 4568,
+            "page_count": 276,
+            "page_size": 4096,
+            "reusable_bytes": 0
+          },
+          "owner": {
+            "auto_vacuum": 0,
+            "connection_cache_bytes_current": 236112,
+            "connection_cache_writes_cumulative": 0,
+            "freelist_count": 0,
+            "logical_file_bytes": 217088,
+            "main_cache_size_setting": -1024,
+            "nodes": 766,
+            "page_count": 53,
+            "page_size": 4096,
+            "reusable_bytes": 0
+          }
+        }
+      },
+      "first_collections": {
+        "call_ns": {
+          "maximum": 11378338,
+          "minimum": 424519,
+          "sum": 25870580
+        },
+        "metadata": {
+          "phase_total_ns": {
+            "finalization": 306546,
+            "mark": 8702648,
+            "rewalk": 9252604,
+            "setup": 278419,
+            "sweep": 5279847
+          },
+          "total_ns": {
+            "maximum": 10883694,
+            "minimum": 124333,
+            "sum": 23820064
+          }
+        },
+        "outside_collectors_ns": {
+          "maximum": 101472,
+          "minimum": 39622,
+          "sum": 326363
+        },
+        "owner": {
+          "phase_total_ns": {
+            "finalization": 314315,
+            "mark": 163735,
+            "rewalk": 41918,
+            "setup": 409434,
+            "sweep": 794751
+          },
+          "total_ns": {
+            "maximum": 500099,
+            "minimum": 232236,
+            "sum": 1724153
+          }
+        },
+        "samples": 5
+      },
+      "frame_commitment": "215985c6f5a8fbb59f65cafc49d47dce0a5b24ebf6eca4ab1f9599a0ac455d3b5568190c8d42cca668a53360a1eaa573",
+      "input_bytes": 2799082,
+      "input_sha256": "c150d889a14aec36d8f9b7799d70081bc9724721ace9ab36978e188a8dc7286a",
+      "repeat_collections": {
+        "call_ns": {
+          "maximum": 7637480,
+          "minimum": 272233,
+          "sum": 18737730
+        },
+        "metadata": {
+          "phase_total_ns": {
+            "finalization": 219094,
+            "mark": 8392510,
+            "rewalk": 7836543,
+            "setup": 240869,
+            "sweep": 937068
+          },
+          "total_ns": {
+            "maximum": 7406479,
+            "minimum": 105817,
+            "sum": 17626084
+          }
+        },
+        "outside_collectors_ns": {
+          "maximum": 55997,
+          "minimum": 26465,
+          "sum": 213174
+        },
+        "owner": {
+          "phase_total_ns": {
+            "finalization": 230864,
+            "mark": 127960,
+            "rewalk": 26982,
+            "setup": 298304,
+            "sweep": 214362
+          },
+          "total_ns": {
+            "maximum": 214604,
+            "minimum": 139680,
+            "sum": 898472
+          }
+        },
+        "samples": 5
+      },
+      "shared_checkpoint_heights": [
+        1,
+        64,
+        128,
+        192,
+        256
+      ],
+      "variant_pause_ns": {
+        "control": {
+          "maximum": 8293491,
+          "minimum": 249563,
+          "sum": 39658047
+        },
+        "phases": {
+          "maximum": 11378338,
+          "minimum": 272233,
+          "sum": 44608310
+        }
+      }
+    }
+  },
+  "command_status_and_serial_order_verified": true,
+  "final_process_lifetime_peak_rss_bytes_values": [
+    58433536
+  ],
+  "limits": [
+    "One serial run per case, variant and mode; checkpoint collections are different states, and immediate repeats reuse the same warmed state. No independent repeated-run estimate, bound or speedup follows.",
+    "Phase totals cover complete source scopes including C++ checks, SQL, hashing and measurement probes; outside time remains in the combined Node call.",
+    "Successful new C++ allocation requests exclude earlier retained allocations, allocator overhead, stack, SQLite/OpenSSL malloc, and VFS fixed storage.",
+    "Only current roots, a two-coin consolidation workload, 256 or 1024 blocks and collection interval 64 were measured; copied historical Chains and forks are outside this workload.",
+    "Process-lifetime getrusage maxima are not isolated Node RSS. All eight final values are identical in these observations; this does not establish constant node memory.",
+    "Raw input SHA-256 was independently recomputed from gzip payloads; consumed-frame commitments and public identities were compared across recorded/replayed reports, not independently reconstructed by this Python analysis."
+  ],
+  "schema": "cupid.private-index-phase-independent-measurement-review.v1",
+  "source_files_sha256": {
+    "fixture-manifest.json": "4c7585f8e4d23ca017a82feb65d9008019b36f67d211185eab78024944ef34bf",
+    "measurement-run.json": "a24d742dc0283a3da7a482353c05a0aabdc17abc178336a7285ced20fc8f379e",
+    "runs/1024-control-collect.exit.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "runs/1024-control-collect.jsonl": "1bc55e9a2b563cff1d625d717890fb3096c55edfb4f70d7ea65347a3bba5b6fd",
+    "runs/1024-control-collect.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "runs/1024-control-off.exit.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "runs/1024-control-off.jsonl": "db22c538f96b9ca0457b51664418a177d1f842b80de0295a173d77d0fb7471ee",
+    "runs/1024-control-off.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "runs/1024-phases-collect.exit.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "runs/1024-phases-collect.jsonl": "5d606769ae8dee973266e22b9171a5dc05b106ab323dba08c2ea50f88a4df649",
+    "runs/1024-phases-collect.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "runs/1024-phases-off.exit.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "runs/1024-phases-off.jsonl": "f8dcccb255dea5587e7a8aea3f0be836ae69e7e5522791815fd7b1bb646e41c4",
+    "runs/1024-phases-off.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "runs/1024-record.exit.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "runs/1024-record.jsonl": "f276a21dba7d19eb6d7dc853e8b079000975f7578436591e217487cd5cd80f81",
+    "runs/1024-record.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "runs/256-control-collect.exit.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "runs/256-control-collect.jsonl": "88616f02a8727d7abec5164ed711ae1c974c716e1f987d05bd30844d5ac15d19",
+    "runs/256-control-collect.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "runs/256-control-off.exit.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "runs/256-control-off.jsonl": "486aa3e8d3af87887c046f441e8952e80bb706d5723a6e11ee05ec730035e154",
+    "runs/256-control-off.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "runs/256-phases-collect.exit.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "runs/256-phases-collect.jsonl": "5b78d0d1ffc402167c73fc5cdb52e2973ffd1bacc219513726d07250cc138ee6",
+    "runs/256-phases-collect.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "runs/256-phases-off.exit.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "runs/256-phases-off.jsonl": "a2358e674332a5d56bc59413f3b902e437587d4a71d51d7afd8622707eaed5a3",
+    "runs/256-phases-off.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "runs/256-record.exit.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "runs/256-record.jsonl": "892a8afac994f5be390d19c147d101ea0a930c8fe152950b27cb55b8da55d85a",
+    "runs/256-record.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "runs/control-vfs-self-check.exit.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "runs/control-vfs-self-check.jsonl": "090017e499859ade94c33c61bc839f3f2dfe07153be56b9a94ed2666b9972829",
+    "runs/control-vfs-self-check.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "runs/phases-vfs-self-check.exit.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "runs/phases-vfs-self-check.jsonl": "090017e499859ade94c33c61bc839f3f2dfe07153be56b9a94ed2666b9972829",
+    "runs/phases-vfs-self-check.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "source_revision": "79ae68aba52f55627a6b0408ea1fb8f3ff667e2b",
+  "timing_probe_observations": {
+    "1024-collect": {
+      "collector_spans": {
+        "maximum_ticks": 729,
+        "minimum_ticks": 148,
+        "total_ticks": 159530
+      },
+      "collectors_per_sample": 2,
+      "complete_sample": {
+        "maximum_ticks": 893,
+        "minimum_ticks": 197,
+        "total_ticks": 210439
+      },
+      "cpp_allocation_calls": 0,
+      "cpp_requested_bytes": 0,
+      "measured_samples": 1024,
+      "outside_collectors": {
+        "maximum_ticks": 164,
+        "minimum_ticks": 46,
+        "total_ticks": 50909
+      },
+      "own_cpp_bytes_live_at_return": 0,
+      "peak_live_requested_cpp_bytes": 0,
+      "sample_scope": "Two empty collector scopes execute every source boundary. Capture construction and result validation are outside the timed interval.",
+      "subtracted_from_collection": false,
+      "warmup_samples": 32
+    },
+    "1024-off": {
+      "collector_spans": {
+        "maximum_ticks": 158,
+        "minimum_ticks": 141,
+        "total_ticks": 147354
+      },
+      "collectors_per_sample": 2,
+      "complete_sample": {
+        "maximum_ticks": 213,
+        "minimum_ticks": 188,
+        "total_ticks": 194648
+      },
+      "cpp_allocation_calls": 0,
+      "cpp_requested_bytes": 0,
+      "measured_samples": 1024,
+      "outside_collectors": {
+        "maximum_ticks": 55,
+        "minimum_ticks": 44,
+        "total_ticks": 47294
+      },
+      "own_cpp_bytes_live_at_return": 0,
+      "peak_live_requested_cpp_bytes": 0,
+      "sample_scope": "Two empty collector scopes execute every source boundary. Capture construction and result validation are outside the timed interval.",
+      "subtracted_from_collection": false,
+      "warmup_samples": 32
+    },
+    "256-collect": {
+      "collector_spans": {
+        "maximum_ticks": 149,
+        "minimum_ticks": 140,
+        "total_ticks": 145241
+      },
+      "collectors_per_sample": 2,
+      "complete_sample": {
+        "maximum_ticks": 4372,
+        "minimum_ticks": 186,
+        "total_ticks": 196281
+      },
+      "cpp_allocation_calls": 0,
+      "cpp_requested_bytes": 0,
+      "measured_samples": 1024,
+      "outside_collectors": {
+        "maximum_ticks": 4223,
+        "minimum_ticks": 42,
+        "total_ticks": 51040
+      },
+      "own_cpp_bytes_live_at_return": 0,
+      "peak_live_requested_cpp_bytes": 0,
+      "sample_scope": "Two empty collector scopes execute every source boundary. Capture construction and result validation are outside the timed interval.",
+      "subtracted_from_collection": false,
+      "warmup_samples": 32
+    },
+    "256-off": {
+      "collector_spans": {
+        "maximum_ticks": 206,
+        "minimum_ticks": 181,
+        "total_ticks": 187327
+      },
+      "collectors_per_sample": 2,
+      "complete_sample": {
+        "maximum_ticks": 276,
+        "minimum_ticks": 240,
+        "total_ticks": 248051
+      },
+      "cpp_allocation_calls": 0,
+      "cpp_requested_bytes": 0,
+      "measured_samples": 1024,
+      "outside_collectors": {
+        "maximum_ticks": 70,
+        "minimum_ticks": 56,
+        "total_ticks": 60724
+      },
+      "own_cpp_bytes_live_at_return": 0,
+      "peak_live_requested_cpp_bytes": 0,
+      "sample_scope": "Two empty collector scopes execute every source boundary. Capture construction and result validation are outside the timed interval.",
+      "subtracted_from_collection": false,
+      "warmup_samples": 32
+    }
+  },
+  "verification_counts": {
+    "checkpoint_public_identity_comparisons": 176,
+    "matching_control_profiled_collection_report_pairs": 44,
+    "matching_control_profiled_cpp_metric_groups": 44,
+    "matching_control_profiled_index_snapshots": 88,
+    "valid_ordered_complete_phase_envelopes": 44
+  }
+}

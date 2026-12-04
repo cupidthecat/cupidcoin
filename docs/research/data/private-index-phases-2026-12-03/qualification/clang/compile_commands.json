@@ -1,0 +1,1010 @@
+[
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/codec.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/codec.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/codec.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/codec.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/bech32m.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/bech32m.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/bech32m.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/bech32m.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/crypto.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/crypto.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/crypto.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/crypto.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/pow.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/pow.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/pow.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/pow.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/consensus.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/consensus.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/consensus.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/consensus.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/amount.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/amount.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/amount.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/amount.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/chain.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chain.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chain.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/chain.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/branch_state.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/branch_state.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/branch_state.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/branch_state.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/persistent_branch_tree.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/persistent_branch_tree.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/persistent_branch_tree.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/persistent_branch_tree.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/root_authority.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/root_authority.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/root_authority.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/root_authority.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/chain_metadata_index.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chain_metadata_index.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chain_metadata_index.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/chain_metadata_index.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/owner_coin_index.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/owner_coin_index.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/owner_coin_index.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/owner_coin_index.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/reorg_workspace.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/reorg_workspace.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/reorg_workspace.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/reorg_workspace.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/storage.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/storage.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/storage.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/storage.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/chainstate.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chainstate.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chainstate.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/chainstate.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/chainstate_codec.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chainstate_codec.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chainstate_codec.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/chainstate_codec.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/persistent_undo.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/persistent_undo.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/persistent_undo.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/persistent_undo.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/node.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/node.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/node.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/node.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/wallet_history.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_history.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_history.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/wallet_history.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/wallet_history_index.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_history_index.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_history_index.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/wallet_history_index.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/wallet_file.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_file.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_file.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/wallet_file.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/wallet_derivation.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_derivation.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_derivation.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/wallet_derivation.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/wallet_payment.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_payment.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_payment.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/wallet_payment.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/hd_wallet.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/hd_wallet.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/hd_wallet.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/hd_wallet.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/wallet_submission.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_submission.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_submission.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/wallet_submission.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/fee_estimate.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/fee_estimate.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/fee_estimate.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/fee_estimate.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/confirmation_fee_estimator.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/confirmation_fee_estimator.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/confirmation_fee_estimator.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/confirmation_fee_estimator.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/wallet_economics.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_economics.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_economics.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/wallet_economics.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/wallet_selection.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_selection.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_selection.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/wallet_selection.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/history_archive.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/history_archive.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/history_archive.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/history_archive.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/watch_cli.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/watch_cli.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/watch_cli.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/watch_cli.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/endpoint.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/endpoint.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/endpoint.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/endpoint.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/network.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/network.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/network_wire.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_wire.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_wire.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/network_wire.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/network_io.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_io.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_io.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/network_io.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/network_sync.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_sync.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_sync.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/network_sync.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/network_server.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_server.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_server.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/network_server.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/network_runtime.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_runtime.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_runtime.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/network_runtime.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/network_exchange.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_exchange.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_exchange.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/network_exchange.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/peer_discovery.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/peer_discovery.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/peer_discovery.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/peer_discovery.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/peer_cache.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/peer_cache.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/peer_cache.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/peer_cache.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/dns_bootstrap.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/dns_bootstrap.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/dns_bootstrap.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/dns_bootstrap.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core.dir/src/local_rpc.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/local_rpc.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/local_rpc.cpp",
+  "output": "CMakeFiles/cupid_core.dir/src/local_rpc.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_WALLET_FILE_TESTING -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/wallet_file_test_boundary.dir/src/wallet_file.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_file.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_file.cpp",
+  "output": "CMakeFiles/wallet_file_test_boundary.dir/src/wallet_file.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_WALLET_FILE_TESTING -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/wallet_file_tests.dir/tests/wallet_file_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/wallet_file_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/wallet_file_tests.cpp",
+  "output": "CMakeFiles/wallet_file_tests.dir/tests/wallet_file_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_WALLET_FILE_TESTING -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/hd_wallet_tests.dir/tests/hd_wallet_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/hd_wallet_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/hd_wallet_tests.cpp",
+  "output": "CMakeFiles/hd_wallet_tests.dir/tests/hd_wallet_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupidcoin.dir/src/main.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/main.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/main.cpp",
+  "output": "CMakeFiles/cupidcoin.dir/src/main.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupidcoin.dir/src/mining_work_cli.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/mining_work_cli.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/mining_work_cli.cpp",
+  "output": "CMakeFiles/cupidcoin.dir/src/mining_work_cli.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupidcoin-history.dir/src/history_archive_main.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/history_archive_main.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/history_archive_main.cpp",
+  "output": "CMakeFiles/cupidcoin-history.dir/src/history_archive_main.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/crypto_tests.dir/tests/crypto_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/crypto_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/crypto_tests.cpp",
+  "output": "CMakeFiles/crypto_tests.dir/tests/crypto_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/codec_tests.dir/tests/codec_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/codec_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/codec_tests.cpp",
+  "output": "CMakeFiles/codec_tests.dir/tests/codec_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/consensus_tests.dir/tests/consensus_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/consensus_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/consensus_tests.cpp",
+  "output": "CMakeFiles/consensus_tests.dir/tests/consensus_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/node_tests.dir/tests/node_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/node_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/node_tests.cpp",
+  "output": "CMakeFiles/node_tests.dir/tests/node_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/network_tests.dir/tests/network_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/network_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/network_tests.cpp",
+  "output": "CMakeFiles/network_tests.dir/tests/network_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/storage_tests.dir/tests/storage_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/storage_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/storage_tests.cpp",
+  "output": "CMakeFiles/storage_tests.dir/tests/storage_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_HISTORY_ARCHIVE_TESTING -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/history_archive_tests.dir/tests/history_archive_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/history_archive_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/history_archive_tests.cpp",
+  "output": "CMakeFiles/history_archive_tests.dir/tests/history_archive_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_HISTORY_ARCHIVE_TESTING -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/history_archive_tests.dir/src/history_archive.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/history_archive.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/history_archive.cpp",
+  "output": "CMakeFiles/history_archive_tests.dir/src/history_archive.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/lazy_undo_tests.dir/tests/lazy_undo_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/lazy_undo_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/lazy_undo_tests.cpp",
+  "output": "CMakeFiles/lazy_undo_tests.dir/tests/lazy_undo_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/wire_checksum_tests.dir/tests/wire_checksum_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/wire_checksum_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/wire_checksum_tests.cpp",
+  "output": "CMakeFiles/wire_checksum_tests.dir/tests/wire_checksum_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/address_tests.dir/tests/address_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/address_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/address_tests.cpp",
+  "output": "CMakeFiles/address_tests.dir/tests/address_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/witness_proof_tests.dir/tests/witness_proof_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/witness_proof_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/witness_proof_tests.cpp",
+  "output": "CMakeFiles/witness_proof_tests.dir/tests/witness_proof_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_TEST_BN_NEW -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/compact_target_tests.dir/tests/compact_target_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/compact_target_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/compact_target_tests.cpp",
+  "output": "CMakeFiles/compact_target_tests.dir/tests/compact_target_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/asert_target_tests.dir/tests/asert_target_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/asert_target_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/asert_target_tests.cpp",
+  "output": "CMakeFiles/asert_target_tests.dir/tests/asert_target_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/mldsa_test_support.dir/tests/mldsa_vectors.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/mldsa_vectors.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/mldsa_vectors.cpp",
+  "output": "CMakeFiles/mldsa_test_support.dir/tests/mldsa_vectors.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/mldsa_vectors_tests.dir/tests/mldsa_vectors_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/mldsa_vectors_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/mldsa_vectors_tests.cpp",
+  "output": "CMakeFiles/mldsa_vectors_tests.dir/tests/mldsa_vectors_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_SEED_CLEANSE_TESTING -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/seed_recovery_tests.dir/tests/seed_recovery_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/seed_recovery_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/seed_recovery_tests.cpp",
+  "output": "CMakeFiles/seed_recovery_tests.dir/tests/seed_recovery_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_KDF_FAILURE_TESTING -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/wallet_derivation_tests.dir/tests/wallet_derivation_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/wallet_derivation_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/wallet_derivation_tests.cpp",
+  "output": "CMakeFiles/wallet_derivation_tests.dir/tests/wallet_derivation_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/network_server_tests.dir/tests/network_server_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/network_server_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/network_server_tests.cpp",
+  "output": "CMakeFiles/network_server_tests.dir/tests/network_server_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/endpoint_tests.dir/tests/endpoint_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/endpoint_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/endpoint_tests.cpp",
+  "output": "CMakeFiles/endpoint_tests.dir/tests/endpoint_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/dns_bootstrap_tests.dir/tests/dns_bootstrap_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/dns_bootstrap_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/dns_bootstrap_tests.cpp",
+  "output": "CMakeFiles/dns_bootstrap_tests.dir/tests/dns_bootstrap_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/network_runtime_tests.dir/tests/network_runtime_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/network_runtime_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/network_runtime_tests.cpp",
+  "output": "CMakeFiles/network_runtime_tests.dir/tests/network_runtime_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/network_relay_tests.dir/tests/network_relay_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/network_relay_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/network_relay_tests.cpp",
+  "output": "CMakeFiles/network_relay_tests.dir/tests/network_relay_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/network_download_tests.dir/tests/network_download_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/network_download_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/network_download_tests.cpp",
+  "output": "CMakeFiles/network_download_tests.dir/tests/network_download_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/private_test_fixture.dir/tests/private_test_fixture.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/private_test_fixture.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/private_test_fixture.cpp",
+  "output": "CMakeFiles/private_test_fixture.dir/tests/private_test_fixture.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/peer_cache_tests.dir/tests/peer_cache_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/peer_cache_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/peer_cache_tests.cpp",
+  "output": "CMakeFiles/peer_cache_tests.dir/tests/peer_cache_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/persistent_tip_tests.dir/tests/persistent_tip_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/persistent_tip_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/persistent_tip_tests.cpp",
+  "output": "CMakeFiles/persistent_tip_tests.dir/tests/persistent_tip_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/owner_balance_tests.dir/tests/owner_balance_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/owner_balance_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/owner_balance_tests.cpp",
+  "output": "CMakeFiles/owner_balance_tests.dir/tests/owner_balance_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/wallet_history_tests.dir/tests/wallet_history_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/wallet_history_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/wallet_history_tests.cpp",
+  "output": "CMakeFiles/wallet_history_tests.dir/tests/wallet_history_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/wallet_history_index_tests.dir/tests/wallet_history_index_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/wallet_history_index_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/wallet_history_index_tests.cpp",
+  "output": "CMakeFiles/wallet_history_index_tests.dir/tests/wallet_history_index_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/local_rpc_tests.dir/tests/local_rpc_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/local_rpc_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/local_rpc_tests.cpp",
+  "output": "CMakeFiles/local_rpc_tests.dir/tests/local_rpc_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/local_rpc_collection_tests.dir/tests/local_rpc_collection_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/local_rpc_collection_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/local_rpc_collection_tests.cpp",
+  "output": "CMakeFiles/local_rpc_collection_tests.dir/tests/local_rpc_collection_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/watch_cli_tests.dir/tests/watch_cli_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/watch_cli_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/watch_cli_tests.cpp",
+  "output": "CMakeFiles/watch_cli_tests.dir/tests/watch_cli_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/fee_estimate_tests.dir/tests/fee_estimate_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/fee_estimate_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/fee_estimate_tests.cpp",
+  "output": "CMakeFiles/fee_estimate_tests.dir/tests/fee_estimate_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/wallet_economics_tests.dir/tests/wallet_economics_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/wallet_economics_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/wallet_economics_tests.cpp",
+  "output": "CMakeFiles/wallet_economics_tests.dir/tests/wallet_economics_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/confirmation_fee_tests.dir/tests/confirmation_fee_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/confirmation_fee_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/confirmation_fee_tests.cpp",
+  "output": "CMakeFiles/confirmation_fee_tests.dir/tests/confirmation_fee_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/branch_tests.dir/tests/branch_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/branch_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/branch_tests.cpp",
+  "output": "CMakeFiles/branch_tests.dir/tests/branch_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/staged_fork_tests.dir/tests/staged_fork_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/staged_fork_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/staged_fork_tests.cpp",
+  "output": "CMakeFiles/staged_fork_tests.dir/tests/staged_fork_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/persistent_branch_tests.dir/tests/persistent_branch_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/persistent_branch_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/persistent_branch_tests.cpp",
+  "output": "CMakeFiles/persistent_branch_tests.dir/tests/persistent_branch_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/restart_anchor_tests.dir/tests/restart_anchor_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/restart_anchor_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/restart_anchor_tests.cpp",
+  "output": "CMakeFiles/restart_anchor_tests.dir/tests/restart_anchor_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/disk_selected_tests.dir/tests/disk_selected_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/disk_selected_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/disk_selected_tests.cpp",
+  "output": "CMakeFiles/disk_selected_tests.dir/tests/disk_selected_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/root_authority_tests.dir/tests/root_authority_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/root_authority_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/root_authority_tests.cpp",
+  "output": "CMakeFiles/root_authority_tests.dir/tests/root_authority_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/chain_metadata_index_tests.dir/tests/chain_metadata_index_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/chain_metadata_index_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/chain_metadata_index_tests.cpp",
+  "output": "CMakeFiles/chain_metadata_index_tests.dir/tests/chain_metadata_index_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/owner_coin_index_tests.dir/tests/owner_coin_index_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/owner_coin_index_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/owner_coin_index_tests.cpp",
+  "output": "CMakeFiles/owner_coin_index_tests.dir/tests/owner_coin_index_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/owner_collection_tests.dir/tests/owner_collection_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/owner_collection_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/owner_collection_tests.cpp",
+  "output": "CMakeFiles/owner_collection_tests.dir/tests/owner_collection_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/metadata_collection_tests.dir/tests/metadata_collection_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/metadata_collection_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/metadata_collection_tests.cpp",
+  "output": "CMakeFiles/metadata_collection_tests.dir/tests/metadata_collection_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/private_index_collection_tests.dir/tests/private_index_collection_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/private_index_collection_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/private_index_collection_tests.cpp",
+  "output": "CMakeFiles/private_index_collection_tests.dir/tests/private_index_collection_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/reorg_tree_tests.dir/tests/reorg_tree_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/reorg_tree_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/reorg_tree_tests.cpp",
+  "output": "CMakeFiles/reorg_tree_tests.dir/tests/reorg_tree_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/reorg_workspace_tests.dir/tests/reorg_workspace_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/reorg_workspace_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/reorg_workspace_tests.cpp",
+  "output": "CMakeFiles/reorg_workspace_tests.dir/tests/reorg_workspace_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/reorg_preparation_tests.dir/tests/reorg_preparation_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/reorg_preparation_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/reorg_preparation_tests.cpp",
+  "output": "CMakeFiles/reorg_preparation_tests.dir/tests/reorg_preparation_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/reorg_memory_tests.dir/tests/reorg_memory_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/reorg_memory_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/reorg_memory_tests.cpp",
+  "output": "CMakeFiles/reorg_memory_tests.dir/tests/reorg_memory_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/staged_sync_tests.dir/tests/staged_sync_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/staged_sync_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/staged_sync_tests.cpp",
+  "output": "CMakeFiles/staged_sync_tests.dir/tests/staged_sync_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/mining_tests.dir/tests/mining_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/mining_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/mining_tests.cpp",
+  "output": "CMakeFiles/mining_tests.dir/tests/mining_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/mempool_tests.dir/tests/mempool_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/mempool_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/mempool_tests.cpp",
+  "output": "CMakeFiles/mempool_tests.dir/tests/mempool_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/pending_recovery_tests.dir/tests/pending_recovery_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/pending_recovery_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/pending_recovery_tests.cpp",
+  "output": "CMakeFiles/pending_recovery_tests.dir/tests/pending_recovery_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_TEST_PROVIDER_MALLOC -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/provider_failure_tests.dir/tests/provider_failure_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/provider_failure_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/provider_failure_tests.cpp",
+  "output": "CMakeFiles/provider_failure_tests.dir/tests/provider_failure_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/scalable_wallet_tests.dir/tests/scalable_wallet_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/scalable_wallet_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/scalable_wallet_tests.cpp",
+  "output": "CMakeFiles/scalable_wallet_tests.dir/tests/scalable_wallet_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/hd_submission_interrupt_cli.dir/src/main.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/main.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/main.cpp",
+  "output": "CMakeFiles/hd_submission_interrupt_cli.dir/src/main.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/hd_submission_interrupt_cli.dir/src/mining_work_cli.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/mining_work_cli.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/mining_work_cli.cpp",
+  "output": "CMakeFiles/hd_submission_interrupt_cli.dir/src/mining_work_cli.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/hd_submission_interrupt_cli.dir/tests/hd_submission_interrupt_cli.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/hd_submission_interrupt_cli.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/hd_submission_interrupt_cli.cpp",
+  "output": "CMakeFiles/hd_submission_interrupt_cli.dir/tests/hd_submission_interrupt_cli.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/signing_transcript_bench.dir/benchmarks/signing_transcript_bench.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/signing_transcript_bench.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/signing_transcript_bench.cpp",
+  "output": "CMakeFiles/signing_transcript_bench.dir/benchmarks/signing_transcript_bench.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/issuance_study.dir/benchmarks/issuance_study.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/issuance_study.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/issuance_study.cpp",
+  "output": "CMakeFiles/issuance_study.dir/benchmarks/issuance_study.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/difficulty_interval_check.dir/benchmarks/difficulty_interval_check.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/difficulty_interval_check.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/difficulty_interval_check.cpp",
+  "output": "CMakeFiles/difficulty_interval_check.dir/benchmarks/difficulty_interval_check.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/mining_worker_fixture.dir/benchmarks/mining_worker_fixture.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/mining_worker_fixture.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/mining_worker_fixture.cpp",
+  "output": "CMakeFiles/mining_worker_fixture.dir/benchmarks/mining_worker_fixture.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_BENCH_BUILD_TYPE=\\\"Debug\\\" -DCUPID_BENCH_SANITIZERS=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/private_index_collection_bench.dir/benchmarks/private_index_collection_bench.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/private_index_collection_bench.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/private_index_collection_bench.cpp",
+  "output": "CMakeFiles/private_index_collection_bench.dir/benchmarks/private_index_collection_bench.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/codec.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/codec.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/codec.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/codec.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/bech32m.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/bech32m.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/bech32m.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/bech32m.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/crypto.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/crypto.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/crypto.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/crypto.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/pow.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/pow.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/pow.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/pow.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/consensus.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/consensus.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/consensus.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/consensus.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/amount.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/amount.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/amount.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/amount.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/chain.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chain.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chain.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/chain.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/branch_state.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/branch_state.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/branch_state.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/branch_state.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/persistent_branch_tree.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/persistent_branch_tree.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/persistent_branch_tree.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/persistent_branch_tree.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/root_authority.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/root_authority.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/root_authority.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/root_authority.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/chain_metadata_index.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chain_metadata_index.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chain_metadata_index.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/chain_metadata_index.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/owner_coin_index.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/owner_coin_index.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/owner_coin_index.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/owner_coin_index.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/reorg_workspace.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/reorg_workspace.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/reorg_workspace.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/reorg_workspace.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/storage.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/storage.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/storage.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/storage.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/chainstate.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chainstate.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chainstate.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/chainstate.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/chainstate_codec.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chainstate_codec.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/chainstate_codec.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/chainstate_codec.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/persistent_undo.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/persistent_undo.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/persistent_undo.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/persistent_undo.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/node.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/node.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/node.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/node.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/wallet_history.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_history.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_history.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/wallet_history.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/wallet_history_index.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_history_index.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_history_index.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/wallet_history_index.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/wallet_file.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_file.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_file.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/wallet_file.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/wallet_derivation.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_derivation.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_derivation.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/wallet_derivation.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/wallet_payment.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_payment.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_payment.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/wallet_payment.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/hd_wallet.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/hd_wallet.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/hd_wallet.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/hd_wallet.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/wallet_submission.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_submission.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_submission.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/wallet_submission.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/fee_estimate.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/fee_estimate.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/fee_estimate.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/fee_estimate.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/confirmation_fee_estimator.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/confirmation_fee_estimator.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/confirmation_fee_estimator.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/confirmation_fee_estimator.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/wallet_economics.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_economics.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_economics.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/wallet_economics.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/wallet_selection.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_selection.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/wallet_selection.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/wallet_selection.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/history_archive.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/history_archive.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/history_archive.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/history_archive.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/watch_cli.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/watch_cli.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/watch_cli.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/watch_cli.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/endpoint.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/endpoint.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/endpoint.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/endpoint.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/network.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/network.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/network_wire.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_wire.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_wire.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/network_wire.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/network_io.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_io.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_io.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/network_io.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/network_sync.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_sync.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_sync.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/network_sync.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/network_server.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_server.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_server.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/network_server.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/network_runtime.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_runtime.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_runtime.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/network_runtime.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/network_exchange.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_exchange.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/network_exchange.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/network_exchange.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/peer_discovery.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/peer_discovery.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/peer_discovery.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/peer_discovery.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/peer_cache.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/peer_cache.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/peer_cache.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/peer_cache.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/dns_bootstrap.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/dns_bootstrap.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/dns_bootstrap.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/dns_bootstrap.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/cupid_core_phase_timing.dir/src/local_rpc.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/local_rpc.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src/local_rpc.cpp",
+  "output": "CMakeFiles/cupid_core_phase_timing.dir/src/local_rpc.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_BENCH_BUILD_TYPE=\\\"Debug\\\" -DCUPID_BENCH_SANITIZERS=1 -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/private_index_collection_phase_bench.dir/benchmarks/private_index_collection_bench.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/private_index_collection_bench.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/private_index_collection_bench.cpp",
+  "output": "CMakeFiles/private_index_collection_phase_bench.dir/benchmarks/private_index_collection_bench.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/private_index_phase_tests.dir/tests/private_index_phase_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/private_index_phase_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/private_index_phase_tests.cpp",
+  "output": "CMakeFiles/private_index_phase_tests.dir/tests/private_index_phase_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_PRIVATE_INDEX_PHASE_TIMING=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/src -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/private_index_phase_integration_tests.dir/tests/private_index_phase_integration_tests.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/private_index_phase_integration_tests.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/tests/private_index_phase_integration_tests.cpp",
+  "output": "CMakeFiles/private_index_phase_integration_tests.dir/tests/private_index_phase_integration_tests.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_BENCH_BUILD_TYPE=\\\"Debug\\\" -DCUPID_BENCH_SANITIZERS=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/block_validation_bench.dir/benchmarks/block_validation_bench.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/block_validation_bench.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/block_validation_bench.cpp",
+  "output": "CMakeFiles/block_validation_bench.dir/benchmarks/block_validation_bench.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_BENCH_BUILD_TYPE=\\\"Debug\\\" -DCUPID_BENCH_SANITIZERS=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/block_body_bench.dir/benchmarks/block_body_bench.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/block_body_bench.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/block_body_bench.cpp",
+  "output": "CMakeFiles/block_body_bench.dir/benchmarks/block_body_bench.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_BENCH_ALLOCATIONS=1 -DCUPID_BENCH_BUILD_TYPE=\\\"Debug\\\" -DCUPID_BENCH_SANITIZERS=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/block_body_alloc_bench.dir/benchmarks/block_body_bench.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/block_body_bench.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/block_body_bench.cpp",
+  "output": "CMakeFiles/block_body_alloc_bench.dir/benchmarks/block_body_bench.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/chainstate_bench.dir/benchmarks/chainstate_bench.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/chainstate_bench.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/chainstate_bench.cpp",
+  "output": "CMakeFiles/chainstate_bench.dir/benchmarks/chainstate_bench.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_BENCH_ALLOCATIONS=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/staged_fork_bench.dir/benchmarks/staged_fork_bench.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/staged_fork_bench.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/staged_fork_bench.cpp",
+  "output": "CMakeFiles/staged_fork_bench.dir/benchmarks/staged_fork_bench.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -DCUPID_BENCH_ALLOCATIONS=1 -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -o CMakeFiles/persistent_branch_bench.dir/benchmarks/persistent_branch_bench.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/persistent_branch_bench.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/persistent_branch_bench.cpp",
+  "output": "CMakeFiles/persistent_branch_bench.dir/benchmarks/persistent_branch_bench.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -isystem /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/history_archive_fixture.dir/benchmarks/history_archive_fixture.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/history_archive_fixture.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/history_archive_fixture.cpp",
+  "output": "CMakeFiles/history_archive_fixture.dir/benchmarks/history_archive_fixture.cpp.o"
+},
+{
+  "directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+  "command": "/usr/bin/clang++ -I/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/include -isystem /mnt/c/Users/imike/cupidcoin/.deps/openssl/include -g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -o CMakeFiles/crypto_bench.dir/benchmarks/crypto_bench.cpp.o -c /home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/crypto_bench.cpp",
+  "file": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src/benchmarks/crypto_bench.cpp",
+  "output": "CMakeFiles/crypto_bench.dir/benchmarks/crypto_bench.cpp.o"
+}
+]

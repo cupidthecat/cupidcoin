@@ -8,6 +8,12 @@ GCC and Clang sanitizer gates below. Benchmark revision
 `40916c19b984c8654da11f1278bba14a51fc35f1` supplies the retained signed-input
 measurements and separately qualified file and allocation observations.
 
+The [phase-timing follow-up](private-index-phases.md) reuses these exact signed
+inputs to separate setup, marking, sweeping, independent rechecking and
+finalization. Its control and profiling observations have their own
+[evidence archive](data/private-index-phases-2026-12-03/README.md); the measurements
+below remain those of the original collection study.
+
 ## Scope and authority
 
 Live updates create immutable paths in two private SQLite workspaces. Before this

@@ -1,0 +1,19 @@
+Title:           CupidCoin: Post-quantum signatures for a proof-of-work ledger
+Author:          The CupidCoin developers
+Creator:         LaTeX with hyperref
+Producer:        xdvipdfmx (0.1)
+CreationDate:    Wed Dec  2 19:00:00 2026 EST
+Custom Metadata: no
+Metadata Stream: no
+Tagged:          no
+UserProperties:  no
+Suspects:        no
+Form:            none
+JavaScript:      no
+Pages:           49
+Encrypted:       no
+Page size:       612 x 792 pts (letter)
+Page rot:        0
+File size:       303361 bytes
+Optimized:       no
+PDF version:     1.5

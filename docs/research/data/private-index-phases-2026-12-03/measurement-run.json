@@ -1,0 +1,141 @@
+{
+  "benchmark_revision": "79ae68aba52f55627a6b0408ea1fb8f3ff667e2b",
+  "binary_catalog_files_checked": 11,
+  "commands": [
+    {
+      "argv": [
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_bench",
+        "vfs-self-check"
+      ],
+      "exit_code": 0,
+      "finished_utc": "2026-12-04T04:30:19.116700+00:00",
+      "name": "control-vfs-self-check",
+      "started_utc": "2026-12-04T04:30:19.082952+00:00"
+    },
+    {
+      "argv": [
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_phase_bench",
+        "vfs-self-check"
+      ],
+      "exit_code": 0,
+      "finished_utc": "2026-12-04T04:30:19.154946+00:00",
+      "name": "phases-vfs-self-check",
+      "started_utc": "2026-12-04T04:30:19.120456+00:00"
+    },
+    {
+      "argv": [
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_bench",
+        "replay",
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/256.bin",
+        "off",
+        "64"
+      ],
+      "exit_code": 0,
+      "finished_utc": "2026-12-04T04:30:20.323674+00:00",
+      "name": "256-control-off",
+      "started_utc": "2026-12-04T04:30:19.157292+00:00"
+    },
+    {
+      "argv": [
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_bench",
+        "replay",
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/256.bin",
+        "collect",
+        "64"
+      ],
+      "exit_code": 0,
+      "finished_utc": "2026-12-04T04:30:21.619137+00:00",
+      "name": "256-control-collect",
+      "started_utc": "2026-12-04T04:30:20.326957+00:00"
+    },
+    {
+      "argv": [
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_phase_bench",
+        "replay",
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/256.bin",
+        "off",
+        "64"
+      ],
+      "exit_code": 0,
+      "finished_utc": "2026-12-04T04:30:22.776825+00:00",
+      "name": "256-phases-off",
+      "started_utc": "2026-12-04T04:30:21.624537+00:00"
+    },
+    {
+      "argv": [
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_phase_bench",
+        "replay",
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/256.bin",
+        "collect",
+        "64"
+      ],
+      "exit_code": 0,
+      "finished_utc": "2026-12-04T04:30:24.081035+00:00",
+      "name": "256-phases-collect",
+      "started_utc": "2026-12-04T04:30:22.779840+00:00"
+    },
+    {
+      "argv": [
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_bench",
+        "replay",
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/1024.bin",
+        "off",
+        "64"
+      ],
+      "exit_code": 0,
+      "finished_utc": "2026-12-04T04:30:30.505575+00:00",
+      "name": "1024-control-off",
+      "started_utc": "2026-12-04T04:30:24.086028+00:00"
+    },
+    {
+      "argv": [
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_bench",
+        "replay",
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/1024.bin",
+        "collect",
+        "64"
+      ],
+      "exit_code": 0,
+      "finished_utc": "2026-12-04T04:30:41.190466+00:00",
+      "name": "1024-control-collect",
+      "started_utc": "2026-12-04T04:30:30.511304+00:00"
+    },
+    {
+      "argv": [
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_phase_bench",
+        "replay",
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/1024.bin",
+        "off",
+        "64"
+      ],
+      "exit_code": 0,
+      "finished_utc": "2026-12-04T04:30:47.024825+00:00",
+      "name": "1024-phases-off",
+      "started_utc": "2026-12-04T04:30:41.193294+00:00"
+    },
+    {
+      "argv": [
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc/private_index_collection_phase_bench",
+        "replay",
+        "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/measurement-inputs/1024.bin",
+        "collect",
+        "64"
+      ],
+      "exit_code": 0,
+      "finished_utc": "2026-12-04T04:30:54.600528+00:00",
+      "name": "1024-phases-collect",
+      "started_utc": "2026-12-04T04:30:47.027545+00:00"
+    }
+  ],
+  "finished_utc": "2026-12-04T04:30:54.697405+00:00",
+  "limitations": [
+    "The two signed recordings and their completion sidecars are reused byte for byte from the cited archive.",
+    "Each replay is a fresh process. Commands run serially on an otherwise uncontrolled host; caches are not flushed.",
+    "Timing observations include instrumentation and are not independent repeated trials or latency bounds."
+  ],
+  "schema": "cupid.private-index-phase-measurement.v1",
+  "source_catalog_files_checked": 255,
+  "started_utc": "2026-12-04T04:30:19.082877+00:00",
+  "status": "passed",
+  "working_directory": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc"
+}

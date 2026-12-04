@@ -1,0 +1,62 @@
+{
+  "schema": "cupid.private-index-phase-paper.v1",
+  "source_date_epoch": 1796256000,
+  "pdf_path": "docs/whitepaper.pdf",
+  "pdf_sha256": "44c52c8d0fff5d600923b3b7f84a00042c31fa218f56e5e4cd8c4fabb8ccc08c",
+  "tex_path": "docs/whitepaper.tex",
+  "tex_sha256": "1b39c6e9f298be5201b054e319995e497086eff0cdeb37315da89afe96f49b50",
+  "pages": 49,
+  "two_final_builds_identical": true,
+  "final_compile_diagnostics": [],
+  "render_dpi": 90,
+  "baseline_pdf_sha256": "46cd0f3f672ddab3423891a454daa065976d8cf67a572657a9e09983706e82de",
+  "changed_pages": [
+    8,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49
+  ],
+  "earlier_pdf_sha256": "2a1b8560f60454b01f8428befc6354c85191b0fb898d50a1a7ab2cb037d9a905",
+  "earlier_tex_sha256": "d855ea32683e127b59b8c8d14438eafe299950986d9b28663425a900acf63a6a",
+  "layout_correction_pages": [
+    38,
+    39
+  ],
+  "other_47_page_renders_identical_to_first_build": true,
+  "visual_review": {
+    "root": [
+      8,
+      38,
+      39,
+      40,
+      41,
+      42
+    ],
+    "internal_second_reader": [
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49
+    ],
+    "root_final_recheck": [
+      38,
+      39
+    ],
+    "result": "No clipping, overlap or remaining layout defect observed.",
+    "scope": "Internal visual review of rendered pages; not an independent security assessment."
+  },
+  "final_command": "bash build/finish-phase-paper.sh build/paper-layout-final",
+  "note": "The first equation intro broke across pages. Final samepage grouping fixes that layout only."
+}

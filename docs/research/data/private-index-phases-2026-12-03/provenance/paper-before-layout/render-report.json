@@ -1,0 +1,27 @@
+{
+  "pdf_sha256": "2a1b8560f60454b01f8428befc6354c85191b0fb898d50a1a7ab2cb037d9a905",
+  "tex_sha256": "d855ea32683e127b59b8c8d14438eafe299950986d9b28663425a900acf63a6a",
+  "pages": 49,
+  "baseline_pdf_sha256": "46cd0f3f672ddab3423891a454daa065976d8cf67a572657a9e09983706e82de",
+  "baseline_pages": 47,
+  "changed_pages": [
+    8,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49
+  ],
+  "contact_sheets": [
+    "contact-1.png",
+    "contact-2.png",
+    "contact-3.png"
+  ]
+}

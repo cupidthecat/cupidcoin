@@ -1,0 +1,33 @@
+{
+  "benchmark_revision": "79ae68aba52f55627a6b0408ea1fb8f3ff667e2b",
+  "fixtures": [
+    {
+      "blocks": 256,
+      "gzip_bytes": 1758002,
+      "gzip_embedded_filename": "",
+      "gzip_mtime": 0,
+      "gzip_sha256": "35e699592a20883ec101096c757d97d28f1e4bd8cc4299dd9245b639391807fd",
+      "name": "256.bin",
+      "record_path": "runs/256-record.jsonl",
+      "record_sha256": "892a8afac994f5be390d19c147d101ea0a930c8fe152950b27cb55b8da55d85a",
+      "sha256": "c150d889a14aec36d8f9b7799d70081bc9724721ace9ab36978e188a8dc7286a",
+      "uncompressed_bytes": 2799082
+    },
+    {
+      "blocks": 1024,
+      "gzip_bytes": 7050474,
+      "gzip_embedded_filename": "",
+      "gzip_mtime": 0,
+      "gzip_sha256": "a2672e7a4e119c8eca4b23495210e59603245f3658857124caf571239aa933d9",
+      "name": "1024.bin",
+      "record_path": "runs/1024-record.jsonl",
+      "record_sha256": "f276a21dba7d19eb6d7dc853e8b079000975f7578436591e217487cd5cd80f81",
+      "sha256": "346fa27b05e4421aa97fb37143298a6639b58db3318cfcc440745b364c683e27",
+      "uncompressed_bytes": 11244010
+    }
+  ],
+  "schema": "cupid.private-index-collection.fixtures.v1",
+  "source_archive": "docs/research/data/private-index-collection-2026-12-03",
+  "source_archive_git_revision": "c2c44c66c783cb6d52f8e47a6c6dd0e67d222e72",
+  "source_benchmark_revision": "40916c19b984c8654da11f1278bba14a51fc35f1"
+}

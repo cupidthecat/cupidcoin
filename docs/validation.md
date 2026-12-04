@@ -1020,3 +1020,87 @@ needed.
 These are internal regression, measurement and review results. Independent
 security review, sustained public testing and production release approval
 remain outstanding.
+
+## Private index collection phases
+
+The follow-up at source
+`79ae68aba52f55627a6b0408ea1fb8f3ff667e2b` measures setup, marking,
+sweeping, independent rewalking and finalization in a separate benchmark
+build. The ordinary core and benchmark omit its probes. Build inspection
+checks both source lists and compilation definitions, actual archive
+member bytes, executable inputs and recorder symbols.
+
+An immutable Git archive supplied both local qualifications:
+
+| Configuration | Result | CTest elapsed |
+| --- | --- | ---: |
+| GCC 13.3.0, Release | 53/53 selected suites passed | 101.21 s |
+| Clang 18.1.3, Debug, ASan/UBSan with leak checks | 53/53 selected suites passed | 213.85 s |
+
+Both configurations also passed the signed 16-block recording and all four
+control/profiling, collection-off/on replay smokes. Their 255 cataloged source
+files match, with source, binary and dependency bytes checked again after
+qualification. Complete logs contain no compiler or sanitizer diagnostics.
+The local gates exclude Qt, optional independent cryptographic
+interoperability and fuzz targets. The reused OpenSSL 3.5.10 and SQLite
+3.54.1 static libraries are not sanitizer-instrumented.
+
+The recorder tests reject incomplete, backward, overlapping, nested,
+misordered and overflowing observations. Real collector fixtures cover
+empty and genesis-only states, signed forks, copied and released leases,
+repeat collection and reopening. Reached failures include allocation
+denial after owner marking, metadata allocation failure after owner commit,
+denied sweep and cleanup, commit veto, failed rollback and a post-commit
+metric failure. These tests preserve the existing retry/reopen distinction
+and cannot report a partial collection as a successful combined observation.
+
+The measurement launcher reused the original 256- and 1,024-block signed
+fixtures without recording replacements. Its two VFS checks and eight
+fresh-process replays all exited zero with empty stderr. The 44 profiled
+collection calls match control collection reports and C++ allocation
+counters; 88 corresponding index snapshots match. Every replay reconciles
+the public state and verifies durable reopening.
+
+At final height 1,024, the first whole collection took 37.685237 ms:
+0.292038 ms in owner collection, 37.340412 ms in metadata collection and
+0.052787 ms outside those collectors. Metadata marking, sweeping and
+rewalking took 14.660719, 5.766059 and 16.051038 ms. The immediate repeat
+removed no nodes but still took 32.218100 ms, including 12.508715 ms of
+metadata marking and 17.070803 ms of metadata rewalking.
+
+Every call in both variants recorded a 40,392-byte peak of newly requested
+live C++ allocations and zero at return. The four profiling processes each
+ran 32 warmups and 1,024 empty samples; observed complete intervals ranged
+from 186 to 4,372 ns, with zero allocation requests. Probe observations
+are retained without subtraction. This experiment establishes neither
+a speedup nor a bound on latency, instrumentation cost or total node memory.
+
+The [method](research/private-index-phases.md) defines each boundary and
+failure rule. The [archive](research/data/private-index-phases-2026-12-03/README.md)
+retains raw commands, outputs, fixtures, build identities and derived results.
+The strict derivation checked mapped source and binary catalogs and dependency
+hashes before producing either summary. Verifier review passed the original
+52 negative controls and 127 supplemental controls; a separate adversarial
+review passed nine more negative controls and the touching-envelope positive
+case. These checks validate the evidence format and arithmetic; the Python
+verifier does not itself execute ML-DSA or consensus.
+
+Earlier development records remain visible: the first passing GCC fixture
+reported a vector-comparison warning, its narrow key-type correction passed
+the focused suite, and build-inspector review strengthened archive-byte and
+forwarded-link checks before final qualification. An evidence-summary
+processing attempt failed on CTest's padded elapsed-time field before writing
+outputs; the corrected parser preserved both the precise command time and
+JUnit's coarser value. No test or measurement was rerun to repair that report.
+
+The updated 49-page whitepaper was compiled twice with cached Tectonic
+0.17.0 resources and `SOURCE_DATE_EPOCH=1796256000`. Both final builds
+completed without warnings and produced identical PDFs with SHA-256
+`44c52c8d0fff5d600923b3b7f84a00042c31fa218f56e5e4cd8c4fabb8ccc08c`;
+the LaTeX source hash is
+`1b39c6e9f298be5201b054e319995e497086eff0cdeb37315da89afe96f49b50`.
+All 49 pages were rendered at 90 dpi, and the 13 changed pages were visually
+reviewed. A page break before the new timing equation was corrected after the
+first double build. Only pages 38–39 changed in that correction; their final
+renders were reviewed again. The archive retains both sets of compile logs
+and source identities.

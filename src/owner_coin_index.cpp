@@ -2,6 +2,9 @@
 #include "owner_coin_index.hpp"
 #include "chainstate_codec.hpp"
 #include "cupid/crypto.hpp"
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+#include "private_index_collection_timing.hpp"
+#endif
 #include <sqlite3.h>
 #include <algorithm>
 #include <limits>
@@ -479,6 +482,9 @@ void OwnerCoinIndex::require_collectable() const {
     require_usable();
 }
 IndexCollectionReport OwnerCoinIndex::collect(const Hash& tip, const Hash& primary, std::size_t coins) {
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+    private_index_timing::CollectorScope timing(private_index_timing::Index::owner);
+#endif
     auto& state = *impl_;
     require_collectable();
     state.source(tip, primary);
@@ -497,6 +503,9 @@ IndexCollectionReport OwnerCoinIndex::collect(const Hash& tip, const Hash& prima
         state.begin();
         execute(state.db(), "CREATE TEMP TABLE owner_gc_marks("
                             "hash BLOB PRIMARY KEY NOT NULL CHECK(length(hash)=48)) WITHOUT ROWID");
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+        timing.next(private_index_timing::Phase::mark);
+#endif
         const auto changes_before_mark = sqlite3_total_changes64(state.db());
         Impl::TreeSize marked;
         {
@@ -514,6 +523,9 @@ IndexCollectionReport OwnerCoinIndex::collect(const Hash& tip, const Hash& prima
             marked.nodes != static_cast<std::uint64_t>(retained) ||
             !exact_changes(state.db(), changes_before_mark, retained))
             corrupt("owner collection marks differ from the authenticated tree");
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+        timing.next(private_index_timing::Phase::sweep);
+#endif
         const auto removed = total - retained;
         const auto changes_before_sweep = sqlite3_total_changes64(state.db());
         state.collection_reads_retryable = false;
@@ -526,16 +538,25 @@ IndexCollectionReport OwnerCoinIndex::collect(const Hash& tip, const Hash& prima
                                "(SELECT 1 FROM owner_nodes WHERE owner_nodes.hash=owner_gc_marks.hash)") != 0)
             corrupt("owner collection sweep differs from authenticated marks");
         const auto changes_after_sweep = sqlite3_total_changes64(state.db());
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+        timing.next(private_index_timing::Phase::rewalk);
+#endif
         // Authenticate the retained tree again without using marks to skip any
         // child. A mistaken deletion must fail while rollback is available.
         if (state.walk(snapshot.root, [](const Hash&) {}) != marked || state.published != snapshot ||
             sqlite3_total_changes64(state.db()) != changes_after_sweep)
             corrupt("owner collection changed the published tree");
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+        timing.next(private_index_timing::Phase::finalization);
+#endif
         execute(state.db(), "DROP TABLE temp.owner_gc_marks");
         if (sqlite3_total_changes64(state.db()) != changes_after_sweep)
             corrupt("owner collection cleanup changed stored nodes");
         state.commit();
         const auto after = state.space();
+#if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
+        timing.success();
+#endif
         return {1, static_cast<std::uint64_t>(retained), static_cast<std::uint64_t>(removed),
                 before.file, after.file, before.reusable, after.reusable};
     } catch (const RetryableReadAllocation&) {

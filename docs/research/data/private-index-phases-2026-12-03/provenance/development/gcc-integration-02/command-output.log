@@ -1,0 +1,32 @@
++ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-04T04:13:02Z
++ cd /mnt/c/Users/imike/cupidcoin/build/private-index-phases
++ rg --files src include tests benchmarks contrib -g '*.cpp' -g '*.hpp' -g '*.h' -g '*.c' -g '*.py'
++ sort
++ xargs sha256sum
++ printf '%s\n' CMakeLists.txt
++ cmake --build /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc -j2 --target private_index_phase_integration_tests
+[1/2] Building CXX object CMakeFiles/private_index_phase_integration_tests.dir/tests/private_index_phase_integration_tests.cpp.o
+[2/2] Linking CXX executable private_index_phase_integration_tests
++ ctest --test-dir /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc --no-tests=error --output-on-failure --output-junit /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-integration-02/ctest.xml -R '^private_index_phase_integration$'
+Internal ctest changing into directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc
+Test project /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc
+    Start 89: private_index_phase_integration
+1/1 Test #89: private_index_phase_integration ...   Passed    0.87 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.87 sec
++ python3 -B /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/check-phase-build-identity.py --build-dir /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc --output /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-integration-02/build-identity.json
+phase build identity passed: /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-integration-02/build-identity.json
++ sha256sum -c /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-integration-02/source-sha256.txt
++ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-04T04:13:14Z
++ preserve_results
++ local result=0
++ for log in LastTest.log LastTestsFailed.log
++ test -f /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/Testing/Temporary/LastTest.log
++ cp /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/Testing/Temporary/LastTest.log /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-integration-02/LastTest.log
++ for log in LastTest.log LastTestsFailed.log
++ test -f /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/Testing/Temporary/LastTestsFailed.log
++ printf '%s\n' 0

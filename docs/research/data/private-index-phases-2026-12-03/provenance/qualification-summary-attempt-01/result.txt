@@ -1,0 +1,14 @@
+Command: wsl.exe -- python3 -B /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/complete-phase-qualification.py
+CoS completed session: 50650
+Exit code: 1
+
+Traceback (most recent call last):
+  File "/mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/complete-phase-qualification.py", line 25, in <module>
+    raise RuntimeError(f'{name}: missing or ambiguous CTest transcript duration')
+RuntimeError: gcc-01: missing or ambiguous CTest transcript duration
+
+The helper assumed one space after '='. CTest pads sub-100-second durations
+with additional spaces. This attempt failed during parsing, before copying
+or rewriting the summary. The corrected helper accepts the recorded padding.
+No compiler, test or benchmark was rerun to correct this evidence-processing
+failure. The unmodified qualification and development logs remain retained.

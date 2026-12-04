@@ -1,0 +1,242 @@
++ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-04T04:27:17Z
++ sha256sum /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/check-phase-build-identity.py /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/check-phase-build-identity-selftest.py
++ python3 -B /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/check-phase-build-identity-selftest.py
+{
+  "check_count": 37,
+  "checks": [
+    {
+      "name": "short and GNU long names bind to exact observed object bytes",
+      "negative_control": false,
+      "passed": true
+    },
+    {
+      "name": "stale member with the same basename and length",
+      "negative_control": true,
+      "observed_rejection": "archive member bytes differ from compiled object: node.cpp.o",
+      "passed": true
+    },
+    {
+      "name": "duplicate member basename",
+      "negative_control": true,
+      "observed_rejection": "ambiguous duplicate archive member: node.cpp.o",
+      "passed": true
+    },
+    {
+      "name": "missing compiled member",
+      "negative_control": true,
+      "observed_rejection": "archive is missing observed compiled objects",
+      "passed": true
+    },
+    {
+      "name": "extra archive member",
+      "negative_control": true,
+      "observed_rejection": "archive contains an unexpected object: unlisted.o",
+      "passed": true
+    },
+    {
+      "name": "ambiguous compiled basenames",
+      "negative_control": true,
+      "observed_rejection": "ambiguous compiled object basename: node.cpp.o",
+      "passed": true
+    },
+    {
+      "name": "unvalidated thin archive",
+      "negative_control": true,
+      "observed_rejection": "thin archives are not accepted without complete referenced-member validation",
+      "passed": true
+    },
+    {
+      "name": "unsupported BSD name encoding",
+      "negative_control": true,
+      "observed_rejection": "unsupported BSD archive member-name encoding",
+      "passed": true
+    },
+    {
+      "name": "name offset into the middle of an entry",
+      "negative_control": true,
+      "observed_rejection": "archive member name does not start at a string-table boundary",
+      "passed": true
+    },
+    {
+      "name": "truncated archive member",
+      "negative_control": true,
+      "observed_rejection": "archive member extends beyond the retained artifact",
+      "passed": true
+    },
+    {
+      "name": "exact Ninja library output and full object paths",
+      "negative_control": false,
+      "passed": true
+    },
+    {
+      "name": "same basename at an unbound external library path",
+      "negative_control": true,
+      "observed_rejection": "Ninja query output differs from the actual linked core path",
+      "passed": true
+    },
+    {
+      "name": "ordinary target rule substituted for dedicated target",
+      "negative_control": true,
+      "observed_rejection": "linked core does not have its own target-specific Ninja library rule",
+      "passed": true
+    },
+    {
+      "name": "phony alias substituted for actual library rule",
+      "negative_control": true,
+      "observed_rejection": "linked core does not have its own target-specific Ninja library rule",
+      "passed": true
+    },
+    {
+      "name": "Ninja object omission",
+      "negative_control": true,
+      "observed_rejection": "Ninja core output object inputs differ from the observed compilation outputs",
+      "passed": true
+    },
+    {
+      "name": "same object basename under a different path",
+      "negative_control": true,
+      "observed_rejection": "Ninja core output object inputs differ from the observed compilation outputs",
+      "passed": true
+    },
+    {
+      "name": "ordinary observed compiler flags",
+      "negative_control": false,
+      "passed": true
+    },
+    {
+      "name": "sanitizer and passive forwarded flags",
+      "negative_control": false,
+      "passed": true
+    },
+    {
+      "name": "forwarded ordinary core search",
+      "negative_control": true,
+      "observed_rejection": "unsupported forwarded linker input or option: -l:libcupid_core.a",
+      "passed": true
+    },
+    {
+      "name": "forwarded direct archive",
+      "negative_control": true,
+      "observed_rejection": "unsupported forwarded linker input or option: libcupid_core.a",
+      "passed": true
+    },
+    {
+      "name": "Xlinker direct core",
+      "negative_control": true,
+      "observed_rejection": "unsupported forwarded linker input or option: libcupid_core.a",
+      "passed": true
+    },
+    {
+      "name": "forwarded object",
+      "negative_control": true,
+      "observed_rejection": "unsupported forwarded linker input or option: other-core.o",
+      "passed": true
+    },
+    {
+      "name": "forwarded linker script",
+      "negative_control": true,
+      "observed_rejection": "unsupported forwarded linker input or option: -T",
+      "passed": true
+    },
+    {
+      "name": "driver linker script",
+      "negative_control": true,
+      "observed_rejection": "unsupported direct linker script in link command: -T",
+      "passed": true
+    },
+    {
+      "name": "joined driver linker script",
+      "negative_control": true,
+      "observed_rejection": "unsupported direct linker script in link command: -Tinject.ld",
+      "passed": true
+    },
+    {
+      "name": "long-form driver linker script",
+      "negative_control": true,
+      "observed_rejection": "unsupported direct linker script in link command: --script",
+      "passed": true
+    },
+    {
+      "name": "assigned driver linker script",
+      "negative_control": true,
+      "observed_rejection": "unsupported direct linker script in link command: --script=inject.ld",
+      "passed": true
+    },
+    {
+      "name": "forwarded plugin",
+      "negative_control": true,
+      "observed_rejection": "unsupported forwarded linker input or option: --plugin=inject.so",
+      "passed": true
+    },
+    {
+      "name": "forwarded response file",
+      "negative_control": true,
+      "observed_rejection": "unsupported forwarded linker input or option: @inject.rsp",
+      "passed": true
+    },
+    {
+      "name": "Xlinker response file",
+      "negative_control": true,
+      "observed_rejection": "unsupported forwarded linker input or option: @inject.rsp",
+      "passed": true
+    },
+    {
+      "name": "response file as passive operand",
+      "negative_control": true,
+      "observed_rejection": "unsupported forwarded operand after -rpath: @inject.rsp",
+      "passed": true
+    },
+    {
+      "name": "split core search",
+      "negative_control": true,
+      "observed_rejection": "CupidCoin core must be an explicit file input, not -l/--library: cupid_core",
+      "passed": true
+    },
+    {
+      "name": "exact-name core search",
+      "negative_control": true,
+      "observed_rejection": "CupidCoin core must be an explicit file input, not -l/--library: :libcupid_core.a",
+      "passed": true
+    },
+    {
+      "name": "long-form core search",
+      "negative_control": true,
+      "observed_rejection": "CupidCoin core must be an explicit file input, not -l/--library: cupid_core",
+      "passed": true
+    },
+    {
+      "name": "compiler specs injection",
+      "negative_control": true,
+      "observed_rejection": "unsupported indirect compiler configuration in link command: -specs=inject.specs",
+      "passed": true
+    },
+    {
+      "name": "missing Xlinker operand",
+      "negative_control": true,
+      "observed_rejection": "missing argument after -Xlinker",
+      "passed": true
+    },
+    {
+      "name": "hidden core behind retained nested compiler response files",
+      "negative_control": true,
+      "observed_rejection": "unsupported forwarded linker input or option: -l:libcupid_core.a",
+      "passed": true
+    }
+  ],
+  "compiler_or_build_commands_executed": 0,
+  "helper_sha256": "2856eb0545d1948810aec0ee5f393be8058edcac6fe07d1f1a439ac27cbf44dd",
+  "negative_controls": 33,
+  "schema": "cupid.private-index-phase-build-identity-selftest.v1",
+  "selftest_sha256": "2bd34003de3fa31a4a5bd599358d55b9fc2d623864e5c7a1e09b39f0f3f7ea6d",
+  "status": "passed"
+}
++ python3 -B /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/check-phase-build-identity.py --build-dir /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc --output /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/identity-review-03/build-identity.json
+phase build identity passed: /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/identity-review-03/build-identity.json
++ sha256sum -c /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/identity-review-03/identity-helper-sha256.txt
+/mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/check-phase-build-identity.py: OK
+/mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/check-phase-build-identity-selftest.py: OK
++ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-04T04:27:19Z
++ result=0
++ printf '%s\n' 0

@@ -1,0 +1,11 @@
+{
+  "binary": {
+    "clang-binary-sha256.txt": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/clang",
+    "gcc-binary-sha256.txt": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/gcc"
+  },
+  "source": {
+    "clang-source-sha256.txt": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src",
+    "gcc-source-sha256.txt": "/home/imike/.local/state/cupidcoin-validation/private-index-phases-79ae68aba52f/src",
+    "source-archive-sha256.txt": "/mnt/c/Users/imike/cupidcoin/build/private-index-phases/build"
+  }
+}

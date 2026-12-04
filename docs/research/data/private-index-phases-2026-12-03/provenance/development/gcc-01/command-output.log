@@ -1,0 +1,195 @@
++ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-04T04:05:29Z
++ cd /mnt/c/Users/imike/cupidcoin/build/private-index-phases
++ rg --files src include tests benchmarks contrib -g '*.cpp' -g '*.hpp' -g '*.h' -g '*.c' -g '*.py'
++ sort
++ xargs sha256sum
++ printf '%s\n' CMakeLists.txt
++ cmake -S /mnt/c/Users/imike/cupidcoin/build/private-index-phases -B /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DBUILD_SHARED_LIBS=OFF -DCUPID_SANITIZERS=OFF -DBUILD_TESTING=ON -DCUPID_QT_WALLET=OFF -DCUPID_BENCHMARKS=ON -DCUPID_CRYPTO_INTEROP=OFF -DCUPID_FUZZING=OFF -DOPENSSL_ROOT_DIR=/mnt/c/Users/imike/cupidcoin/.deps/openssl -DOPENSSL_USE_STATIC_LIBS=TRUE -DCMAKE_PREFIX_PATH=/mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE  
+-- Found OpenSSL: /mnt/c/Users/imike/cupidcoin/.deps/openssl/lib/libcrypto.a (found suitable version "3.5.10", minimum required is "3.5") found components: Crypto 
+-- Found SQLite3: /mnt/c/Users/imike/cupidcoin/build/wallet-passphrase/.deps/sqlite/include (found suitable version "3.54.1", minimum required is "3.51.3") 
+-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter 
+-- Configuring done (2.2s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc
++ cmake --build /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc -j2 --target private_index_collection_bench private_index_collection_phase_bench private_index_phase_tests private_index_phase_integration_tests owner_collection_tests metadata_collection_tests private_index_collection_tests
+[1/102] Building CXX object CMakeFiles/cupid_core.dir/src/bech32m.cpp.o
+[2/102] Building CXX object CMakeFiles/cupid_core.dir/src/codec.cpp.o
+[3/102] Building CXX object CMakeFiles/cupid_core.dir/src/crypto.cpp.o
+[4/102] Building CXX object CMakeFiles/cupid_core.dir/src/pow.cpp.o
+[5/102] Building CXX object CMakeFiles/cupid_core.dir/src/amount.cpp.o
+[6/102] Building CXX object CMakeFiles/cupid_core.dir/src/consensus.cpp.o
+[7/102] Building CXX object CMakeFiles/cupid_core.dir/src/branch_state.cpp.o
+[8/102] Building CXX object CMakeFiles/cupid_core.dir/src/chain.cpp.o
+[9/102] Building CXX object CMakeFiles/cupid_core.dir/src/persistent_branch_tree.cpp.o
+[10/102] Building CXX object CMakeFiles/cupid_core.dir/src/root_authority.cpp.o
+[11/102] Building CXX object CMakeFiles/cupid_core.dir/src/chain_metadata_index.cpp.o
+[12/102] Building CXX object CMakeFiles/cupid_core.dir/src/owner_coin_index.cpp.o
+[13/102] Building CXX object CMakeFiles/cupid_core.dir/src/reorg_workspace.cpp.o
+[14/102] Building CXX object CMakeFiles/cupid_core.dir/src/storage.cpp.o
+[15/102] Building CXX object CMakeFiles/cupid_core.dir/src/chainstate_codec.cpp.o
+[16/102] Building CXX object CMakeFiles/cupid_core.dir/src/chainstate.cpp.o
+[17/102] Building CXX object CMakeFiles/cupid_core.dir/src/persistent_undo.cpp.o
+[18/102] Building CXX object CMakeFiles/cupid_core.dir/src/node.cpp.o
+[19/102] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_history.cpp.o
+[20/102] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_file.cpp.o
+[21/102] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_history_index.cpp.o
+[22/102] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_derivation.cpp.o
+[23/102] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_payment.cpp.o
+[24/102] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_submission.cpp.o
+[25/102] Building CXX object CMakeFiles/cupid_core.dir/src/hd_wallet.cpp.o
+[26/102] Building CXX object CMakeFiles/cupid_core.dir/src/fee_estimate.cpp.o
+[27/102] Building CXX object CMakeFiles/cupid_core.dir/src/confirmation_fee_estimator.cpp.o
+[28/102] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_economics.cpp.o
+[29/102] Building CXX object CMakeFiles/cupid_core.dir/src/wallet_selection.cpp.o
+[30/102] Building CXX object CMakeFiles/cupid_core.dir/src/history_archive.cpp.o
+[31/102] Building CXX object CMakeFiles/cupid_core.dir/src/watch_cli.cpp.o
+[32/102] Building CXX object CMakeFiles/cupid_core.dir/src/endpoint.cpp.o
+[33/102] Building CXX object CMakeFiles/cupid_core.dir/src/network.cpp.o
+[34/102] Building CXX object CMakeFiles/cupid_core.dir/src/network_wire.cpp.o
+[35/102] Building CXX object CMakeFiles/cupid_core.dir/src/network_io.cpp.o
+[36/102] Building CXX object CMakeFiles/cupid_core.dir/src/network_sync.cpp.o
+[37/102] Building CXX object CMakeFiles/cupid_core.dir/src/network_server.cpp.o
+[38/102] Building CXX object CMakeFiles/cupid_core.dir/src/network_runtime.cpp.o
+[39/102] Building CXX object CMakeFiles/cupid_core.dir/src/network_exchange.cpp.o
+[40/102] Building CXX object CMakeFiles/cupid_core.dir/src/peer_discovery.cpp.o
+[41/102] Building CXX object CMakeFiles/cupid_core.dir/src/peer_cache.cpp.o
+[42/102] Building CXX object CMakeFiles/cupid_core.dir/src/dns_bootstrap.cpp.o
+[43/102] Building CXX object CMakeFiles/owner_collection_tests.dir/tests/owner_collection_tests.cpp.o
+[44/102] Building CXX object CMakeFiles/cupid_core.dir/src/local_rpc.cpp.o
+[45/102] Linking CXX static library libcupid_core.a
+[46/102] Linking CXX executable owner_collection_tests
+[47/102] Building CXX object CMakeFiles/metadata_collection_tests.dir/tests/metadata_collection_tests.cpp.o
+[48/102] Linking CXX executable metadata_collection_tests
+[49/102] Building CXX object CMakeFiles/private_index_collection_tests.dir/tests/private_index_collection_tests.cpp.o
+[50/102] Linking CXX executable private_index_collection_tests
+[51/102] Building CXX object CMakeFiles/private_index_collection_bench.dir/benchmarks/private_index_collection_bench.cpp.o
+[52/102] Linking CXX executable private_index_collection_bench
+[53/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/codec.cpp.o
+[54/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/bech32m.cpp.o
+[55/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/pow.cpp.o
+[56/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/crypto.cpp.o
+[57/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/amount.cpp.o
+[58/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/consensus.cpp.o
+[59/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/branch_state.cpp.o
+[60/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/chain.cpp.o
+[61/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/persistent_branch_tree.cpp.o
+[62/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/root_authority.cpp.o
+[63/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/chain_metadata_index.cpp.o
+[64/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/owner_coin_index.cpp.o
+[65/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/reorg_workspace.cpp.o
+[66/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/storage.cpp.o
+[67/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/chainstate_codec.cpp.o
+[68/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/chainstate.cpp.o
+[69/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/persistent_undo.cpp.o
+[70/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/wallet_history.cpp.o
+[71/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/node.cpp.o
+[72/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/wallet_history_index.cpp.o
+[73/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/wallet_file.cpp.o
+[74/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/wallet_derivation.cpp.o
+[75/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/wallet_payment.cpp.o
+[76/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/wallet_submission.cpp.o
+[77/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/hd_wallet.cpp.o
+[78/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/fee_estimate.cpp.o
+[79/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/confirmation_fee_estimator.cpp.o
+[80/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/wallet_economics.cpp.o
+[81/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/wallet_selection.cpp.o
+[82/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/history_archive.cpp.o
+[83/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/watch_cli.cpp.o
+[84/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/endpoint.cpp.o
+[85/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/network.cpp.o
+[86/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/network_wire.cpp.o
+[87/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/network_io.cpp.o
+[88/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/network_sync.cpp.o
+[89/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/network_server.cpp.o
+[90/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/network_runtime.cpp.o
+[91/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/network_exchange.cpp.o
+[92/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/peer_discovery.cpp.o
+[93/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/dns_bootstrap.cpp.o
+[94/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/peer_cache.cpp.o
+[95/102] Building CXX object CMakeFiles/cupid_core_phase_timing.dir/src/local_rpc.cpp.o
+[96/102] Linking CXX static library libcupid_core_phase_timing.a
+[97/102] Building CXX object CMakeFiles/private_index_collection_phase_bench.dir/benchmarks/private_index_collection_bench.cpp.o
+[98/102] Linking CXX executable private_index_collection_phase_bench
+[99/102] Building CXX object CMakeFiles/private_index_phase_tests.dir/tests/private_index_phase_tests.cpp.o
+[100/102] Linking CXX executable private_index_phase_tests
+[101/102] Building CXX object CMakeFiles/private_index_phase_integration_tests.dir/tests/private_index_phase_integration_tests.cpp.o
+In file included from /usr/include/c++/13/array:43,
+                 from /mnt/c/Users/imike/cupidcoin/build/private-index-phases/include/cupid/types.hpp:4,
+                 from /mnt/c/Users/imike/cupidcoin/build/private-index-phases/include/cupid/codec.hpp:3,
+                 from /mnt/c/Users/imike/cupidcoin/build/private-index-phases/include/cupid/consensus.hpp:3,
+                 from /mnt/c/Users/imike/cupidcoin/build/private-index-phases/include/cupid/chain.hpp:3,
+                 from /mnt/c/Users/imike/cupidcoin/build/private-index-phases/include/cupid/storage.hpp:3,
+                 from /mnt/c/Users/imike/cupidcoin/build/private-index-phases/include/cupid/chainstate.hpp:4,
+                 from /mnt/c/Users/imike/cupidcoin/build/private-index-phases/include/cupid/node.hpp:3,
+                 from /mnt/c/Users/imike/cupidcoin/build/private-index-phases/tests/persistent_tip_support.hpp:3,
+                 from /mnt/c/Users/imike/cupidcoin/build/private-index-phases/tests/branch_support.hpp:3,
+                 from /mnt/c/Users/imike/cupidcoin/build/private-index-phases/tests/private_index_phase_integration_tests.cpp:2:
+In function ‘constexpr decltype (__comp((* __first1), (* __first2))) std::lexicographical_compare_three_way(_InputIter1, _InputIter1, _InputIter2, _InputIter2, _Comp) [with _InputIter1 = __gnu_cxx::__normal_iterator<const unsigned char*, vector<unsigned char> >; _InputIter2 = __gnu_cxx::__normal_iterator<const unsigned char*, vector<unsigned char> >; _Comp = __detail::_Synth3way]’,
+    inlined from ‘constexpr std::__detail::__synth3way_t<_T1> std::operator<=>(const vector<_Tp, _Alloc>&, const vector<_Tp, _Alloc>&) [with _Tp = unsigned char; _Alloc = allocator<unsigned char>]’ at /usr/include/c++/13/bits/stl_vector.h:2061:52,
+    inlined from ‘constexpr bool std::less<_Tp>::operator()(const _Tp&, const _Tp&) const [with _Tp = std::vector<unsigned char>]’ at /usr/include/c++/13/bits/stl_function.h:408:20,
+    inlined from ‘std::pair<std::_Rb_tree_node_base*, std::_Rb_tree_node_base*> std::_Rb_tree<_Key, _Val, _KeyOfValue, _Compare, _Alloc>::_M_get_insert_unique_pos(const key_type&) [with _Key = std::vector<unsigned char>; _Val = std::pair<const std::vector<unsigned char>, std::vector<unsigned char> >; _KeyOfValue = std::_Select1st<std::pair<const std::vector<unsigned char>, std::vector<unsigned char> > >; _Compare = std::less<std::vector<unsigned char> >; _Alloc = std::allocator<std::pair<const std::vector<unsigned char>, std::vector<unsigned char> > >]’ at /usr/include/c++/13/bits/stl_tree.h:2118:35:
+/usr/include/c++/13/bits/stl_algobase.h:1848:39: warning: ‘int __builtin_memcmp(const void*, const void*, long unsigned int)’ specified bound [9223372036854775808, 18446744073709551615] exceeds maximum object size 9223372036854775807 [-Wstringop-overread]
+ 1848 |                     = __builtin_memcmp(&*__first1, &*__first2, __blen) <=> 0;
+      |                       ~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[102/102] Linking CXX executable private_index_phase_integration_tests
++ ctest --test-dir /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc --parallel 2 --no-tests=error --output-on-failure --output-junit /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-01/ctest.xml -R '^(owner_collection|metadata_collection|private_index_collection|private_index_collection_observer|private_index_collection_phase_observer|private_index_phase|private_index_phase_integration)$'
+Internal ctest changing into directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc
+Test project /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc
+    Start 61: owner_collection
+    Start 62: metadata_collection
+1/7 Test #62: metadata_collection .......................   Passed    0.08 sec
+    Start 63: private_index_collection
+2/7 Test #63: private_index_collection ..................   Passed    0.95 sec
+    Start 86: private_index_collection_observer
+3/7 Test #86: private_index_collection_observer .........   Passed    0.04 sec
+    Start 87: private_index_collection_phase_observer
+4/7 Test #87: private_index_collection_phase_observer ...   Passed    0.05 sec
+    Start 88: private_index_phase
+5/7 Test #88: private_index_phase .......................   Passed    0.00 sec
+    Start 89: private_index_phase_integration
+6/7 Test #89: private_index_phase_integration ...........   Passed    0.91 sec
+7/7 Test #61: owner_collection ..........................   Passed    2.20 sec
+
+100% tests passed, 0 tests failed out of 7
+
+Total Test time (real) =   2.20 sec
++ mkdir /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-01/smoke
++ /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/private_index_collection_bench record /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-01/smoke/input-16.bin 16
++ for variant in control phases
++ executable=/home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/private_index_collection_bench
++ test control = phases
++ for mode in off collect
++ /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/private_index_collection_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-01/smoke/input-16.bin off 4
++ for mode in off collect
++ /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/private_index_collection_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-01/smoke/input-16.bin collect 4
++ for variant in control phases
++ executable=/home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/private_index_collection_bench
++ test phases = phases
++ executable=/home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/private_index_collection_phase_bench
++ for mode in off collect
++ /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/private_index_collection_phase_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-01/smoke/input-16.bin off 4
++ for mode in off collect
++ /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/private_index_collection_phase_bench replay /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-01/smoke/input-16.bin collect 4
++ sha256sum -c /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-01/source-sha256.txt
++ date -u +%Y-%m-%dT%H:%M:%SZ
+2026-12-04T04:08:34Z
++ preserve_results
++ local result=0
++ for log in LastTest.log LastTestsFailed.log
++ test -f /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/Testing/Temporary/LastTest.log
++ cp /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/Testing/Temporary/LastTest.log /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-01/LastTest.log
++ for log in LastTest.log LastTestsFailed.log
++ test -f /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/Testing/Temporary/LastTestsFailed.log
++ test -f /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/CMakeCache.txt
++ cp /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/CMakeCache.txt /mnt/c/Users/imike/cupidcoin/build/private-index-phases/build/development/gcc-01/
++ printf '%s\n' 0

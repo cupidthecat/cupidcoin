@@ -1,0 +1,118 @@
+Start testing: Dec 03 23:08 EST
+----------------------------------------------------------
+62/89 Testing: metadata_collection
+62/89 Test: metadata_collection
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/metadata_collection_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc
+"metadata_collection" start time: Dec 03 23:08 EST
+Output:
+----------------------------------------------------------
+metadata lease registry live=1 retained_capacity=32
+metadata collection: 35145 checks passed
+<end of output>
+Test time =   0.08 sec
+----------------------------------------------------------
+Test Passed.
+"metadata_collection" end time: Dec 03 23:08 EST
+"metadata_collection" time elapsed: 00:00:00
+----------------------------------------------------------
+
+63/89 Testing: private_index_collection
+63/89 Test: private_index_collection
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/private_index_collection_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc
+"private_index_collection" start time: Dec 03 23:08 EST
+Output:
+----------------------------------------------------------
+private index collection: 2687 checks passed
+<end of output>
+Test time =   0.95 sec
+----------------------------------------------------------
+Test Passed.
+"private_index_collection" end time: Dec 03 23:08 EST
+"private_index_collection" time elapsed: 00:00:00
+----------------------------------------------------------
+
+86/89 Testing: private_index_collection_observer
+86/89 Test: private_index_collection_observer
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/private_index_collection_bench" "vfs-self-check"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc
+"private_index_collection_observer" start time: Dec 03 23:08 EST
+Output:
+----------------------------------------------------------
+{"schema":"cupid.private-index-collection.v1","kind":"vfs-self-check","overlap_peak_bytes":300,"closed_journal_bytes":200,"reset_baseline_bytes":240,"separate_maxima_sum_bytes":800,"simultaneous_peak_bytes":500,"unlink_recreate_peak_bytes":96,"size_hint_extent_bytes":16384,"chunk_rounded_extent_bytes":4096,"sql_persist_journal_bytes_after_close":12824,"cpp_allocations_in_observed_raw_operations":0,"observation_failures_rejected_with_original_return_codes":7,"sqlite_heap_probe":{"before_bytes":0,"allocated_bytes":4096,"after_free_bytes":0,"allocation_size_bytes":4096}}
+<end of output>
+Test time =   0.04 sec
+----------------------------------------------------------
+Test Passed.
+"private_index_collection_observer" end time: Dec 03 23:08 EST
+"private_index_collection_observer" time elapsed: 00:00:00
+----------------------------------------------------------
+
+87/89 Testing: private_index_collection_phase_observer
+87/89 Test: private_index_collection_phase_observer
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/private_index_collection_phase_bench" "vfs-self-check"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc
+"private_index_collection_phase_observer" start time: Dec 03 23:08 EST
+Output:
+----------------------------------------------------------
+{"schema":"cupid.private-index-collection.v1","kind":"vfs-self-check","overlap_peak_bytes":300,"closed_journal_bytes":200,"reset_baseline_bytes":240,"separate_maxima_sum_bytes":800,"simultaneous_peak_bytes":500,"unlink_recreate_peak_bytes":96,"size_hint_extent_bytes":16384,"chunk_rounded_extent_bytes":4096,"sql_persist_journal_bytes_after_close":12824,"cpp_allocations_in_observed_raw_operations":0,"observation_failures_rejected_with_original_return_codes":7,"sqlite_heap_probe":{"before_bytes":0,"allocated_bytes":4096,"after_free_bytes":0,"allocation_size_bytes":4096}}
+<end of output>
+Test time =   0.05 sec
+----------------------------------------------------------
+Test Passed.
+"private_index_collection_phase_observer" end time: Dec 03 23:08 EST
+"private_index_collection_phase_observer" time elapsed: 00:00:00
+----------------------------------------------------------
+
+88/89 Testing: private_index_phase
+88/89 Test: private_index_phase
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/private_index_phase_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc
+"private_index_phase" start time: Dec 03 23:08 EST
+Output:
+----------------------------------------------------------
+private index phase checks: 48
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"private_index_phase" end time: Dec 03 23:08 EST
+"private_index_phase" time elapsed: 00:00:00
+----------------------------------------------------------
+
+89/89 Testing: private_index_phase_integration
+89/89 Test: private_index_phase_integration
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/private_index_phase_integration_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc
+"private_index_phase_integration" start time: Dec 03 23:08 EST
+Output:
+----------------------------------------------------------
+private index phase integration: 3095 checks passed
+<end of output>
+Test time =   0.91 sec
+----------------------------------------------------------
+Test Passed.
+"private_index_phase_integration" end time: Dec 03 23:08 EST
+"private_index_phase_integration" time elapsed: 00:00:00
+----------------------------------------------------------
+
+61/89 Testing: owner_collection
+61/89 Test: owner_collection
+Command: "/home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc/owner_collection_tests"
+Directory: /home/imike/.local/state/cupidcoin-validation/private-index-phases-development/gcc
+"owner_collection" start time: Dec 03 23:08 EST
+Output:
+----------------------------------------------------------
+owner collection churn coins=1024 nodes=2047 peak_file_bytes=4591616 file_bytes=4591616 reusable_bytes=3952640 auto_vacuum=0
+owner collection wide coins=12288 nodes=24575 file_bytes=6955008 cache_bytes=2150944
+owner collection tests passed (52077 checks)
+<end of output>
+Test time =   2.20 sec
+----------------------------------------------------------
+Test Passed.
+"owner_collection" end time: Dec 03 23:08 EST
+"owner_collection" time elapsed: 00:00:02
+----------------------------------------------------------
+
+End testing: Dec 03 23:08 EST
