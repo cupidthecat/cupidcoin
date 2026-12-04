@@ -8,7 +8,7 @@ The current validated undo delta records coins consumed from the parent ledger b
 
 Each page scans at most 16 blocks, with at most one body retained at a time and a result bounded by the block transaction limit. It advances by block height even when the address has no activity. The caller can supply the original tip hash to reject a continuation after any selected-tip change, including a simple extension. The caller must serialize Node operations. The CLI opens the existing node normally, so its startup costs still depend on retained history. It requires no wallet or passphrase for an explicit address.
 
-The regression fixtures cover change, rewards, payment confirmation, empty pages, same-block receipt and spend, competing branches, stale tips, restart and detected body corruption. The query requires retained bodies and undo data. A pruned node would need a separately specified retained wallet index or a trustworthy rescan source.
+The regression fixtures cover change, rewards, payment confirmation, empty pages, same-block receipt and spend, competing branches, stale tips, restart and detected body corruption. Confirmed history needs the body and undo data for each block in its requested range. A checked omission reports the missing block ID without returning a partial page or continuation. The direct CLI can open a stopped node with an [independently retained restart anchor](local-restart-anchor.md#running-with-omitted-bodies), and the local RPC can query that mode on a running node. The Qt wallet keeps the verified balance, pending activity and UTXO views available at the selected tip when confirmed history stops at an omission.
 
 ## Pending address activity
 

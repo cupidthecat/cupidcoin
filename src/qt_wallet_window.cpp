@@ -311,6 +311,7 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
     auto* activity = new QWidget;
     auto* activity_layout = new QVBoxLayout(activity);
     history_range_ = plain_label();
+    history_range_->setObjectName(QStringLiteral("historyRange"));
     history_older_ = button(QStringLiteral("Older blocks"), "historyOlder");
     history_latest_ = button(QStringLiteral("Latest blocks"), "historyLatest");
     auto* history_row = new QHBoxLayout;
@@ -503,12 +504,12 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
     }); });
     connect(history_older_, &QPushButton::clicked, this, [this] { action([&] {
         const auto start = history_first_ > HISTORY_BLOCKS ? history_first_ - HISTORY_BLOCKS : 1;
-        show_history(controller_.history(start, history_first_ - start, history_tip_));
+        load_history(start, history_first_ - start, history_tip_);
     }); });
     connect(history_latest_, &QPushButton::clicked, this, [this] { action([&] {
         const auto selected = controller_.info();
-        show_history(controller_.history(selected.tip_height >= HISTORY_BLOCKS ?
-            selected.tip_height - HISTORY_BLOCKS + 1 : 1, HISTORY_BLOCKS, selected.tip));
+        load_history(selected.tip_height >= HISTORY_BLOCKS ?
+            selected.tip_height - HISTORY_BLOCKS + 1 : 1, HISTORY_BLOCKS, selected.tip);
     }); });
     connect(utxo_first_, &QPushButton::clicked, this, [this] { action([&] {
         show_utxos(controller_.utxos(UTXO_PAGE));
@@ -534,12 +535,17 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
         show_utxos(page);
     }); });
     connect(fee_observe_, &QPushButton::clicked, this, [this] { action([&] {
-        const auto observation = controller_.observe_fees();
-        fee_state_->setText(observation.rate_per_kb
-            ? QStringLiteral("%1 coins per 1,000 framed bytes; %2 transactions across %3 sampled blocks. %4")
-                .arg(money(*observation.rate_per_kb), number(observation.transactions), number(observation.sample_blocks),
-                     observation.status == FeeObservationStatus::low_sample ? QStringLiteral("Low sample.") : QStringLiteral("Historical only."))
-            : QStringLiteral("No observed transaction fee data in recent selected blocks."));
+        try {
+            const auto observation = controller_.observe_fees();
+            fee_state_->setText(observation.rate_per_kb
+                ? QStringLiteral("%1 coins per 1,000 framed bytes; %2 transactions across %3 sampled blocks. %4")
+                    .arg(money(*observation.rate_per_kb), number(observation.transactions), number(observation.sample_blocks),
+                         observation.status == FeeObservationStatus::low_sample ? QStringLiteral("Low sample.") : QStringLiteral("Historical only."))
+                : QStringLiteral("No observed transaction fee data in recent selected blocks."));
+        } catch (const BlockBodyUnavailable& missing) {
+            fee_state_->setText(QStringLiteral("Fee observation is unavailable. The node is missing block %1.")
+                .arg(digest(missing.id)));
+        }
     }); });
     connect(fee_estimate_, &QPushButton::clicked, this, [this] { action([&] {
         bool ok = false;
@@ -727,19 +733,40 @@ void WalletWindow::refresh_views() {
     clear_views();
     if (!controller_.has_node() || !controller_.has_public_view()) return;
     const auto balance = controller_.balance();
-    const auto history = controller_.history(balance.tip_height >= HISTORY_BLOCKS
-        ? balance.tip_height - HISTORY_BLOCKS + 1 : 1, HISTORY_BLOCKS, balance.tip);
+    std::optional<HistoryPage> history;
+    std::optional<Hash> unavailable;
+    try {
+        history = controller_.history(balance.tip_height >= HISTORY_BLOCKS
+            ? balance.tip_height - HISTORY_BLOCKS + 1 : 1, HISTORY_BLOCKS, balance.tip);
+    } catch (const BlockBodyUnavailable& missing) {
+        unavailable = missing.id;
+    }
     const auto pending = controller_.pending();
     const auto coins = controller_.utxos(UTXO_PAGE);
-    if (history.tip != balance.tip || pending.tip != balance.tip || coins.tip != balance.tip)
+    if ((history && history->tip != balance.tip) || pending.tip != balance.tip || coins.tip != balance.tip)
         throw Error("Selected tip changed during refresh; refresh again");
     balance_->setText(QStringLiteral("%1\nConfirmed: %2 coins\nMature next block: %3 coins\nSelected height: %4\nTip: %5")
         .arg(controller_.has_issued_page() ? page_scope_ :
                 (controller_.has_watch_only() ? QStringLiteral("Explicit watch-only set") : QStringLiteral("All issued owners")),
              money(balance.confirmed), money(balance.mature_next_block), number(balance.tip_height), digest(balance.tip)));
-    show_history(history);
+    if (history) show_history(*history);
+    else show_unavailable_history(*unavailable);
     show_pending(pending);
     show_utxos(coins);
+}
+
+void WalletWindow::load_history(std::uint64_t first, std::uint64_t count, std::optional<Hash> tip) {
+    try {
+        show_history(controller_.history(first, count, tip));
+    } catch (const BlockBodyUnavailable& missing) {
+        show_unavailable_history(missing.id);
+    }
+}
+
+void WalletWindow::show_unavailable_history(const Hash& id) {
+    history_->setRowCount(0);
+    history_range_->setText(QStringLiteral("Confirmed history is unavailable. The node is missing block %1.")
+        .arg(digest(id)));
 }
 
 void WalletWindow::show_history(const HistoryPage& page) {

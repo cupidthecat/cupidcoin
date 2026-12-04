@@ -22,7 +22,9 @@ private:
     void update_controls();
     void clear_views();
     void refresh_views();
+    void load_history(std::uint64_t first, std::uint64_t count, std::optional<Hash> tip);
     void show_history(const HistoryPage& page);
+    void show_unavailable_history(const Hash& id);
     void show_utxos(const WatchUtxoPage& page);
     void show_pending(const PendingHistory& page);
     void prepare_payment();

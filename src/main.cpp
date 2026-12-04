@@ -1024,21 +1024,27 @@ int main(int argc, char** argv) {
         const std::string command = argv[index++];
         if (body_policy == OmittedBodyPolicy::allow_anchored && !restart_anchor)
             throw Error("--allow-omitted-bodies requires --restart-anchor");
-        if (restart_anchor && command != "run" && command != "serve" && command != "sync" &&
+        const bool reads_history = command == "history" || command == "history-indexed" ||
+            command == "watch-history" || command == "watch-history-indexed" || command == "fee-observe" ||
+            command == "hd-recovery-scan" || command == "hd-recovery-scan-indexed";
+        if (restart_anchor && !reads_history && command != "run" && command != "serve" && command != "sync" &&
             command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
             command != "balance" && command != "export-block" && command != "import-block")
             throw Error("command does not support a local restart anchor");
-        if (disk_selected && command != "run" && command != "serve" && command != "sync" &&
+        if (disk_selected && !reads_history && command != "run" && command != "serve" && command != "sync" &&
             command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
             command != "balance" && command != "export-block" && command != "import-block" &&
             command != "collect-branch-garbage")
             throw Error("command does not support experimental disk-selected state");
-        if (indexed_metadata && command != "run" && command != "serve" && command != "sync" &&
+        if (indexed_metadata && !reads_history && command != "run" && command != "serve" && command != "sync" &&
             command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
             command != "balance" && command != "export-block" && command != "import-block" &&
             command != "collect-branch-garbage")
             throw Error("command does not support experimental indexed chain metadata");
         const auto startup_mode = indexed_metadata ? ChainstateMode::indexed_metadata : ChainstateMode::normal;
+        const auto open_history_node = [&] {
+            return Node(directory, params, startup_mode, {}, unix_time, restart_anchor, disk_selected, body_policy);
+        };
         if (command == "--version") {
             std::cout << "CupidCoin Core 0.1.0\n" << crypto_version()
                       << "\nSQLite " << sqlite3_libversion() << '\n'; return 0;
@@ -1371,7 +1377,7 @@ int main(int argc, char** argv) {
                 throw Error("history requires a positive first height and a count in 1..16");
             const auto tip = argc-index == 4 ? std::optional<Hash>(hash_from_hex(argv[index+3])) : std::nullopt;
             if (directory.empty()) directory = default_directory(params.network);
-            const Node node(directory, params);
+            const auto node = open_history_node();
             if (command == "history-indexed") {
                 if (tip && *tip != node.chain().tip()) throw Error("history tip changed; restart the scan");
                 if (first > node.chain().tip_header().height && first - node.chain().tip_header().height != 1)
@@ -1524,7 +1530,7 @@ int main(int argc, char** argv) {
             if (count == 0 || count > MAX_FEE_OBSERVATION_BLOCKS) throw Error("Fee observation requires 1..16 blocks");
             const auto tip = argc-index == 2 ? std::optional<Hash>(hash_from_hex(argv[index+1])) : std::nullopt;
             if (directory.empty()) directory = default_directory(params.network);
-            const Node node(directory, params);
+            const auto node = open_history_node();
             print_fee_observation(observe_fee_rate(node, count, tip));
             return 0;
         }
@@ -1546,7 +1552,8 @@ int main(int argc, char** argv) {
             std::vector<std::string_view> args;
             for (int i = index; i < argc; ++i) args.emplace_back(argv[i]);
             if (directory.empty()) directory = default_directory(params.network);
-            run_watch_command(directory, command, args, std::cout, false, params);
+            run_watch_command(directory, command, args, std::cout, false, params,
+                              {startup_mode, restart_anchor, disk_selected, body_policy});
             return 0;
         }
         if (command.starts_with("hd-")) {
@@ -1630,7 +1637,7 @@ int main(int argc, char** argv) {
                 Passphrase passphrase;
                 read_passphrase(passphrase_fd, passphrase, false);
                 if (directory.empty()) directory = default_directory(params.network);
-                const Node node(directory, params);
+                const auto node = open_history_node();
                 print_hd_recovery(file, passphrase.value(), node, bounds, tip,
                                   command == "hd-recovery-scan-indexed");
             } else if (command == "hd-advance-recovery" || command == "hd-resume-issuance") {
