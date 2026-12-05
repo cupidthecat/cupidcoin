@@ -382,7 +382,7 @@ def main():
     observer_role.add_argument("--local-observer", action="store_true", help="run the observer on this Linux host")
     parser.add_argument("--observer-binary", required=True, help="absolute node binary path on the observer")
     parser.add_argument("--observer-user", help="unprivileged Linux user for the observer when SSH uses root")
-    parser.add_argument("--publisher", required=True, help="unprivileged SSH target serving the competing branch")
+    parser.add_argument("--publisher", required=True, help="SSH target serving the competing branch")
     parser.add_argument("--publisher-user", help="unprivileged Linux user for the publisher when SSH uses root")
     parser.add_argument("--publisher-binary", required=True, help="absolute node binary path on the publisher")
     parser.add_argument("--sha256", required=True, help="independently verified SHA-256 of both node binaries")
@@ -399,10 +399,9 @@ def main():
         parser.error("use a lowercase SHA-256 digest and absolute Linux binary paths")
     if args.local_observer and (not sys.platform.startswith("linux") or args.observer_user):
         parser.error("a local observer requires an unprivileged Linux controller")
-    if (args.observer == args.publisher or args.listener_port == args.forwarded_port or
-            args.seed in (f"127.0.0.1:{args.forwarded_port}",
-                                                         f"127.0.0.1:{args.listener_port}")):
-        parser.error("use separate hosts, distinct loopback ports, and a separate public seed")
+    if (args.observer == args.publisher or
+            args.seed in (f"127.0.0.1:{args.forwarded_port}", f"127.0.0.1:{args.listener_port}")):
+        parser.error("use separate hosts and a public seed distinct from the lab endpoints")
     ssh = (args.ssh_program, "-T", "-a", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
            "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=10",
            *(("-F", str(args.ssh_config.resolve(strict=True))) if args.ssh_config else ()))
