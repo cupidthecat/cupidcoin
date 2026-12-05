@@ -1,6 +1,6 @@
 # Threat model
 
-This model describes the regtest and disposable private-test implementations. It records which boundaries the code checks and which assumptions still need engineering or review before a public network. The [whitepaper](whitepaper.tex) specifies the protocol; [validation.md](validation.md) records executed checks.
+This model describes the regtest and disposable private-test implementations. It records which boundaries the code checks and which assumptions still need engineering or review before a public network. The [whitepaper](whitepaper.pdf) describes the protocol. The [companion](protocol-companion.tex) preserves the detailed specification at its named revision. The [validation record](validation.md) documents executed checks.
 
 ## Assets and trusted components
 

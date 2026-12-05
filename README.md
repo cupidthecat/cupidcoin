@@ -18,7 +18,7 @@ ctest --test-dir build --output-on-failure
 
 - [Test node and wallet guide](docs/test-node-guide.md) covers payments, backup and recovery, mining, synchronization and development builds.
 - [Qt wallet guide](docs/qt-wallet.md) covers the desktop wallet and local node access.
-- The whitepaper is available as [PDF](docs/whitepaper.pdf) and [LaTeX source](docs/whitepaper.tex).
+- Read the [whitepaper](docs/whitepaper.pdf) ([LaTeX](docs/whitepaper.tex)) for the protocol overview and the [companion](docs/protocol-companion.tex) for detailed rules and experiments.
 - The [research archive](docs/research.md), [validation record](docs/validation.md) and [threat model](docs/threat-model.md) describe evidence and limitations.
 - [Development work](docs/roadmap.md) tracks the path to a public network. See the [protocol change process](docs/protocol-changes.md) and the [security policy](SECURITY.md).
 

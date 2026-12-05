@@ -401,12 +401,17 @@ On-demand reads check canonical body bytes, block identity and both the stored a
 
 ## Whitepaper
 
-Compile the LaTeX source with Tectonic or a conventional LaTeX installation:
+Build the [whitepaper](whitepaper.pdf) with Tectonic from the repository root.
 
 ```sh
-tectonic docs/whitepaper.tex
-# or run pdflatex twice from docs/
+SOURCE_DATE_EPOCH=1796342400 tectonic docs/whitepaper.tex
 ```
+
+Tectonic 0.17.0 produced the checked-in edition. A conventional LaTeX
+installation can run `pdflatex whitepaper.tex` twice from `docs/`.
+The [protocol companion](protocol-companion.tex) preserves the longer
+specification and research record. Compile it separately with
+`tectonic docs/protocol-companion.tex`.
 
 ## License and references
 
