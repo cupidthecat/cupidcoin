@@ -157,6 +157,7 @@ void usage() {
         "hd-backup FILE BACKUP             Re-encrypt a deterministic wallet snapshot\n"
         "hd-restore BACKUP FILE            Restore an encrypted deterministic wallet\n"
         "hd-send FILE RECIPIENT AMOUNT FEE  Sign and queue a multi-address wallet payment\n"
+        "hd-replace-pending FILE CHANGE_INDEX OLD_ID NEW_ID RECIPIENT AMOUNT NEW_FEE\n"
         "hd-create-payment FILE RECIPIENT AMOUNT FEE TXFILE  Sign a multi-address payment into a file\n"
         "hd-prepare-payment CHANGE RECIPIENT AMOUNT FEE REQUEST OWNER...  Prepare from public owners\n"
         "hd-prepare-payment CHANGE RECIPIENT AMOUNT FEE REQUEST --owners-file FILE  Read one public address per line\n"
@@ -1138,7 +1139,8 @@ int main(int argc, char** argv) {
                 command == "hd-recovery-scan-rpc" ||
                 command == "hd-advance-recovery" ||
                 command == "hd-resume-issuance" || command == "hd-backup" || command == "hd-restore" ||
-                command == "hd-sign-payment" || command == "hd-send" || command == "hd-create-payment" ||
+                command == "hd-sign-payment" || command == "hd-send" || command == "hd-replace-pending" ||
+                command == "hd-create-payment" ||
                 command == "hd-prepare-vault-rate" || command == "hd-prepare-vault-policy";
             if (plaintext || (passphrase_fd >= 0 && !deterministic_wallet))
                 throw Error("wallet options require a deterministic vault command on the selected network");
@@ -1854,6 +1856,30 @@ int main(int argc, char** argv) {
                     recipient, amount, rate, params.network);
                 write_file_new(destination, encode_payment_request(prepared.request, params.network));
                 print_payment(prepared.request, params.network, rate, prepared.change.index, policy ? &*policy : nullptr);
+            } else if (command == "hd-replace-pending") {
+                need(7,7);
+                const auto file = hd_path(argv[index]);
+                const auto change_index = hd_index(argv[index+1]);
+                const auto original_id = hash_from_hex(argv[index+2]);
+                const auto expected = hash_from_hex(argv[index+3]);
+                const PaymentIntent intent{{}, parse_address(argv[index+4], params.network),
+                                           parse_amount(argv[index+5]), parse_amount(argv[index+6])};
+                if (directory.empty()) directory = default_directory(params.network);
+                Node node(directory, params);
+                Passphrase passphrase;
+                read_passphrase(passphrase_fd, passphrase, false);
+                TestHdWallet::submit_replacement(file, passphrase.value(), node, change_index, original_id, expected,
+                    intent, [&](const Transaction& tx, const HdWalletAddress& change, const ReplacedPayment& original) {
+                        std::cout << "{\"txid\":\"" << hex(transaction_id(tx)) << "\",\"original_txid\":\"" << hex(original.txid)
+                                  << "\",\"original_fee\":\"" << format_amount(original.fee)
+                                  << "\",\"amount\":\"" << format_amount(intent.amount)
+                                  << "\",\"fee\":\"" << format_amount(intent.fee)
+                                  << "\",\"change_amount\":\"" << format_amount(tx.outputs.size() == 2 ? tx.outputs[1].amount : 0)
+                                  << "\",\"change\":";
+                        print_hd_address(change, params.network);
+                        std::cout << "}\n" << std::flush;
+                        if (!std::cout) throw Error("Cannot write replacement receipt");
+                    }, params.network);
             } else if (command == "hd-send" || command == "hd-create-payment") {
                 const bool save = command == "hd-create-payment";
                 need(save ? 5 : 4, save ? 5 : 4);

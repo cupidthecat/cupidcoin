@@ -174,6 +174,13 @@ public:
         Node& node, const Hash& recipient, Amount amount, Amount fee,
         const std::function<void(const Transaction&, const HdWalletAddress&)>& acknowledge,
         std::uint32_t network = REGTEST_NETWORK);
+    /** Sign and admit the exact reviewed replacement using already issued change.
+     * Holds the same directory lock and uses the same receipt boundary as submit_payment. */
+    static void submit_replacement(const std::filesystem::path& file, std::span<const Byte> passphrase,
+        Node& node, std::uint32_t change_index, const Hash& original_id, const Hash& expected_txid,
+        PaymentIntent intent,
+        const std::function<void(const Transaction&, const HdWalletAddress&, const ReplacedPayment&)>& acknowledge,
+        std::uint32_t network = REGTEST_NETWORK);
     /** Reserve change and prepare an unsigned request with the exact quoted
      * fee for its selected input/output counts. Review the returned absolute
      * fee and transaction ID before calling sign_payment. */

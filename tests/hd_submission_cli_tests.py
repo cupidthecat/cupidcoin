@@ -1,4 +1,5 @@
-"""Interrupt the real hd-send command at durable publication boundaries."""
+"""Interrupt real wallet payments and replacements at durable publication boundaries."""
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
@@ -33,6 +34,8 @@ def run(node, *args, secret=None, code=0, boundary=None, stdout=subprocess.PIPE)
                    CUPID_TEST_SUBMISSION_NAME=journal.name,
                    CUPID_TEST_WALLET_DIR=str(vault.parent),
                    CUPID_TEST_NODE_DIR=str(node))
+        if boundary == "after-replacement-pool":
+            env["CUPID_TEST_ORIGINAL_POOL_INODE"] = str((node / "mempool.dat").stat().st_ino)
     options = [] if secret is None else ["--passphrase-fd", "0"]
     result = subprocess.run([exe, "--network", network, "--datadir", str(node),
                              *options, *map(str, args)], env=env,
@@ -176,5 +179,68 @@ with tempfile.TemporaryDirectory(prefix="cupid-hd-submission-") as temporary:
           not journal.exists(), "normal hd-send did not admit, acknowledge and clear its journal")
     check(data(offline, "hd-state", vault, secret=password)["change_count"] == 7 and
           not offline.exists(), "offline recovery touched chainstate or reused a change index")
+
+    replacement_request = root / "replacement.request"
+    bump = data(node, "prepare-pending-fee-bump", receipt["txid"], receipt["change"]["address"],
+                recipient, "1", "0.002", replacement_request)
+    bump_args = ("hd-replace-pending", vault, receipt["change"]["index"], receipt["txid"], bump["txid"],
+                 recipient, "1", "0.002")
+    prior_vault = vault.read_bytes()
+    prior_pool = pool_transactions(node)
+    run(node, *bump_args[:4], "00" * 47 + "01", *bump_args[5:], secret=password, code=1)
+    run(node, *bump_args[:2], 0, *bump_args[3:], secret=password, code=1)
+    check(not journal.exists() and vault.read_bytes() == prior_vault and pool_transactions(node) == prior_pool,
+          "a different reviewed ID or change index must leave the vault and pool intact")
+
+    for boundary, expected_original, expected_bump in (
+            ("after-journal", "pending", "unknown"), ("after-replacement-pool", "unknown", "pending")):
+        failed = run(node, *bump_args, secret=password, boundary=boundary, code=-signal.SIGKILL)
+        check(not failed.stdout, "interrupted replacement unexpectedly acknowledged")
+        record = journal.read_bytes()
+        saved = data(offline, "hd-submission", vault, secret=password)
+        check(record[:8] == b"CUPSUB\x03\x00" and stat.S_IMODE(journal.stat().st_mode) == 0o600 and
+              saved["txid"] == bump["txid"] and saved["original_txid"] == receipt["txid"] and
+              saved["original_fee"] == "0.00100000" and
+              saved["current"] == saved["minimum"] == {"receive_count": 2, "change_count": 7},
+              "interrupted replacement must preserve both IDs, the old fee and issuance bounds")
+        original_status = data(node, "transaction-status", receipt["txid"])["status"]
+        bump_status = data(node, "transaction-status", bump["txid"])["status"]
+        check(original_status == expected_original and bump_status == expected_bump,
+              f"{boundary}: original {original_status}, replacement {bump_status}")
+        if expected_bump == "pending":
+            exported = root / "exact-replacement.tx"
+            run(offline, "hd-export-submission", vault, bump["txid"], exported, secret=password)
+            check(exported.read_bytes() == record[276:-48] and exported.read_bytes() in pool_transactions(node),
+                  "replacement record, exact export and admitted bytes must match")
+        else:
+            run(node, *bump_args, secret=password, code=1)
+            check(journal.read_bytes() == record and pool_transactions(node) == prior_pool,
+                  "a saved unacknowledged replacement must block a retry before touching the pool")
+        abandon(bump["txid"])
+
+    final_bump = data(node, "prepare-pending-fee-bump", bump["txid"], receipt["change"]["address"],
+                      recipient, "1", "0.003", root / "final-replacement.request")
+    final_receipt = data(node, "hd-replace-pending", vault, receipt["change"]["index"], bump["txid"],
+                         final_bump["txid"], recipient, "1", "0.003", secret=password)
+    check(final_receipt["txid"] == final_bump["txid"] and final_receipt["original_txid"] == bump["txid"] and
+          final_receipt["original_fee"] == "0.00200000" and final_receipt["fee"] == "0.00300000" and
+          final_receipt["change"] == receipt["change"] and vault.read_bytes() == prior_vault and
+          data(node, "transaction-status", final_bump["txid"])["status"] == "pending" and not journal.exists(),
+          "successful replacement must acknowledge exact fees and retain change without issuing a new address")
+
+    exact_fee = f'{Decimal(final_receipt["change_amount"]) + Decimal(final_receipt["fee"]):.8f}'
+    no_change = data(node, "prepare-pending-fee-bump", final_bump["txid"], receipt["change"]["address"],
+                     recipient, "1", exact_fee, root / "no-change-replacement.request")
+    check(no_change["change"] == "0.00000000", "fixture must remove the entire change output")
+    no_change_args = ("hd-replace-pending", vault, receipt["change"]["index"], final_bump["txid"], no_change["txid"],
+                      recipient, "1", exact_fee)
+    run(node, *no_change_args[:2], 0, *no_change_args[3:], secret=password, code=1)
+    check(not journal.exists(), "a replacement with zero change must still authenticate the old change index")
+    run(node, *no_change_args, secret=password, boundary="after-replacement-pool", code=-signal.SIGKILL)
+    saved = data(offline, "hd-submission", vault, secret=password)
+    check(saved["txid"] == no_change["txid"] and saved["original_txid"] == final_bump["txid"] and
+          data(node, "transaction-status", no_change["txid"])["status"] == "pending" and
+          vault.read_bytes() == prior_vault, "recover a replacement that used all of its original change")
+    abandon(no_change["txid"])
 
 print(f"hd_submission_cli: {checks} checks passed")

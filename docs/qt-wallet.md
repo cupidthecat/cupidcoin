@@ -46,7 +46,7 @@ Advance recovery counts requires independently established next indices, explici
 
 ## Raising a pending payment's fee
 
-In Activity, select the outgoing payment under Pending and choose **Prepare fee bump**. Enter the original recipient, amount and change index from your payment review, then enter the new total fee. The wallet needs the original to be pending on the connected node and its input transactions to be available there. The higher fee comes out of the existing change. The recipient, amount and change address stay the same.
+In Activity, select the outgoing payment under Pending and choose **Prepare fee bump**. Enter the original recipient, amount and change index from your payment review, then enter the new total fee. The wallet needs the original to be pending on the connected node and its input transactions to be available there. The recipient and payment amount stay the same. Any change left after the fee increase returns to the original change address.
 
 Unlock the vault and review both transaction IDs, the old and new fees, and the remaining change before approving the signature. In Pay, confirm separately to replace the pending payment on the connected node. If the outcome is uncertain, **Check submission** looks for the replacement and displays the original's status when the replacement is missing and both observations share the same selected tip. The CLI's `hd-submission` command also shows both IDs and the original fee. [Submission recovery details](research/wallet-submission-recovery.md)
 
