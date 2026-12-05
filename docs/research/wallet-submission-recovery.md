@@ -8,12 +8,15 @@ This follows the ordering used by Bitcoin Core, which adds a locally created tra
 
 ## Check a saved payment
 
-Use **Check submission** in the Qt wallet with a node connected, or use either CLI query below with the exact reviewed ID and the matching profile. Direct access requires exclusive ownership of the node directory. RPC uses the running node over its authenticated local socket.
+Use **Check submission** in the Qt wallet with a node connected. In the CLI, export the signed payment and query it with its reviewed ID and network profile. Direct access requires exclusive ownership of the node directory. RPC uses the running node over its authenticated local socket.
 
 ```sh
-cupidcoin --network testnet-v1 --datadir "$NODE_DIR" rpc-transaction-status "$TXID"
-cupidcoin --network testnet-v1 --datadir "$NODE_DIR" transaction-status "$TXID"
+cupidcoin --network testnet-v1 hd-export-submission "$VAULT" "$TXID" "$SIGNED_FILE"
+cupidcoin --network testnet-v1 --datadir "$NODE_DIR" rpc-payment-status "$SIGNED_FILE" "$TXID"
+cupidcoin --network testnet-v1 --datadir "$NODE_DIR" payment-status "$SIGNED_FILE" "$TXID"
 ```
+
+Use `transaction-status` or `rpc-transaction-status` if you have only the reviewed ID.
 
 For a stopped node with pruned history, pass its restart anchor and
 `--allow-omitted-bodies` before the command. Transaction status, pending
@@ -22,6 +25,17 @@ local pool. They work when the body that confirmed a payment has been
 omitted. A historical scan of that block still needs its body.
 
 The result includes the exact transaction ID, selected tip and tip height. **Pending** reports a transaction in the node's current local pool. **Confirmed** reports inclusion in the complete selected chain at the returned tip. A reorganization can change the result. **Unknown** covers a transaction absent from both places, including an evicted or never-received payment. Absence cannot establish whether the node rejected the initial submission or whether another peer holds it. The wallet keeps the record and allows an exact signed export in that case.
+
+The saved-payment query adds an `inputs` field when the transaction is
+unknown. `present` means every input is in the selected set of unspent
+outputs and the local pool reserves none of them. `reserved` means all are
+in that set and another locally pending transaction uses at least one.
+`missing` means the selected set lacks at least one input. This includes
+outputs that were spent and outputs from a branch that lost a reorganization.
+These are observations at the returned tip. In particular, a reorganization
+can restore an input. The query leaves the saved record in place for all
+three unknown outcomes. The field is `null` for pending or confirmed
+payments and when an older node provides only its exact-ID result.
 
 ## Restore an older vault
 

@@ -493,6 +493,32 @@ TransactionObservation Node::transaction_status(const Hash& id) const {
     return {chain_.tip(), chain_.tip_header().height, status};
 }
 
+PaymentObservation Node::payment_status(const Transaction& tx) const {
+    if (tx.network != chain_.params().network || tx.coinbase || tx.inputs.empty() || tx.inputs.size() > MAX_INPUTS)
+        throw Error("Payment status requires a payment for the selected network");
+    const auto id = transaction_id(tx);
+    PaymentObservation result{{chain_.tip(), chain_.tip_header().height, TransactionStatus::unknown}, std::nullopt};
+    chainstate_.with_coin_view(chain_, [&](const CoinView& view) {
+        if (view.contains_transaction(id)) {
+            result.transaction.status = TransactionStatus::confirmed;
+            return;
+        }
+        if (pending_transaction(id)) {
+            result.transaction.status = TransactionStatus::pending;
+            return;
+        }
+        result.inputs = PaymentInputState::present;
+        for (const auto& input : tx.inputs) {
+            if (!view.coin(input.previous)) {
+                result.inputs = PaymentInputState::missing;
+                return;
+            }
+            if (pending_.reserved.contains(input.previous)) result.inputs = PaymentInputState::reserved;
+        }
+    });
+    return result;
+}
+
 ConfirmationFeeEstimate Node::estimate_confirmation_fee(std::uint64_t target, std::optional<Hash> expected_tip) const {
     chainstate_.require_usable();
     return fee_estimator_.estimate(chain_, pending_.scores, target, expected_tip);

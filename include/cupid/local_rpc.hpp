@@ -64,6 +64,7 @@ public:
     PrivateIndexCollectionReport collect_private_indexes(
         std::chrono::milliseconds timeout = LOCAL_RPC_COLLECTION_TIMEOUT) const;
     TransactionObservation transaction_status(const Hash& id) const;
+    PaymentObservation payment_status(const Transaction& tx) const;
     WatchBalance watch_balance(const WatchOwners& owners) const;
     PendingHistory watch_pending(const WatchOwners& owners) const;
     WatchUtxoPage watch_utxos(const WatchOwners& owners, std::uint64_t count,

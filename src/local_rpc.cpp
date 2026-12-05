@@ -25,8 +25,13 @@ enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history =
                         submit = 6, prepare = 7, prepare_multi = 8, observe_fee = 9,
                         prepare_batches = 10, mining_header = 11, mining_proof = 12, transaction_status = 13,
                         prepare_batches_rate = 14, estimate_fee = 15, mining_template = 16,
-                        prepare_batches_economical = 17, collect_private_indexes = 18, first_receipts = 19 };
+                        prepare_batches_economical = 17, collect_private_indexes = 18, first_receipts = 19,
+                        payment_status = 20 };
 constexpr Byte ok = 0, rejected = 1, history_unavailable = 2;
+class RequestRejected : public Error {
+public:
+    using Error::Error;
+};
 constexpr auto max_history_entries = MAX_HISTORY_BLOCKS * (MAX_BLOCK_SIGNATURES + 1);
 constexpr auto max_mining_request = 2 + sizeof(std::uint32_t) + 2 * Hash{}.size() + sizeof(std::uint64_t);
 constexpr auto max_collection_reply = 3 + 2 * (1 + 7 * sizeof(std::uint64_t));
@@ -461,6 +466,22 @@ void tip_write(Writer& writer, const Hash& tip, std::uint64_t height) {
     writer.integer(height);
 }
 
+void transaction_observation_write(Writer& writer, const Hash& id, const TransactionObservation& observation) {
+    writer.hash(id);
+    tip_write(writer, observation.tip, observation.tip_height);
+    writer.integer(static_cast<Byte>(observation.status));
+}
+
+TransactionObservation transaction_observation_read(Reader& reader, const Hash& id) {
+    if (reader.hash() != id) throw Error("Local RPC transaction status ID mismatch");
+    TransactionObservation result{reader.hash(), reader.integer<std::uint64_t>(),
+                                  static_cast<TransactionStatus>(reader.integer<Byte>())};
+    if (is_zero(result.tip) || result.status > TransactionStatus::confirmed ||
+        (result.status == TransactionStatus::confirmed && result.tip_height == 0))
+        throw Error("Invalid local RPC transaction status");
+    return result;
+}
+
 void check_history_count(std::uint64_t first, std::uint64_t count) {
     if (first == 0 || count == 0 || count > MAX_HISTORY_BLOCKS)
         throw Error("Local RPC history range invalid");
@@ -517,10 +538,14 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
     case Operation::transaction_status: {
         const auto id = reader.hash();
         reader.finish();
-        const auto result = node.transaction_status(id);
-        reply.hash(id);
-        tip_write(reply, result.tip, result.tip_height);
-        reply.integer(static_cast<Byte>(result.status));
+        transaction_observation_write(reply, id, node.transaction_status(id));
+        return;
+    }
+    case Operation::payment_status: {
+        const auto tx = decode_transaction(reader.rest());
+        const auto result = node.payment_status(tx);
+        transaction_observation_write(reply, transaction_id(tx), result.transaction);
+        reply.integer(result.inputs ? static_cast<Byte>(*result.inputs) : Byte{0});
         return;
     }
     case Operation::balance: {
@@ -1065,7 +1090,7 @@ Bytes LocalRpcClient::exchange(Byte operation, std::span<const Byte> body, Milli
     const auto status = reader.integer<Byte>();
     if (status == rejected) {
         reader.finish();
-        throw Error("Local RPC request rejected by node");
+        throw RequestRejected("Local RPC request rejected by node");
     }
     if (status != ok && (status != history_unavailable || !scans_confirmed_history(operation)))
         throw Error("Invalid local RPC reply status");
@@ -1105,14 +1130,31 @@ TransactionObservation LocalRpcClient::transaction_status(const Hash& id) const 
     if (is_zero(id)) throw Error("Transaction status requires a nonzero transaction ID");
     const auto response = exchange(Operation::transaction_status, id);
     Reader reader(response);
-    if (reader.hash() != id) throw Error("Local RPC transaction status ID mismatch");
-    TransactionObservation result{reader.hash(), reader.integer<std::uint64_t>(),
-                                  static_cast<TransactionStatus>(reader.integer<Byte>())};
+    const auto result = transaction_observation_read(reader, id);
     reader.finish();
-    if (is_zero(result.tip) || result.status > TransactionStatus::confirmed ||
-        (result.status == TransactionStatus::confirmed && result.tip_height == 0))
-        throw Error("Invalid local RPC transaction status");
     return result;
+}
+
+PaymentObservation LocalRpcClient::payment_status(const Transaction& tx) const {
+    if (tx.network != network_ || tx.coinbase || tx.inputs.empty() || tx.inputs.size() > MAX_INPUTS)
+        throw Error("Payment status requires a payment for the selected network");
+    const auto id = transaction_id(tx);
+    Bytes response;
+    try {
+        response = exchange(Operation::payment_status, encode_transaction(tx));
+    } catch (const RequestRejected&) {
+        // Older servers can still check the exact ID. There is no input observation.
+        return {transaction_status(id), std::nullopt};
+    }
+    Reader reader(response);
+    const auto result = transaction_observation_read(reader, id);
+    const auto inputs = reader.integer<Byte>();
+    reader.finish();
+    if (inputs > static_cast<Byte>(PaymentInputState::reserved) ||
+        (inputs != 0) != (result.status == TransactionStatus::unknown))
+        throw Error("Invalid local RPC payment input state");
+    if (inputs == 0) return {result, std::nullopt};
+    return {result, static_cast<PaymentInputState>(inputs)};
 }
 
 BlockHeader LocalRpcClient::mining_header(std::uint32_t network, const Hash& genesis) const {

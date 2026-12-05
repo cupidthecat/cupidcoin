@@ -23,8 +23,6 @@ struct PaymentReview {
     std::vector<std::pair<OutPoint, TxOutput>> policy_inputs{};
 };
 
-using SubmissionStatus = TransactionStatus;
-
 /** Test-network controller with explicit direct or same-UID RPC access.
  * Private keys and passphrases remain local and scoped to wallet operations.
  * The RPC mode never constructs or locks a Node. */
@@ -129,7 +127,7 @@ public:
     void forget_uncertain();
     /** Look for the exact ID in the local pool and the full selected chain.
      * Unknown results and unrecorded issuance bounds retain the saved record. */
-    SubmissionStatus check_submission(const Hash& expected_txid);
+    PaymentObservation check_submission(const Hash& expected_txid);
     /** Export exact signed bytes; retain unresolved submission state if any.
      * An export is not evidence that the inputs remain unspent. */
     void export_payment(const Hash& expected_txid, const std::filesystem::path& destination);

@@ -175,6 +175,7 @@ void usage() {
         "history-indexed ADDRESS FIRST COUNT [TIP]  Use verified persistent confirmed history\n"
         "pending-history ADDRESS           Show current local pending address activity\n"
         "transaction-status TXID           Check the selected chain and local pool for an exact ID\n"
+        "payment-status TXFILE TXID        Check a saved payment and its inputs\n"
         "watch-balance ADDRESS...          Aggregate confirmed funds for 1..256 owners\n"
         "watch-history FIRST COUNT ADDRESS...  Scan confirmed history for those owners\n"
         "watch-history --cursor TOKEN COUNT ADDRESS...  Continue at the same selected tip\n"
@@ -216,6 +217,7 @@ void usage() {
         "rpc-info                          Query the running local node\n"
         "rpc-collect-private-indexes [SECONDS]  Reclaim private index nodes; wait 1..300 seconds (default 300)\n"
         "rpc-transaction-status TXID       Check an exact ID on the running node\n"
+        "rpc-payment-status TXFILE TXID    Check a saved payment on the running node\n"
         "rpc-watch-balance|rpc-watch-history|rpc-watch-pending|rpc-watch-utxos|rpc-watch-utxos-economical\n"
         "                                  Same arguments and output as corresponding watch commands\n"
         "rpc-prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare a single-owner request on regtest\n"
@@ -728,11 +730,23 @@ void print_pending_history(const PendingHistory& history) {
     }
     std::cout << "]}\n";
 }
-void print_transaction_status(const Hash& id, const TransactionObservation& observation) {
+void print_transaction_status_fields(const Hash& id, const TransactionObservation& observation) {
     constexpr std::array names{"unknown", "pending", "confirmed"};
     std::cout << "{\"txid\":\"" << hex(id) << "\",\"tip\":\"" << hex(observation.tip)
               << "\",\"tip_height\":" << observation.tip_height
-              << ",\"status\":\"" << names.at(static_cast<std::size_t>(observation.status)) << "\"}\n";
+              << ",\"status\":\"" << names.at(static_cast<std::size_t>(observation.status)) << '"';
+}
+
+void print_transaction_status(const Hash& id, const TransactionObservation& observation) {
+    print_transaction_status_fields(id, observation);
+    std::cout << "}\n";
+}
+
+void print_payment_status(const Hash& id, const PaymentObservation& observation) {
+    print_transaction_status_fields(id, observation.transaction);
+    std::cout << ",\"inputs\":";
+    constexpr std::array states{"null", "\"present\"", "\"missing\"", "\"reserved\""};
+    std::cout << states.at(observation.inputs ? static_cast<std::size_t>(*observation.inputs) : 0) << "}\n";
 }
 
 void print_payment(const PaymentRequest& request, std::uint32_t network,
@@ -1020,7 +1034,8 @@ int main(int argc, char** argv) {
         if (body_policy == OmittedBodyPolicy::allow_anchored && !restart_anchor)
             throw Error("--allow-omitted-bodies requires --restart-anchor");
         const bool wallet_query = command == "history" || command == "history-indexed" ||
-            command == "pending-history" || command == "transaction-status" || is_watch_command(command) ||
+            command == "pending-history" || command == "transaction-status" || command == "payment-status" ||
+            is_watch_command(command) ||
             command == "fee-observe" ||
             command == "hd-recovery-scan" || command == "hd-recovery-scan-indexed";
         if (restart_anchor && !wallet_query && command != "run" && command != "serve" && command != "sync" &&
@@ -1116,7 +1131,7 @@ int main(int argc, char** argv) {
                        command != "relay" && command != "submit" &&
                        command != "export-block" && command != "import-block" &&
                        command != "history" && command != "history-indexed" && command != "pending-history" &&
-                       command != "transaction-status" &&
+                       command != "transaction-status" && command != "payment-status" &&
                        command != "fee-observe" && command != "fee-quote" && command != "fee-estimate" &&
                        command != "hd-prepare-payment" && command != "hd-prepare-payment-rate" &&
                        command != "hd-prepare-payment-policy" && command != "inspect-payment-policy" &&
@@ -1179,6 +1194,11 @@ int main(int argc, char** argv) {
                 need(1,1);
                 const auto id = hash_from_hex(argv[index]);
                 print_transaction_status(id, client.transaction_status(id));
+            } else if (command == "rpc-payment-status") {
+                need(2,2);
+                const auto id = hash_from_hex(argv[index+1]);
+                const auto tx = read_reviewed_transaction(argv[index], id);
+                print_payment_status(id, client.payment_status(tx));
             } else if (command == "rpc-submit") {
                 need(2,2);
                 const auto expected = hash_from_hex(argv[index+1]);
@@ -1414,6 +1434,15 @@ int main(int argc, char** argv) {
             if (directory.empty()) directory = default_directory(params.network);
             const auto node = open_query_node();
             print_transaction_status(id, node.transaction_status(id));
+            return 0;
+        }
+        if (command == "payment-status") {
+            need(2,2);
+            const auto id = hash_from_hex(argv[index+1]);
+            const auto tx = read_reviewed_transaction(argv[index], id);
+            if (directory.empty()) directory = default_directory(params.network);
+            const auto node = open_query_node();
+            print_payment_status(id, node.payment_status(tx));
             return 0;
         }
         if (command == "prepare-payment") {

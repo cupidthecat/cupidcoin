@@ -581,12 +581,12 @@ Hash Controller::submit(const Hash& expected_txid) {
     return id;
 }
 
-SubmissionStatus Controller::check_submission(const Hash& expected_txid) {
-    (void)checked_draft(expected_txid);
+PaymentObservation Controller::check_submission(const Hash& expected_txid) {
+    const auto& draft = checked_draft(expected_txid);
     if (!submission_uncertain()) throw Error("No unresolved submission");
-    const auto observation = rpc_ ? rpc_->transaction_status(expected_txid) : node().transaction_status(expected_txid);
-    if (observation.status != SubmissionStatus::unknown &&
+    const auto observation = rpc_ ? rpc_->payment_status(draft.transaction) : node().payment_status(draft.transaction);
+    if (observation.transaction.status != TransactionStatus::unknown &&
         state_ == minimum_recovery_counts()) clear_submission();
-    return observation.status;
+    return observation;
 }
 } // namespace cupid::qt_wallet

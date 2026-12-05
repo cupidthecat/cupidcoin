@@ -609,11 +609,18 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
         if (!review) throw Error("No unresolved review");
         const auto id = review->txid;
         const auto result = controller_.check_submission(id);
-        if (result == SubmissionStatus::unknown) {
-            status(QStringLiteral("This node reports an unknown outcome. The signed transaction remains saved."));
+        if (result.transaction.status == TransactionStatus::unknown) {
+            auto message = QStringLiteral("This node reports an unknown outcome.");
+            if (result.inputs == PaymentInputState::missing)
+                message = QStringLiteral("At least one input is missing from the selected chain's unspent outputs.");
+            else if (result.inputs == PaymentInputState::reserved)
+                message = QStringLiteral("Another payment in this node's pending pool uses at least one input.");
+            else if (result.inputs == PaymentInputState::present)
+                message = QStringLiteral("The payment is unknown here. Its inputs are unspent and unreserved at this node.");
+            status(message + QStringLiteral(" The signed transaction remains saved."));
         } else {
             status(QStringLiteral("Exact transaction %1 observed: %2").arg(
-                digest(id), result == SubmissionStatus::confirmed ?
+                digest(id), result.transaction.status == TransactionStatus::confirmed ?
                 QStringLiteral("confirmed") : QStringLiteral("pending")) +
                 (controller_.submission_uncertain() ?
                     QStringLiteral(". Advance recovery counts to retain the saved issuance bounds, then check again.") :
