@@ -1075,7 +1075,7 @@ void check_killed_submitter(const std::filesystem::path& root) {
     recovered.detach_node();
     recovered.close_vault();
     {
-        Service observer(empty_node);
+        Service observer(empty_node, ConsensusParams{});
         WalletWindow window;
         window.show();
         QApplication::processEvents();
