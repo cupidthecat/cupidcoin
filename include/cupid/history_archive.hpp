@@ -105,6 +105,10 @@ std::size_t omit_history_archive_bodies(const std::filesystem::path& archive,
 HistoryPruneReport prune_history_archive(const std::filesystem::path& archive,
     const std::filesystem::path& directory, const ConsensusParams& params, const Hash& expected,
     const RestartAnchor& anchor, std::uint64_t keep_recent);
+/** Recover missing nodes along one accepted branch using a bound archive. */
+BranchRestoreReport restore_history_branch_nodes(const std::filesystem::path& archive,
+    const std::filesystem::path& directory, const ConsensusParams& params, const Hash& expected,
+    const RestartAnchor& anchor, const Hash& ancestor, const Hash& target);
 /** Restore all omitted bodies of a stopped v5 or v6 node from a bound archive.
  * The archive supplies bytes by ID. Its transcript must match an independently
  * retained export commitment. The node checks its own header and body

@@ -22,6 +22,7 @@ void usage() {
         "  cupidcoin-history repair-body PROFILE STOPPED-DIRECTORY BLOCK-ID BODY-HASH BODY-FILE\n"
         "  cupidcoin-history omit-bodies PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT BLOCKS:DIGEST BLOCK-ID [BLOCK-ID...]\n"
         "  cupidcoin-history prune-history PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT BLOCKS:DIGEST KEEP-RECENT\n"
+        "  cupidcoin-history restore-branch PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT BLOCKS:DIGEST ANCESTOR-ID TARGET-ID\n"
         "  cupidcoin-history restore-omissions PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT [--reindex]\n"
         "  cupidcoin-history restore-peer PROFILE STOPPED-DIRECTORY [--reindex] [--limits REQUESTS BYTES MS] PEER [PEER...]\n"
         "Profiles: regtest, private-test, testnet-v1\n"
@@ -32,6 +33,7 @@ void usage() {
         "Repair-body checks those same values and validates the full v4, v5 or v6 history.\n"
         "Omit-bodies replaces selected v5 or v6 block bodies with checked markers.\n"
         "Prune-history omits bodies and undo below the retained height window in schema v6.\n"
+        "Restore-branch replays up to 256 accepted blocks from an intact ancestor tree.\n"
         "Keep the source archive and restart anchor outside the node directory.\n"
         "Restore-omissions fills body omissions in a v5 or v6 store from a bound archive.\n"
         "Restore-peer uses explicit numeric endpoints and shares its limits across all requests.\n"
@@ -149,6 +151,16 @@ int main(int argc, char** argv) {
                       << ",\"omitted_bodies\":" << report.omitted_bodies
                       << ",\"omitted_undo\":" << report.omitted_undo
                       << ",\"archive_commitment\":\"" << hex(expected) << "\"}\n";
+        } else if (command == "restore-branch" && argc == 9) {
+            const auto expected = hash_from_hex(argv[5]);
+            const auto anchor = parse_restart_anchor(argv[6]);
+            const auto ancestor = hash_from_hex(argv[7]);
+            const auto target = hash_from_hex(argv[8]);
+            const auto report = restore_history_branch_nodes(argv[3], argv[4], *profile, expected, anchor,
+                ancestor, target);
+            std::cout << "{\"replayed_blocks\":" << report.replayed_blocks << ",\"body_bytes\":" << report.body_bytes
+                      << ",\"restored_nodes\":" << report.restored_nodes << ",\"archive_commitment\":\""
+                      << hex(expected) << "\"}\n";
         } else if (command == "restore-omissions" &&
                    (argc == 6 || (argc == 7 && std::string_view(argv[6]) == "--reindex"))) {
             const auto expected = hash_from_hex(argv[5]);

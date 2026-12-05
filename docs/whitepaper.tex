@@ -931,6 +931,11 @@ Offline branch collection accepts the same local anchor on a pruned node.
 It checks the prefix commitment again inside the sweep transaction, replays
 the suffix and authenticates every reachable node on all accepted branches.
 It keeps every accepted root and removes only unreachable nodes.
+The offline \texttt{restore-branch} command can repopulate missing
+historical tree nodes. It starts with a complete authenticated ancestor
+tree and replays up to 256 exact archived blocks on that lineage.
+Every computed undo commitment and root must match the anchored history
+before the new nodes commit together.
 
 See
 \path{docs/research/durable-block-metadata.md}.

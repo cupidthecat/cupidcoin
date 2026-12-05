@@ -15,6 +15,9 @@ atomically removing unreachable rows. It replays the complete history by
 default. A stopped pruned node can supply its independently retained local
 restart anchor to authenticate the prefix and replay the suffix. See
 [collection and its limits](research/verified-branch-gc.md).
+The archive utility also supports [recovering missing historical branch
+nodes](research/archived-branch-recovery.md) from an intact ancestor of the
+target and a complete local anchor.
 
 The optional [disk-selected state mode](research/disk-selected-state.md) streams
 the selected coin and historical-ID sets instead of retaining those maps.

@@ -468,6 +468,9 @@ canonical history, including bodies restored from an archive or a peer.
 The stopped node can reclaim unreachable branch nodes before restore by
 supplying its independent anchor to [branch collection](verified-branch-gc.md).
 Collection retains each accepted root and every node it can reach.
+If a historical tree has missing nodes, `restore-branch` can rebuild them
+from an intact ancestor and the exact accepted archive bodies.
+[Archived branch recovery](archived-branch-recovery.md)
 Recovery still needs a source that can supply the exact bytes. A limited
 history advertisement, like Bitcoin's BIP 159 service bit, could help choose
 peers for historical downloads. [BIP 159](https://bips.dev/159/)

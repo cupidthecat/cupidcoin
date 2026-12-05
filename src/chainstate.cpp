@@ -2310,6 +2310,116 @@ std::size_t Chainstate::omit_undo(const std::filesystem::path& directory, const 
     return omitted;
 }
 
+BranchRestoreReport Chainstate::restore_branch_nodes(const std::filesystem::path& directory,
+    const ConsensusParams& params, const RestartAnchor& anchor, const Hash& ancestor,
+    const Hash& target, const BodySource& read) {
+    constexpr std::size_t max_replay_blocks = 256;
+    check_history_directory(directory);
+    Chain chain(params);
+    BlockLog legacy(directory, chain.genesis_id(), params.network);
+    Chainstate store(directory, params);
+    auto& state = *store.impl_;
+    const auto version = scalar(state.database, "PRAGMA user_version");
+    const auto policy = detached_body_version(version)
+        ? OmittedBodyPolicy::allow_anchored : OmittedBodyPolicy::require_all;
+    store.load(chain, legacy, ChainstateMode::indexed_metadata, anchor, true, policy);
+    if (anchor.blocks != chain.arrival_count())
+        throw Error("branch recovery requires a restart anchor for the complete accepted history");
+    if (!chain.contains(ancestor) || !chain.contains(target) || ancestor == target)
+        throw Error("branch recovery requires distinct accepted ancestor and target IDs");
+
+    const auto base_height = chain.entry(ancestor).header.height;
+    std::vector<Hash> lineage;
+    for (auto id = target; id != ancestor;) {
+        const auto header = chain.entry(id).header;
+        if (header.height <= base_height)
+            throw Error("branch recovery ancestor is not on the target's lineage");
+        if (lineage.size() == max_replay_blocks)
+            throw Error("branch recovery exceeds the 256-block replay limit");
+        lineage.push_back(id);
+        id = header.previous;
+    }
+    std::reverse(lineage.begin(), lineage.end());
+
+    // Stage only the requested canonical bodies and finish archive validation
+    // before acquiring the primary write transaction.
+    if (sqlite3_compileoption_used("TEMP_STORE=3"))
+        throw Error("branch recovery requires file-backed SQLite temporary storage");
+    execute(state.database, "PRAGMA temp_store=FILE; PRAGMA temp.cache_size=-8192");
+    if (scalar(state.database, "PRAGMA temp_store") != 1 || scalar(state.database, "PRAGMA temp.cache_size") != -8192)
+        throw Error("cannot configure file-backed branch recovery workspace");
+    execute(state.database, "CREATE TEMP TABLE branch_replay_bodies(id BLOB PRIMARY KEY,body BLOB NOT NULL)"
+                            " STRICT, WITHOUT ROWID");
+    BranchRestoreReport report;
+    {
+        const std::set<Hash> requested(lineage.begin(), lineage.end());
+        Statement insert(state.database, "INSERT INTO temp.branch_replay_bodies VALUES(?1,?2)");
+        read([&](const Block& block, const Hash& checksum) {
+            const auto id = block_id(block.header);
+            if (!requested.contains(id)) return;
+            const auto entry = chain.entry(id);
+            const auto canonical = encode_block(block);
+            if (entry.body_hash != checksum || canonical.size() > MAX_BLOCK_BYTES ||
+                block_body_checksum(canonical) != checksum)
+                throw Error("archive body differs from the accepted block: " + hex(id));
+            insert.bytes(1, id);
+            insert.bytes(2, canonical);
+            insert.done();
+            insert.reset();
+            report.body_bytes += canonical.size();
+        });
+        if (scalar(state.database, "SELECT count(*) FROM temp.branch_replay_bodies") !=
+            static_cast<sqlite3_int64>(lineage.size()))
+            throw Error("archive does not cover the requested branch lineage");
+    }
+
+    WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
+    state.require_tip(chain.tip());
+    auto root = state.require_root(ancestor);
+    {
+        const WriteViewScope scope(transaction, WritePhase::parent);
+        const SqliteBranchNodes nodes(state.database, false, &scope);
+        // Start from a complete tree. Replaying through a partially readable
+        // base could retain missing children on unaffected paths.
+        detail::mark_branch_tree(nodes, root, [](const Hash&) { return true; });
+    }
+    transaction.begin_apply();
+    const auto before = sqlite3_total_changes64(state.database);
+    {
+        const WriteViewScope scope(transaction, WritePhase::applying);
+        SqliteBranchNodes nodes(state.database, true, &scope);
+        Statement body(state.database, "SELECT body FROM temp.branch_replay_bodies WHERE id=?1");
+        for (const auto& id : lineage) {
+            const auto entry = chain.entry(id);
+            body.bytes(1, id);
+            if (!body.row()) throw CoinViewError("staged branch recovery body is missing");
+            const auto block = checked_block(id, body.bytes(0, MAX_BLOCK_BYTES), entry.body_hash);
+            body.reset();
+            const auto& previous = block.header.previous;
+            const auto headers = chain.validation_ancestry(previous);
+            const auto delta = validate_block_delta(block, headers, detail::PersistentBranchView(nodes, root),
+                params, std::max(unix_time(), block.header.timestamp));
+            const auto items = delta.spent.size() + delta.created.size() + delta.transaction_ids.size();
+            if (items != entry.undo_items() || entry.undo_hash() != detail::undo_commitment(id, entry.work, delta))
+                throw CoinViewError("replayed branch undo differs from accepted history");
+            root = detail::apply_branch_delta(nodes, root, delta);
+            if (root != state.require_root(id))
+                throw CoinViewError("replayed branch root differs from accepted history");
+        }
+        report.replayed_blocks = lineage.size();
+        report.restored_nodes = nodes.inserted();
+    }
+    state.require_changes(before, report.restored_nodes);
+    state.require_tip(chain.tip());
+    if (report.restored_nodes == 0) {
+        if (!transaction.close()) throw CoinViewError("branch recovery transaction cleanup failed");
+        return report;
+    }
+    transaction.begin_selected();
+    transaction.commit();
+    return report;
+}
+
 bool Chainstate::loaded_cache() const { return impl_->cached; }
 std::size_t Chainstate::replayed_blocks() const { return impl_->replayed; }
 bool Chainstate::persistent_branches() const {
