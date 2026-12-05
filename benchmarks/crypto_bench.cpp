@@ -46,6 +46,7 @@ struct Options {
     std::size_t warmup = 3;
     std::size_t message_bytes = 1024;
     bool include_slh = true;
+    bool compare_slh_category_3 = false;
     std::string source_revision = "unspecified";
     std::string source_sha256 = "unspecified";
 };
@@ -55,12 +56,16 @@ struct Algorithm {
     std::size_t public_bytes;
     std::size_t signature_bytes;
     bool slow;
+    bool category_3_comparison_only = false;
 };
 
 constexpr std::array ALGORITHMS{
     Algorithm{"ML-DSA-65", 1952, 3309, false},
     Algorithm{"ML-DSA-87", 2592, 4627, false},
     Algorithm{"SLH-DSA-SHAKE-192s", 48, 16224, true},
+    Algorithm{"SLH-DSA-SHA2-192s", 48, 16224, true, true},
+    Algorithm{"SLH-DSA-SHAKE-192f", 48, 35664, true, true},
+    Algorithm{"SLH-DSA-SHA2-192f", 48, 35664, true, true},
 };
 
 struct Measurements {
@@ -96,6 +101,10 @@ Options parse_options(int argc, char** argv) {
             options.include_slh = false;
             continue;
         }
+        if (option == "--compare-slh-category-3") {
+            options.compare_slh_category_3 = true;
+            continue;
+        }
         if (++i == argc) throw std::runtime_error("Missing value for " + std::string(option));
         const std::string_view value(argv[i]);
         if (option == "--samples") options.samples = count(value, 1, 10000);
@@ -106,6 +115,8 @@ Options parse_options(int argc, char** argv) {
         else if (option == "--source-sha256") options.source_sha256 = value;
         else throw std::runtime_error("Unknown benchmark option: " + std::string(option));
     }
+    if (options.compare_slh_category_3 && !options.include_slh)
+        throw std::runtime_error("--compare-slh-category-3 cannot be combined with --skip-slh");
     return options;
 }
 
@@ -358,9 +369,11 @@ int main(int argc, char** argv) {
         if (argc == 2 && std::string_view(argv[1]) == "--help") {
             std::cout << "Usage: crypto_bench [--samples N] [--slow-samples N] [--warmup N]\n"
                          "                    [--message-bytes N] [--skip-slh]\n"
+                         "                    [--compare-slh-category-3]\n"
                          "                    [--source-revision REV] [--source-sha256 HASH]\n"
-                         "Print JSON timing samples. Defaults: 100 ML-DSA rounds, 5 SLH-DSA rounds,\n"
-                         "3 warmup rounds per algorithm, and a 1024-byte synthetic message.\n";
+                         "Print JSON timing samples. Defaults: 100 ML-DSA rounds, 5 SHAKE-192s rounds,\n"
+                         "3 warmup rounds per algorithm, and a 1024-byte synthetic message.\n"
+                         "Use --compare-slh-category-3 to include all four FIPS 205 category-3 sets.\n";
             return 0;
         }
         const auto options = parse_options(argc, argv);
@@ -373,6 +386,7 @@ int main(int argc, char** argv) {
         std::vector<Measurements> measurements;
         for (const auto& algorithm : ALGORITHMS) {
             if (algorithm.slow && !options.include_slh) continue;
+            if (algorithm.category_3_comparison_only && !options.compare_slh_category_3) continue;
             std::cerr << "Benchmarking " << algorithm.name << '\n';
             measurements.push_back(measure(library.get(), algorithm, options));
         }

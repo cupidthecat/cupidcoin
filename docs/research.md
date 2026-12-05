@@ -82,6 +82,13 @@ FIPS 204 Table 2 assigns ML-DSA-65 to category 3 and ML-DSA-87 to category 5. ML
 
 The first [signature measurement](benchmarks/crypto-2026-12-01.md) compares ML-DSA-65, ML-DSA-87 and SLH-DSA-SHAKE-192s using OpenSSL 3.5.10 on an Intel Core i7-13700H under WSL. Median timed EVP verification was 0.160, 0.262 and 1.813 ms respectively. The corresponding signing medians were 0.792, 0.834 and 1,758.691 ms. The report retains raw samples, exact source/library hashes and timing boundaries. Context setup, public-key import and transaction parsing are outside these timers, so these values are not complete transaction-validation latency. There were 100 samples for each ML-DSA set and only five for SLH-DSA. Consumer-hardware diversity, relay measurements and independent review remain necessary before selecting production spending rules.
 
+The [category-3 comparison](benchmarks/crypto-category3-2026-12-04.md) adds
+all four FIPS 205 variants to the benchmark. SHA2-192s had the lowest
+verification time among those variants on the measured host and uses a
+16,224-byte signature. SHA2-192f signed faster with a 35,664-byte signature.
+The study includes raw timings, payment-size calculations and recovery
+considerations for alternative schemes.
+
 The legacy single-key wallet v1 has no network field and remains regtest-only, while the transaction transcript binds its network. The separate [private-test deterministic wallet](research/private-wallet-profile.md) uses network-specific derivation, an authenticated envelope identifier and explicit suspension for backup and recovery destinations. A public-network wallet still requires reviewed network and recovery design and further secret-memory and publication testing. The [Linux passphrase rotation design](research/wallet-passphrase-rotation.md) preserves the authenticated private-key encoding and uses the existing wallet lock and a verified atomic replacement. Earlier backups remain usable with their original passphrases.
 
 [BIP 174](https://bitcoin.org/bip/174/) describes separate preparation and signing roles, including checking the referenced transaction hash and identifying change. CupidCoin's [offline payment design](research/offline-payment.md) authenticates previous-output contents against the input transaction IDs before computing the fee and uses its existing all-prevout signing transcript. The offline operator reviews the transaction ID, supplies it along with the independently established recipient, amount and fee, and signs only on a match. The format does not establish chain membership, support partial signatures or assign a public-network wallet profile.
