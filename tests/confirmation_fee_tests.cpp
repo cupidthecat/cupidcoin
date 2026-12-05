@@ -12,6 +12,7 @@ namespace {
 std::string_view fault_file;
 unsigned fault_skip{};
 bool fault_fired{};
+bool fault_exact{};
 }
 extern "C" int __real_fsync(int fd);
 extern "C" int __wrap_fsync(int fd) {
@@ -20,11 +21,12 @@ extern "C" int __wrap_fsync(int fd) {
         std::array<char, 4096> target{};
         std::snprintf(link.data(), link.size(), "/proc/self/fd/%d", fd);
         const auto length = ::readlink(link.data(), target.data(), target.size());
-        if (length > 0 && std::string_view(target.data(), static_cast<std::size_t>(length)).find(fault_file)
-                            != std::string_view::npos) {
+        const std::string_view path(target.data(), length > 0 ? static_cast<std::size_t>(length) : 0);
+        if (length > 0 && (fault_exact ? path == fault_file : path.find(fault_file) != std::string_view::npos)) {
             if (fault_skip == 0) {
                 fault_fired = true;
                 fault_file = {};
+                fault_exact = false;
                 errno = EIO;
                 return -1;
             }
@@ -278,6 +280,180 @@ void check_restart_and_faults(const std::filesystem::path& directory, const KeyP
     }
 }
 
+void check_explicit_replacement(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    std::uint64_t wall = 1000;
+    const auto clock = [&] { return wall; };
+    const MempoolLimits limits{2, MAX_MEMPOOL_BYTES, 10};
+    Transaction original, replacement, other;
+    const auto increment = quote_fee(1, 2, 1000).fee;
+    const Amount fee = 100 + increment;
+    ConfirmationFeeEstimate after;
+    {
+        Node node(directory, params, ChainstateMode::normal, limits, clock);
+        const auto funding = fund(node, alice.owner(), 3);
+        original = payment(funding, 0, alice, bob.owner(), 100);
+        replacement = payment(funding, 0, alice, bob.owner(), fee, true);
+        other = payment(funding, 1, alice, bob.owner(), 500);
+        node.submit(original);
+        node.submit(other);
+        const auto old_id = transaction_id(original), new_id = transaction_id(replacement);
+        const auto before = node.estimate_confirmation_fee(1);
+        const auto old_file = read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES);
+        const auto old_ages = read_file(directory / "mempool.age", 8192);
+        const auto old_fee = read_file(directory / "fee-estimator.dat", 400000);
+        auto reject = [&](const Transaction& tx, const Hash& target, const Hash& reviewed, Amount approved) {
+            rejects("invalid replacement", [&] { node.replace_pending(target, tx, reviewed, approved); });
+            require(node.pending().size() == 2 && node.pending_id(0) == old_id &&
+                    node.pending_id(1) == transaction_id(other) && node.estimate_confirmation_fee(1) == before &&
+                    read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES) == old_file &&
+                    read_file(directory / "mempool.age", 8192) == old_ages &&
+                    read_file(directory / "fee-estimator.dat", 400000) == old_fee,
+                    "rejected replacement changes neither pool, ages nor estimator");
+        };
+        reject(replacement, Hash{}, new_id, fee);
+        reject(replacement, old_id, Hash{}, fee);
+        reject(original, old_id, old_id, 100);
+        reject(replacement, old_id, new_id, fee + 1);
+        auto invalid = replacement;
+        invalid.inputs.front().signature.front() ^= 1;
+        reject(invalid, old_id, new_id, fee);
+        const auto different = payment(funding, 2, alice, bob.owner(), fee, true);
+        reject(different, old_id, transaction_id(different), fee);
+        const auto short_fee = payment(funding, 0, alice, bob.owner(), fee - 1, true);
+        reject(short_fee, old_id, transaction_id(short_fee), fee - 1);
+        rejects("ordinary admission cannot implicitly replace", [&] { node.submit(replacement); });
+        wall = 1010;
+        reject(replacement, old_id, new_id, fee);
+        wall = 1001;
+        require(node.replace_pending(old_id, replacement, new_id, fee) == new_id &&
+                node.pending_id(0) == transaction_id(other) && node.pending_id(1) == new_id &&
+                node.pending_admitted_at(0) == 1000 && node.pending_admitted_at(1) == wall &&
+                encode_transaction(node.pending().back()) == encode_transaction(replacement),
+                "replacement retains unrelated entry and exact signed bytes at the new admission time");
+        require(node.transaction_status(old_id).status == TransactionStatus::unknown &&
+                node.payment_status(original).inputs == PaymentInputState::reserved,
+                "replaced ID is unknown and its confirmed inputs remain reserved");
+        after = node.estimate_confirmation_fee(1);
+    }
+    {
+        Node node(directory, params, ChainstateMode::normal, limits, clock);
+        require(node.estimate_confirmation_fee(1) == after && node.pending().size() == 2 &&
+                encode_transaction(node.pending().back()) == encode_transaction(replacement) &&
+                node.pending_admitted_at(1) == wall, "replacement and fee observations survive restart");
+        connect(node, alice.owner(), 2, {replacement}, fee);
+        const auto evidence = node.estimate_confirmation_fee(1);
+        require(evidence.observations == 3 && evidence.removed == 1 && evidence.successes == 1 &&
+                node.pending().size() == 1 && node.pending_id(0) == transaction_id(other),
+                "old observation is a removal; only the admitted replacement can confirm successfully");
+    }
+    {
+        Node node(directory, params, ChainstateMode::normal, limits, clock);
+        const auto evidence = node.estimate_confirmation_fee(1);
+        require(evidence.observations == 3 && evidence.removed == 1 && evidence.successes == 1,
+                "selected-tip publication retains the correct replacement observation on restart");
+    }
+}
+
+void check_replacement_faults(const std::filesystem::path& root, const KeyPair& alice, const KeyPair& bob) {
+    const auto clock = [] { return std::uint64_t{1000}; };
+    // Stabilization, fee staging, age staging, and pool publication each have
+    // separate file/directory durability boundaries. The final directory sync
+    // follows the actual pool rename; all other faults precede it.
+    for (unsigned phase = 0; phase < 7; ++phase) {
+        const auto directory = root / std::to_string(phase);
+        Transaction original, replacement;
+        Bytes before_file;
+        ConfirmationFeeEstimate before, visible;
+        constexpr Amount fee = 10000;
+        const bool renamed = phase == 6;
+        {
+            Node node(directory, params, ChainstateMode::normal, {}, clock);
+            const auto funding = fund(node, alice.owner(), 2);
+            original = payment(funding, 0, alice, bob.owner(), 100);
+            replacement = payment(funding, 0, alice, bob.owner(), fee);
+            node.submit(original);
+            before_file = read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES);
+            before = node.estimate_confirmation_fee(1);
+            const auto target = directory.string();
+            switch (phase) {
+            case 1: fault_file = "fee-estimator.dat.tmp."; break;
+            case 3: fault_file = "mempool.age.tmp."; break;
+            case 5: fault_file = "mempool.dat.tmp."; break;
+            default: fault_file = target; fault_exact = true; break;
+            }
+            fault_skip = fault_exact ? phase / 2 : 0;
+            fault_fired = false;
+            rejects("replacement persistence fault", [&] {
+                node.replace_pending(transaction_id(original), replacement, transaction_id(replacement), fee);
+            });
+            require(fault_fired && node.pending().size() == 1 &&
+                    encode_transaction(node.pending().front()) == encode_transaction(renamed ? replacement : original),
+                    "live pending bytes match the pool rename boundary");
+            visible = node.estimate_confirmation_fee(1);
+            require((renamed || visible == before) &&
+                    (read_file(directory / "mempool.dat", MAX_MEMPOOL_BYTES) == before_file) == !renamed,
+                    "precommit failure preserves old evidence; postrename publication is coherent");
+        }
+        {
+            Node node(directory, params, ChainstateMode::normal, {}, clock);
+            require(node.estimate_confirmation_fee(1) == visible && node.pending().size() == 1 &&
+                    encode_transaction(node.pending().front()) == encode_transaction(renamed ? replacement : original),
+                    "restart selects the complete observation matching the visible pool");
+            if (!renamed) {
+                require(node.replace_pending(transaction_id(original), replacement, transaction_id(replacement), fee) ==
+                        transaction_id(replacement), "retry after precommit failure succeeds");
+            }
+            // The replaced transaction is still consensus-valid if another
+            // miner confirms it; neither old nor new observation is a success.
+            connect(node, alice.owner(), 2, {original}, 100);
+            const auto observed = node.estimate_confirmation_fee(1);
+            require(node.pending().empty() && observed.observations == 2 && observed.removed == 2 &&
+                    observed.successes == 0, "policy replacement never changes consensus validity or invents confirmations");
+        }
+    }
+}
+
+void check_replacement_limits(const std::filesystem::path& root, const KeyPair& alice, const KeyPair& bob) {
+    const auto clock = [] { return std::uint64_t{1000}; };
+    const auto one = quote_fee(1, 1, 0).bytes;
+    const MempoolLimits limits{2, 4 + 2 * one, DEFAULT_MEMPOOL_AGE_SECONDS};
+    {
+        Node node(root / "capacity", params, ChainstateMode::normal, limits, clock);
+        const auto funding = fund(node, alice.owner(), 2);
+        const auto original = payment(funding, 0, alice, bob.owner(), 100);
+        const auto other = payment(funding, 1, alice, bob.owner(), 100);
+        const auto larger = payment(funding, 0, alice, bob.owner(), 10000, true);
+        node.submit(original);
+        node.submit(other);
+        const auto before = node.estimate_confirmation_fee(1);
+        rejects("replacement cannot evict unrelated payment", [&] {
+            node.replace_pending(transaction_id(original), larger, transaction_id(larger), 10000);
+        }, "without unrelated eviction");
+        require(node.pending_id(0) == transaction_id(original) && node.pending_id(1) == transaction_id(other) &&
+                node.estimate_confirmation_fee(1) == before, "byte limit rejection preserves both entries and evidence");
+    }
+    {
+        Node node(root / "rate", params, ChainstateMode::normal, {}, clock);
+        const auto funding = fund(node, alice.owner(), 2);
+        const auto original = payment(funding, 0, alice, bob.owner(), 50000);
+        const auto& reward = funding.transactions.front();
+        // With more outputs, the fee increment alone is sufficient but the
+        // exact framed rate decreases. All outputs are valid and funded.
+        const auto larger = spend(point(reward), coin(reward, funding.header.height), alice,
+            std::vector<TxOutput>(50, TxOutput{800, ML_DSA_65, bob.owner()}));
+        require(encode_transaction(larger).size() + 4 <= 10000 &&
+                60000 * one < 50000 * (encode_transaction(larger).size() + 4),
+                "rate fixture passes increment but fails exact fee rate");
+        node.submit(original);
+        const auto before = node.estimate_confirmation_fee(1);
+        rejects("replacement cannot lower fee rate", [&] {
+            node.replace_pending(transaction_id(original), larger, transaction_id(larger), 60000);
+        }, "fee rate");
+        require(node.pending_id(0) == transaction_id(original) && node.estimate_confirmation_fee(1) == before,
+                "rate rejection preserves original observation");
+    }
+}
+
 void check_window(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
     const auto clock = [] { return std::uint64_t{1000}; };
     Node node(directory, params, ChainstateMode::normal, {}, clock);
@@ -369,6 +545,9 @@ int main() {
                              ChainstateMode::persistent_branches);
         check_removals(temporary.path / "removals", alice, bob);
         check_restart_and_faults(temporary.path / "faults", alice, bob);
+        check_explicit_replacement(temporary.path / "replacement", alice, bob);
+        check_replacement_faults(temporary.path / "replacement-faults", alice, bob);
+        check_replacement_limits(temporary.path / "replacement-limits", alice, bob);
         check_window(temporary.path / "window", alice, bob);
         check_capacity_and_profile(temporary.path / "capacity", alice, bob);
         std::cout << checks << " confirmation fee estimator checks passed\n";

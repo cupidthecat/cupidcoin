@@ -208,6 +208,7 @@ void usage() {
         "inspect-payment-policy REQUEST POLICY  Verify an unsigned request against an independent fee policy\n"
         "sign-payment REQUEST TXID RECIPIENT AMOUNT FEE FILE  Sign a reviewed request without a node\n"
         "submit FILE [TXID]                Validate and queue a transaction file\n"
+        "replace-pending FILE OLD_ID NEW_ID FEE  Explicitly replace one pending payment with reviewed signed bytes\n"
         "export-block HASH FILE            Export an accepted block to a new file\n"
         "import-block FILE                 Validate and store a block\n"
         "serve ENDPOINT                    Serve blocks and transactions at a numeric address\n"
@@ -233,6 +234,7 @@ void usage() {
         "rpc-fee-observe [BLOCKS] [TIP]    Observe recent selected-chain fees over local RPC\n"
         "rpc-fee-estimate TARGET [TIP]     Query local confirmation evidence over RPC\n"
         "rpc-submit FILE TXID              Submit signed transaction with mandatory reviewed ID\n"
+        "rpc-replace-pending FILE OLD_ID NEW_ID FEE  Explicitly replace a pending payment on the running node\n"
         "verify                            Fully validate stored blocks and compare chainstate\n"
         "reindex                           Rebuild chainstate by validating stored blocks\n"
         "enable-branch-state               Validate history and enable persistent branch roots\n"
@@ -1141,7 +1143,7 @@ int main(int argc, char** argv) {
                        command != "enable-undo-omissions" && command != "omit-undo" &&
                        command != "restart-anchor" && command != "collect-branch-garbage" &&
                        command != "run" && command != "serve" && command != "sync" && command != "mine-worker" &&
-                       command != "relay" && command != "submit" &&
+                       command != "relay" && command != "submit" && command != "replace-pending" &&
                        command != "export-block" && command != "import-block" &&
                        command != "history" && command != "history-indexed" && command != "pending-history" &&
                        command != "transaction-status" && command != "payment-status" &&
@@ -1217,6 +1219,13 @@ int main(int argc, char** argv) {
                 const auto expected = hash_from_hex(argv[index+1]);
                 const auto tx = read_reviewed_transaction(argv[index], expected);
                 std::cout << hex(client.submit(tx, expected)) << '\n';
+            } else if (command == "rpc-replace-pending") {
+                need(4,4);
+                const auto old_id = hash_from_hex(argv[index+1]);
+                const auto expected = hash_from_hex(argv[index+2]);
+                const auto tx = read_reviewed_transaction(argv[index], expected);
+                const auto fee = parse_amount(argv[index+3]);
+                std::cout << hex(client.replace_pending(old_id, tx, expected, fee)) << '\n';
             } else if (command == "rpc-prepare-payment") {
                 need(5,5);
                 if (params.network != REGTEST_NETWORK) throw Error("Single-owner payment preparation is regtest only");
@@ -1567,6 +1576,18 @@ int main(int argc, char** argv) {
             if (directory.empty()) directory = default_directory(params.network);
             Node node(directory, params);
             std::cout << hex(node.submit(tx)) << '\n';
+            return 0;
+        }
+        if (command == "replace-pending") {
+            need(4,4);
+            const auto old_id = hash_from_hex(argv[index+1]);
+            const auto expected = hash_from_hex(argv[index+2]);
+            const auto tx = read_reviewed_transaction(argv[index], expected);
+            const auto fee = parse_amount(argv[index+3]);
+            if (tx.network != params.network) throw Error("transaction belongs to another network");
+            if (directory.empty()) directory = default_directory(params.network);
+            Node node(directory, params);
+            std::cout << hex(node.replace_pending(old_id, tx, expected, fee)) << '\n';
             return 0;
         }
         if (command == "fee-quote") {

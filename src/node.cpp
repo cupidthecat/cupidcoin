@@ -128,6 +128,17 @@ const AgeSnapshot* find_ages(std::span<const AgeSnapshot> snapshots, const Hash&
     }
     return nullptr;
 }
+Bytes encode_pending(std::span<const Transaction> transactions) {
+    Bytes data;
+    put32(data, static_cast<std::uint32_t>(transactions.size()));
+    for (const auto& tx : transactions) {
+        const auto encoded = encode_transaction(tx);
+        put32(data, static_cast<std::uint32_t>(encoded.size()));
+        data.insert(data.end(), encoded.begin(), encoded.end());
+    }
+    if (data.size() > MAX_MEMPOOL_BYTES) throw Error("mempool byte limit exceeded");
+    return data;
+}
 void sync_pending_directory(const std::filesystem::path& directory) {
     const int fd = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (fd < 0) throw Error(std::string("open pending directory: ") + std::strerror(errno));
@@ -311,15 +322,9 @@ void Node::reconsider_pending(PendingState& result, const Transaction& tx,
     (void)admit_pending(result, tx, id, fee, std::min(admitted_at, now));
 }
 
-void Node::save_pending(const PendingState& state, std::uint64_t now) {
-    Bytes data;
-    put32(data, static_cast<std::uint32_t>(state.transactions.size()));
-    for (const auto& tx : state.transactions) {
-        const auto encoded = encode_transaction(tx);
-        put32(data, static_cast<std::uint32_t>(encoded.size()));
-        data.insert(data.end(), encoded.begin(), encoded.end());
-    }
-    if (data.size() > MAX_MEMPOOL_BYTES) throw Error("mempool byte limit exceeded");
+void Node::save_pending(const PendingState& state, std::uint64_t now, bool* renamed) {
+    if (renamed) *renamed = false;
+    const auto data = encode_pending(state.transactions);
     const auto file = directory_ / "mempool.dat";
     const auto age_file = directory_ / "mempool.age";
     const auto& genesis = chain_.genesis_id();
@@ -365,7 +370,7 @@ void Node::save_pending(const PendingState& state, std::uint64_t now) {
     // If the bytes did not change, the age file is the only publication.
     if (!same_file) {
         pending_directory_synced_ = false;
-        write_file_atomic(file, data);
+        write_file_atomic(file, data, renamed);
     }
     pending_directory_synced_ = true;
 }
@@ -554,6 +559,74 @@ Hash Node::submit(const Transaction& tx) {
     }
     if (!admit_pending(candidate, tx, id, fee, now)) throw Error("mempool limit or insufficient fee rate");
     publish_pending(std::move(candidate), now, id);
+    return id;
+}
+
+Hash Node::replace_pending(const Hash& old_id, const Transaction& tx, const Hash& expected_id,
+                           Amount expected_fee) {
+    chainstate_.require_usable();
+    const auto id = transaction_id(tx);
+    if (id != expected_id || id == old_id || expected_fee > MAX_MONEY)
+        throw Error("replacement does not match the reviewed IDs or fee");
+    const auto found = std::ranges::find(pending_.scores, old_id, &PendingScore::id);
+    if (found == pending_.scores.end() || pending_transaction(id))
+        throw Error("replacement requires exactly one currently pending target and a new ID");
+    const auto index = static_cast<std::size_t>(found - pending_.scores.begin());
+    const auto now = clock_();
+    if (expired(found->admitted_at, now)) throw Error("replacement target has expired");
+    const auto& original = pending_.transactions[index];
+    if (tx.inputs.size() != original.inputs.size()) throw Error("replacement must spend the same confirmed inputs");
+    std::set<OutPoint> inputs;
+    for (const auto& input : original.inputs) inputs.insert(input.previous);
+    for (const auto& input : tx.inputs)
+        if (inputs.erase(input.previous) != 1) throw Error("replacement must spend the same confirmed inputs");
+    Amount fee = 0;
+    chainstate_.with_coin_view(chain_.tip(), [&](const CoinView& view) {
+        fee = check_transaction(tx, view, next_height(chain_), chain_.params());
+    });
+    if (fee != expected_fee) throw Error("replacement fee differs from the approved absolute fee");
+    const PendingScore incoming{id, fee, encode_transaction(tx).size() + 4, now};
+    if (fee <= found->fee || fee - found->fee < incoming.bytes * REPLACEMENT_INCREMENT_PER_BYTE ||
+        !higher_fee_rate(incoming, *found))
+        throw Error("replacement requires a higher absolute fee, fee rate and incremental framed-byte fee");
+    if (incoming.bytes > limits_.max_bytes - (pending_.bytes - found->bytes))
+        throw Error("replacement exceeds the mempool byte limit without unrelated eviction");
+
+    auto candidate = pending_;
+    erase_pending(candidate, index);
+    if (!admit_pending(candidate, tx, id, fee, now)) throw Error("replacement exceeds the mempool limit");
+    // The old snapshot must describe the actual durable file and ages. A
+    // previous unrelated publication may have failed after its rename.
+    const auto old_data = encode_pending(pending_.transactions);
+    if (read_file(directory_ / "mempool.dat", MAX_MEMPOOL_BYTES) != old_data)
+        throw Error("pending file differs from the live pool; reopen the node before replacing");
+    const auto ages = read_ages(directory_ / "mempool.age", chain_.params().network, chain_.genesis_id());
+    const auto* old_ages = find_ages(ages, tagged_hash(POOL_TAG, old_data), pending_.scores.size());
+    if (!old_ages || !std::ranges::equal(old_ages->times, pending_.scores, {}, std::identity{}, &PendingScore::admitted_at))
+        throw Error("pending ages differ from the live pool; reopen the node before replacing");
+    sync_pending_directory(directory_);
+    pending_directory_synced_ = true;
+    auto next_estimator = fee_estimator_.stage_replacement(chain_, pending_.scores, candidate.scores, id);
+    static_assert(std::is_nothrow_move_assignable_v<PendingState>);
+    static_assert(std::is_nothrow_move_assignable_v<ConfirmationFeeEstimator>);
+    const auto publish = [&]() noexcept {
+        pending_ = std::move(candidate);
+        fee_estimator_ = std::move(next_estimator);
+    };
+    bool renamed = false;
+    try {
+        save_pending(candidate, now, &renamed);
+    } catch (const Error& error) {
+        if (renamed) {
+            publish();
+            throw ReplacementPublicationUncertain(std::string("replacement published but durability is uncertain; check both IDs: ") + error.what());
+        }
+        throw;
+    } catch (...) {
+        if (renamed) publish();
+        throw;
+    }
+    publish();
     return id;
 }
 

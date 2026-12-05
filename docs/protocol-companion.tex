@@ -572,7 +572,11 @@ pending transactions against the prospective ledger, including any rewards
 that will become immature. The same bounded admission policy applies during
 recovery. A historical fee observation and explicit rate-based quote are
 available; neither predicts confirmation delay. The node has no dynamic relay
-fee floor or transaction replacement rule.
+fee floor. Explicit local replacement accepts a reviewed, signed transaction
+spending exactly the same confirmed inputs as one unexpired pending payment.
+It requires a higher absolute fee and framed-byte rate, including an increment
+of at least one atomic unit per replacement framed byte, and cannot evict
+unrelated payments. Ordinary admission and relay continue to reject conflicts.
 
 \section{Durable chainstate and recovery}
 

@@ -28,7 +28,8 @@ enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history =
                         prepare_batches = 10, mining_header = 11, mining_proof = 12, transaction_status = 13,
                         prepare_batches_rate = 14, estimate_fee = 15, mining_template = 16,
                         prepare_batches_economical = 17, collect_private_indexes = 18, first_receipts = 19,
-                        payment_status = 20, mining_allocate = 21, mining_range_proof = 22 };
+                        payment_status = 20, mining_allocate = 21, mining_range_proof = 22,
+                        replace_pending = 23 };
 constexpr Byte ok = 0, rejected = 1, history_unavailable = 2;
 class RequestRejected : public Error {
 public:
@@ -63,6 +64,7 @@ std::size_t mining_reply_limit(Byte operation) noexcept {
 std::size_t wallet_reply_limit(Byte operation) noexcept {
     if (operation == Operation::collect_private_indexes) return max_collection_reply;
     if (operation == Operation::first_receipts) return max_first_receipts_reply;
+    if (operation == Operation::replace_pending) return 3 + Hash{}.size();
     return MAX_LOCAL_RPC_REPLY;
 }
 
@@ -646,6 +648,15 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         reply.hash(node.submit(tx));
         return;
     }
+    case Operation::replace_pending: {
+        const auto old_id = reader.hash();
+        const auto expected = reader.hash();
+        const auto fee = reader.amount();
+        const auto tx = decode_transaction(reader.rest());
+        reply.data.reserve(reply.data.size() + expected.size());
+        reply.hash(node.replace_pending(old_id, tx, expected, fee));
+        return;
+    }
     case Operation::prepare: {
         const auto owner = reader.hash();
         const auto recipient = reader.hash();
@@ -861,8 +872,11 @@ Bytes dispatch_request(Node& node, std::span<const Byte> request, bool wallet_en
                 reply.hash(genesis);
             }
             dispatch(node, operation, reader, reply);
-            if (mining && operation == Operation::submit) mining->invalidate();
+            if (mining && (operation == Operation::submit || operation == Operation::replace_pending)) mining->invalidate();
         }
+    } catch (const ReplacementPublicationUncertain&) {
+        if (mining) mining->invalidate();
+        reply.data = {version, operation, rejected};
     } catch (const BlockBodyUnavailable& missing) {
         reply.data = {version, operation, rejected};
         if (scans_confirmed_history(operation)) {
@@ -1619,6 +1633,28 @@ Hash LocalRpcClient::submit(const Transaction& tx, const Hash& expected_txid) co
     const auto id = reader.hash();
     reader.finish();
     if (id != expected_txid) throw Error("Local RPC submission acknowledgement mismatch");
+    return id;
+}
+
+Hash LocalRpcClient::replace_pending(const Hash& old_id, const Transaction& tx,
+        const Hash& expected_id, Amount expected_fee) const {
+    if (tx.network != network_ || transaction_id(tx) != expected_id || old_id == expected_id || expected_fee > MAX_MONEY)
+        throw Error("Local RPC replacement does not match the reviewed network, IDs or fee");
+    Writer writer;
+    writer.hash(old_id);
+    writer.hash(expected_id);
+    writer.integer(expected_fee);
+    writer.append(encode_transaction(tx));
+    Bytes response;
+    try {
+        response = exchange(Operation::replace_pending, writer.data);
+    } catch (const Error& error) {
+        throw Error(std::string("Local RPC replacement not acknowledged; check both transaction IDs before retrying: ") + error.what());
+    }
+    Reader reader(response);
+    const auto id = reader.hash();
+    reader.finish();
+    if (id != expected_id) throw Error("Local RPC replacement acknowledgement mismatch");
     return id;
 }
 } // namespace cupid

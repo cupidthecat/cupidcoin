@@ -9,7 +9,7 @@ namespace cupid {
 inline constexpr char LOCAL_RPC_SOCKET[] = "local-rpc.sock";
 inline constexpr std::chrono::milliseconds LOCAL_RPC_TIMEOUT{5000};
 inline constexpr std::chrono::milliseconds LOCAL_RPC_COLLECTION_TIMEOUT{300000};
-inline constexpr std::size_t MAX_LOCAL_RPC_REQUEST = MAX_TX_BYTES + 2 + Hash{}.size();
+inline constexpr std::size_t MAX_LOCAL_RPC_REQUEST = MAX_TX_BYTES + 2 + 2 * Hash{}.size() + sizeof(Amount);
 inline constexpr std::size_t MAX_LOCAL_RPC_REPLY = MAX_PAYMENT_REQUEST_BYTES + 3;
 /** Independent, deliberately finite limits for operation 10. */
 inline constexpr std::size_t MAX_LOCAL_RPC_PAYMENT_OWNERS = 1024;
@@ -118,6 +118,8 @@ public:
      * Node independently validates the supplied complete signed transaction.
      */
     Hash submit(const Transaction& tx, const Hash& expected_txid) const;
+    /** Explicitly authorize one replacement by reviewed old/new IDs and absolute fee. */
+    Hash replace_pending(const Hash& old_id, const Transaction& tx, const Hash& expected_id, Amount expected_fee) const;
     /** Fetch the retained nonce-zero job from a mining-only node. Both
      * operations bind the selected network and genesis. A stale submission
      * returns nullopt. Invalid proof or transport failure throws. */

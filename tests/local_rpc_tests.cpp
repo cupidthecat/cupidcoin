@@ -298,6 +298,46 @@ void check_queries(const std::filesystem::path& directory, const KeyPair& alice,
     }
 }
 
+void check_replacement(const std::filesystem::path& directory) {
+    const auto alice = KeyPair::generate();
+    const auto bob = KeyPair::generate();
+    Transaction original, replacement;
+    constexpr Amount fee = 10000;
+    {
+        Node node(directory, params);
+        const auto funding = candidate(node.chain().tip_header(), alice.owner(), 1);
+        node.accept_block(funding, now);
+        const auto& reward = funding.transactions.front();
+        original = spend(point(reward), coin(reward, 1), alice, bob.owner(), 100);
+        replacement = spend(point(reward), coin(reward, 1), alice, bob.owner(), fee);
+    }
+    const auto old_id = transaction_id(original), new_id = transaction_id(replacement);
+    {
+        Service service(directory);
+        LocalRpcClient client(directory);
+        require(client.submit(original, old_id) == old_id, "ordinary submission precedes replacement");
+        rejects("ordinary submit rejects conflicting replacement", [&] { client.submit(replacement, new_id); });
+        rejects("client rejects mismatched replacement ID", [&] { client.replace_pending(old_id, replacement, Hash{}, fee); });
+        rejects("server rejects mismatched fee approval", [&] { client.replace_pending(old_id, replacement, new_id, fee - 1); });
+        auto damaged = replacement;
+        damaged.inputs.front().signature.front() ^= 1;
+        rejects("server validates replacement signature", [&] { client.replace_pending(old_id, damaged, new_id, fee); });
+        require(client.transaction_status(old_id).status == TransactionStatus::pending &&
+                client.transaction_status(new_id).status == TransactionStatus::unknown,
+                "RPC rejection preserves the original ID");
+        require(client.replace_pending(old_id, replacement, new_id, fee) == new_id &&
+                client.transaction_status(old_id).status == TransactionStatus::unknown &&
+                client.transaction_status(new_id).status == TransactionStatus::pending && client.info().pending_count == 1,
+                "explicit RPC replacement acknowledges only the new ID");
+        service.stop();
+    }
+    {
+        Node node(directory, params);
+        require(node.pending().size() == 1 && encode_transaction(node.pending().front()) == encode_transaction(replacement),
+                "RPC replacement restores exact signed bytes");
+    }
+}
+
 void check_expired_submission(const std::filesystem::path& directory) {
     const auto alice = KeyPair::generate();
     const auto bob = KeyPair::generate();
@@ -676,6 +716,8 @@ int main() {
         check_scoped_reply(temporary.path / "scope");
         phase = "queries and submission";
         check_queries(temporary.path / "queries", KeyPair::generate(), KeyPair::generate());
+        phase = "explicit replacement";
+        check_replacement(temporary.path / "replacement");
         phase = "expired submission";
         check_expired_submission(temporary.path / "expired-submission");
         phase = "owner manifest";
