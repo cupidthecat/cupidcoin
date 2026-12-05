@@ -136,13 +136,20 @@ tries the sync peer first when available and rotates among eligible routes
 after failures. A peer that supplies the winning fork can lack the particular
 body needed to disconnect the old branch.
 
-Recovery uses one outbound slot and a shared block download lease. Each
-request has the configured sync block, frame byte, and time allowances.
-Frame bytes include the greeting and the request. The runtime coalesces
-duplicate IDs, queues up to 64 IDs, runs one historical request at a time,
-and leaves at least 250 ms after each attempt for ordinary peer work.
-Failed attempts back off and a job retires after twice the current route
-count. Future syncs can report the omission again.
+Each recovery connection uses one outbound slot and a shared block download
+lease. The runtime queues up to 64 distinct block IDs and assigns each
+active request to one peer. A runtime with two or more slots reserves one
+for ordinary peer work. With three slots, two archive peers can retrieve
+different bodies while another peer synchronizes. Learned routes still
+share their reporting prefix's outbound allowance.
+
+Each connection has the configured sync block, frame byte and time
+allowances. Frame bytes include greetings and requests. The runtime waits
+at least 250 ms after a connection start or completed attempt before opening
+another recovery connection. A negotiated session can continue with an
+unassigned ID using its existing allowance. Failed attempts back off and
+a job retires after twice the current route count. Future syncs can report
+the omission again.
 
 The node checks the response against its validated block ID and canonical
 body checksum before writing the omitted row in an owned transaction. No
@@ -158,3 +165,10 @@ body. The test covers an unavailable source, a changed body, an over-budget
 reply and inbound serving during a stalled transfer. The CLI test reindexes
 the restored schema v6 store and checks that it reopens normally at the same
 tip.
+
+A three-slot regtest fixture holds the first historical response while a
+second peer returns a different required body. Ordinary synchronization
+completes while both requests are active. A separate database reader sees
+the second body committed while the first body is still omitted and the
+old tip is selected. Once recovery finishes, the winning fork is retried
+and checked against the expected ledger.
