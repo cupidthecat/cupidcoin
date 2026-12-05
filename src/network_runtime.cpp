@@ -758,15 +758,20 @@ private:
     bool learned_slot_available() const noexcept {
         // Keep one slot for configured routes even while none of them is due.
         // A silent learned peer can hold a session for its full lifetime.
-        // Cache-only starts and single-slot configurations retain round-robin.
         if (slots_ < 2 || options_.connect.empty()) return true;
         const auto learned = std::ranges::count_if(peers_, [](const PeerState& peer) {
             return peer.active && peer.reported_by.has_value();
         });
         return learned < static_cast<std::ptrdiff_t>(slots_ - 1);
     }
-    static bool can_start(const PeerState& peer, Clock::time_point now, bool allow_learned) noexcept {
-        return !peer.active && now < peer.expires && (allow_learned || !peer.reported_by);
+    bool can_start(const PeerState& peer, Clock::time_point now, bool allow_learned) const noexcept {
+        if (peer.active || now >= peer.expires) return false;
+        if (!peer.reported_by) return true;
+        // Keep capacity available for another reporting group, including
+        // when only cached routes are available at startup.
+        return allow_learned && std::ranges::none_of(peers_, [&](const PeerState& other) {
+            return other.active && other.reported_by == peer.reported_by;
+        });
     }
     bool admit_recovery(Clock::time_point now, bool allow_learned) {
         if (recovery_active_ || now < next_recovery_) return false;

@@ -11,7 +11,7 @@ def unavailable(reason):
     return 77
 
 
-def inside(binary, parent_namespace):
+def configure(parent_namespace):
     if os.readlink("/proc/self/ns/net") == parent_namespace:
         raise RuntimeError("refusing runtime fixture setup in the parent namespace")
     commands = [["ip", "link", "set", "lo", "up"],
@@ -24,13 +24,22 @@ def inside(binary, parent_namespace):
     for address in ("2001:db8:1:1::2", "2001:db8:1:2::3", "2001:db8:1:3::4", "2001:db8:1:4::5", "2001:db8:2::2"):
         commands.append(["ip", "-6", "address", "add", f"{address}/128", "dev", "cupidruntime0", "nodad"])
     # Public-shaped addresses exercise the production dial filter. This namespace has no uplink.
-    commands.append(["ip", "address", "add", "11.0.17.2/32", "dev", "cupidruntime0"])
-    commands.append(["ip", "-6", "address", "add", "2600:1234:5678::2/128", "dev", "cupidruntime0", "nodad"])
+    for address in ("11.0.17.2", "11.0.18.2"):
+        commands.append(["ip", "address", "add", f"{address}/32", "dev", "cupidruntime0"])
+    for address in ("2600:1234:5678::2", "2600:1234:9abc::2"):
+        commands.append(["ip", "-6", "address", "add", f"{address}/128", "dev", "cupidruntime0", "nodad"])
     for command in commands:
         result = subprocess.run(command, text=True, capture_output=True, timeout=10)
         if result.returncode:
             return unavailable(f"isolated setup {' '.join(command)}: {result.stderr.strip()}")
     print("RUNTIME_NAMESPACE_READY: isolated IPv4/IPv6 fixture addresses", flush=True)
+    return 0
+
+
+def inside(binary, parent_namespace):
+    status = configure(parent_namespace)
+    if status:
+        return status
     result = subprocess.run([binary, "--nonloopback"], timeout=120)
     if result.returncode == 0:
         print("RUNTIME_NAMESPACE_PASSED: one owner served both real native families", flush=True)
@@ -38,6 +47,8 @@ def inside(binary, parent_namespace):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--configure":
+        return configure(sys.argv[2])
     if len(sys.argv) == 4 and sys.argv[1] == "--inside":
         return inside(sys.argv[2], sys.argv[3])
     if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "--require"):

@@ -721,6 +721,60 @@ void configured_progress_under_learned_stall(const std::filesystem::path& direct
     verify(node, expected, id(next));
 }
 
+void distinct_reporter_progress(const std::filesystem::path& directory, const KeyPair& key,
+                                bool stall_ipv6) {
+    Node node(directory, params);
+    Listener stalled(stall_ipv6 ? "2600:1234:5678::2" : "11.0.17.2");
+    const auto port = stalled.port();
+    Listener same_reporter(stall_ipv6 ? "2600:1234:9abc::2" : "11.0.18.2", port);
+    Listener independent(stall_ipv6 ? "11.0.17.2" : "2600:1234:5678::2", port);
+    {
+        using namespace cupid::transport;
+        const auto now = unix_time();
+        LearnedPeerCache cache(directory / "learned-peers.dat", params.network, id(genesis), port, now);
+        const auto first_source = address_group(endpoint("192.0.2.1", port));
+        const auto second_source = address_group(endpoint("2001:db8::1", port));
+        cache.remember(stalled.named(), first_source, now - 2);
+        cache.remember(same_reporter.named(), first_source, now - 1);
+        cache.remember(independent.named(), second_source, now);
+    }
+    const auto next = block(genesis.header, key.owner(), params, 72);
+    auto configuration = options();
+    configuration.discovery_port = port;
+    configuration.remember_discovered = true;
+    configuration.max_outbound = 2;
+    configuration.sync.max_duration = 15s;
+    configuration.service.idle_timeout = 15s;
+    configuration.service.max_lifetime = 20s;
+    RunControl control;
+    Threads threads([&] { control.request_stop(); });
+    threads.add([&] {
+        // Both of the first source's listeners can accept TCP but stay silent.
+        // The other source must get a turn before either idle timer expires.
+        ready(stalled.get(), POLLIN, Clock::now() + 5s);
+        auto socket = independent.accept(Clock::now() + 5s);
+        require(serve_chain_page(socket.get(), params, {next}).done,
+                "the route from the other reporting group supplies its block");
+    });
+    std::size_t completed = 0;
+    Probe probe;
+    drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+        require(outcome.learned && outcome.endpoint == independent.named(),
+                "only the route from the other group completes");
+        const auto& pass = result(outcome);
+        require(pass.stop == SyncStop::complete && pass.new_blocks == 1,
+                "a cache-only restart advances the selected tip");
+        ++completed;
+        control.request_stop();
+    }}, threads, probe);
+    require(completed == 1 && probe.connect_calls == 2 && probe.max_active_sockets == 2,
+            "the first reporting group occupies exactly one outbound slot");
+    require(probe.polls < 500, "an overdue same-source route cannot busy-poll");
+    Ledger expected;
+    expected_apply(expected, next);
+    verify(node, expected, id(next));
+}
+
 void outstanding_identity(const std::filesystem::path& directory, const KeyPair& key, bool altered) {
     persistent_test::ConnectionCapture capture;
     Node node(directory, params);
@@ -1993,6 +2047,12 @@ int main(int argc, char** argv) {
             });
             run_case("configured-progress-under-learned-stall", [&] {
                 configured_progress_under_learned_stall(temporary.path / "learned-stall", alice);
+            });
+            run_case("cached-reporting-groups-ipv4-stall", [&] {
+                distinct_reporter_progress(temporary.path / "reporters-ipv4-stall", alice, false);
+            });
+            run_case("cached-reporting-groups-ipv6-stall", [&] {
+                distinct_reporter_progress(temporary.path / "reporters-ipv6-stall", alice, true);
             });
         } else {
             run_case("discovery-encoding", discovery_encoding);

@@ -18,7 +18,21 @@ A new candidate can occupy a target prefix only if that prefix has no live confi
 
 Each node runs at most one discovery exchange at a time, with a five-second absolute deadline, at least five seconds between starts, and five minutes between starts to one endpoint. The scheduler first requires a completed synchronization pass with that endpoint. Failures in the optional exchange leave the peer's ordinary synchronization state intact. The response includes explicitly advertised local endpoints and may include addresses whose outbound synchronization was completed within the last 30 minutes. It rotates the starting point for that selection and offers at most one endpoint per prefix.
 
-When the runtime has configured routes and at least two outbound slots, learned routes can occupy at most one fewer than the slot limit. The remaining slot stays available for configured routes even when those routes are between attempts. This prevents a set of stalled learned connections from occupying the entire outbound allowance when a configured route becomes due. A cache-only start or a single-slot runtime keeps the existing round-robin schedule. The reservation can leave capacity idle when configured routes are offline, and it does not establish independent ownership or protect against malicious configured routes. Bitcoin Core also separates classes of outbound connections and prioritizes saved block-relay anchors in its [connection scheduler](https://github.com/bitcoin/bitcoin/blob/master/src/net.cpp).
+Learned routes from the same reporting prefix share one active outbound
+slot, including after a cache-only restart. Synchronization, discovery,
+relay and historical recovery all charge that slot. Other routes from the
+same source can take a turn when its active connection ends. The limit lets
+a second source make progress while connections learned from the first
+source are stalled. Unused slots can remain idle when only one reporting
+prefix is available. A reporting prefix describes how the address was
+learned. It does not identify the operator.
+
+When configured routes exist and at least two outbound slots are available,
+learned routes can occupy at most one fewer than the slot limit. The
+remaining capacity stays available for a configured route between attempts.
+A single-slot runtime schedules the eligible routes in order. Bitcoin Core
+also separates outbound connection classes and prioritizes saved
+block-relay anchors in its [connection scheduler](https://github.com/bitcoin/bitcoin/blob/master/src/net.cpp).
 
 `--remember-peers` saves only completed passes to configured destinations, including endpoints restored from that operator-owned cache. A completed pass establishes that a compatible peer reported a chain view the node could validate. An empty pass may carry no new blocks. Prefix diversity limits concentration within the chosen ranges. Independent operators, independently routed networks, malicious multi-prefix sources and the availability of bootstrap addresses require separate evaluation.
 
@@ -39,3 +53,12 @@ The native runtime fixtures use a network namespace without an uplink. On both t
 Separate local CLI runs repeated the bootstrap shutdown on both profiles using four processes with separate node directories. After checking that the learned IPv4 route supplied the new block, each run compared the selected tip with the source and ran `verify`. The joining node's `peers.dat` contained exactly one record, the configured bootstrap address. The two learned destinations remained in memory for that process. A regtest run also queried the new tip through `rpc-info` while the discovery-enabled node was still running. These runs used isolated namespaces on one host.
 
 The restart fixture closes and reopens the joining node with learned persistence on both profiles. It starts the second owner with an empty configured peer list and keeps the original bootstrap offline. A saved IPv4 route supplies a newly mined test block. Separate CLI processes reproduced that restart on both profiles and verified that the original configured-peer file remained separate. The cache tests exercise both address families, time boundaries, scope changes, prefix quotas, corruption, rename failure and a failed directory sync after rename. The runtime tests also verify that a malformed cache produces a warning while a configured listener still starts.
+
+The reporting-group fixtures reopen with no configured routes, two outbound
+slots and three cached destinations. The two earliest records come from
+one reporting prefix and point to silent listeners. The third comes from
+a different prefix and supplies a valid block before the stalled
+connection times out. The tests repeat with IPv4 and IPv6 in each role
+and verify the accepted ledger through a separate database connection.
+Linking the same fixture against the previous runtime at `0ad3005` fails
+the IPv4-stall case at the fixture's five-second I/O deadline.
