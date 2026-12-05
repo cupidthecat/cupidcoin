@@ -16,6 +16,7 @@ void usage() {
         "  cupidcoin-history verify PROFILE ARCHIVE [EXPECTED-COMMITMENT]\n"
         "  cupidcoin-history verify-disk PROFILE ARCHIVE SCRATCH-PARENT [EXPECTED-COMMITMENT]\n"
         "  cupidcoin-history restore PROFILE ARCHIVE NEW-DIRECTORY EXPECTED-COMMITMENT\n"
+        "  cupidcoin-history restore-disk PROFILE ARCHIVE NEW-DIRECTORY EXPECTED-COMMITMENT\n"
         "  cupidcoin-history locate PROFILE ARCHIVE EXPECTED-COMMITMENT BLOCK-ID\n"
         "  cupidcoin-history locate-disk PROFILE ARCHIVE SCRATCH-PARENT EXPECTED-COMMITMENT BLOCK-ID\n"
         "  cupidcoin-history recover-body PROFILE ARCHIVE OFFSET BLOCK-ID BODY-HASH NEW-FILE\n"
@@ -30,7 +31,8 @@ void usage() {
         "Profiles: regtest, private-test, testnet-v1\n"
         "Keep the exported commitment independently. Verification without it does not\n"
         "establish completeness relative to a source. Locate verifies the full archive.\n"
-        "Disk variants replay into a disposable store inside an owner-controlled parent.\n"
+        "Disk verification variants replay into a disposable store inside an owner-controlled parent.\n"
+        "Restore-disk publishes a new v3 store after indexed replay and verified reopen.\n"
         "Recover-body checks one record against an independently retained ID and checksum.\n"
         "Repair-body checks those same values and validates the full history in schema v4 or later.\n"
         "Omit-bodies replaces selected bodies with checked markers in schema v5 or later.\n"
@@ -111,6 +113,8 @@ int main(int argc, char** argv) {
             print(verify_history_archive_disk(argv[3], *profile, argv[4], expected), expected.has_value());
         } else if (command == "restore" && argc == 6) {
             print(restore_history_archive(argv[3], argv[4], *profile, hash_from_hex(argv[5])), true);
+        } else if (command == "restore-disk" && argc == 6) {
+            print(restore_history_archive_disk(argv[3], argv[4], *profile, hash_from_hex(argv[5])), true);
         } else if ((command == "locate" && argc == 6) || (command == "locate-disk" && argc == 7)) {
             const bool disk = command == "locate-disk";
             const auto expected = hash_from_hex(argv[disk ? 5 : 4]);

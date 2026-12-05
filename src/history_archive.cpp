@@ -352,7 +352,8 @@ void check_selected(const Chain& chain, const HistoryArchiveReport& report) {
  * keeping a second resident ledger. This is internal readback accounting,
  * separate from the archive's versioned canonical body commitment.
  */
-Hash derived_state_digest(const Chain& chain) {
+template<class VisitSelected>
+Hash derived_state_digest(const Chain& chain, VisitSelected&& visit_selected) {
     auto digest = tagged_hash("CupidCoin/history-derived-header/v1", header_bytes(describe(chain)));
     chain.visit_arrivals([&](const Hash& id) {
         const auto& entry = chain.entry(id);
@@ -360,13 +361,21 @@ Hash derived_state_digest(const Chain& chain) {
         digest = tagged_hash_parts("CupidCoin/history-derived-block/v1",
                                    {digest, id, entry.work, entry.body_hash, undo});
     });
-    for (const auto& [point, coin] : chain.ledger().coins) {
+    const auto add_coin = [&](const OutPoint& point, const Coin& coin) {
         const auto key = chainstate_codec::outpoint(point);
         const auto value = chainstate_codec::coin(coin);
         digest = tagged_hash_parts("CupidCoin/history-derived-coin/v1", {digest, key, value});
-    }
-    for (const auto& id : chain.ledger().transaction_ids)
+    };
+    const auto add_transaction = [&](const Hash& id) {
         digest = tagged_hash_parts("CupidCoin/history-derived-transaction/v1", {digest, id});
+    };
+    if (chain.disk_selected()) {
+        if (visit_selected(add_coin, add_transaction) != chain.selected_counts())
+            throw Error("restored selected-state counts disagree");
+    } else {
+        for (const auto& [point, coin] : chain.ledger().coins) add_coin(point, coin);
+        for (const auto& id : chain.ledger().transaction_ids) add_transaction(id);
+    }
     return digest;
 }
 Bytes record_prefix(std::span<const Byte> body) {
@@ -577,6 +586,20 @@ HistoryArchiveReport verify_archive(const fs::path& archive, const ConsensusPara
     }, expected, visit);
 }
 
+// Activate v3 with only genesis present before opening the indexed mode.
+// This never imports a ledger, cache, or restart anchor from the source.
+void activate_disk_archive_store(const fs::path& directory, const ConsensusParams& params) {
+    Chain genesis(params);
+    BlockLog legacy(directory, genesis.genesis_id(), params.network);
+    Chainstate store(directory, params);
+    store.load(genesis, legacy, ChainstateMode::persistent_branches);
+}
+
+void require_disk_archive_store(const Chain& chain, const Chainstate& store) {
+    if (!chain.disk_selected() || !chain.indexed_metadata() || !store.persistent_branches())
+        throw Error("history replay requires authenticated indexed state");
+}
+
 HistoryArchiveReport verify_archive_disk(const fs::path& archive, const ConsensusParams& params,
     const fs::path& workspace_parent, std::optional<Hash> expected,
     const std::function<void(const HistoryArchiveLocation&)>& visit) {
@@ -586,12 +609,7 @@ HistoryArchiveReport verify_archive_disk(const fs::path& archive, const Consensu
     // Reuse exclusive directory staging and cleanup, but never publish a name.
     Destination workspace(workspace_parent / temporary_name());
     workspace.create_directory();
-    {
-        Chain genesis(params);
-        BlockLog legacy(workspace.stage(), genesis.genesis_id(), params.network);
-        Chainstate store(workspace.stage(), params);
-        store.load(genesis, legacy, ChainstateMode::persistent_branches);
-    }
+    activate_disk_archive_store(workspace.stage(), params);
     // Activate v3 while history is empty, then construct the disk-selected
     // representation before accepting any archive block. No anchor is used.
     HistoryArchiveReport report;
@@ -600,8 +618,7 @@ HistoryArchiveReport verify_archive_disk(const fs::path& archive, const Consensu
         BlockLog legacy(workspace.stage(), replay.genesis_id(), params.network);
         Chainstate store(workspace.stage(), params);
         store.load(replay, legacy, ChainstateMode::indexed_metadata, std::nullopt, true);
-        if (!replay.disk_selected() || !replay.indexed_metadata() || !store.persistent_branches())
-            throw Error("history verification requires authenticated indexed state");
+        require_disk_archive_store(replay, store);
         report = replay_archive(file.get(), replay, [&](const Block& block, std::uint64_t now) {
             return store.accept_block(replay, block, now);
         }, expected, visit);
@@ -714,36 +731,60 @@ std::uint64_t restore_history_archive_omissions(const fs::path& archive, const f
     }, mode);
 }
 
-HistoryArchiveReport restore_history_archive(const fs::path& archive, const fs::path& target,
-                                             const ConsensusParams& params, const Hash& expected) {
+namespace {
+HistoryArchiveReport restore_archive(const fs::path& archive, const fs::path& target,
+    const ConsensusParams& params, const Hash& expected, bool disk) {
     Descriptor file(open_archive(archive));
     Destination destination(target);
     destination.create_directory();
+    const auto mode = disk ? ChainstateMode::indexed_metadata : ChainstateMode::normal;
+    if (disk) activate_disk_archive_store(destination.stage(), params);
     HistoryArchiveReport report;
     Hash derived{};
     {
         Chain chain(params);
         BlockLog legacy(destination.stage(), chain.genesis_id(), params.network);
         Chainstate store(destination.stage(), params);
-        store.load(chain, legacy, ChainstateMode::normal);
+        store.load(chain, legacy, mode, std::nullopt, disk);
+        if (disk) require_disk_archive_store(chain, store);
         report = read_archive(file.get(), params, [&](const Block& block, std::uint64_t, const Hash&) {
             require_added(store.accept_block(chain, block, std::max(unix_time(), block.header.timestamp)));
             ARCHIVE_EVENT(restore_block_committed);
         }, expected);
         check_selected(chain, report);
-        derived = derived_state_digest(chain);
+        derived = derived_state_digest(chain, [&](const auto& coins, const auto& history) {
+            return store.visit_selected_state(chain, coins, history);
+        });
+        store.require_usable();
     }
     ARCHIVE_EVENT(restore_replay_finished);
     // Reopen the closed store through normal integrity checks and compare the
     // actual persisted history, without retaining a second replay ledger.
     {
-        Node restored(destination.stage(), params);
+        Node restored(destination.stage(), params, mode, {}, unix_time, std::nullopt, disk);
+        if (disk && (!restored.persistent_branches() || !restored.chain().disk_selected() ||
+                     !restored.chain().indexed_metadata()))
+            throw Error("restored store did not reopen in authenticated indexed mode");
         if (!restored.loaded_chainstate() || !restored.pending().empty() ||
             stream_chain(restored.chain(), [&](const Hash& id) { return restored.block(id); }) != report ||
-            derived_state_digest(restored.chain()) != derived)
+            derived_state_digest(restored.chain(), [&](const auto& coins, const auto& history) {
+                return restored.visit_selected_state(coins, history);
+            }) != derived)
             throw Error("restored chainstate readback disagrees with verified history");
     }
+    file.close_checked();
     destination.publish();
     return report;
+}
+} // namespace
+
+HistoryArchiveReport restore_history_archive(const fs::path& archive, const fs::path& target,
+                                             const ConsensusParams& params, const Hash& expected) {
+    return restore_archive(archive, target, params, expected, false);
+}
+
+HistoryArchiveReport restore_history_archive_disk(const fs::path& archive, const fs::path& target,
+    const ConsensusParams& params, const Hash& expected) {
+    return restore_archive(archive, target, params, expected, true);
 }
 } // namespace cupid

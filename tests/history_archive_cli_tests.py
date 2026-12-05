@@ -162,6 +162,18 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     restored = json.loads(run(core, "--datadir", target, "verify"))
     check(restored["tip"] == info["tip"] and restored["stored_blocks"] == 3,
           "ordinary node can fully verify restored history")
+    disk_target = root / "disk-restored"
+    run(archive, "restore-disk", "regtest", output, disk_target, success=False)
+    run(archive, "restore-disk", "regtest", output, disk_target, "00" * 48, success=False)
+    check(not disk_target.exists(), "disk restore requires the correct complete commitment")
+    check(json.loads(run(archive, "restore-disk", "regtest", output, disk_target, commitment)) == exported,
+          "disk restore publishes the same complete history")
+    check(json.loads(run(core, "--datadir", disk_target, "verify")) == restored,
+          "ordinary verification agrees with the disk-restored history")
+    with sqlite3.connect(disk_target / "chainstate.sqlite") as db:
+        check(db.execute("PRAGMA user_version").fetchone()[0] == 3,
+              "disk restore initializes the authenticated branch schema")
+    run(archive, "restore-disk", "regtest", output, disk_target, commitment, success=False)
     repair_args = ("repair-body", "regtest", target, location["id"], location["body_hash"], recovered)
     run(archive, *repair_args, success=False)
     run(core, "--datadir", target, "enable-branch-state")
