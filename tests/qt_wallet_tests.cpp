@@ -560,9 +560,26 @@ void check_large_controller(const std::filesystem::path& root) {
         controller.select_issued_page(WalletPurpose::change, 2, 1, bytes(pass));
         require(controller.balance().confirmed == review.change_amount &&
                 controller.utxos(1).entries.front().reserved, "large vault can use finite RPC inspection pages");
-        rejects("RPC cannot claim full direct recovery scan", [&] {
-            controller.scan_recovery({300, 5}, bytes(pass));
-        }, "direct node");
+        std::size_t rpc_scanned = 0, rpc_matches = 0, rpc_spent = 0;
+        bool rpc_high = false, rpc_change = false;
+        const auto rpc_recovered = controller.scan_recovery({300, 5}, bytes(pass), [&](const HdRecoveryPage& page) {
+            require(page.addresses.size() <= MAX_HD_EXPORT_PAGE, "RPC recovery is page bounded");
+            for (const auto& entry : page.addresses) {
+                ++rpc_scanned;
+                if (!entry.first_received_height) continue;
+                ++rpc_matches;
+                if (entry.confirmed == 0) ++rpc_spent;
+                if (entry.address.owner == high.owner)
+                    rpc_high = entry.first_received_height == 2 && entry.confirmed == 0;
+                if (entry.address.owner == review.change.owner)
+                    rpc_change = entry.first_received_height == 103 && entry.confirmed == review.change_amount;
+            }
+        });
+        require(rpc_scanned == 305 && rpc_matches == 4 && rpc_spent == 3 && rpc_high && rpc_change &&
+                rpc_recovered.tip == recovered.tip && rpc_recovered.observed == recovered.observed &&
+                rpc_recovered.scanned == HdWalletState{300, 5} &&
+                rpc_recovered.issued_at_start == HdWalletState{300, 6} && controller.state() == HdWalletState{300, 6},
+                "RPC recovery covers multiple owner and block pages, including reserved and spent-only outputs");
         controller.detach_node();
         server.stop();
     }
