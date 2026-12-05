@@ -33,7 +33,7 @@ FeeBumpTerms prepare_fee_bump(PaymentRequest& request, const Hash& expected_orig
         throw Error("fee bump does not cover the incremental framed-byte fee");
     if (remaining_change == 0) tx.outputs.pop_back();
     else tx.outputs[1].amount = remaining_change;
-    return {original.txid, original.intent.fee, bytes};
+    return {{original.txid, original.intent.fee}, bytes};
 }
 
 WalletFeeCosts wallet_fee_costs(const EconomicalPaymentPolicy& policy) {

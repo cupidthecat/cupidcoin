@@ -15,6 +15,7 @@
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QTableWidget>
 #include <QTimer>
 #include <atomic>
@@ -28,6 +29,7 @@
 
 namespace {
 std::atomic<bool> drop_submit_ack{false};
+std::atomic<bool> drop_replacement_ack{false};
 std::atomic<pid_t> interrupt_submitter{0};
 thread_local bool server_thread = false;
 }
@@ -37,9 +39,14 @@ extern "C" ssize_t __wrap_send(int fd, const void* data, size_t size, int flags)
     const auto* bytes = static_cast<const unsigned char*>(data);
     // The real service has already dispatched the submit before writing the
     // success payload. Drop just that payload, leaving its frame prefix intact.
-    const bool legacy_submit = size == 3 + cupid::Hash{}.size() && bytes[0] == 1;
-    const bool scoped_submit = size == 3 + sizeof(std::uint32_t) + 2 * cupid::Hash{}.size() && bytes[0] == 2;
-    if (server_thread && (legacy_submit || scoped_submit) && bytes[1] == 6 && bytes[2] == 0) {
+    const bool legacy_reply = size == 3 + cupid::Hash{}.size() && bytes[0] == 1;
+    const bool scoped_reply = size == 3 + sizeof(std::uint32_t) + 2 * cupid::Hash{}.size() && bytes[0] == 2;
+    if (server_thread && (legacy_reply || scoped_reply) && bytes[1] == 23 && bytes[2] == 0 &&
+        drop_replacement_ack.exchange(false)) {
+        errno = EPIPE;
+        return -1;
+    }
+    if (server_thread && (legacy_reply || scoped_reply) && bytes[1] == 6 && bytes[2] == 0) {
         const auto submitter = interrupt_submitter.exchange(0);
         if (submitter > 0) {
             if (::kill(submitter, SIGKILL) != 0) interrupt_submitter = -1;
@@ -1313,6 +1320,143 @@ void check_suspended_submission_recovery(const std::filesystem::path& root) {
     server.stop();
 }
 
+void check_pending_replacement(const std::filesystem::path& root) {
+    const auto profile = testnet_v1_params();
+    const auto vault = root / "fee-bump.hd";
+    const auto directory = root / "fee-bump-node";
+    const Hash recipient{0xa7};
+    constexpr Amount initial_fee = 100'000;
+    constexpr Amount higher_fee = 200'000;
+    constexpr Amount final_fee = 300'000;
+    Controller wallet(profile);
+    wallet.create_vault(vault, bytes(pass));
+    const auto funding = wallet.receive(bytes(pass));
+    {
+        Node miner(directory, profile);
+        for (std::uint64_t i = 0; i <= profile.coinbase_maturity; ++i) miner.mine(funding.owner);
+    }
+    require(::chmod(directory.c_str(), 0700) == 0, "private replacement fixture directory");
+    Service server(directory, profile);
+    wallet.attach_rpc(directory);
+    const auto original = wallet.prepare(recipient, COIN, initial_fee, bytes(pass));
+    require(wallet.submit(original.txid) == original.txid, "queued original payment");
+    const auto issued = wallet.state();
+    const auto inspect = [&](const PaymentReview& review) {
+        require(review.replaced == ReplacedPayment{original.txid, initial_fee} && review.txid != original.txid &&
+                review.change == original.change && review.change_amount + higher_fee == original.change_amount + initial_fee &&
+                review.fee == higher_fee && review.recipient == recipient && review.amount == COIN,
+                "replacement review preserves the recipient, amount and change address and shows both fees");
+    };
+    rejects("replacement refuses different intent", [&] {
+        wallet.prepare_replacement(original.txid, original.change.index, Hash{0xa8}, COIN, higher_fee, bytes(pass),
+            [](const auto&) { return true; });
+    }, "differs");
+    bool previewed = false;
+    const auto declined = wallet.prepare_replacement(original.txid, original.change.index, recipient, COIN,
+        higher_fee, bytes(pass), [&](const auto& review) { inspect(review); previewed = true; return false; });
+    require(previewed && !declined && !wallet.has_review() && wallet.state() == issued &&
+            LocalRpcClient(directory, profile).transaction_status(original.txid).status == TransactionStatus::pending,
+            "declining leaves issuance and the pending payment intact");
+    rejects("replacement cannot be signed after switching the attached node", [&] {
+        wallet.prepare_replacement(original.txid, original.change.index, recipient, COIN, higher_fee, bytes(pass),
+            [&](const auto&) { wallet.detach_node(); return true; });
+    }, "changed");
+    wallet.attach_rpc(directory);
+    const auto bumped = wallet.prepare_replacement(original.txid, original.change.index, recipient, COIN,
+        higher_fee, bytes(pass), [&](const auto& review) { inspect(review); return true; });
+    require(bumped && wallet.has_review() && wallet.state() == issued, "signing reuses already issued change");
+    drop_replacement_ack = true;
+    rejects("lost RPC replacement acknowledgement", [&] { wallet.submit(bumped->txid); }, "unresolved");
+    require(!drop_replacement_ack && wallet.submission_uncertain(), "replacement was durably tracked before sending");
+    wallet.close_vault();
+    wallet.detach_node();
+
+    Controller recovered(profile);
+    recovered.open_vault(vault, bytes(pass));
+    require(recovered.review() && recovered.review()->txid == bumped->txid &&
+            recovered.review()->replaced == bumped->replaced && recovered.state() == issued,
+            "reopening recovers both IDs, the original fee and the same issuance state");
+    const auto saved = TestHdWallet::submission_recovery(vault, bytes(pass), profile.network);
+    require(saved && saved->replaced == bumped->replaced, "HD wallet API reads the replacement recovery record");
+    const auto qoriginal = QString::fromStdString(hex(original.txid));
+    const auto qbumped = QString::fromStdString(hex(bumped->txid));
+    const auto inspected = QJsonDocument::fromJson(recovery_cli(root / "fee-bump-cli",
+        {"hd-submission", QString::fromStdString(vault.string())}, true, pass, QStringLiteral("testnet-v1"))).object();
+    require(inspected.value("txid") == qbumped && inspected.value("original_txid") == qoriginal &&
+            inspected.value("original_fee") == QStringLiteral("0.00100000"),
+            "CLI shows both IDs and the original fee from the Qt record");
+    recovered.attach_rpc(directory);
+    const auto before = recovered.observe_replaced_payment();
+    require(before && before->status == TransactionStatus::unknown &&
+            recovered.check_submission(bumped->txid).transaction.status == TransactionStatus::pending &&
+            !recovered.has_review(), "reconcile the replacement through its exact new ID");
+    recovered.close_vault();
+    recovered.detach_node();
+    server.stop();
+
+    WalletWindow window(profile);
+    window.show();
+    widget<QLineEdit>(window, "nodePath").setText(QString::fromStdString(directory.string()));
+    widget<QPushButton>(window, "nodeConnect").click();
+    widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString(vault.string()));
+    password_click(window, widget<QPushButton>(window, "vaultOpen"));
+    auto& pending = widget<QTableWidget>(window, "pendingTable");
+    auto& bump = widget<QPushButton>(window, "pendingFeeBump");
+    require(pending.rowCount() == 1 && pending.item(0, 0)->text() == qbumped && !bump.isEnabled(),
+            "activity requires an outgoing pending payment selection");
+    pending.setCurrentCell(0, 0);
+    require(bump.isEnabled(), "outgoing pending activity enables fee replacement");
+    bool exact_review = false;
+    int dialogs = 0;
+    QTimer reply;
+    QObject::connect(&reply, &QTimer::timeout, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        if (auto* message = qobject_cast<QMessageBox*>(dialog)) {
+            exact_review = dialogs == 2 && message->defaultButton() == message->button(QMessageBox::No) &&
+                message->text().contains(qbumped) && message->text().contains(QStringLiteral("0.00300000"));
+            ++dialogs;
+            message->done(exact_review ? QMessageBox::Yes : QMessageBox::No);
+        } else if (auto* amount = dialog->findChild<QLineEdit*>("bumpAmount")) {
+            ++dialogs;
+            dialog->findChild<QLineEdit*>("bumpRecipient")->setText(
+                QString::fromStdString(address(recipient, profile.network, AddressFormat::bech32m)));
+            amount->setText(QStringLiteral("1"));
+            dialog->findChild<QSpinBox*>("bumpChangeIndex")->setValue(static_cast<int>(original.change.index));
+            dialog->findChild<QLineEdit*>("bumpFee")->setText(QString::fromStdString(format_amount(final_fee)));
+            dialog->accept();
+        } else if (auto* secret = dialog->findChild<QLineEdit*>("passphrase")) {
+            ++dialogs;
+            secret->setText(QString::fromLatin1(pass.data(), static_cast<qsizetype>(pass.size())));
+            dialog->accept();
+        }
+    });
+    reply.start(10);
+    bump.click();
+    reply.stop();
+    auto& submit = widget<QPushButton>(window, "paymentSubmit");
+    require(dialogs == 3 && exact_review && submit.isEnabled() && !bump.isEnabled() &&
+            widget<QPlainTextEdit>(window, "paymentReview").toPlainText().contains(qbumped),
+            "widget requires exact approval before showing the signed review");
+    bool confirmed = false;
+    QTimer::singleShot(0, &window, [&] {
+        if (auto* message = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            confirmed = message->defaultButton() == message->button(QMessageBox::No) &&
+                message->text().contains(qbumped) && message->text().contains(QStringLiteral("0.00300000"));
+            message->done(confirmed ? QMessageBox::Yes : QMessageBox::No);
+        }
+    });
+    submit.click();
+    require(confirmed && !submit.isEnabled() && pending.rowCount() == 1 && pending.item(0, 0)->text() != qbumped,
+            "widget submits a replacement only after separate confirmation");
+    widget<QPushButton>(window, "nodeDisconnect").click();
+    Node node(directory, profile);
+    require(node.pending().size() == 1 && node.pending().front().outputs[0].owner == recipient &&
+            node.pending().front().outputs[0].amount == COIN &&
+            node.pending().front().outputs[1].amount + final_fee == original.change_amount + initial_fee,
+            "direct replacement on disk preserves the original recipient and pays the exact final fee");
+}
+
 void check_testnet_wallet(const std::filesystem::path& root) {
     const auto profile = testnet_v1_params();
     const auto vault = root / "testnet.hd";
@@ -1466,6 +1610,7 @@ constexpr TestGroup groups[] = {
     {"interrupted_submission", check_killed_submitter},
     {"submission_binding", check_submission_binding},
     {"suspended_submission", check_suspended_submission_recovery},
+    {"pending_replacement", check_pending_replacement},
     {"testnet", check_testnet_wallet},
     {"offline", check_offline_controller},
     {"large", [](const auto& root) {

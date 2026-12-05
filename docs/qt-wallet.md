@@ -16,7 +16,7 @@ ctest --test-dir build-qt -R '^qt_wallet_' --output-on-failure
 ./build-qt/cupidcoin-qt --network testnet-v1
 ```
 
-If using the pinned OpenSSL and SQLite prefixes, supply the same CMake arguments shown in the README. The seven fixture groups run with Qt's offscreen platform, without a display server. Each has its own temporary data and the same 180-second timeout. CTest runs at most one Qt wallet group at a time to limit competing vault key derivations. To run the whole suite in one process, use `QT_QPA_PLATFORM=offscreen ./build-qt/qt_wallet_tests`. Runtime wallet files and node data should reside on a private Linux filesystem.
+If using the pinned OpenSSL and SQLite prefixes, supply the same CMake arguments shown in the README. The fixture groups run with Qt's offscreen platform, without a display server. Each has its own temporary data and the same 180-second timeout. CTest runs at most one Qt wallet group at a time to limit competing vault key derivations. To run the whole suite in one process, use `QT_QPA_PLATFORM=offscreen ./build-qt/qt_wallet_tests`. Runtime wallet files and node data should reside on a private Linux filesystem.
 
 ## Using the client
 
@@ -43,6 +43,12 @@ The CLI shares these recovery checks and supports offline inspection, exact sign
 **Scan confirmed recovery** works in Direct and RPC modes. Enter exclusive receive and change bounds, up to 4096 candidate addresses combined. RPC sends public owner commitments in bounded requests to the running node. The wallet opens the encrypted vault locally. Both paths scan selected block bodies, check the UTXO index and report results for one tip. A completed scan includes the scanned bounds, observed next indices, starting issuance counters and balances, including addresses that were funded and now have zero confirmed balance. The dialog shows detail for up to 128 funded addresses. If the selected tip changes or a required block is unavailable, retry after the node is ready.
 
 Advance recovery counts requires independently established next indices, explicit confirmation and vault authentication. The per-purpose vault limit is 1,000,000. Scanned or observed bounds cannot establish how many never-funded addresses were previously issued, and the scan never advances counters. Preserve files when the backend reports uncertain publication or synchronization. Legacy single-key migration remains a CLI workflow.
+
+## Raising a pending payment's fee
+
+In Activity, select the outgoing payment under Pending and choose **Prepare fee bump**. Enter the original recipient, amount and change index from your payment review, then enter the new total fee. The wallet needs the original to be pending on the connected node and its input transactions to be available there. The higher fee comes out of the existing change. The recipient, amount and change address stay the same.
+
+Unlock the vault and review both transaction IDs, the old and new fees, and the remaining change before approving the signature. In Pay, confirm separately to replace the pending payment on the connected node. If the outcome is uncertain, **Check submission** looks for the replacement and displays the original's status when the replacement is missing and both observations share the same selected tip. The CLI's `hd-submission` command also shows both IDs and the original fee. [Submission recovery details](research/wallet-submission-recovery.md)
 
 ## Offline signing
 

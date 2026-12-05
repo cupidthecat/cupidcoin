@@ -413,6 +413,52 @@ std::optional<PaymentReview> Controller::prepare_economical(const Hash& recipien
     return prepare_payment(recipient, amount, policy.rate_per_kb, passphrase, true, approve, &policy);
 }
 
+std::optional<PaymentReview> Controller::prepare_replacement(const Hash& original_id, std::uint32_t change_index,
+        const Hash& recipient, Amount amount, Amount fee, std::span<const Byte> passphrase,
+        const std::function<bool(const PaymentReview&)>& approve) {
+    if (!can_prepare_replacement() || change_index >= state_.change_count)
+        throw Error("Open an issuing vault and connected node and supply an existing change index");
+    if (!approve) throw Error("Fee replacement requires approval of the exact fee");
+    verify_vault(passphrase);
+    const auto reviewed_vault = vault_;
+    const HdWalletSnapshot reviewed_snapshot{state_, vault_anchor_, vault_envelope_};
+    const auto reviewed_node = node_directory_;
+    const bool reviewed_rpc = uses_rpc();
+    const auto observe = [&] {
+        return rpc_ ? rpc_->transaction_status(original_id) : node().transaction_status(original_id);
+    };
+    const auto selected = observe();
+    if (selected.status != TransactionStatus::pending) throw Error("Original payment is no longer pending");
+    const auto change = TestHdWallet::export_owners(vault_, passphrase, WalletPurpose::change,
+        change_index, 1, network()).front();
+    auto request = rpc_ ? rpc_->pending_payment_request(original_id) : node().pending_payment_request(original_id);
+    const auto& outputs = request.transaction.outputs;
+    if (outputs.size() != 2 || outputs[0].owner != recipient || outputs[0].amount != amount ||
+        outputs[1].owner != change.owner)
+        throw Error("Pending payment differs from the supplied recipient, amount or vault change index");
+    const auto bump = prepare_fee_bump(request, original_id, fee, network());
+    const auto checked = inspect_payment_request(request, network());
+    PaymentReview review{checked.txid, selected.tip, recipient, amount, fee,
+        change, checked.change, request.transaction.inputs.size(), bump.framed_bytes - 4};
+    review.replaced = bump.original;
+    if (!approve(review)) return std::nullopt;
+
+    if (!can_prepare_replacement() || vault_ != reviewed_vault || node_directory_ != reviewed_node ||
+        uses_rpc() != reviewed_rpc || HdWalletSnapshot{state_, vault_anchor_, vault_envelope_} != reviewed_snapshot)
+        throw Error("Vault or node changed during fee replacement review");
+    verify_vault(passphrase);
+    const auto after = observe();
+    if (after.tip != selected.tip || after.status != TransactionStatus::pending)
+        throw Error("Pending payment or selected tip changed during review");
+    auto tx = TestHdWallet::sign_payment(vault_, passphrase, request, change.index, review.txid,
+                                        recipient, amount, fee, {}, network());
+    verify_vault(passphrase);
+    if (encode_transaction(tx).size() != review.bytes)
+        throw Error("Signed size differs from the approved fee replacement");
+    draft_ = Draft{review, std::move(tx)};
+    return review;
+}
+
 std::optional<PaymentReview> Controller::prepare_payment(const Hash& recipient, Amount amount, Amount fee_or_rate,
         std::span<const Byte> passphrase, bool rate_based,
         const std::function<bool(const PaymentReview&)>& approve, const EconomicalPaymentPolicy* policy) {
@@ -559,7 +605,12 @@ Hash Controller::submit(const Hash& expected_txid) {
     require_resolved();
     const auto& draft = checked_draft(expected_txid);
     if (draft.review.offline) throw Error("Offline review can only be exported");
-    if (info().tip != draft.review.tip) throw Error("Selected tip changed; discard and prepare again");
+    if (const auto original = observe_replaced_payment()) {
+        if (original->tip != draft.review.tip || original->status != TransactionStatus::pending)
+            throw Error("Pending payment or selected tip changed; discard and prepare again");
+    } else if (info().tip != draft.review.tip) {
+        throw Error("Selected tip changed; discard and prepare again");
+    }
     // Serialize publication, admission and cleanup with other wallet tools.
     const wallet_file::Lock lock(vault_.parent_path());
     try {
@@ -569,7 +620,13 @@ Hash Controller::submit(const Hash& expected_txid) {
     }
     Hash id{};
     try {
-        id = rpc_ ? rpc_->submit(draft.transaction, expected_txid) : node_->submit(draft.transaction);
+        if (draft.review.replaced) {
+            const auto original_id = draft.review.replaced->txid;
+            id = rpc_ ? rpc_->replace_pending(original_id, draft.transaction, expected_txid, draft.review.fee)
+                      : node_->replace_pending(original_id, draft.transaction, expected_txid, draft.review.fee);
+        } else {
+            id = rpc_ ? rpc_->submit(draft.transaction, expected_txid) : node_->submit(draft.transaction);
+        }
         if (id != expected_txid) throw Error("Submission returned an unexpected transaction ID");
     } catch (const std::exception& error) {
         throw Error(std::string("Submission outcome is unresolved. Check the saved transaction before another payment. ") +
@@ -590,5 +647,11 @@ PaymentObservation Controller::check_submission(const Hash& expected_txid) {
     if (observation.transaction.status != TransactionStatus::unknown &&
         state_ == minimum_recovery_counts()) clear_submission();
     return observation;
+}
+
+std::optional<TransactionObservation> Controller::observe_replaced_payment() const {
+    if (!draft_ || !draft_->review.replaced) return std::nullopt;
+    const auto id = draft_->review.replaced->txid;
+    return rpc_ ? rpc_->transaction_status(id) : node().transaction_status(id);
 }
 } // namespace cupid::qt_wallet

@@ -54,6 +54,7 @@ struct HdWalletSubmission {
     HdWalletState current;
     Transaction transaction;
     Bytes record;
+    std::optional<ReplacedPayment> replaced{};
     HdWalletState minimum_counts() const noexcept;
 };
 

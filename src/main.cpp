@@ -793,8 +793,8 @@ void print_payment(const PaymentRequest& request, std::uint32_t network,
     else std::cout << "null";
     if (quote) std::cout << ",\"rate_per_kb\":" << *rate_per_kb << ",\"framed_bytes\":" << quote->bytes;
     if (bump) {
-        std::cout << ",\"original_txid\":\"" << hex(bump->original_id)
-                  << "\",\"original_fee\":\"" << format_amount(bump->original_fee)
+        std::cout << ",\"original_txid\":\"" << hex(bump->original.txid)
+                  << "\",\"original_fee\":\"" << format_amount(bump->original.fee)
                   << "\",\"framed_bytes\":" << bump->framed_bytes;
     }
     if (economical) {
@@ -1724,7 +1724,12 @@ int main(int argc, char** argv) {
                             std::cout << ",\"minimum\":";
                             print_hd_counts(saved->minimum_counts());
                             std::cout << ",\"issuance_suspended\":"
-                                      << (saved->current.issuance_suspended ? "true" : "false") << "}\n";
+                                      << (saved->current.issuance_suspended ? "true" : "false");
+                            if (saved->replaced) {
+                                std::cout << ",\"original_txid\":\"" << hex(saved->replaced->txid)
+                                          << "\",\"original_fee\":\"" << format_amount(saved->replaced->fee) << '"';
+                            }
+                            std::cout << "}\n";
                         }
                     }
                 }
