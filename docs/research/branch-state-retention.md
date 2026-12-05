@@ -43,22 +43,33 @@ Each omission record carries a hash of the accepted block ID and root. The
 hash detects an inconsistent marker. The local restart anchor authenticates
 the accepted block and its root, and the omission table records local
 availability. Accessing a missing descendant in an unmarked tree is a
-storage error. A marked parent reports its accepted block ID and requires
-explicit recovery. A synchronization pass or block offer that needs an
-omitted tree stops while the node continues serving other peers.
+storage error. A synchronization pass or block offer that needs a marked
+parent reports the accepted block ID to the running node.
 
 Open the pruned node with `--restart-anchor BLOCKS:DIGEST`. The anchor must
 cover each intentionally omitted tree. Add `--allow-omitted-bodies` if the
 store also omits block bodies. Ordinary anchored suffix validation and
-selected-state checks still run. The [branch repair commands](archived-branch-recovery.md)
-replay one lineage from a retained ancestor using an archive or explicit
-peers. Verified repair clears the markers for the replayed range.
+selected-state checks still run.
+
+The running peer service walks back to the nearest retained tree and
+replays up to 256 blocks. With available outbound peers, it uses the same
+by-ID requests and download allowances as body recovery. It verifies and
+saves each fetched body before replay, so a restart can reuse that body.
+After the resulting roots and undo commitments match, the node commits
+the rebuilt nodes and clears the repaired tree markers in one transaction.
+Outbound sync can then retry the fork. An inbound sender needs to offer the
+block again. A listener can repair a tree with bodies it already has.
+
+The network waits leave the write transaction free. The ancestor tree walk
+and replay run on the node's owner thread, so large trees can delay peer
+service during local repair. The 256-block range does not bound that cost.
+The [branch repair commands](archived-branch-recovery.md) are available when
+an operator needs to recover with an archive or explicit peers.
 `collect-branch-garbage` with an anchor walks the available trees and reports
 the omitted root count.
 Full reindex from canonical bodies recreates every tree and clears all
 branch omission records.
 
-The selected chain and fork choice continue to use the same consensus rules.
-Live recovery of missing parent state and sustained operation with
-independent archive providers remain tracked in
+Sustained operation with independent archive providers and resource usage
+on long-running nodes remain tracked in
 [issue #164](https://github.com/cupidthecat/cupidcoin/issues/164).

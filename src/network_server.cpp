@@ -200,7 +200,9 @@ void InboundSession::service(short events) {
             const auto* unavailable = dynamic_cast<const BlockBodyUnavailable*>(&error);
             if (unavailable) {
                 if (phase_ == Phase::offered_body) missing_body_ = unavailable->id;
-            } else if (!dynamic_cast<const BranchStateUnavailable*>(&error)) {
+            } else if (const auto* branch = dynamic_cast<const BranchStateUnavailable*>(&error)) {
+                if (phase_ == Phase::offered_body) missing_branch_ = branch->id;
+            } else {
                 node_failure_ = failure;
             }
         }

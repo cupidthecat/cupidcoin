@@ -1457,6 +1457,8 @@ struct Chainstate::Impl {
         });
     }
     template<class Consumer> void read_snapshot(const std::optional<Hash>& expected_tip, Consumer&& consume);
+    template<class Read> BranchRestoreReport replay_branch(const Chain& chain, const Hash& ancestor,
+        std::span<const Hash> lineage, Read&& read);
 };
 
 Chainstate::Chainstate(const std::filesystem::path& directory, const ConsensusParams& params)
@@ -2217,6 +2219,42 @@ bool Chainstate::restore_omitted_body(const Chain& chain, const Block& block) {
     return restored;
 }
 
+void Chainstate::restore_omitted_branch(const Chain& chain, const Hash& target) {
+    auto& state = *impl_;
+    require_usable();
+    if (!state.supports_branch_omissions || chain.undo_source_.lock() != state.undo_source)
+        throw Error("live branch recovery requires this node's anchored branch store");
+    if (target == state.genesis || !chain.contains(target))
+        throw Error("live branch recovery requires an accepted non-genesis block");
+
+    auto ancestor = target;
+    std::vector<Hash> lineage;
+    state.read_snapshot(chain.tip(), [&](const ReadTransactionScope&) {
+        while (state.branch_omitted(ancestor, state.require_root(ancestor))) {
+            if (lineage.size() == MAX_BRANCH_REPLAY_BLOCKS)
+                throw CoinViewError("omitted branch has no retained ancestor within the replay limit");
+            lineage.push_back(ancestor);
+            ancestor = chain.entry(ancestor).header.previous;
+        }
+        std::reverse(lineage.begin(), lineage.end());
+
+        Statement body(state.database, "SELECT b.arrival,b.body_hash,p.body IS NOT NULL,p.omitted FROM blocks b "
+                                       "LEFT JOIN block_bodies p ON p.arrival=b.arrival WHERE b.id=?1");
+        for (const auto& id : lineage) {
+            const auto& checksum = chain.entry(id).body_hash;
+            body.bytes(1, id);
+            if (!body.row() || fixed<48>(body.bytes(1, 48)) != checksum)
+                throw CoinViewError("branch recovery body record differs from the loaded chain index");
+            state.require_body(body, body.number(2) == 1, 3, body.number(0), id, checksum);
+            body.reset();
+        }
+    });
+    if (lineage.empty()) return;
+    state.replay_branch(chain, ancestor, lineage, [&](const Hash& id, const Hash& checksum) {
+        return state.read_block(id, checksum);
+    });
+}
+
 std::size_t Chainstate::omit_block_bodies(const std::filesystem::path& directory, const ConsensusParams& params,
                                          const RestartAnchor& anchor, std::span<const Hash> blocks,
                                          const BodySource& read) {
@@ -2434,7 +2472,7 @@ BranchRestoreReport Chainstate::restore_branch_nodes(const std::filesystem::path
         throw Error("cannot configure file-backed branch recovery workspace");
     execute(state.database, "CREATE TEMP TABLE branch_replay_bodies(id BLOB PRIMARY KEY,body BLOB NOT NULL)"
                             " STRICT, WITHOUT ROWID");
-    BranchRestoreReport report;
+    std::uint64_t body_bytes = 0;
     {
         const std::set<Hash> requested(lineage.begin(), lineage.end());
         std::vector<BlockBodyIdentity> identities;
@@ -2453,35 +2491,45 @@ BranchRestoreReport Chainstate::restore_branch_nodes(const std::filesystem::path
             insert.bytes(2, canonical);
             insert.done();
             insert.reset();
-            report.body_bytes += canonical.size();
+            body_bytes += canonical.size();
         });
         if (scalar(state.database, "SELECT count(*) FROM temp.branch_replay_bodies") !=
             static_cast<sqlite3_int64>(lineage.size()))
             throw Error("archive does not cover the requested branch lineage");
     }
 
-    WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
-    state.require_tip(chain.tip());
-    auto root = state.materialized_root(ancestor);
+    auto report = state.replay_branch(chain, ancestor, lineage, [&](const Hash& id, const Hash& checksum) {
+        Statement body(state.database, "SELECT body FROM temp.branch_replay_bodies WHERE id=?1");
+        body.bytes(1, id);
+        if (!body.row()) throw CoinViewError("staged branch recovery body is missing");
+        return checked_block(id, body.bytes(0, MAX_BLOCK_BYTES), checksum);
+    });
+    report.body_bytes = body_bytes;
+    return report;
+}
+
+template<class Read>
+BranchRestoreReport Chainstate::Impl::replay_branch(const Chain& chain, const Hash& ancestor,
+    std::span<const Hash> lineage, Read&& read) {
+    BranchRestoreReport report;
+    WriteTransactionScope transaction(database, operation_active, failed);
+    require_tip(chain.tip());
+    auto root = materialized_root(ancestor);
     {
         const WriteViewScope scope(transaction, WritePhase::parent);
-        const SqliteBranchNodes nodes(state.database, false, &scope);
+        const SqliteBranchNodes nodes(database, false, &scope);
         // Start from a complete tree. Replaying through a partially readable
         // base could retain missing children on unaffected paths.
         detail::mark_branch_tree(nodes, root, [](const Hash&) { return true; });
     }
     transaction.begin_apply();
-    const auto before = sqlite3_total_changes64(state.database);
+    const auto before = sqlite3_total_changes64(database);
     {
         const WriteViewScope scope(transaction, WritePhase::applying);
-        SqliteBranchNodes nodes(state.database, true, &scope);
-        Statement body(state.database, "SELECT body FROM temp.branch_replay_bodies WHERE id=?1");
+        SqliteBranchNodes nodes(database, true, &scope);
         for (const auto& id : lineage) {
             const auto entry = chain.entry(id);
-            body.bytes(1, id);
-            if (!body.row()) throw CoinViewError("staged branch recovery body is missing");
-            const auto block = checked_block(id, body.bytes(0, MAX_BLOCK_BYTES), entry.body_hash);
-            body.reset();
+            const auto block = read(id, entry.body_hash);
             const auto& previous = block.header.previous;
             const auto headers = chain.validation_ancestry(previous);
             const auto delta = validate_block_delta(block, headers, detail::PersistentBranchView(nodes, root),
@@ -2490,26 +2538,26 @@ BranchRestoreReport Chainstate::restore_branch_nodes(const std::filesystem::path
             if (items != entry.undo_items() || entry.undo_hash() != detail::undo_commitment(id, entry.work, delta))
                 throw CoinViewError("replayed branch undo differs from accepted history");
             root = detail::apply_branch_delta(nodes, root, delta);
-            if (root != state.require_root(id))
+            if (root != require_root(id))
                 throw CoinViewError("replayed branch root differs from accepted history");
         }
         report.replayed_blocks = lineage.size();
         report.restored_nodes = nodes.inserted();
     }
-    if (state.supports_branch_omissions) {
-        Statement restored(state.database, "DELETE FROM branch_omissions WHERE block_id=?1");
+    if (supports_branch_omissions) {
+        Statement restored(database, "DELETE FROM branch_omissions WHERE block_id=?1");
         for (const auto& id : lineage) {
-            if (!state.branch_omitted(id, state.require_root(id))) continue;
+            if (!branch_omitted(id, require_root(id))) continue;
             restored.bytes(1, id);
             restored.done();
-            if (sqlite3_changes64(state.database) != 1)
+            if (sqlite3_changes64(database) != 1)
                 throw CoinViewError("failed to clear a recovered branch omission");
             restored.reset();
             ++report.restored_roots;
         }
     }
-    state.require_changes(before, report.restored_nodes + report.restored_roots);
-    state.require_tip(chain.tip());
+    require_changes(before, report.restored_nodes + report.restored_roots);
+    require_tip(chain.tip());
     if (report.restored_nodes == 0 && report.restored_roots == 0) {
         if (!transaction.close()) throw CoinViewError("branch recovery transaction cleanup failed");
         return report;
