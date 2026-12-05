@@ -241,6 +241,15 @@ with tempfile.TemporaryDirectory(prefix="cupid-hd-submission-") as temporary:
     check(saved["txid"] == no_change["txid"] and saved["original_txid"] == final_bump["txid"] and
           data(node, "transaction-status", no_change["txid"])["status"] == "pending" and
           vault.read_bytes() == prior_vault, "recover a replacement that used all of its original change")
-    abandon(no_change["txid"])
+    submitted_bytes = journal.read_bytes()
+    state = data(offline, "hd-rotate-passphrase", vault, secret=password + backup_password * 2)
+    updated = data(offline, "hd-submission", vault, secret=backup_password)
+    check(state["change_count"] == 7 and updated == saved and journal.read_bytes() == submitted_bytes,
+          "Rotating a vault with saved tracking must preserve both IDs and the exact signed bytes")
+    run(offline, "hd-submission", vault, secret=password, code=1)
+    run(offline, "hd-abandon-submission", vault, saved["txid"], secret=backup_password)
+    check(not journal.exists(), "Rotated vault could not reconcile the original saved record")
+    data(offline, "hd-rotate-passphrase", vault, secret=backup_password + password * 2)
+    check(not offline.exists(), "Rotation and recovery should remain offline")
 
 print(f"hd_submission_cli: {checks} checks passed")

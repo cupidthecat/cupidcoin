@@ -82,6 +82,19 @@ with tempfile.TemporaryDirectory(prefix="cupid-hd-cli-") as temporary:
     run(node, "hd-state", alice, secret="wrong\n", success=False)
     run(node, "hd-init", alice, secret=password * 2, success=False)
     check(alice.read_bytes() == original, "Wrong password or occupied creation changed vault")
+    run(node, "hd-rotate-passphrase", alice, secret="wrong\n" + backup_password * 2, success=False)
+    run(node, "hd-rotate-passphrase", alice, secret=password + backup_password + password, success=False)
+    check(alice.read_bytes() == original, "Failed passphrase rotation changed the vault")
+    check(data(node, "hd-rotate-passphrase", alice, secret=password + backup_password * 2) ==
+          {"receive_count": 2, "change_count": 1}, "Rotation must keep both issuance counts")
+    rotated = alice.read_bytes()
+    check(rotated[8:24] != original[8:24] and rotated[24:36] != original[24:36] and not node.exists(),
+          "Offline passphrase rotation must use a fresh salt and nonce")
+    run(node, "hd-state", alice, secret=password, success=False)
+    check(data(node, "hd-owners", alice, "receive", 0, 2, secret=backup_password) == [r0, r1] and
+          data(node, "hd-owners", alice, "change", 0, 1, secret=backup_password) == [c0],
+          "Changing passphrase must preserve both owner branches")
+    data(node, "hd-rotate-passphrase", alice, secret=backup_password + password * 2)
     backup = root / "backup" / "alice.chd"
     data(node, "hd-backup", alice, backup, secret=password + backup_password * 2)
     r2 = data(node, "hd-address", alice, "receive", secret=password)

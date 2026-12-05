@@ -264,9 +264,11 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
     paths->addRow(vault_state_);
     backup_ = button(QStringLiteral("Back up vault…"), "vaultBackup");
     restore_ = button(QStringLiteral("Restore backup…"), "vaultRestore");
+    rotate_ = button(QStringLiteral("Change passphrase…"), "vaultRotate");
     auto* backup_row = new QHBoxLayout;
     backup_row->addWidget(backup_);
     backup_row->addWidget(restore_);
+    backup_row->addWidget(rotate_);
     backup_row->addStretch();
     paths->addRow(backup_row);
     auto* watch_row = new QHBoxLayout;
@@ -481,6 +483,7 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
         status(QStringLiteral("Vault closed."));
     }); });
     connect(backup_, &QPushButton::clicked, this, [this] { action([&] { backup_vault(); }); });
+    connect(rotate_, &QPushButton::clicked, this, [this] { action([&] { rotate_passphrase(); }); });
     connect(restore_, &QPushButton::clicked, this, [this] { action([&] { restore_vault(); }); });
     connect(watch_open_, &QPushButton::clicked, this, [this] { action([&] { open_watch_only(); }); });
     connect(watch_close_, &QPushButton::clicked, this, [this] { action([&] {
@@ -708,6 +711,7 @@ void WalletWindow::update_controls() {
     issued_page_->setEnabled(vault && controller_.owner_count() != 0 && !review);
     clear_page_->setEnabled(controller_.has_issued_page() && !review);
     backup_->setEnabled(vault);
+    rotate_->setEnabled(vault && (!review || uncertain));
     receive_->setEnabled(vault && !suspended && !review && controller_.state().receive_count < MAX_HD_WALLET_COUNT);
     if (!controller_.has_issued_page()) page_scope_.clear();
     vault_state_->setText(vault
@@ -1234,6 +1238,20 @@ void WalletWindow::scan_recovery() {
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addWidget(buttons);
     dialog.exec();
+}
+
+void WalletWindow::rotate_passphrase() {
+    if (!confirm(this, QStringLiteral("Change the vault passphrase"),
+        QStringLiteral("This changes the passphrase for the open vault file. "
+                       "Existing backups keep the passphrase they were created with. Continue?"))) return;
+    passphrase(this, QStringLiteral("Current vault passphrase"), false, [&](auto current) {
+        if (passphrase(this, QStringLiteral("New vault passphrase"), true, [&](auto replacement) {
+            controller_.rotate_passphrase(current, replacement);
+        })) {
+            status(QStringLiteral("Vault passphrase changed."));
+            refresh_views();
+        }
+    });
 }
 
 void WalletWindow::backup_vault() {

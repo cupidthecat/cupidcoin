@@ -256,6 +256,25 @@ void test_publication(const std::filesystem::path& directory) {
     }
     check(Wallet::load(file, pass) == HdWalletState{2, 0}, "Uncertain publication was removed");
     check(Wallet::issue(file, pass, receive).index == 2, "Retry reused an uncertain address");
+
+    const auto prior = Wallet::snapshot(file, pass);
+    {
+        const Hooks hooks{.fail_sync = fail_file_sync};
+        ActiveHooks active(hooks);
+        rejects([&] { Wallet::rotate_passphrase(file, pass, bytes(new_password)); },
+                "Rotation reported success before replacement sync");
+    }
+    check(Wallet::snapshot(file, pass) == prior, "Failed rotation changed the original encrypted vault");
+    {
+        const Hooks hooks{.fail_sync = fail_directory_sync};
+        ActiveHooks active(hooks);
+        rejects([&] { Wallet::rotate_passphrase(file, pass, bytes(new_password)); },
+                "Rotation reported success after failed directory sync");
+    }
+    const auto published = Wallet::snapshot(file, bytes(new_password));
+    check(published.state == prior.state && published.anchor == prior.anchor && published.envelope != prior.envelope,
+          "Uncertain rotation did not leave the same vault with the replacement passphrase");
+    rejects([&] { Wallet::snapshot(file, pass); }, "Uncertain rotation retained the old passphrase");
 }
 
 void test_spend_session(const std::filesystem::path& directory) {

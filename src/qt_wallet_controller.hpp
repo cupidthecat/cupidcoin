@@ -50,6 +50,7 @@ public:
     HdWalletAddress receive(std::span<const Byte> passphrase);
     /** Issue a fresh change index for an independently prepared offline request. */
     HdWalletAddress reserve_change(std::span<const Byte> passphrase);
+    void rotate_passphrase(std::span<const Byte> old_passphrase, std::span<const Byte> new_passphrase);
     void backup(const std::filesystem::path& destination, std::span<const Byte> passphrase,
                 std::span<const Byte> destination_passphrase) const;
     void restore(const std::filesystem::path& source, std::span<const Byte> passphrase,
