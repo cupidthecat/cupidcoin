@@ -58,8 +58,18 @@ saves each fetched body before replay, so a restart can reuse that body.
 A winning fork can report up to 32 required bodies at once. The node checks
 the bodies needed by omitted undo records and by pending-payment recovery
 on the disconnected branch. It retries the fork after the queued requests
-finish. Each request still uses its own by-ID download allowance. A longer
-fork can recover in successive groups.
+finish. A longer fork can recover in successive groups.
+
+The running node can open an archive session with `GET_BODY_SESSION`.
+Its payload is the first block ID. Up to 15 further `GET_BODY_BY_ID`
+requests can follow on that connection. Each response still supplies one
+body or the unavailable ID. The receiver checks the body against its
+accepted history and commits it before asking for the next. The connection
+shares a cumulative download allowance and holds at most one body at a
+time. If the opening request fails before a verified reply, the node
+retries the ID with the original single-request protocol. The stopped-node
+archive tools also use the single-request protocol.
+
 After the resulting roots and undo commitments match, the node commits
 the rebuilt nodes and clears the repaired tree markers in one transaction.
 When reconnecting a fork, the node can include later omitted parents from

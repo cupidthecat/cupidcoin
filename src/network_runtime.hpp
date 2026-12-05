@@ -26,7 +26,7 @@ public:
     void stop() noexcept { stopped_ = true; download_.release(); io_.clear(); }
     void service(short events);
 private:
-    enum class Phase { hello, request, blocks, offered_body, closing };
+    enum class Phase { hello, request, blocks, offered_body, history, closing };
     void receive(std::size_t& bytes_left, std::size_t& attempts_left);
     void send(std::size_t& bytes_left, std::size_t& attempts_left);
     void offer_page();
@@ -43,6 +43,7 @@ private:
     FrameIO io_;
     BlockDownloadLease download_;
     Hash requested_{};
+    std::size_t history_requests_ = 0;
     Phase phase_ = Phase::hello;
     std::array<Hash, wire::PAGE_HEADERS> offered_{};
     std::array<bool, wire::PAGE_HEADERS> available_{};

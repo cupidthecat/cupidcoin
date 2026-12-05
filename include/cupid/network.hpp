@@ -67,7 +67,8 @@ struct ServeLimits {
  * Scoped/link-local IPv6 endpoints are unsupported.
  * The caller must serialize all access to Node. A running validation or storage operation
  * is not preempted by a deadline. Only successful byte transfers renew idle time.
- * Each connection serves one header page, transaction or historical body request.
+ * Each connection serves one header page, transaction or historical body request,
+ * or up to 16 historical requests with the archive session extension.
  * Buffer-credit exhaustion closes that connection before admitting its next
  * payload or response; an ACK is prepared before submitting a transaction.
  * Other peers keep their credits.

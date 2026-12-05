@@ -22,12 +22,15 @@ void InboundSession::receive(std::size_t& bytes_left, std::size_t& attempts_left
     case Phase::hello: io_.receive({HELLO}, bytes_left, attempts_left); break;
     case Phase::request:
         if (advertise_)
-            io_.receive({GETHEADERS, TX, GETPEERS, OFFER_BLOCK, GET_BODY_BY_ID}, bytes_left, attempts_left);
+            io_.receive({GETHEADERS, TX, GETPEERS, OFFER_BLOCK, GET_BODY_BY_ID, GET_BODY_SESSION},
+                        bytes_left, attempts_left);
         else
-            io_.receive({GETHEADERS, TX, OFFER_BLOCK, GET_BODY_BY_ID}, bytes_left, attempts_left);
+            io_.receive({GETHEADERS, TX, OFFER_BLOCK, GET_BODY_BY_ID, GET_BODY_SESSION},
+                        bytes_left, attempts_left);
         break;
     case Phase::blocks: io_.receive({GETBLOCK, DONE}, bytes_left, attempts_left); break;
     case Phase::offered_body: io_.receive({BLOCK}, bytes_left, attempts_left); break;
+    case Phase::history: io_.receive({GET_BODY_BY_ID}, bytes_left, attempts_left); break;
     case Phase::closing: throw Error("request after completed peer session");
     }
 }
@@ -131,7 +134,9 @@ void InboundSession::dispatch() {
         phase_ = Phase::closing;
     } else if (type == DONE) {
         stop();
-    } else if (type == GET_BODY_BY_ID) {
+    } else if (type == GET_BODY_BY_ID || type == GET_BODY_SESSION) {
+        const bool session = type == GET_BODY_SESSION || phase_ == Phase::history;
+        if (type == GET_BODY_SESSION) set_tcp_nodelay(io_.fd());
         const auto id = get_hash(io_.incoming().bytes());
         node_call_ = true;
         const bool known = node_.chain().contains(id);
@@ -151,7 +156,7 @@ void InboundSession::dispatch() {
         } else {
             io_.queue(BODY_UNAVAILABLE, id);
         }
-        phase_ = Phase::closing;
+        phase_ = session && ++history_requests_ < MAX_BODY_SESSION_REQUESTS ? Phase::history : Phase::closing;
     } else if (type == GETBLOCK) {
         const auto id = get_hash(io_.incoming().bytes());
         std::size_t index = 0;
@@ -189,6 +194,9 @@ void InboundSession::service(short events) {
             if (stop_ && stop_->requested()) return;
             if (!stopped_) send(bytes_left, attempts_left);
         }
+    } catch (const PeerClosed&) {
+        if (phase_ == Phase::history) stop();
+        else reject();
     } catch (const NoBufferCredit&) {
         stop();
     } catch (const Error& error) {

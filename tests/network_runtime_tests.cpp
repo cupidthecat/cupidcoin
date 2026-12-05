@@ -1149,7 +1149,7 @@ void omitted_branch_during_stop(const std::filesystem::path& directory, const Ke
 
 void automatic_history_recovery(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob,
                                 bool prune_branches = false) {
-    constexpr Byte by_id = 13, unavailable_reply = 14;
+    constexpr Byte by_id = 13, unavailable_reply = 14, body_session = 15;
     const auto& rules = branch_test::params;
     const branch_test::Forks fixture(alice, bob);
     {
@@ -1231,10 +1231,17 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
         }
     };
     std::size_t unavailable = 0, recovery_requests = 0, winner_downloads = 0;
+    std::size_t winner_probes = 0, archive_probes = 0, continuations = 0;
+    bool cut_session_budget = false, sent_wrong_body = false;
     std::set<Hash> requested_bodies;
     const std::array fork{fixture.b2, fixture.b3, fixture.b4, fixture.b5};
     threads.add([&] {
         serve_requests(winning_peer, [&](int fd, const Message& message) {
+            if (message.type == body_session) {
+                ++winner_probes;
+                send_all(fd, frame(FAILURE, {}));
+                return;
+            }
             if (message.type == by_id) {
                 ++unavailable;
                 send_all(fd, frame(unavailable_reply, message.payload));
@@ -1258,30 +1265,63 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
                 expect(fd, DONE);
                 return;
             }
-            require(message.type == by_id, "fallback peer receives an independent historical request");
-            const auto requested = get_hash(message.payload);
-            requested_bodies.insert(requested);
-            const auto block = std::ranges::find_if(omitted, [&](const auto* value) { return id(*value) == requested; });
-            require(block != omitted.end(), "the request names an exact omitted block");
-            auto body = encode_block(**block);
-            if (++recovery_requests == 1) {
-                transfer_waits.set();
-                require(inbound_served.wait(), "inbound service progresses while recovery waits for its body");
-                body.back() ^= 1;
-            } else if (recovery_requests == 3) {
-                // The payload alone would use the limit, before the greeting,
-                // request, and frame headers are included in the charge.
-                body.resize(configuration.sync.max_bytes);
-                const auto response = frame(BLOCK, body);
-                const auto deadline = Clock::now() + 3s;
-                send_all(fd, std::span(response).first(FRAME_BYTES), deadline);
-                ready(fd, POLLIN, deadline);
-                Byte unused{};
-                require(::recv(fd, &unused, 1, MSG_DONTWAIT) == 0,
-                        "the cumulative frame allowance closes the request before its body arrives");
-                return;
+            const bool session = message.type == body_session;
+            if (session) {
+                ++archive_probes;
+                if (!prune_branches) {
+                    send_all(fd, frame(FAILURE, {}));
+                    return;
+                }
             }
-            send_all(fd, frame(BLOCK, body));
+            std::optional<Message> request = message;
+            bool continued = false;
+            while (request) {
+                require(request->type == by_id || request->type == body_session,
+                        "fallback peer receives an independent historical request");
+                const auto requested = get_hash(request->payload);
+                requested_bodies.insert(requested);
+                const auto block = std::ranges::find_if(omitted, [&](const auto* value) {
+                    return id(*value) == requested;
+                });
+                require(block != omitted.end(), "the request names an exact omitted block");
+                auto body = encode_block(**block);
+                if (++recovery_requests == 1) {
+                    transfer_waits.set();
+                    require(inbound_served.wait(), "inbound service progresses while recovery waits for its body");
+                }
+                if ((!prune_branches && recovery_requests == 3) ||
+                    (prune_branches && continued && !cut_session_budget)) {
+                    // For a continued session the advertised payload would
+                    // just fit on a fresh connection with no earlier reply.
+                    const auto first_exchange = 2 * frame(HELLO, hello(rules)).size() +
+                        frame(by_id, request->payload).size() + FRAME_BYTES;
+                    body.resize(configuration.sync.max_bytes - (continued ? first_exchange : 0));
+                    cut_session_budget = continued;
+                    const auto response = frame(BLOCK, body);
+                    const auto deadline = Clock::now() + 3s;
+                    send_all(fd, std::span(response).first(FRAME_BYTES), deadline);
+                    ready(fd, POLLIN, deadline);
+                    Byte unused{};
+                    require(::recv(fd, &unused, 1, MSG_DONTWAIT) == 0,
+                            "the cumulative frame allowance closes the request before its body arrives");
+                    return;
+                }
+                if (!sent_wrong_body && (!prune_branches || cut_session_budget)) {
+                    body.back() ^= 1;
+                    sent_wrong_body = true;
+                }
+                send_all(fd, frame(BLOCK, body));
+                if (!session) return;
+                request = receive_or_close(fd);
+                if (request) {
+                    ++continuations;
+                    continued = true;
+                    persistent_test::Database db(directory);
+                    require(db.scalar("SELECT count(*) FROM blocks JOIN block_bodies USING(arrival) WHERE id=" +
+                                      persistent_test::blob(requested) + " AND block_bodies.body IS NOT NULL") == 1,
+                            "a session asks for its next body only after the verified prefix is durable");
+                }
+            }
         });
     });
     threads.add([&] {
@@ -1333,9 +1373,13 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
     auto fork_bodies = expected_bodies;
     fork_bodies.erase(id(fixture.funding));
     require(won && requested_bodies == expected_bodies &&
-                unavailable >= omitted.size() && recovery_requests == omitted.size() + 2 &&
+                unavailable != 0 && recovery_requests == omitted.size() + 2 &&
                 body_batches == 1 && needed == fork_bodies && winner_downloads >= missing_branches.size() + 2,
             "the runtime fetches bodies from both branches before retrying the winner");
+    require(winner_probes == 1 && archive_probes != 0 &&
+            (prune_branches ? cut_session_budget && continuations > 0
+                            : archive_probes == 1 && continuations == 0),
+            "archive peers can stream bodies while legacy peers need only one compatibility probe");
     require(probe.max_active_sockets <= 3, "one outbound slot covers both sync and by-ID recovery");
     branch_test::pending_is(node.pending(), {transaction_id(fixture.t), transaction_id(fixture.s)});
     if (prune_branches) {

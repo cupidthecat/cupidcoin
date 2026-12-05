@@ -25,6 +25,7 @@ constexpr std::array<Byte, 8> MAGIC{'C','P','R','P','2','P','0','1'};
 constexpr Byte HELLO = 1, GETHEADERS = 2, BLOCK = 3, DONE = 4;
 constexpr Byte HEADERS = 7, GETBLOCK = 8, FAILURE = 255;
 constexpr Byte GET_BODY_BY_ID = 13, BODY_UNAVAILABLE = 14;
+constexpr Byte GET_BODY_SESSION = 15;
 constexpr std::size_t PAGE_HEADERS = 16;
 
 void check(bool condition, const char* what) {
@@ -1124,7 +1125,7 @@ void historical_body_requests() {
     const auto peer = PeerEndpoint::loopback(port);
     Child server([&] {
         Node source(source_path, params);
-        serve(source, port, 10);
+        serve(source, port, 14);
     });
     const auto base_charge = 2 * frame(HELLO, hello(params)).size() +
                              frame(GET_BODY_BY_ID, hash_bytes(tip_id)).size() + 29;
@@ -1168,6 +1169,43 @@ void historical_body_requests() {
         invalid.resize(29); // Reject the length without waiting for the body.
         send_all(socket.get(), invalid);
         check(expect_frame(socket.get(), FAILURE).empty(), "historical request admitted a malformed ID length");
+    }
+    {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        send_all(socket.get(), frame(GET_BODY_SESSION, hash_bytes(missing_id)));
+        check(expect_frame(socket.get(), BODY_UNAVAILABLE) == hash_bytes(missing_id),
+              "an archive session did not identify its unavailable first body");
+        send_all(socket.get(), frame(GET_BODY_BY_ID, hash_bytes(side_id)));
+        check(expect_frame(socket.get(), BLOCK) == encode_block(side), "an archive session lost the inactive body");
+        check(::shutdown(socket.get(), SHUT_WR) == 0, "cannot finish the archive session early");
+        expect_disconnect(socket.get());
+    }
+    {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        for (unsigned i = 0; i < 16; ++i) {
+            send_all(socket.get(), frame(i == 0 ? GET_BODY_SESSION : GET_BODY_BY_ID, hash_bytes(missing_id)));
+            check(expect_frame(socket.get(), BODY_UNAVAILABLE) == hash_bytes(missing_id),
+                  "an unavailable body consumed the wrong archive session allowance");
+        }
+        expect_disconnect(socket.get());
+    }
+    {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        send_all(socket.get(), frame(GET_BODY_SESSION, hash_bytes(tip_id)));
+        check(expect_frame(socket.get(), BLOCK) == encode_block(tip), "invalid archive session setup");
+        send_all(socket.get(), frame(GETHEADERS, locator_payload({tip_id})));
+        check(expect_frame(socket.get(), FAILURE).empty(), "an archive session admitted a header request");
+    }
+    {
+        auto socket = connect_raw(port);
+        begin_raw_request(socket.get(), params);
+        auto invalid = frame(GET_BODY_SESSION, Bytes(47));
+        invalid.resize(29);
+        send_all(socket.get(), invalid);
+        check(expect_frame(socket.get(), FAILURE).empty(), "archive session admitted a malformed ID length");
     }
     check(complete_sync(client, port) == 0, "historical extension changed ordinary synchronization");
     server.finish();

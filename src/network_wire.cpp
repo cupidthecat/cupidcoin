@@ -51,6 +51,7 @@ bool valid_message_size(Byte type, std::size_t size) {
                (size - PAGE_PREFIX_BYTES) % BLOCK_HEADER_BYTES == 0;
     case GETBLOCK:
     case GET_BODY_BY_ID:
+    case GET_BODY_SESSION:
     case BODY_UNAVAILABLE:
     case ACK: return size == HASH_BYTES;
     case OFFER_BLOCK: return size == BLOCK_HEADER_BYTES;

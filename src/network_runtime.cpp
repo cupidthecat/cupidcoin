@@ -146,6 +146,7 @@ struct PeerState {
     Clock::duration retry;
     bool active = false;
     bool sync_only = false;
+    bool single_history_request = false;
     struct RelayRecord {
         Clock::time_point due;
         Clock::duration retry;
@@ -498,13 +499,26 @@ private:
                 std::max(refresh_, Clock::duration(RECOVERY_INTERVAL)), "block recovery");
         }
     }
-    void finish_recovery(PeerExchange& exchange, const Hash& id, bool reschedule) {
+    bool finish_recovery(Exchange& slot, bool reschedule) {
         recovery_active_ = false;
-        if (!reschedule || stopping()) return;
+        if (!reschedule || stopping()) return false;
+        auto& exchange = *slot.session;
+        const auto id = exchange.historical_request()->id;
         auto job = std::ranges::find(recoveries_, id, &HistoryRecovery::id);
         if (job == recoveries_.end()) throw Error("historical recovery lost its queued block");
         const auto now = Clock::now();
         next_recovery_ = deadline_after(now, RECOVERY_INTERVAL, "block recovery");
+        const bool retry_legacy = exchange.history_probe_failed();
+        if (retry_legacy || exchange.history_budget_exhausted()) {
+            // An older peer rejects the opt-in frame. A continued connection
+            // can also exhaust its aggregate allowance while reading a body.
+            // Give the same ID a fresh attempt without losing a provider turn.
+            if (retry_legacy) peers_[slot.peer].single_history_request = true;
+            --job->attempts;
+            job->next_peer = slot.peer;
+            job->due = now;
+            return false;
+        }
         const auto bytes = exchange.recovered_body();
         if (bytes.empty()) {
             // Let a later blocked sync report this omission again after the
@@ -513,27 +527,35 @@ private:
                 recoveries_.erase(job);
                 release_branch_waiters(id, now, false);
                 release_body_waiters(id, now, false);
-                return;
+            } else {
+                job->due = deadline_after(now, job->retry, "block recovery");
+                job->retry = next_retry(job->retry);
+                std::rotate(job, std::next(job), recoveries_.end());
             }
-            job->due = deadline_after(now, job->retry, "block recovery");
-            job->retry = next_retry(job->retry);
-            std::rotate(job, std::next(job), recoveries_.end());
-            return;
+        } else {
+            // The verified frame and its download lease stay held through the
+            // storage write. Only then can the connection request another ID.
+            node_.restore_omitted_body(decode_block(bytes));
+            recoveries_.erase(job);
+            release_branch_waiters(id, now, true);
+            release_body_waiters(id, now, true);
         }
-        // The exchange has finished all network I/O. Its authenticated
-        // frame and download lease stay held through the storage write.
-        node_.restore_omitted_body(decode_block(bytes));
-        recoveries_.erase(job);
-        release_branch_waiters(id, now, true);
-        release_body_waiters(id, now, true);
+        if (stopping() || now >= peers_[slot.peer].expires || !exchange.can_continue_history()) return false;
+        const auto next = std::ranges::find_if(recoveries_, [&](const HistoryRecovery& candidate) {
+            return now >= candidate.due && (candidate.next_peer == slot.peer || candidate.attempts == 0);
+        });
+        if (next == recoveries_.end()) return false;
+        const auto& chain = node_.chain();
+        if (!exchange.continue_history({next->id, chain.entry(next->id).body_hash})) return false;
+        next->next_peer = (slot.peer + 1) % peers_.size();
+        ++next->attempts;
+        recovery_active_ = true;
+        return true;
     }
     void finish_exchange(Exchange& slot, bool reschedule) {
         auto& peer = peers_[slot.peer];
         peer.active = false;
-        if (const auto* history = slot.session->historical_request()) {
-            finish_recovery(*slot.session, history->id, reschedule);
-            return;
-        }
+        if (slot.session->historical_request()) return;
         const auto& id = slot.session->id();
         const auto& block = slot.session->offered_block();
         if (!id && !block) discovery_active_ = false;
@@ -586,6 +608,10 @@ private:
         for (std::size_t i = 0; i < exchanges_.size();) {
             auto& slot = exchanges_[i];
             if (!slot.session->finished()) { ++i; continue; }
+            if (slot.session->historical_request() && finish_recovery(slot, reschedule)) {
+                ++i;
+                continue;
+            }
             finish_exchange(slot, reschedule);
             exchanges_.erase(exchanges_.begin() + static_cast<std::ptrdiff_t>(i));
         }
@@ -754,8 +780,12 @@ private:
             if (!can_start(peer, now, allow_learned)) continue;
             const auto& chain = node_.chain();
             const OmittedBodyIdentity body{job->id, chain.entry(job->id).body_hash};
+            const bool reuse = !peer.single_history_request && options_.sync.max_blocks > 1 &&
+                std::ranges::any_of(recoveries_, [&](const HistoryRecovery& candidate) {
+                    return candidate.id != job->id && now >= candidate.due;
+                });
             auto session = std::make_unique<PeerExchange>(peer.endpoint, body, chain.params().network,
-                chain.genesis_id(), options_.service, options_.sync, downloads_);
+                chain.genesis_id(), options_.service, options_.sync, downloads_, reuse);
             exchanges_.push_back({index, std::move(session)});
             peer.active = true;
             job->next_peer = (index + 1) % peers_.size();

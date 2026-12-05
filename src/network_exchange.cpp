@@ -55,9 +55,9 @@ PeerExchange::PeerExchange(const PeerEndpoint& endpoint, Node& node, const Hash&
 
 PeerExchange::PeerExchange(const PeerEndpoint& endpoint, OmittedBodyIdentity body, std::uint32_t network,
                            const Hash& genesis, const ServeLimits& limits, const SyncLimits& sync,
-                           BlockDownloads& downloads)
+                           BlockDownloads& downloads, bool reuse)
     : PeerExchange(endpoint, network, genesis, limits) {
-    recovery_.emplace(body, sync, downloads);
+    recovery_.emplace(body, sync, downloads, reuse);
     try {
         recovery_->budget.begin_page();
         if (recovery_->download.try_acquire(body.id)) connect();
@@ -81,6 +81,7 @@ void PeerExchange::connected() {
         checked_duration(limits_.idle_timeout, "peer request"),
         checked_duration(limits_.max_lifetime, "peer request"),
         recovery_ ? &recovery_->budget : nullptr, recovery_.has_value());
+    if (recovery_ && recovery_->reuse) set_tcp_nodelay(io_->fd());
     io_->queue(HELLO, greeting(network_, genesis_));
     phase_ = Phase::send_hello;
 }
@@ -107,12 +108,52 @@ void PeerExchange::finish(bool succeeded) noexcept {
 }
 void PeerExchange::cancel() noexcept { cancelled_ = true; finish(); }
 void PeerExchange::maintain() {
-    if (!finished_ && Clock::now() >= deadline()) finish();
+    const auto now = Clock::now();
+    if (!finished_ && now >= deadline()) {
+        if (recovery_ && recovery_->requested > 1 && now >= recovery_->budget.deadline())
+            recovery_->budget_exhausted = true;
+        finish();
+    }
 }
 
 std::span<const Byte> PeerExchange::recovered_body() const noexcept {
     if (!recovery_ || !succeeded_) return {};
     return std::as_const(*io_).incoming().bytes();
+}
+
+bool PeerExchange::history_probe_failed() const noexcept {
+    return recovery_ && recovery_->reuse && recovery_->requested == 1 &&
+           phase_ == Phase::reply && !recovery_->valid_reply;
+}
+
+bool PeerExchange::can_continue_history() const noexcept {
+    return finished_ && recovery_ && recovery_->reuse && recovery_->valid_reply &&
+           recovery_->requested < MAX_BODY_SESSION_REQUESTS && Clock::now() < io_->deadline();
+}
+
+bool PeerExchange::continue_history(OmittedBodyIdentity body) {
+    if (!can_continue_history()) return false;
+    // The runtime has already committed the verified reply or handled absence.
+    // Release its bytes and lease before reserving space for the next body.
+    io_->reset_input();
+    recovery_->download.release();
+    try {
+        recovery_->budget.begin_page();
+        if (!recovery_->download.try_acquire(body.id)) return false;
+        recovery_->budget.begin_block();
+        io_->incoming().reserve(MAX_BLOCK_BYTES);
+        io_->queue(GET_BODY_BY_ID, body.id);
+        recovery_->body = body;
+        recovery_->valid_reply = false;
+        ++recovery_->requested;
+        phase_ = Phase::send_request;
+        finished_ = false;
+        succeeded_ = false;
+        return true;
+    } catch (const LimitReached&) { finish(); }
+      catch (const NoBufferCredit&) { finish(); }
+      catch (const Error&) { finish(); }
+    return false;
 }
 
 void PeerExchange::read_reply(std::size_t& bytes, std::size_t& attempts) {
@@ -123,8 +164,10 @@ void PeerExchange::read_reply(std::size_t& bytes, std::size_t& attempts) {
     io_->verify();
     const auto response = io_->message_type();
     if (recovery_) {
-        finish(check_historical_reply(response, io_->incoming().bytes(),
-                                      recovery_->body.id, recovery_->body.body_hash));
+        const bool found = check_historical_reply(response, io_->incoming().bytes(),
+                                                 recovery_->body.id, recovery_->body.body_hash);
+        recovery_->valid_reply = true;
+        finish(found);
         return;
     }
     if (response == DEFER_BLOCK) { finish(); return; }
@@ -175,7 +218,8 @@ void PeerExchange::service(short events) {
             if (recovery_) {
                 recovery_->budget.begin_block();
                 io_->incoming().reserve(MAX_BLOCK_BYTES);
-                io_->queue(GET_BODY_BY_ID, recovery_->body.id);
+                io_->queue(recovery_->reuse ? GET_BODY_SESSION : GET_BODY_BY_ID, recovery_->body.id);
+                ++recovery_->requested;
             } else {
                 const auto request = offered_block_ ? OFFER_BLOCK : (id_ ? TX : GETPEERS);
                 io_->queue(request, encoded_.bytes());
@@ -184,7 +228,10 @@ void PeerExchange::service(short events) {
             phase_ = Phase::send_request;
         } else if (phase_ == Phase::reply || phase_ == Phase::body_ack) read_reply(bytes, attempts);
         else throw Error("invalid peer request state");
-    } catch (const LimitReached&) { finish(); }
+    } catch (const LimitReached&) {
+        if (recovery_ && recovery_->requested > 1) recovery_->budget_exhausted = true;
+        finish();
+    }
       catch (const NoBufferCredit&) { finish(); }
       catch (const Error&) { finish(); }
 }

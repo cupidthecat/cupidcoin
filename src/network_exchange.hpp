@@ -16,7 +16,7 @@ public:
                  const ServeLimits& limits);
     PeerExchange(const PeerEndpoint& endpoint, OmittedBodyIdentity body, std::uint32_t network,
                  const Hash& genesis, const ServeLimits& limits, const SyncLimits& sync,
-                 BlockDownloads& downloads);
+                 BlockDownloads& downloads, bool reuse);
     int fd() const noexcept;
     short events() const noexcept;
     Clock::time_point deadline() const noexcept;
@@ -32,6 +32,10 @@ public:
         return recovery_ ? &recovery_->body : nullptr;
     }
     std::span<const Byte> recovered_body() const noexcept;
+    bool can_continue_history() const noexcept;
+    bool continue_history(OmittedBodyIdentity body);
+    bool history_probe_failed() const noexcept;
+    bool history_budget_exhausted() const noexcept { return recovery_ && recovery_->budget_exhausted; }
     std::span<const PeerEndpoint> advertised_peers() const noexcept { return peers_; }
 private:
     PeerExchange(const PeerEndpoint& endpoint, std::uint32_t network, const Hash& genesis,
@@ -42,11 +46,15 @@ private:
     void read_reply(std::size_t& bytes, std::size_t& attempts);
     void finish(bool succeeded = false) noexcept;
     struct Recovery {
-        Recovery(OmittedBodyIdentity identity, const SyncLimits& limits, BlockDownloads& downloads)
-            : body(identity), budget(limits), download(&downloads) {}
+        Recovery(OmittedBodyIdentity identity, const SyncLimits& limits, BlockDownloads& downloads, bool reuse)
+            : body(identity), budget(limits), download(&downloads), reuse(reuse) {}
         OmittedBodyIdentity body;
         SyncBudget budget;
         BlockDownloadLease download;
+        bool reuse;
+        bool valid_reply = false;
+        bool budget_exhausted = false;
+        std::size_t requested = 0;
     };
     PeerEndpoint endpoint_;
     std::optional<Hash> id_;
