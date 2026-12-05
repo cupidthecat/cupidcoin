@@ -53,8 +53,12 @@ selected-state checks still run.
 
 The running peer service walks back to the nearest retained tree and
 replays up to 256 blocks. With available outbound peers, it uses the same
-by-ID requests and download allowances as body recovery. It verifies and
-saves each fetched body before replay, so a restart can reuse that body.
+by-ID requests and download allowances as body recovery. A read of the
+required lineage checks its body omissions together. The shared recovery
+queue can send distinct requests to multiple archive peers and admit
+longer lineages in successive groups. The node verifies and saves each
+body as it arrives, so a restart can reuse the bodies already on disk.
+Replay waits until all bodies in the required lineage are available.
 A winning fork can report up to 32 required bodies at once. The node checks
 the bodies needed by omitted undo records and by pending-payment recovery
 on the disconnected branch. It retries the fork after the queued requests

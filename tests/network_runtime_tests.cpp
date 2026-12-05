@@ -1259,10 +1259,20 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
         std::filesystem::copy(directory, partial, std::filesystem::copy_options::recursive);
         Node waiting(partial, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
                      OmittedBodyPolicy::allow_anchored);
+        persistent_test::Database db(partial);
+        try {
+            waiting.restore_omitted_branch(id(fixture.a2), id(fixture.a3));
+            require(false, "branch replay must wait for the required bodies");
+        } catch (const BlockBodyUnavailable& missing) {
+            require(missing.id == id(fixture.funding) &&
+                    missing.recovery == std::vector<Hash>{id(fixture.funding), id(fixture.a2)},
+                    "branch replay reports each required omission in ancestor order");
+        }
+        require(db.scalar("SELECT count(*) FROM branch_omissions") == 5 && waiting.restart_anchor() == anchor,
+                "preflight leaves branch omissions and accepted history intact");
         waiting.restore_omitted_body(fixture.funding);
         waiting.restore_omitted_body(fixture.a2);
         waiting.restore_omitted_branch(id(fixture.a2), id(fixture.a3));
-        persistent_test::Database db(partial);
         require(db.scalar("SELECT count(*) FROM branch_omissions") == 3 &&
                 db.scalar("SELECT count(*) FROM branch_omissions WHERE block_id=" +
                           persistent_test::blob(id(fixture.a3))) == 1,
@@ -1467,11 +1477,16 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
     verify(node, fixture.states.at(id(fixture.b5)), id(fixture.b5));
 }
 
-void parallel_history_recovery(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+void parallel_history_recovery(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob,
+                               bool prune_branches = false) {
     constexpr Byte by_id = 13, body_session = 15;
     const auto& rules = branch_test::params;
     const branch_test::Forks fixture(alice, bob);
     const auto anchor = stage_recovery_fork(directory, fixture);
+    if (prune_branches)
+        require(Chainstate::prune_branch_state(directory, rules, anchor, 1, 4,
+                    recovery_archive(fixture)).omitted_roots == 5,
+                "the accepted parent needs replay from genesis");
     Node node(directory, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
               OmittedBodyPolicy::allow_anchored);
     Listener winner("127.0.0.1"), archive("::1"), ordinary("127.0.0.1");
@@ -1484,8 +1499,12 @@ void parallel_history_recovery(const std::filesystem::path& directory, const Key
     RunControl control;
     Event finished, stalled, second_requested, ordinary_done, committed;
     Threads threads([&] { finished.set(); control.request_stop(); });
-    const std::array fork{fixture.b2, fixture.b3, fixture.b4, fixture.b5};
-    const std::array required{&fixture.a2, &fixture.a3, &fixture.b2, &fixture.b3};
+    const auto new_side_block = branch_test::candidate(fixture.b3.header, bob.owner(), 16);
+    const auto target = id(prune_branches ? new_side_block : fixture.b5);
+    const auto fork = prune_branches ? std::vector{fixture.b2, fixture.b3, new_side_block}
+                                     : std::vector{fixture.b2, fixture.b3, fixture.b4, fixture.b5};
+    const auto required = prune_branches ? std::vector{&fixture.funding, &fixture.b2, &fixture.b3}
+                                         : std::vector{&fixture.a2, &fixture.a3, &fixture.b2, &fixture.b3};
     std::set<Hash> primary_ids, archive_ids;
     Hash held{};
     const auto send_body = [&](int fd, const Message& request) {
@@ -1503,8 +1522,8 @@ void parallel_history_recovery(const std::filesystem::path& directory, const Key
         serve_recovery_requests(winner, rules, finished, [&](int fd, const Message& request) {
             if (request.type == GETHEADERS) {
                 send_all(fd, frame(HEADERS, page(id(fixture.funding), fork)));
-                require(get_hash(expect(fd, GETBLOCK)) == id(fixture.b5), "the sync asks for the winning block");
-                send_all(fd, frame(BLOCK, encode_block(fixture.b5)));
+                require(get_hash(expect(fd, GETBLOCK)) == target, "sync asks for the new block");
+                send_all(fd, frame(BLOCK, encode_block(fork.back())));
                 (void)receive_or_close(fd);
                 return;
             }
@@ -1545,7 +1564,10 @@ void parallel_history_recovery(const std::filesystem::path& directory, const Key
                                          persistent_test::blob(block) + " AND block_bodies.body IS NOT NULL") == 1;
                     };
                     require(disk_has_body(key) && !disk_has_body(held) && db.tip() == id(fixture.a4),
-                            "the later reply is durable while the first body and winning tip still wait");
+                            "the later reply is durable while the first body is still in flight");
+                    if (prune_branches)
+                        require(held == id(fixture.funding) && db.scalar("SELECT count(*) FROM branch_omissions") == 5,
+                                "branch replay waits for the entire required lineage");
                     committed.set();
                 }
             }
@@ -1559,18 +1581,24 @@ void parallel_history_recovery(const std::filesystem::path& directory, const Key
             ordinary_done.set();
         });
     });
-    bool won = false;
+    bool blocked = false, accepted = false;
     Probe probe;
     drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
         if (outcome.endpoint != winner.named()) return;
         if (const auto* failure = std::get_if<std::exception_ptr>(&outcome.outcome)) {
             try { std::rethrow_exception(*failure); }
             catch (const BlockBodyUnavailable& missing) {
-                require(missing.recovery.size() == required.size() && node.chain().tip() == id(fixture.a4),
+                require(!prune_branches && missing.recovery.size() == required.size() &&
+                            node.chain().tip() == id(fixture.a4),
                         "the blocked fork registers four bodies without advancing the tip");
+                blocked = true;
+            } catch (const BranchStateUnavailable& missing) {
+                require(prune_branches && missing.id == id(fixture.b3) && node.restart_anchor() == anchor,
+                        "the candidate waits for its accepted parent's tree");
+                blocked = true;
             }
-        } else if (node.chain().tip() == id(fixture.b5)) {
-            won = true;
+        } else if (node.chain().contains(target)) {
+            accepted = true;
             finished.set();
             control.request_stop();
         }
@@ -1578,8 +1606,17 @@ void parallel_history_recovery(const std::filesystem::path& directory, const Key
     for (const auto* body : required)
         require(primary_ids.contains(id(*body)) != archive_ids.contains(id(*body)),
                 "each omitted body was requested from exactly one of the peers");
-    require(won && committed.is_set() && ordinary_done.is_set() && probe.max_active_sockets == 3,
+    require(blocked && accepted && committed.is_set() && ordinary_done.is_set() && probe.max_active_sockets == 3,
             "two archive transfers and ordinary synchronization share three outbound slots");
+    if (prune_branches) {
+        persistent_test::Database db(directory);
+        require(db.scalar("SELECT count(*) FROM branch_omissions WHERE block_id IN (" +
+                          persistent_test::blob(id(fixture.a2)) + "," + persistent_test::blob(id(fixture.a3)) +
+                          ")") == 2 && db.scalar("SELECT count(*) FROM branch_omissions") == 2,
+                "branch repair restores the required lineage and leaves the unrelated roots omitted");
+        require(node.chain().tip() == id(fixture.a4), "the equal-work block leaves the selected tip intact");
+        return;
+    }
     branch_test::pending_is(node.pending(), {transaction_id(fixture.t), transaction_id(fixture.s)});
     require(node.restore_omitted_body(fixture.funding), "the common ancestor remained omitted");
     verify(node, fixture.states.at(id(fixture.b5)), id(fixture.b5));
@@ -2206,6 +2243,9 @@ int main(int argc, char** argv) {
             });
             run_case("branch-recovery", [&] {
                 automatic_history_recovery(temporary.path / "branch-recovery", alice, bob, true);
+            });
+            run_case("parallel-branch-recovery", [&] {
+                parallel_history_recovery(temporary.path / "parallel-branch-recovery", alice, bob, true);
             });
             run_case("omitted-branch-stop", [&] { omitted_branch_during_stop(temporary.path / "omitted-branch-stop", alice); });
             run_case("cursors", [&] { per_peer_cursor_and_remote_reorg(temporary.path / "cursors", alice, bob); });
