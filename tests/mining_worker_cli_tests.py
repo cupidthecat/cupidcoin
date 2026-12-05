@@ -93,12 +93,12 @@ def work(directory, scope):
     return reply[1:]
 
 
-def get_nonce(header, valid):
+def get_nonce(header, valid, first=0, count=5_000_000):
     tag = b"CupidCoin/block/v1"
     prefix = struct.pack("<I", len(tag)) + tag + header[:-8]
     bits = struct.unpack_from("<I", header, 112)[0]
     target = (bits & 0x7fffff) << (8 * ((bits >> 24) - 3))
-    for nonce in range(5_000_000):
+    for nonce in range(first, first + count):
         proof = hashlib.sha3_384(prefix + struct.pack("<Q", nonce)).digest()
         if (int.from_bytes(proof, "big") <= target) == valid:
             return nonce
@@ -112,6 +112,22 @@ def job_id(header):
 
 def submit(directory, scope, job, nonce):
     return request(directory, 12, scope + job_id(job) + struct.pack("<Q", nonce))
+
+
+def allocation(directory, scope):
+    reply = request(directory, 21, scope)
+    check(len(reply) == 249 and reply[:53] == b"\x00" + scope and reply[53:101] != bytes(48),
+          "invalid coordinated mining allocation")
+    first, count = struct.unpack_from("<QQ", reply, 101)
+    header = reply[117:]
+    check(count == 1 << 20 and first % count == 0 and header[-8:] == bytes(8),
+          "invalid coordinated nonce interval")
+    return header, reply[53:101], first, count
+
+
+def submit_allocated(directory, scope, assigned, nonce):
+    header, epoch, first, _ = assigned
+    return request(directory, 22, scope + job_id(header) + epoch + struct.pack("<QQ", first, nonce))
 
 
 def wait_parent(directory, scope, expected):
@@ -177,10 +193,18 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
 
         stale = work(node, scope)
         stale_nonce = get_nonce(stale, True)
+        assigned = allocation(node, scope)
+        check(assigned[0] == stale, "allocated job differed from the retained tip")
+        assigned_nonce = get_nonce(assigned[0], True, assigned[2], assigned[3])
         with service(rival, "--listen", rival_endpoint):
             replacement = wait_parent(node, scope, competing["tip"])
             check(submit(node, scope, stale, stale_nonce) == b"\x00\x00" and
                   work(node, scope) == replacement, "valid proof on the old tip affected the new job")
+            new_assignment = allocation(node, scope)
+            check(new_assignment[0] == replacement and new_assignment[1] != assigned[1] and
+                  new_assignment[2] == assigned[2] + assigned[3] and
+                  submit_allocated(node, scope, assigned, assigned_nonce) == b"\x00" + scope + b"\x00",
+                  "allocated proof on the disconnected branch was not retired")
             solved_again = data(node, "mine-worker", 1)
             check(solved_again["height"] == 17, "worker did not mine on the new selected branch")
         check(data(follower, "sync", node_endpoint)["height"] == 17 and
@@ -274,6 +298,9 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
         check(not payment_request.exists(), "testnet permitted single-owner preparation")
         stale = work(online, scope)
         stale_nonce = get_nonce(stale, True)
+        assigned = allocation(online, scope)
+        check(assigned[0] == stale, "wallet fixture received a different mining job")
+        assigned_nonce = get_nonce(assigned[0], True, assigned[2], assigned[3])
         compact_request = root / "compact.pay"
         compact_txid = run(online, "rpc-hd-prepare-payment", change, recipient, "1.25", "0.001",
                            compact_request, owner, change)
@@ -308,6 +335,10 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
         check(submit(online, scope, stale, stale_nonce) == b"\x00\x00" and
               work(online, scope)[56:104] != stale[56:104],
               "payment admission did not replace the cached mining template")
+        new_assignment = allocation(online, scope)
+        check(new_assignment[1] != assigned[1] and new_assignment[2] == assigned[2] + assigned[3] and
+              submit_allocated(online, scope, assigned, assigned_nonce) == b"\x00" + scope + b"\x00",
+              "payment admission left the old allocated job usable")
         confirmed = data(online, "mine-worker", 1)
         fees = data(online, "rpc-fee-observe", 1)
         estimate = data(online, "rpc-fee-estimate", 1)
@@ -335,5 +366,8 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
               "empty private-test estimator supplied a rate")
         run(private, "rpc-fee-estimate", 1, profile="testnet-v1", success=False)
         run(private, "rpc-info", success=False)
+        private_scope = struct.pack("<I", 0x43555049) + bytes.fromhex(private_genesis)
+        check(request(private, 21, private_scope) == b"\x01",
+              "wallet-only service exposed mining allocation")
 
 print(f"{checks} mining worker, peer and wallet RPC checks passed")

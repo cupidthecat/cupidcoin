@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "mining_work_cli.hpp"
+#include "mining_ranges.hpp"
 #include "cupid/consensus.hpp"
 #include "cupid/local_rpc.hpp"
 #include "cupid/storage.hpp"
@@ -191,6 +192,15 @@ void run_mining_work(const std::filesystem::path& directory, const ConsensusPara
         check_header(work.header, params);
         write_file_new(args[1], encode_work(work));
         print_work(output, work);
+    } else if (args[0] == "allocate" && args.size() == 2) {
+        const LocalRpcClient client(directory);
+        const auto range = client.allocate_mining_range(params.network, genesis);
+        const MiningWork work{genesis, range.header};
+        check_header(work.header, params);
+        write_file_new(args[1], encode_work(work));
+        print_work_fields(output, work);
+        output << ",\"epoch\":\"" << hex(range.epoch) << "\",\"first\":\"" << range.first
+               << "\",\"count\":" << range.count << "}\n";
     } else if (args[0] == "inspect" && args.size() == 2) {
         print_work(output, read_work(args[1], params, genesis));
     } else if (args[0] == "fetch-template" && args.size() == 2) {
@@ -258,14 +268,21 @@ void run_mining_work(const std::filesystem::path& directory, const ConsensusPara
         block.header = read_proof(args[2], work, params);
         write_file_new(args[5], encode_block(block));
         print_solution(output, work, block.header);
-    } else if (args[0] == "submit" && args.size() == 5) {
+    } else if ((args[0] == "submit" && args.size() == 5) ||
+               (args[0] == "submit-range" && args.size() == 7)) {
         const auto work = read_work(args[1], params, genesis);
         check_review(work, args[3], args[4]);
         const auto solved = read_proof(args[2], work, params);
         const LocalRpcClient client(directory);
+        const bool allocated = args[0] == "submit-range";
+        const auto epoch = allocated ? hash_from_hex(std::string(args[5])) : Hash{};
+        const auto first = allocated ? integer(args[6]) : 0;
+        if (allocated && (is_zero(epoch) || !mining_range_contains(first, solved.nonce)))
+            throw Error("Mining proof outside the specified nonce range");
         std::optional<Hash> accepted;
         try {
-            accepted = client.submit_mining_proof(solved, genesis);
+            accepted = allocated ? client.submit_mining_range_proof(solved, genesis, epoch, first)
+                                 : client.submit_mining_proof(solved, genesis);
         } catch (const std::exception& error) {
             throw Error(std::string("mining submission not acknowledged; verify selected chain before retry: ") +
                         error.what());
