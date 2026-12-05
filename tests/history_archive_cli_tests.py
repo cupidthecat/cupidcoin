@@ -35,6 +35,25 @@ def run(binary, *args, success=True, reason=None):
     return result.stdout.strip()
 
 
+def offer_regtest_block(endpoint, genesis, block_id, block):
+    wire_tag = b"CupidCoin/wire/v1"
+    network = (0x43555052).to_bytes(4, "little")
+    hello = (2).to_bytes(4, "little") + network + genesis
+
+    def frame(kind, payload):
+        kind_byte = bytes([kind])
+        digest = sha3_384(len(wire_tag).to_bytes(4, "little") + wire_tag + network + kind_byte + payload)
+        return b"CPRP2P01" + kind_byte + len(payload).to_bytes(4, "little") + digest.digest()[:16] + payload
+
+    host, port = endpoint.split(":")
+    with socket.create_connection((host, int(port)), timeout=5) as peer, peer.makefile("rb") as stream:
+        for message, payload, expected in ((1, hello, frame(1, hello)),
+                                           (11, block[:132], frame(8, block_id)),
+                                           (3, block, frame(255, b""))):
+            peer.sendall(frame(message, payload))
+            check(stream.read(len(expected)) == expected, "branch offer receives the expected response")
+
+
 @contextmanager
 def serving(directory, ipv6=False, startup=(), connect=(), sync_error=None):
     host = "::1" if ipv6 else "127.0.0.1"
@@ -680,13 +699,28 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
            "nodes_retained": len(expected_nodes), "nodes_removed": 0},
           "the collector authenticates the retained trees in the new schema")
 
+    late_peer = root / "late-child-of-omitted-parent"
+    run(archive, "restore", "regtest", prefix, late_peer, prefix_report["commitment"])
+    late_owner = run(core, "--network", "regtest", "owner-address", "ef" * 48)
+    late_tip = json.loads(run(core, "--datadir", late_peer, "mine", 1, late_owner))["tip"]
+    late_file = root / "late.blk"
+    run(core, "--datadir", late_peer, "export-block", late_tip, late_file)
+    genesis = by_id[base_id][8:56].hex()
+    with serving(target, startup=keeper[2:]) as receiver:
+        offer_regtest_block(receiver, bytes.fromhex(genesis), bytes.fromhex(late_tip), late_file.read_bytes())
+        run(core, "--datadir", full_branch_peer, "sync", receiver)
+    with serving(late_peer) as sender, serving(target, startup=keeper[2:], connect=(sender,),
+            sync_error=f"branch state is explicitly omitted: {base_id.hex()}") as receiver:
+        run(core, "--datadir", full_branch_peer, "sync", receiver)
+    check(run(core, *keeper, "restart-anchor") == fork_anchor,
+          "blocked inbound and outbound passes leave the accepted history intact")
+
     with closing(sqlite3.connect(db_path)) as db, db:
         db.execute("UPDATE branch_omissions SET marker=zeroblob(48) WHERE block_id=?", (base_id,))
     run(core, *keeper, "info", success=False, reason="branch omission marker differs")
     with closing(sqlite3.connect(db_path)) as db, db:
         db.execute("UPDATE branch_omissions SET marker=? WHERE block_id=?", (marks[base_id], base_id))
     run(archive, *branch, success=False, reason="branch state is explicitly omitted")
-    genesis = by_id[base_id][8:56].hex()
     with serving(full_branch_peer, ipv6=True) as complete:
         restore_base = (*peer_branch[:-2], genesis, base_id.hex(), complete)
         ready = json.loads(run(archive, *restore_base))

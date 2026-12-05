@@ -1034,6 +1034,86 @@ void continuous_catchup(const std::filesystem::path& directory, const KeyPair& a
     expected_apply(expected, mined); verify(reopened, expected, id(mined));
 }
 
+void omitted_branch_during_stop(const std::filesystem::path& directory, const KeyPair& key) {
+    const auto first = block(genesis.header, key.owner(), params, 201);
+    const auto second = block(first.header, key.owner(), params, 202);
+    const auto third = block(second.header, key.owner(), params, 203);
+    const auto late = block(first.header, key.owner(), params, 204);
+    {
+        Node node(directory, params, ChainstateMode::persistent_branches);
+        for (const auto* candidate : {&first, &second, &third}) node.accept_block(*candidate);
+    }
+    { Node node(directory, params, ChainstateMode::block_metadata); }
+    { Node node(directory, params, ChainstateMode::separate_bodies); }
+    RestartAnchor anchor;
+    {
+        Node node(directory, params, ChainstateMode::undo_omissions);
+        anchor = node.restart_anchor();
+    }
+    const auto prune = Chainstate::prune_branch_state(directory, params, anchor, 1, 2, [&](const auto& consume) {
+        for (const auto* candidate : {&first, &second, &third})
+            consume(*candidate, block_body_checksum(encode_block(*candidate)));
+    });
+    require(prune.omitted_roots == 1, "the older parent is explicitly omitted");
+
+    for (const bool inbound : {false, true}) {
+        persistent_test::ConnectionCapture capture;
+        Node node(directory, params, ChainstateMode::normal, {}, unix_time, anchor);
+        RunControl control;
+        Listener remote("127.0.0.1");
+        const auto local = free_endpoint("127.0.0.1");
+        auto configuration = options();
+        Event ready;
+        Threads threads([&] { ready.set(); control.request_stop(); });
+        if (inbound) {
+            configuration.listen = {local};
+            threads.add([&] {
+                require(ready.wait(), "the pruned node is listening");
+                auto socket = connect(local);
+                send_all(socket.get(), frame(HELLO, hello(params)));
+                expect(socket.get(), HELLO);
+                send_all(socket.get(), frame(11, encode_header(late.header)));
+                require(get_hash(expect(socket.get(), GETBLOCK)) == id(late), "the offer requests the late body");
+                send_all(socket.get(), frame(BLOCK, encode_block(late)));
+                require(!receive_or_close(socket.get()), "shutdown closes the unaccepted offer");
+            });
+        } else {
+            configuration.connect = {remote.named()};
+            threads.add([&] {
+                auto socket = remote.accept();
+                server_hello(socket.get(), params);
+                (void)request_locator(socket.get());
+                send_all(socket.get(), frame(HEADERS, page(id(first), std::span<const Block>(&late, 1))));
+                require(get_hash(expect(socket.get(), GETBLOCK)) == id(late), "sync requests the late body");
+                send_all(socket.get(), frame(BLOCK, encode_block(late)));
+                require(!receive_or_close(socket.get()), "shutdown closes the blocked sync pass");
+            });
+        }
+        struct StopTrace {
+            RunControl& control;
+            unsigned hits = 0;
+        } trace{control};
+        const auto observe = [](unsigned kind, void* context, void* statement, void*) noexcept {
+            const auto* sql = kind == SQLITE_TRACE_STMT ? sqlite3_sql(static_cast<sqlite3_stmt*>(statement)) : nullptr;
+            if (sql && std::string_view(sql).starts_with("SELECT marker FROM branch_omissions")) {
+                auto& state = *static_cast<StopTrace*>(context);
+                ++state.hits;
+                state.control.request_stop();
+            }
+            return 0;
+        };
+        require(sqlite3_trace_v2(capture.get(), SQLITE_TRACE_STMT, observe, &trace) == SQLITE_OK,
+                "install the stop hook at omitted-parent lookup");
+        const auto unset = [](sqlite3* database) { sqlite3_trace_v2(database, 0, nullptr, nullptr); };
+        const std::unique_ptr<sqlite3, decltype(unset)> restore(capture.get(), unset);
+        Probe probe;
+        probe.database = capture.get();
+        drive(node, configuration, control, {[&] { ready.set(); }, {}}, threads, probe);
+        require(trace.hits == 1 && node.restart_anchor() == anchor && !node.chain().contains(id(late)),
+                "a checked omission racing with stop leaves the store usable and the candidate unaccepted");
+    }
+}
+
 void automatic_history_recovery(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
     constexpr Byte by_id = 13, unavailable_reply = 14;
     const auto& rules = branch_test::params;
@@ -1787,6 +1867,7 @@ int main(int argc, char** argv) {
             run_case("oversized", [&] { oversized_body_header(temporary.path / "oversized", alice); });
             run_case("catchup", [&] { continuous_catchup(temporary.path / "catchup", alice, bob); });
             run_case("history-recovery", [&] { automatic_history_recovery(temporary.path / "history-recovery", alice, bob); });
+            run_case("omitted-branch-stop", [&] { omitted_branch_during_stop(temporary.path / "omitted-branch-stop", alice); });
             run_case("cursors", [&] { per_peer_cursor_and_remote_reorg(temporary.path / "cursors", alice, bob); });
             run_case("read-retry", [&] { recoverable_sql_failure(temporary.path / "read-retry", alice, bob, SqlFailure::read_once); });
             run_case("write-retry", [&] { recoverable_sql_failure(temporary.path / "write-retry", alice, bob, SqlFailure::insert_once); });

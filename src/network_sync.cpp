@@ -161,6 +161,8 @@ void SyncSession::fail() {
         try { std::rethrow_exception(failure); }
         catch (const BlockBodyUnavailable& unavailable) {
             missing_body_ = unavailable.id;
+        } catch (const BranchStateUnavailable&) {
+            // Report this pass as blocked until the operator repairs the tree.
         } catch (const Error&) {
             node_failure_ = failure;
         }

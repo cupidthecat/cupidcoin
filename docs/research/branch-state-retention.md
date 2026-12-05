@@ -44,7 +44,8 @@ hash detects an inconsistent marker. The local restart anchor authenticates
 the accepted block and its root, and the omission table records local
 availability. Accessing a missing descendant in an unmarked tree is a
 storage error. A marked parent reports its accepted block ID and requires
-explicit recovery.
+explicit recovery. A synchronization pass or block offer that needs an
+omitted tree stops while the node continues serving other peers.
 
 Open the pruned node with `--restart-anchor BLOCKS:DIGEST`. The anchor must
 cover each intentionally omitted tree. Add `--allow-omitted-bodies` if the
