@@ -172,14 +172,16 @@ void exercise_sync_only(const std::filesystem::path& root) {
     seed(source, std::array{first, second});
     seed(target, std::array{first});
     ProbePeer probe(id(first), identifier, true);
-    const auto source_endpoint = free_endpoint("127.0.0.1");
-    const auto target_endpoint = free_endpoint("127.0.0.1");
+    Listener source_port("127.0.0.1"), target_port("127.0.0.1");
+    const auto source_endpoint = source_port.named(), target_endpoint = target_port.named();
     auto source_config = configuration(source_endpoint, {});
     auto target_config = configuration(target_endpoint, {source_endpoint, probe.endpoint()});
     target_config.sync_only = target_config.connect;
     target_config.discovery_port = 39454;
     target_config.announce_blocks = true;
+    source_port.close();
     Service source_service(source, source_config);
+    target_port.close();
     Service target_service(target, target_config);
     const LocalRpcClient client(target), source_client(source);
     require(until([&] { return client.info().tip == id(second); }, Clock::now() + 8s),
@@ -218,15 +220,19 @@ void exercise(const std::filesystem::path& root) {
     for (const auto& directory : {a, b, c}) seed(directory, common);
     Listener a_port("127.0.0.1"), b_port("127.0.0.1"), c_port("127.0.0.1");
     const auto a_endpoint = a_port.named(), b_endpoint = b_port.named(), c_endpoint = c_port.named();
-    a_port.close(); b_port.close(); c_port.close();
     const LocalRpcClient ac(a), bc(b), cc(c);
     {
+        // The probe must choose its port while all three node ports are
+        // reserved. Releasing them first lets the kernel reuse one here.
         ProbePeer probe(id(third), one_id);
         const auto a_config = configuration(a_endpoint, {b_endpoint, probe.endpoint()});
         const auto b_config = configuration(b_endpoint, {c_endpoint});
         const auto c_config = configuration(c_endpoint, {a_endpoint});
+        b_port.close();
         auto bs = std::make_unique<Service>(b, b_config);
+        c_port.close();
         Service cs(c, c_config);
+        a_port.close();
         Service as(a, a_config);
         require(ac.submit(one, one_id) == one_id, "RPC admission succeeds independently of gossip");
         wait_pending(bc, owners, {one_id});
@@ -287,9 +293,15 @@ void exercise(const std::filesystem::path& root) {
     const std::array branch{first, second, third, fork_four, fork_five};
     seed(fresh_b, branch); seed(fresh_c, branch);
     {
-        Service bs(fresh_b, configuration(b_endpoint, {c_endpoint}));
-        Service cs(fresh_c, configuration(c_endpoint, {a_endpoint}));
-        Service as(a, configuration(a_endpoint, {b_endpoint}));
+        Listener fresh_a_port("127.0.0.1"), fresh_b_port("127.0.0.1"), fresh_c_port("127.0.0.1");
+        const auto fresh_a = fresh_a_port.named(), fresh_b_endpoint = fresh_b_port.named();
+        const auto fresh_c_endpoint = fresh_c_port.named();
+        fresh_b_port.close();
+        Service bs(fresh_b, configuration(fresh_b_endpoint, {fresh_c_endpoint}));
+        fresh_c_port.close();
+        Service cs(fresh_c, configuration(fresh_c_endpoint, {fresh_a}));
+        fresh_a_port.close();
+        Service as(a, configuration(fresh_a, {fresh_b_endpoint}));
         const LocalRpcClient fresh_bc(fresh_b), fresh_cc(fresh_c);
         require(until([&] { return ac.info().tip == id(fork_five); }, Clock::now() + 8s),
                 "outbound TCP sync selected the winning branch");
