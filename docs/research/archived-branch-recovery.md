@@ -18,18 +18,46 @@ child through the target. A valid archive from an earlier local export can
 supply the range if it contains those exact blocks. Each call accepts up to
 256 blocks. To recover a longer lineage, advance through consecutive ranges.
 
-The JSON result reports the replayed block count, canonical body bytes read
-for the range, inserted node count and archive commitment. Repeating the
-command against an intact range verifies the same commitments and reports
-zero inserted nodes.
+The archive command reports the replayed block count, canonical body bytes
+read for the range, inserted node count and archive commitment. Repeating
+the command against an intact range verifies the same commitments and
+reports zero inserted nodes.
+
+## Use explicit peers
+
+A stopped node can also fetch each body directly from an archival peer by
+its accepted block ID. Use the complete independently retained restart
+anchor and one or more numeric IPv4 or IPv6 endpoints.
+
+```sh
+cupidcoin-history restore-branch-peer regtest DIRECTORY BLOCKS:DIGEST \
+  ANCESTOR-ID TARGET-ID PEER [PEER...]
+```
+
+The peer supplies only bytes. The local anchor authenticates the expected
+IDs, body hashes, undo commitments and tree roots. The command charges
+requests, bytes and elapsed network time across all endpoints, including
+unsuccessful requests. The defaults are 256 body requests, 128 MiB of
+framed traffic and 30 seconds. To change them, put
+`--limits REQUESTS BYTES MS` before the endpoints. The 256-block replay
+limit still applies. A peer that cannot serve a body can be followed by
+another endpoint while the budget permits. The JSON result includes
+`charged_bytes`, which covers handshake and request traffic as well as
+body bytes. An exact retry fetches and verifies the range again.
+
+Peer I/O finishes in a file-backed staging phase before the primary write
+transaction. A failed download leaves branch nodes untouched. The time
+allowance covers network work, while local index loading and consensus
+replay have separate costs. The command restores tree nodes and leaves body
+and undo omission markers available for their existing recovery paths.
 
 ## Checks and publication
 
 The ordinary anchored open verifies the prefix and compares the selected
 tree with the materialized SQL ledger. The recovery command then derives the
-ordered lineage from these accepted headers. It streams the archive once,
-stages the requested bodies in a file-backed temporary table and checks the
-archive's final commitment before acquiring the primary write transaction.
+ordered lineage from these accepted headers. The archive path streams the
+archive once and checks its final commitment. Both sources stage the
+requested bodies in a file-backed temporary table before the primary writer.
 The requested range sets the number of staged bodies.
 The temporary file can hold up to 1 GiB of canonical bodies, plus SQLite
 overhead. The archive scan still reads and checks all its records.

@@ -136,6 +136,20 @@ struct PeerBodyRecoveryReport {
 PeerBodyRecoveryReport restore_omissions_from_peers(const std::filesystem::path& directory,
     const ConsensusParams& params, std::span<const PeerEndpoint> peers, SyncLimits limits = {},
     HistoryRecoveryMode mode = HistoryRecoveryMode::verify);
+
+struct PeerBranchRecoveryReport {
+    BranchRestoreReport branch;
+    std::size_t charged_bytes = 0;
+};
+
+/** Rebuild missing nodes in a stopped chainstate from explicitly selected peers.
+ * The complete local anchor authenticates each requested body identity and
+ * replayed root. Requests share one budget and finish before the primary
+ * transaction. This leaves body and undo omissions in place. */
+PeerBranchRecoveryReport restore_branch_from_peers(const std::filesystem::path& directory,
+    const ConsensusParams& params, const RestartAnchor& anchor, const Hash& ancestor, const Hash& target,
+    std::span<const PeerEndpoint> peers, SyncLimits limits = {});
+
 /** Submit a signed transaction to a numeric unicast peer and verify its
  * acknowledgment. Require the selected parameters before opening a socket;
  * transaction bytes cannot select the peer network or genesis.

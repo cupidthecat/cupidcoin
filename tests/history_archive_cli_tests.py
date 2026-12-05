@@ -586,6 +586,49 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     check(json.loads(run(core, *keeper, "collect-branch-garbage"))["nodes_removed"] == 0,
           "collection can traverse every root again after branch recovery")
 
+    # Remove the same cold nodes again, then use only peers as the byte source.
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.executemany("DELETE FROM branch_nodes WHERE hash=?", ((key,) for key in missing_nodes))
+    full_branch_peer = root / "complete-branch-peer"
+    run(archive, "restore", "regtest", fork_archive, full_branch_peer, fork_commitment)
+    peer_branch = ("restore-branch-peer", "regtest", target, fork_anchor, first, target_id.hex())
+    run(archive, *peer_branch[:3], wrong_anchor, *peer_branch[4:], "127.0.0.1:9",
+        success=False, reason="does not match the stored history")
+    with serving(prefix_peer) as incomplete, serving(full_branch_peer, ipv6=True) as complete:
+        run(archive, *peer_branch, incomplete, success=False, reason="reports the body unavailable")
+        run(archive, *peer_branch, "--limits", len(lineage), 134217728, 30000, incomplete, complete,
+            success=False, reason="block request allowance")
+        run(archive, *peer_branch, "--limits", 256, 128, 30000, complete,
+            success=False, reason="wire byte allowance")
+        check(branch_nodes() == absent_nodes, "failed peer retrieval never publishes staged nodes")
+
+        with socket.socket() as probe, ThreadPoolExecutor(max_workers=1) as executor:
+            probe.bind(("127.0.0.1", 0))
+            probe.listen()
+            probe.settimeout(5)
+
+            def check_branch_write_slot():
+                client, _ = probe.accept()
+                with client:
+                    client.settimeout(5)
+                    if not client.recv(1):
+                        raise AssertionError("expected a branch recovery greeting")
+                    with closing(sqlite3.connect(db_path, timeout=0)) as db:
+                        db.execute("BEGIN IMMEDIATE")
+                        db.rollback()
+
+            checked_writer = executor.submit(check_branch_write_slot)
+            probe_endpoint = f"127.0.0.1:{probe.getsockname()[1]}"
+            peer_result = json.loads(run(archive, *peer_branch, probe_endpoint, incomplete, complete))
+            checked_writer.result(timeout=6)
+        check(peer_result["charged_bytes"] > peer_result["body_bytes"] and
+              {key: peer_result[key] for key in ("replayed_blocks", "body_bytes", "restored_nodes")} ==
+              {key: repaired[key] for key in ("replayed_blocks", "body_bytes", "restored_nodes")},
+              "bounded IPv6 fallback reproduces the verified archive repair")
+        check(json.loads(run(archive, *peer_branch, complete))["restored_nodes"] == 0 and
+              branch_nodes() == original_nodes and body_rows() == pruned_bodies and derived_rows() == pruned_state,
+              "peer repair is idempotent and preserves the accepted commitments and omissions")
+
     report = json.loads(run(archive, "restore-omissions", "regtest", fork_archive, target,
                             fork_commitment, "--reindex"))
     check(report["restored_bodies"] == 5 and derived_rows() == retained_state and body_rows() == retained_bodies and
