@@ -42,7 +42,8 @@ conservative independently established issuance bound before resuming issuance.
 For each finding, include severity, affected revision, reproducible steps,
 observed and expected behavior, exploit prerequisites, a minimal fix or design
 requirement and a regression test. Retest the patched revision independently.
-Release authorization remains separate from the findings list: unresolved
-consensus or custody risks block launch, as do missing independent qualification
-and the owner's explicit monetary, genesis, inaugural mining and first-transfer
-approvals. No testnet exercise satisfies these mainnet approvals.
+Unresolved consensus or custody risks block launch. Sustained independent
+testnet operation, outside reviews and independent rebuilds remain open under
+the owner's local-first launch order. Release, genesis, activation,
+inaugural mining and payment follow the separate approvals in the
+[launch requirements](launch-readiness.md).

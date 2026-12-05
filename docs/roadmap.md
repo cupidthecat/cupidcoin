@@ -4,15 +4,16 @@ The current milestone includes regtest, a [private integration profile](research
 
 ## Launch sequence
 
-Follow the [mainnet launch requirements](launch-readiness.md). Finish the core implementation and the implementation-accurate whitepaper, qualify the test networks and complete the required independent reviews before preparing the launch. Obtain the owner's separate approval before establishing or mining the mainnet genesis, undertaking inaugural mainnet mining or transferring real coins. The owner will make the first transfer to a recipient they designate. Public testnet infrastructure and test coins remain available for development.
+Finish the core and whitepaper and qualify the local release candidate before preparing genesis. Follow the separate approvals for genesis, network activation, inaugural mining and the first payment. The owner will make that payment to a recipient they designate. Sustained testing by independent operators, external review and independent rebuilds can follow the public launch. [Launch requirements](launch-readiness.md)
 
 ## Decisions for the project owner
 
-| Decision | Current public proposal | Effect |
+| Decision | Baseline approved for qualification | Effect |
 | --- | --- | --- |
-| Supply and subsidy | The owner kept both the capped halving schedule and a permanent subsidy open for study | A cap eventually leaves fees as the entire block reward. A permanent subsidy increases supply to fund part of that reward. [Comparison and assumptions](research/miner-budget-2026-12-02.md) |
+| Supply and subsidy | 50 CUP initially, halving every 210,000 blocks | Maximum scheduled issuance is 20,999,949.97690000 CUP. Fees become the entire miner reward when the subsidy reaches zero. [Comparison and assumptions](research/miner-budget-2026-12-02.md) |
 | Block cadence | 600-second target | Affects confirmation latency, propagation tolerance and annual issuance timing |
 | Initial distribution | All spendable issuance earned through mining, no premine or reserved allocation | Determines whether launch includes a separate allocation rule |
+| Reward maturity | 100 blocks | Block one's reward can first be spent in block 101 |
 
 The independent questions are economic policy, cadence and distribution. Changing one should not silently change the others. If the cadence changes, choose the halving interval deliberately to retain either the intended calendar schedule or the block-count schedule.
 

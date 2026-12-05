@@ -38,7 +38,47 @@ Keep coinbase maturity as a separate decision. At 600 seconds, a 60-block delay 
 | Payment visibility | Launch with transparent amounts and explicit address rotation. | A shielded pool needs a reviewed post-quantum authorization and confidentiality design, conservation checks, key recovery, scanning and a migration plan. These are separate from the selection of the transparent spend signature. |
 | Upgrades | Publish a versioned proposal with test vectors, a precise activation rule, compatibility expectations and tests on both sides of activation, including reorgs. | Choose any future signaling or lock-in mechanism in the proposal for that upgrade. Genesis and signed transactions need distinct chain identities, and future incompatible spend rules should bind an explicit ruleset identifier. |
 
-The initial height-one target should be derived from observed launch hashrate and a target interval, then demonstrated on independent miners. For an ideal uniform 384-bit proof hash, a target `T` accepts `(T + 1)/2^384` of trials. Hardware measurements, stale blocks and timestamp behavior matter before converting the result into the exact compact target. The public testnet's 60-second cadence, initial difficulty and 12-block maturity are test settings. [Testnet rules](testnet-v1.md) · [ASERT](https://upgradespecs.bitcoincashnode.org/2020-11-15-asert/) · [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) · [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final)
+Derive the initial height-one target from measured launch hashrate and the target interval. For an ideal uniform 384-bit proof hash, a target `T` accepts `(T + 1)/2^384` of trials. Consider stale blocks and timestamp behavior before proposing a compact target, then compare the forecast with observed block intervals as other miners join. The public testnet uses a 60-second interval, its own initial difficulty and a 12-block maturity period. [Testnet rules](testnet-v1.md) · [ASERT](https://upgradespecs.bitcoincashnode.org/2020-11-15-asert/) · [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) · [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final)
+
+## Measuring the inaugural miner
+
+Build with `-DCUPID_BENCHMARKS=ON` in Release mode. The benchmark uses the
+same bounded SHA3-384 search as the worker. It times a fixed nonce range on
+a synthetic non-genesis header with no valid parent. It opens no wallet,
+block store, or network connection.
+
+```sh
+cmake --build build --target pow_hashrate_bench
+build/pow_hashrate_bench 4000000
+```
+
+For a native Windows measurement, configure the Windows wallet-storage
+build with `-DCUPID_WALLET_STORAGE_TESTS_ONLY=ON -DCUPID_BENCHMARKS=ON` and
+the pinned Windows OpenSSL library. Build the same target with
+`--config Release` and run `build/Release/pow_hashrate_bench.exe 4000000`.
+The integrated node and worker use the Linux/WSL build.
+
+On December 5, 2026, both Release builds ran on the same Intel Core
+i7-13700H with the Windows High performance power plan. Each platform
+performed five single-threaded samples of 4,000,000 hashes, with the run
+order alternated between platforms. Both used OpenSSL 3.5.10. The medians
+were 907,493 hashes/s with native Windows and MSVC 19.43 (OpenSSL built
+without assembly), and 1,371,570 hashes/s with WSL 2 and GCC 13.3.
+A separate 120,000,000-hash WSL sample sustained 1,406,550 hashes/s for
+85.3 seconds. These measurements compare the complete build
+configurations. The one-worker WSL median gives compact target
+`0x2d053813` as a starting point for discussion at 600 seconds per block.
+The actual block-one target is subject to approval.
+
+Repeat the measurement at the intended worker count with the machine in
+its launch power mode. Keep the binary digest, compiler, dependency versions,
+hardware, per-run attempt counts and elapsed times. Use aggregate sustained
+hashrate `R` of the intended miners. The estimate
+`floor(2^384 / (600 * R)) - 1` gives the raw candidate. Convert it to the
+canonical compact encoding, decode it again, and compute the expected time
+from the rounded target. Report how the proposal behaves when the planned
+miner slows down or goes offline. Hashrate alone determines neither the ASERT
+half-life nor the allowed future timestamp skew.
 
 ## The approval sequence
 
