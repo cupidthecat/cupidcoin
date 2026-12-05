@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Measure fresh-process archive operations over disposable standard regtest histories."""
 import argparse
+from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
 import platform
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -42,12 +44,73 @@ def sizes(directory):
             if file.is_file() and not file.is_symlink()}
 
 
+def logical_state(directory):
+    """Stream the records common to resident and authenticated schemas."""
+    result = {}
+    with closing(sqlite3.connect((directory / "chainstate.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        for table, query in (
+                ("blocks", "SELECT arrival,id,body,body_hash,work,undo,state_hash FROM blocks ORDER BY arrival"),
+                ("coins", "SELECT outpoint,value,checksum FROM coins ORDER BY outpoint"),
+                ("transaction_ids", "SELECT id FROM transaction_ids ORDER BY id"),
+                ("tip", "SELECT value FROM metadata WHERE key='tip'")):
+            sha = hashlib.sha256()
+            count = 0
+            for row in db.execute(query):
+                count += 1
+                for value in row:
+                    if isinstance(value, int):
+                        sha.update(b"I" + value.to_bytes(8, "little", signed=False))
+                    elif isinstance(value, bytes):
+                        sha.update(b"B" + len(value).to_bytes(8, "little"))
+                        sha.update(value)
+                    else:
+                        raise RuntimeError(f"unexpected {table} value type")
+            result[table] = {"rows": count, "sha256": sha.hexdigest()}
+        result["schema"] = db.execute("PRAGMA user_version").fetchone()[0]
+    return result
+
+
+def restore_pairs(root, core, history, archive, exported, samples, first_resident, first_verified, restored):
+    expected = exported["commitment"]
+    reference = logical_state(restored)
+    if reference["schema"] != 2:
+        raise RuntimeError("resident restore did not use schema v2")
+    pairs = []
+    for i in range(samples):
+        order = ("restore", "restore-disk") if i % 2 == 0 else ("restore-disk", "restore")
+        results = {}
+        for mode in order:
+            if i == 0 and mode == "restore":
+                directory, restored_result, verified = restored, first_resident, first_verified
+            else:
+                directory = root / f"pair-{i}-{mode}"
+                restored_result = measure(root, f"pair-{i}-{mode}", history, mode,
+                                          "regtest", archive, directory, expected)
+                verified = measure(root, f"pair-{i}-{mode}-verify", core, "--network", "regtest",
+                                   "--datadir", directory, "verify")
+            state = logical_state(directory)
+            expected_schema = 2 if mode == "restore" else 3
+            if (restored_result["result"] != exported or verified["result"] != first_verified["result"] or
+                    state["schema"] != expected_schema or
+                    any(state[key] != reference[key] for key in reference if key != "schema") or
+                    (directory / "blocks.log").stat().st_size != 64):
+                raise RuntimeError(f"{mode} disagrees with the verified reference restoration")
+            results[mode] = {"restore": restored_result, "verify": verified,
+                             "logical_state": state, "files_after_verify": sizes(directory)}
+        pairs.append({"order": list(order), "results": results})
+    return pairs
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="CMake build with CUPID_BENCHMARKS=ON")
     parser.add_argument("--blocks", type=int, nargs="+", default=[100, 1000])
     parser.add_argument("--disk-verify", action="store_true", help="also replay each archive in disposable indexed state")
+    parser.add_argument("--disk-restore", action="store_true", help="compare resident and indexed restoration")
+    parser.add_argument("--restore-pairs", type=int, default=1, help="matched restore pairs, alternating order (1..5)")
     args = parser.parse_args()
+    if not 1 <= args.restore_pairs <= 5 or (not args.disk_restore and args.restore_pairs != 1):
+        parser.error("--restore-pairs requires --disk-restore and a count in 1..5")
     binaries = {name: (args.build / name).resolve()
                 for name in ("cupidcoin", "cupidcoin-history", "history_archive_fixture")}
     records = []
@@ -83,14 +146,18 @@ def main():
                     exported["archive_bytes"] == archive.stat().st_size and
                     (restored / "blocks.log").stat().st_size == 64 and checked["mempool"] == 0):
                 raise RuntimeError("archive benchmark identity or restored state mismatch")
-            records.append({
+            record = {
                 "blocks": count,
                 "source_files_before_export": source_sizes,
                 "source_files_after_export": sizes(source),
                 "archive_sha256": digest(archive),
                 "restored_files_after_verify": sizes(restored),
                 "phases": phases,
-            })
+            }
+            if args.disk_restore:
+                record["restore_pairs"] = restore_pairs(root, core, history, archive, exported,
+                    args.restore_pairs, phases["restore"], phases["restored_verify"], restored)
+            records.append(record)
     source = Path(__file__).resolve().parents[1]
     print(json.dumps({
         "environment": platform.platform(),

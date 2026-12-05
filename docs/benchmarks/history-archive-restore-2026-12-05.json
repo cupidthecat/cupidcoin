@@ -1,0 +1,1507 @@
+{
+  "environment": "Linux-5.15.153.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "binary_sha256": {
+    "cupidcoin": "bf718b069c8156a793a12be7bf523a0da994b790d052707c482c8bc5e2bf1fe9",
+    "cupidcoin-history": "7b0bb7bf9282adfac7d6fd2d21c68a2487bcb829ab86c52297428efa9ef30d6d",
+    "history_archive_fixture": "9fea8ba036c206b38d4f25cece3505851c481af614bb0de1a974fab06bb046be"
+  },
+  "source_sha256": {
+    "src/history_archive.cpp": "f41557930246ef0f03c896f8f908f144e13f909e5d108aa6bced907d59ae2f64",
+    "src/history_archive_main.cpp": "479d63a8a253e2ea63f38e7f132f590ef7e911e162e69a7df32af8149e2f9c78",
+    "benchmarks/history_archive_fixture.cpp": "f746656007da0c678c3cf95bb078dae2a11969eac36ad40d6379d6e1e9f64dac",
+    "contrib/measure-history-archive.py": "e938714b1483b20708b6e3ae0f577bcc621cb78dc2653aa2a2afd67faefd17f6"
+  },
+  "method": "GNU time per-process maximum RSS, monotonic wall time; no OS cache eviction",
+  "workloads": [
+    {
+      "blocks": 100,
+      "source_files_before_export": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 147456,
+        "mempool.dat": 4
+      },
+      "source_files_after_export": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 147456,
+        "mempool.dat": 4
+      },
+      "archive_sha256": "9df7e5d80a6fa1a4775abda75c08ff1576c2c71c71dbb17c81670a354051ef85",
+      "restored_files_after_verify": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 147456
+      },
+      "phases": {
+        "prepare": {
+          "elapsed_ms": 229.874205,
+          "peak_rss_kib": 10336,
+          "result": {
+            "blocks": 100,
+            "payments": 0,
+            "signatures": 0,
+            "body_bytes": 23900,
+            "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc"
+          },
+          "stderr": ""
+        },
+        "export": {
+          "elapsed_ms": 15.803829,
+          "peak_rss_kib": 10452,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+            "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+            "commitment": "9d3e856833e54767d827dbc043237e00d4059d10b70c02f5305a053146b63ae59b00bb69473e31a822e12d1d3e377ef1",
+            "block_records": 100,
+            "body_bytes": 23900,
+            "largest_body_bytes": 239,
+            "archive_bytes": 29380,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "verify": {
+          "elapsed_ms": 6.547268,
+          "peak_rss_kib": 8620,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+            "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+            "commitment": "9d3e856833e54767d827dbc043237e00d4059d10b70c02f5305a053146b63ae59b00bb69473e31a822e12d1d3e377ef1",
+            "block_records": 100,
+            "body_bytes": 23900,
+            "largest_body_bytes": 239,
+            "archive_bytes": 29380,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "restore": {
+          "elapsed_ms": 209.209748,
+          "peak_rss_kib": 10388,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+            "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+            "commitment": "9d3e856833e54767d827dbc043237e00d4059d10b70c02f5305a053146b63ae59b00bb69473e31a822e12d1d3e377ef1",
+            "block_records": 100,
+            "body_bytes": 23900,
+            "largest_body_bytes": 239,
+            "archive_bytes": 29380,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "restored_verify": {
+          "elapsed_ms": 8.499137,
+          "peak_rss_kib": 10380,
+          "result": {
+            "network": "regtest",
+            "height": 100,
+            "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+            "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+            "utxos": 100,
+            "stored_blocks": 100,
+            "mempool": 0,
+            "indexed_chain_metadata": false,
+            "recovered_tail": false
+          },
+          "stderr": ""
+        }
+      },
+      "restore_pairs": [
+        {
+          "order": [
+            "restore",
+            "restore-disk"
+          ],
+          "results": {
+            "restore": {
+              "restore": {
+                "elapsed_ms": 209.209748,
+                "peak_rss_kib": 10388,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "commitment": "9d3e856833e54767d827dbc043237e00d4059d10b70c02f5305a053146b63ae59b00bb69473e31a822e12d1d3e377ef1",
+                  "block_records": 100,
+                  "body_bytes": 23900,
+                  "largest_body_bytes": 239,
+                  "archive_bytes": 29380,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 8.499137,
+                "peak_rss_kib": 10380,
+                "result": {
+                  "network": "regtest",
+                  "height": 100,
+                  "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+                  "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "utxos": 100,
+                  "stored_blocks": 100,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 100,
+                  "sha256": "fc0f4e29e73a53f4a540aae316665a7ec6206ec59d7ebabf744a2aa4f31a2d27"
+                },
+                "coins": {
+                  "rows": 100,
+                  "sha256": "75dc59a63c270844ae923f4ebe5f9775f60dfa624b841ef69169d9208c796924"
+                },
+                "transaction_ids": {
+                  "rows": 100,
+                  "sha256": "6faf15bcb59e535d2d50d969c89e14d6da263876b6ff4e8fb0a9b7c6365df142"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "d73188574a1fe168f477ae08a5b5ea2c7f2404961f01984106273f0d2da622af"
+                },
+                "schema": 2
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 147456,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            },
+            "restore-disk": {
+              "restore": {
+                "elapsed_ms": 333.708847,
+                "peak_rss_kib": 11844,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "commitment": "9d3e856833e54767d827dbc043237e00d4059d10b70c02f5305a053146b63ae59b00bb69473e31a822e12d1d3e377ef1",
+                  "block_records": 100,
+                  "body_bytes": 23900,
+                  "largest_body_bytes": 239,
+                  "archive_bytes": 29380,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 30.6148,
+                "peak_rss_kib": 11396,
+                "result": {
+                  "network": "regtest",
+                  "height": 100,
+                  "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+                  "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "utxos": 100,
+                  "stored_blocks": 100,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 100,
+                  "sha256": "fc0f4e29e73a53f4a540aae316665a7ec6206ec59d7ebabf744a2aa4f31a2d27"
+                },
+                "coins": {
+                  "rows": 100,
+                  "sha256": "75dc59a63c270844ae923f4ebe5f9775f60dfa624b841ef69169d9208c796924"
+                },
+                "transaction_ids": {
+                  "rows": 100,
+                  "sha256": "6faf15bcb59e535d2d50d969c89e14d6da263876b6ff4e8fb0a9b7c6365df142"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "d73188574a1fe168f477ae08a5b5ea2c7f2404961f01984106273f0d2da622af"
+                },
+                "schema": 3
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 491520,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "restore-disk",
+            "restore"
+          ],
+          "results": {
+            "restore-disk": {
+              "restore": {
+                "elapsed_ms": 334.811619,
+                "peak_rss_kib": 11892,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "commitment": "9d3e856833e54767d827dbc043237e00d4059d10b70c02f5305a053146b63ae59b00bb69473e31a822e12d1d3e377ef1",
+                  "block_records": 100,
+                  "body_bytes": 23900,
+                  "largest_body_bytes": 239,
+                  "archive_bytes": 29380,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 25.509558,
+                "peak_rss_kib": 11328,
+                "result": {
+                  "network": "regtest",
+                  "height": 100,
+                  "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+                  "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "utxos": 100,
+                  "stored_blocks": 100,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 100,
+                  "sha256": "fc0f4e29e73a53f4a540aae316665a7ec6206ec59d7ebabf744a2aa4f31a2d27"
+                },
+                "coins": {
+                  "rows": 100,
+                  "sha256": "75dc59a63c270844ae923f4ebe5f9775f60dfa624b841ef69169d9208c796924"
+                },
+                "transaction_ids": {
+                  "rows": 100,
+                  "sha256": "6faf15bcb59e535d2d50d969c89e14d6da263876b6ff4e8fb0a9b7c6365df142"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "d73188574a1fe168f477ae08a5b5ea2c7f2404961f01984106273f0d2da622af"
+                },
+                "schema": 3
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 491520,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            },
+            "restore": {
+              "restore": {
+                "elapsed_ms": 238.867271,
+                "peak_rss_kib": 10488,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "commitment": "9d3e856833e54767d827dbc043237e00d4059d10b70c02f5305a053146b63ae59b00bb69473e31a822e12d1d3e377ef1",
+                  "block_records": 100,
+                  "body_bytes": 23900,
+                  "largest_body_bytes": 239,
+                  "archive_bytes": 29380,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 10.253989,
+                "peak_rss_kib": 10472,
+                "result": {
+                  "network": "regtest",
+                  "height": 100,
+                  "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+                  "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "utxos": 100,
+                  "stored_blocks": 100,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 100,
+                  "sha256": "fc0f4e29e73a53f4a540aae316665a7ec6206ec59d7ebabf744a2aa4f31a2d27"
+                },
+                "coins": {
+                  "rows": 100,
+                  "sha256": "75dc59a63c270844ae923f4ebe5f9775f60dfa624b841ef69169d9208c796924"
+                },
+                "transaction_ids": {
+                  "rows": 100,
+                  "sha256": "6faf15bcb59e535d2d50d969c89e14d6da263876b6ff4e8fb0a9b7c6365df142"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "d73188574a1fe168f477ae08a5b5ea2c7f2404961f01984106273f0d2da622af"
+                },
+                "schema": 2
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 147456,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "restore",
+            "restore-disk"
+          ],
+          "results": {
+            "restore": {
+              "restore": {
+                "elapsed_ms": 233.828787,
+                "peak_rss_kib": 10420,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "commitment": "9d3e856833e54767d827dbc043237e00d4059d10b70c02f5305a053146b63ae59b00bb69473e31a822e12d1d3e377ef1",
+                  "block_records": 100,
+                  "body_bytes": 23900,
+                  "largest_body_bytes": 239,
+                  "archive_bytes": 29380,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 10.522891,
+                "peak_rss_kib": 10424,
+                "result": {
+                  "network": "regtest",
+                  "height": 100,
+                  "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+                  "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "utxos": 100,
+                  "stored_blocks": 100,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 100,
+                  "sha256": "fc0f4e29e73a53f4a540aae316665a7ec6206ec59d7ebabf744a2aa4f31a2d27"
+                },
+                "coins": {
+                  "rows": 100,
+                  "sha256": "75dc59a63c270844ae923f4ebe5f9775f60dfa624b841ef69169d9208c796924"
+                },
+                "transaction_ids": {
+                  "rows": 100,
+                  "sha256": "6faf15bcb59e535d2d50d969c89e14d6da263876b6ff4e8fb0a9b7c6365df142"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "d73188574a1fe168f477ae08a5b5ea2c7f2404961f01984106273f0d2da622af"
+                },
+                "schema": 2
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 147456,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            },
+            "restore-disk": {
+              "restore": {
+                "elapsed_ms": 379.215447,
+                "peak_rss_kib": 11868,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "commitment": "9d3e856833e54767d827dbc043237e00d4059d10b70c02f5305a053146b63ae59b00bb69473e31a822e12d1d3e377ef1",
+                  "block_records": 100,
+                  "body_bytes": 23900,
+                  "largest_body_bytes": 239,
+                  "archive_bytes": 29380,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 29.758517,
+                "peak_rss_kib": 11348,
+                "result": {
+                  "network": "regtest",
+                  "height": 100,
+                  "tip": "09ad9b813a98288f1d97dde76abbccc8167180914dae0418f8dc6567bc6f8cac0cf1869e16795656bd3c0ac61b0db0bc",
+                  "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "utxos": 100,
+                  "stored_blocks": 100,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 100,
+                  "sha256": "fc0f4e29e73a53f4a540aae316665a7ec6206ec59d7ebabf744a2aa4f31a2d27"
+                },
+                "coins": {
+                  "rows": 100,
+                  "sha256": "75dc59a63c270844ae923f4ebe5f9775f60dfa624b841ef69169d9208c796924"
+                },
+                "transaction_ids": {
+                  "rows": 100,
+                  "sha256": "6faf15bcb59e535d2d50d969c89e14d6da263876b6ff4e8fb0a9b7c6365df142"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "d73188574a1fe168f477ae08a5b5ea2c7f2404961f01984106273f0d2da622af"
+                },
+                "schema": 3
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 491520,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "blocks": 1000,
+      "source_files_before_export": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 2781184,
+        "fee-estimator.dat": 3188,
+        "mempool.age": 172,
+        "mempool.dat": 4
+      },
+      "source_files_after_export": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 2781184,
+        "fee-estimator.dat": 3188,
+        "mempool.age": 172,
+        "mempool.dat": 4
+      },
+      "archive_sha256": "a11eff5fa88d557fed8b0266359f9679db08ef8dd7c5d17910d923631c237a47",
+      "restored_files_after_verify": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 2781184
+      },
+      "phases": {
+        "prepare": {
+          "elapsed_ms": 17472.13049,
+          "peak_rss_kib": 14552,
+          "result": {
+            "blocks": 1000,
+            "payments": 225,
+            "signatures": 225,
+            "body_bytes": 1473350,
+            "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f"
+          },
+          "stderr": ""
+        },
+        "export": {
+          "elapsed_ms": 205.757592,
+          "peak_rss_kib": 15356,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+            "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+            "commitment": "b25b34d7b023726c0cc0e1798be02bb6ae79cc7e4340dc95e7df9a834ff19fda3afd7c2d6bfb7657480c8727599ffaa1",
+            "block_records": 1000,
+            "body_bytes": 1473350,
+            "largest_body_bytes": 5725,
+            "archive_bytes": 1525630,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "verify": {
+          "elapsed_ms": 123.350413,
+          "peak_rss_kib": 9860,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+            "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+            "commitment": "b25b34d7b023726c0cc0e1798be02bb6ae79cc7e4340dc95e7df9a834ff19fda3afd7c2d6bfb7657480c8727599ffaa1",
+            "block_records": 1000,
+            "body_bytes": 1473350,
+            "largest_body_bytes": 5725,
+            "archive_bytes": 1525630,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "restore": {
+          "elapsed_ms": 2101.435531,
+          "peak_rss_kib": 13892,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+            "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+            "commitment": "b25b34d7b023726c0cc0e1798be02bb6ae79cc7e4340dc95e7df9a834ff19fda3afd7c2d6bfb7657480c8727599ffaa1",
+            "block_records": 1000,
+            "body_bytes": 1473350,
+            "largest_body_bytes": 5725,
+            "archive_bytes": 1525630,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "restored_verify": {
+          "elapsed_ms": 226.671805,
+          "peak_rss_kib": 15508,
+          "result": {
+            "network": "regtest",
+            "height": 1000,
+            "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+            "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+            "utxos": 1225,
+            "stored_blocks": 1000,
+            "mempool": 0,
+            "indexed_chain_metadata": false,
+            "recovered_tail": false
+          },
+          "stderr": ""
+        }
+      },
+      "restore_pairs": [
+        {
+          "order": [
+            "restore",
+            "restore-disk"
+          ],
+          "results": {
+            "restore": {
+              "restore": {
+                "elapsed_ms": 2101.435531,
+                "peak_rss_kib": 13892,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "commitment": "b25b34d7b023726c0cc0e1798be02bb6ae79cc7e4340dc95e7df9a834ff19fda3afd7c2d6bfb7657480c8727599ffaa1",
+                  "block_records": 1000,
+                  "body_bytes": 1473350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 1525630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 226.671805,
+                "peak_rss_kib": 15508,
+                "result": {
+                  "network": "regtest",
+                  "height": 1000,
+                  "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+                  "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "utxos": 1225,
+                  "stored_blocks": 1000,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 1000,
+                  "sha256": "6abcead56945bb1d1885e5830b9e4f001585fe41b3bb916d63a45e4579356f7d"
+                },
+                "coins": {
+                  "rows": 1225,
+                  "sha256": "c5275c21c0c279cf6df36d5e3c670d777916472c06445f281d7e7e3af9d8c15e"
+                },
+                "transaction_ids": {
+                  "rows": 1225,
+                  "sha256": "fc02682845c13530defdc1b3c7253b8c1b96ed7b7d5c94e2cbe2297de1d4af6d"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "b844fdb623ba26e8e0f290d735b5d82f3e8c470b1b980ad0b945c34a0308b9fa"
+                },
+                "schema": 2
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 2781184,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            },
+            "restore-disk": {
+              "restore": {
+                "elapsed_ms": 8106.336017,
+                "peak_rss_kib": 21644,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "commitment": "b25b34d7b023726c0cc0e1798be02bb6ae79cc7e4340dc95e7df9a834ff19fda3afd7c2d6bfb7657480c8727599ffaa1",
+                  "block_records": 1000,
+                  "body_bytes": 1473350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 1525630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 884.197238,
+                "peak_rss_kib": 21476,
+                "result": {
+                  "network": "regtest",
+                  "height": 1000,
+                  "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+                  "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "utxos": 1225,
+                  "stored_blocks": 1000,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 1000,
+                  "sha256": "6abcead56945bb1d1885e5830b9e4f001585fe41b3bb916d63a45e4579356f7d"
+                },
+                "coins": {
+                  "rows": 1225,
+                  "sha256": "c5275c21c0c279cf6df36d5e3c670d777916472c06445f281d7e7e3af9d8c15e"
+                },
+                "transaction_ids": {
+                  "rows": 1225,
+                  "sha256": "fc02682845c13530defdc1b3c7253b8c1b96ed7b7d5c94e2cbe2297de1d4af6d"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "b844fdb623ba26e8e0f290d735b5d82f3e8c470b1b980ad0b945c34a0308b9fa"
+                },
+                "schema": 3
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 9289728,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "restore-disk",
+            "restore"
+          ],
+          "results": {
+            "restore-disk": {
+              "restore": {
+                "elapsed_ms": 7100.263244,
+                "peak_rss_kib": 21384,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "commitment": "b25b34d7b023726c0cc0e1798be02bb6ae79cc7e4340dc95e7df9a834ff19fda3afd7c2d6bfb7657480c8727599ffaa1",
+                  "block_records": 1000,
+                  "body_bytes": 1473350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 1525630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 678.476069,
+                "peak_rss_kib": 21308,
+                "result": {
+                  "network": "regtest",
+                  "height": 1000,
+                  "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+                  "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "utxos": 1225,
+                  "stored_blocks": 1000,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 1000,
+                  "sha256": "6abcead56945bb1d1885e5830b9e4f001585fe41b3bb916d63a45e4579356f7d"
+                },
+                "coins": {
+                  "rows": 1225,
+                  "sha256": "c5275c21c0c279cf6df36d5e3c670d777916472c06445f281d7e7e3af9d8c15e"
+                },
+                "transaction_ids": {
+                  "rows": 1225,
+                  "sha256": "fc02682845c13530defdc1b3c7253b8c1b96ed7b7d5c94e2cbe2297de1d4af6d"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "b844fdb623ba26e8e0f290d735b5d82f3e8c470b1b980ad0b945c34a0308b9fa"
+                },
+                "schema": 3
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 9289728,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            },
+            "restore": {
+              "restore": {
+                "elapsed_ms": 2032.602597,
+                "peak_rss_kib": 14004,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "commitment": "b25b34d7b023726c0cc0e1798be02bb6ae79cc7e4340dc95e7df9a834ff19fda3afd7c2d6bfb7657480c8727599ffaa1",
+                  "block_records": 1000,
+                  "body_bytes": 1473350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 1525630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 172.110613,
+                "peak_rss_kib": 15220,
+                "result": {
+                  "network": "regtest",
+                  "height": 1000,
+                  "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+                  "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "utxos": 1225,
+                  "stored_blocks": 1000,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 1000,
+                  "sha256": "6abcead56945bb1d1885e5830b9e4f001585fe41b3bb916d63a45e4579356f7d"
+                },
+                "coins": {
+                  "rows": 1225,
+                  "sha256": "c5275c21c0c279cf6df36d5e3c670d777916472c06445f281d7e7e3af9d8c15e"
+                },
+                "transaction_ids": {
+                  "rows": 1225,
+                  "sha256": "fc02682845c13530defdc1b3c7253b8c1b96ed7b7d5c94e2cbe2297de1d4af6d"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "b844fdb623ba26e8e0f290d735b5d82f3e8c470b1b980ad0b945c34a0308b9fa"
+                },
+                "schema": 2
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 2781184,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "restore",
+            "restore-disk"
+          ],
+          "results": {
+            "restore": {
+              "restore": {
+                "elapsed_ms": 1883.180849,
+                "peak_rss_kib": 13888,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "commitment": "b25b34d7b023726c0cc0e1798be02bb6ae79cc7e4340dc95e7df9a834ff19fda3afd7c2d6bfb7657480c8727599ffaa1",
+                  "block_records": 1000,
+                  "body_bytes": 1473350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 1525630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 172.421426,
+                "peak_rss_kib": 15460,
+                "result": {
+                  "network": "regtest",
+                  "height": 1000,
+                  "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+                  "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "utxos": 1225,
+                  "stored_blocks": 1000,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 1000,
+                  "sha256": "6abcead56945bb1d1885e5830b9e4f001585fe41b3bb916d63a45e4579356f7d"
+                },
+                "coins": {
+                  "rows": 1225,
+                  "sha256": "c5275c21c0c279cf6df36d5e3c670d777916472c06445f281d7e7e3af9d8c15e"
+                },
+                "transaction_ids": {
+                  "rows": 1225,
+                  "sha256": "fc02682845c13530defdc1b3c7253b8c1b96ed7b7d5c94e2cbe2297de1d4af6d"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "b844fdb623ba26e8e0f290d735b5d82f3e8c470b1b980ad0b945c34a0308b9fa"
+                },
+                "schema": 2
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 2781184,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            },
+            "restore-disk": {
+              "restore": {
+                "elapsed_ms": 6229.60425,
+                "peak_rss_kib": 21528,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "commitment": "b25b34d7b023726c0cc0e1798be02bb6ae79cc7e4340dc95e7df9a834ff19fda3afd7c2d6bfb7657480c8727599ffaa1",
+                  "block_records": 1000,
+                  "body_bytes": 1473350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 1525630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 664.092923,
+                "peak_rss_kib": 21400,
+                "result": {
+                  "network": "regtest",
+                  "height": 1000,
+                  "tip": "07e3e2376361009e3fb9e7f498b8117d9143cbd5c61452b105cbfcb35f747de3e89c24cc9d932473c36208df260f7f0f",
+                  "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "utxos": 1225,
+                  "stored_blocks": 1000,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 1000,
+                  "sha256": "6abcead56945bb1d1885e5830b9e4f001585fe41b3bb916d63a45e4579356f7d"
+                },
+                "coins": {
+                  "rows": 1225,
+                  "sha256": "c5275c21c0c279cf6df36d5e3c670d777916472c06445f281d7e7e3af9d8c15e"
+                },
+                "transaction_ids": {
+                  "rows": 1225,
+                  "sha256": "fc02682845c13530defdc1b3c7253b8c1b96ed7b7d5c94e2cbe2297de1d4af6d"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "b844fdb623ba26e8e0f290d735b5d82f3e8c470b1b980ad0b945c34a0308b9fa"
+                },
+                "schema": 3
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 9289728,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "blocks": 3000,
+      "source_files_before_export": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 8658944,
+        "fee-estimator.dat": 3188,
+        "mempool.age": 172,
+        "mempool.dat": 4
+      },
+      "source_files_after_export": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 8658944,
+        "fee-estimator.dat": 3188,
+        "mempool.age": 172,
+        "mempool.dat": 4
+      },
+      "archive_sha256": "a918366179f82d727ef35075b20013d37b29deace93f297380ae5694d994f442",
+      "restored_files_after_verify": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 8658944
+      },
+      "phases": {
+        "prepare": {
+          "elapsed_ms": 34001.156939,
+          "peak_rss_kib": 21660,
+          "result": {
+            "blocks": 3000,
+            "payments": 725,
+            "signatures": 725,
+            "body_bytes": 4694350,
+            "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7"
+          },
+          "stderr": ""
+        },
+        "export": {
+          "elapsed_ms": 511.75483,
+          "peak_rss_kib": 25120,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+            "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+            "commitment": "abe6cbc6c34aa17cdedb14ec32bbc50aa45fb6ee8586c1021c2266f79db5b6fb7d0dd4d0212dc86d9c3bc0d1b70ea91b",
+            "block_records": 3000,
+            "body_bytes": 4694350,
+            "largest_body_bytes": 5725,
+            "archive_bytes": 4850630,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "verify": {
+          "elapsed_ms": 250.65847,
+          "peak_rss_kib": 12828,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+            "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+            "commitment": "abe6cbc6c34aa17cdedb14ec32bbc50aa45fb6ee8586c1021c2266f79db5b6fb7d0dd4d0212dc86d9c3bc0d1b70ea91b",
+            "block_records": 3000,
+            "body_bytes": 4694350,
+            "largest_body_bytes": 5725,
+            "archive_bytes": 4850630,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "restore": {
+          "elapsed_ms": 4655.882298,
+          "peak_rss_kib": 21404,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+            "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+            "commitment": "abe6cbc6c34aa17cdedb14ec32bbc50aa45fb6ee8586c1021c2266f79db5b6fb7d0dd4d0212dc86d9c3bc0d1b70ea91b",
+            "block_records": 3000,
+            "body_bytes": 4694350,
+            "largest_body_bytes": 5725,
+            "archive_bytes": 4850630,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "restored_verify": {
+          "elapsed_ms": 485.730659,
+          "peak_rss_kib": 25028,
+          "result": {
+            "network": "regtest",
+            "height": 3000,
+            "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+            "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+            "utxos": 3725,
+            "stored_blocks": 3000,
+            "mempool": 0,
+            "indexed_chain_metadata": false,
+            "recovered_tail": false
+          },
+          "stderr": ""
+        }
+      },
+      "restore_pairs": [
+        {
+          "order": [
+            "restore",
+            "restore-disk"
+          ],
+          "results": {
+            "restore": {
+              "restore": {
+                "elapsed_ms": 4655.882298,
+                "peak_rss_kib": 21404,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+                  "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "commitment": "abe6cbc6c34aa17cdedb14ec32bbc50aa45fb6ee8586c1021c2266f79db5b6fb7d0dd4d0212dc86d9c3bc0d1b70ea91b",
+                  "block_records": 3000,
+                  "body_bytes": 4694350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 4850630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 485.730659,
+                "peak_rss_kib": 25028,
+                "result": {
+                  "network": "regtest",
+                  "height": 3000,
+                  "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+                  "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "utxos": 3725,
+                  "stored_blocks": 3000,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 3000,
+                  "sha256": "5c3892b1eea95da3ee0277ee68961d6588238d883e1513941199d3aa9672e9cb"
+                },
+                "coins": {
+                  "rows": 3725,
+                  "sha256": "4799d6d71068ea3f4b35ce243e295adf8acd27823ae53d6c3673d783d1fa1771"
+                },
+                "transaction_ids": {
+                  "rows": 3725,
+                  "sha256": "c88a61b0345f8f50c498f612fe900ed75d5b49cbe2038829940665522afc5c9b"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "61a66283ddb1ed2b0f4f1b92fbf71855230b635f67821b2b286974f87f6ac360"
+                },
+                "schema": 2
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 8658944,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            },
+            "restore-disk": {
+              "restore": {
+                "elapsed_ms": 20949.404452,
+                "peak_rss_kib": 22104,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+                  "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "commitment": "abe6cbc6c34aa17cdedb14ec32bbc50aa45fb6ee8586c1021c2266f79db5b6fb7d0dd4d0212dc86d9c3bc0d1b70ea91b",
+                  "block_records": 3000,
+                  "body_bytes": 4694350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 4850630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 3005.266289,
+                "peak_rss_kib": 26828,
+                "result": {
+                  "network": "regtest",
+                  "height": 3000,
+                  "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+                  "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "utxos": 3725,
+                  "stored_blocks": 3000,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 3000,
+                  "sha256": "5c3892b1eea95da3ee0277ee68961d6588238d883e1513941199d3aa9672e9cb"
+                },
+                "coins": {
+                  "rows": 3725,
+                  "sha256": "4799d6d71068ea3f4b35ce243e295adf8acd27823ae53d6c3673d783d1fa1771"
+                },
+                "transaction_ids": {
+                  "rows": 3725,
+                  "sha256": "c88a61b0345f8f50c498f612fe900ed75d5b49cbe2038829940665522afc5c9b"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "61a66283ddb1ed2b0f4f1b92fbf71855230b635f67821b2b286974f87f6ac360"
+                },
+                "schema": 3
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 31649792,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "restore-disk",
+            "restore"
+          ],
+          "results": {
+            "restore-disk": {
+              "restore": {
+                "elapsed_ms": 21418.316128,
+                "peak_rss_kib": 22008,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+                  "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "commitment": "abe6cbc6c34aa17cdedb14ec32bbc50aa45fb6ee8586c1021c2266f79db5b6fb7d0dd4d0212dc86d9c3bc0d1b70ea91b",
+                  "block_records": 3000,
+                  "body_bytes": 4694350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 4850630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 2283.553528,
+                "peak_rss_kib": 26452,
+                "result": {
+                  "network": "regtest",
+                  "height": 3000,
+                  "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+                  "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "utxos": 3725,
+                  "stored_blocks": 3000,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 3000,
+                  "sha256": "5c3892b1eea95da3ee0277ee68961d6588238d883e1513941199d3aa9672e9cb"
+                },
+                "coins": {
+                  "rows": 3725,
+                  "sha256": "4799d6d71068ea3f4b35ce243e295adf8acd27823ae53d6c3673d783d1fa1771"
+                },
+                "transaction_ids": {
+                  "rows": 3725,
+                  "sha256": "c88a61b0345f8f50c498f612fe900ed75d5b49cbe2038829940665522afc5c9b"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "61a66283ddb1ed2b0f4f1b92fbf71855230b635f67821b2b286974f87f6ac360"
+                },
+                "schema": 3
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 31649792,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            },
+            "restore": {
+              "restore": {
+                "elapsed_ms": 3849.605981,
+                "peak_rss_kib": 21528,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+                  "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "commitment": "abe6cbc6c34aa17cdedb14ec32bbc50aa45fb6ee8586c1021c2266f79db5b6fb7d0dd4d0212dc86d9c3bc0d1b70ea91b",
+                  "block_records": 3000,
+                  "body_bytes": 4694350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 4850630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 437.603902,
+                "peak_rss_kib": 25300,
+                "result": {
+                  "network": "regtest",
+                  "height": 3000,
+                  "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+                  "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "utxos": 3725,
+                  "stored_blocks": 3000,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 3000,
+                  "sha256": "5c3892b1eea95da3ee0277ee68961d6588238d883e1513941199d3aa9672e9cb"
+                },
+                "coins": {
+                  "rows": 3725,
+                  "sha256": "4799d6d71068ea3f4b35ce243e295adf8acd27823ae53d6c3673d783d1fa1771"
+                },
+                "transaction_ids": {
+                  "rows": 3725,
+                  "sha256": "c88a61b0345f8f50c498f612fe900ed75d5b49cbe2038829940665522afc5c9b"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "61a66283ddb1ed2b0f4f1b92fbf71855230b635f67821b2b286974f87f6ac360"
+                },
+                "schema": 2
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 8658944,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "restore",
+            "restore-disk"
+          ],
+          "results": {
+            "restore": {
+              "restore": {
+                "elapsed_ms": 3977.373585,
+                "peak_rss_kib": 21388,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+                  "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "commitment": "abe6cbc6c34aa17cdedb14ec32bbc50aa45fb6ee8586c1021c2266f79db5b6fb7d0dd4d0212dc86d9c3bc0d1b70ea91b",
+                  "block_records": 3000,
+                  "body_bytes": 4694350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 4850630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 446.663738,
+                "peak_rss_kib": 25168,
+                "result": {
+                  "network": "regtest",
+                  "height": 3000,
+                  "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+                  "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "utxos": 3725,
+                  "stored_blocks": 3000,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 3000,
+                  "sha256": "5c3892b1eea95da3ee0277ee68961d6588238d883e1513941199d3aa9672e9cb"
+                },
+                "coins": {
+                  "rows": 3725,
+                  "sha256": "4799d6d71068ea3f4b35ce243e295adf8acd27823ae53d6c3673d783d1fa1771"
+                },
+                "transaction_ids": {
+                  "rows": 3725,
+                  "sha256": "c88a61b0345f8f50c498f612fe900ed75d5b49cbe2038829940665522afc5c9b"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "61a66283ddb1ed2b0f4f1b92fbf71855230b635f67821b2b286974f87f6ac360"
+                },
+                "schema": 2
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 8658944,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            },
+            "restore-disk": {
+              "restore": {
+                "elapsed_ms": 21198.302674,
+                "peak_rss_kib": 21908,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+                  "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "commitment": "abe6cbc6c34aa17cdedb14ec32bbc50aa45fb6ee8586c1021c2266f79db5b6fb7d0dd4d0212dc86d9c3bc0d1b70ea91b",
+                  "block_records": 3000,
+                  "body_bytes": 4694350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 4850630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "verify": {
+                "elapsed_ms": 2368.148246,
+                "peak_rss_kib": 26428,
+                "result": {
+                  "network": "regtest",
+                  "height": 3000,
+                  "tip": "0d1a59ab77518094c5540d429a3f4e05624bcd173963a0751802b6db06585da80d5277359a47ae548a03013aa064e7e7",
+                  "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "utxos": 3725,
+                  "stored_blocks": 3000,
+                  "mempool": 0,
+                  "indexed_chain_metadata": false,
+                  "recovered_tail": false
+                },
+                "stderr": ""
+              },
+              "logical_state": {
+                "blocks": {
+                  "rows": 3000,
+                  "sha256": "5c3892b1eea95da3ee0277ee68961d6588238d883e1513941199d3aa9672e9cb"
+                },
+                "coins": {
+                  "rows": 3725,
+                  "sha256": "4799d6d71068ea3f4b35ce243e295adf8acd27823ae53d6c3673d783d1fa1771"
+                },
+                "transaction_ids": {
+                  "rows": 3725,
+                  "sha256": "c88a61b0345f8f50c498f612fe900ed75d5b49cbe2038829940665522afc5c9b"
+                },
+                "tip": {
+                  "rows": 1,
+                  "sha256": "61a66283ddb1ed2b0f4f1b92fbf71855230b635f67821b2b286974f87f6ac360"
+                },
+                "schema": 3
+              },
+              "files_after_verify": {
+                "blocks.log": 64,
+                "chainstate.required": 112,
+                "chainstate.sqlite": 31649792,
+                "chainstate.sqlite-shm": 32768,
+                "chainstate.sqlite-wal": 0
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
