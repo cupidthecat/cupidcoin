@@ -1176,6 +1176,23 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
         const auto trees = Chainstate::prune_branch_state(directory, rules, anchor, 1, 4, archive);
         require(trees.omitted_roots == 5, "branch pruning leaves a replay range with multiple omitted trees");
         omitted.push_back(&fixture.funding);
+
+        const auto partial = directory.parent_path() / "branch-range-missing-body";
+        std::filesystem::copy(directory, partial, std::filesystem::copy_options::recursive);
+        Node waiting(partial, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
+                     OmittedBodyPolicy::allow_anchored);
+        waiting.restore_omitted_body(fixture.funding);
+        waiting.restore_omitted_body(fixture.a2);
+        waiting.restore_omitted_branch(id(fixture.a2), id(fixture.a3));
+        persistent_test::Database db(partial);
+        require(db.scalar("SELECT count(*) FROM branch_omissions") == 3 &&
+                db.scalar("SELECT count(*) FROM branch_omissions WHERE block_id=" +
+                          persistent_test::blob(id(fixture.a3))) == 1,
+                "a missing look-ahead body leaves its tree omitted and the required prefix repaired");
+        waiting.restore_omitted_body(fixture.b2);
+        waiting.restore_omitted_branch(id(fixture.b2), id(fixture.a3));
+        require(db.scalar("SELECT count(*) FROM branch_omissions") == 2 && waiting.restart_anchor() == anchor,
+                "a look-ahead on another lineage cannot change the replay range or accepted history");
     }
     persistent_test::ConnectionCapture capture;
     Node node(directory, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
@@ -1284,6 +1301,9 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
                         "missing history defers the winning candidate without publishing it");
             } catch (const BranchStateUnavailable& missing) {
                 missing_branches.insert(missing.id);
+                if (missing.id == id(fixture.b2))
+                    require(missing.replay_through == id(fixture.b3),
+                            "the blocked reconnect supplies the last accepted parent on its own path");
                 require(node.restart_anchor() == anchor && !node.chain().contains(id(fixture.b5)),
                         "missing parent trees leave accepted history unchanged");
             }
@@ -1306,12 +1326,11 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
                 "the winning fork required repair on both accepted branches");
         require(!node.restore_omitted_body(fixture.funding), "the common ancestor was restored for branch replay");
         persistent_test::Database db(directory);
-        require(db.scalar("SELECT count(*) FROM branch_omissions") == 2,
-                "live recovery fills both required lineages and leaves unrelated omissions");
-        // Height-three trees are still omitted. Verify the resulting store
-        // after completing both lineages from the now-resident body data.
+        require(db.scalar("SELECT count(*) FROM branch_omissions") == 1 &&
+                db.scalar("SELECT count(*) FROM branch_omissions WHERE block_id=" +
+                          persistent_test::blob(id(fixture.a3))) == 1,
+                "one replay fills both consecutive parents on the candidate branch");
         node.restore_omitted_branch(id(fixture.a3));
-        node.restore_omitted_branch(id(fixture.b3));
     } else {
         require(missing_branches.empty() && needed == expected_bodies,
                 "body-only pruning continues to report each blocked block");

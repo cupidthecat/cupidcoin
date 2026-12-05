@@ -162,7 +162,7 @@ void SyncSession::fail() {
         catch (const BlockBodyUnavailable& unavailable) {
             missing_body_ = unavailable.id;
         } catch (const BranchStateUnavailable& unavailable) {
-            missing_branch_ = unavailable.id;
+            missing_branch_ = BranchRecoveryRequest{unavailable.id, unavailable.replay_through};
         } catch (const Error&) {
             node_failure_ = failure;
         }

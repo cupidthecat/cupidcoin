@@ -53,7 +53,7 @@ using detail::SqliteBranchNodes;
 constexpr int SCHEMA_VERSION = 2;
 constexpr int BRANCH_SCHEMA_VERSION = 3;
 constexpr int BRANCH_OMISSION_VERSION = 7;
-constexpr std::size_t MAX_BRANCH_REPLAY_BLOCKS = 256;
+using detail::MAX_BRANCH_REPLAY_BLOCKS;
 bool undo_omission_version(sqlite3_int64 version) {
     return version == undo_omission::VERSION || version == BRANCH_OMISSION_VERSION;
 }
@@ -390,9 +390,6 @@ struct Chainstate::BodyRepair {
 
 BlockBodyUnavailable::BlockBodyUnavailable(const Hash& block)
     : Error("block body is explicitly omitted: " + hex(block)), id(block) {}
-
-BranchStateUnavailable::BranchStateUnavailable(const Hash& block)
-    : CoinViewError("branch state is explicitly omitted: " + hex(block)), id(block) {}
 
 RestartAnchor parse_restart_anchor(std::string_view text) {
     const auto colon = text.find(':');
@@ -2219,7 +2216,7 @@ bool Chainstate::restore_omitted_body(const Chain& chain, const Block& block) {
     return restored;
 }
 
-void Chainstate::restore_omitted_branch(const Chain& chain, const Hash& target) {
+void Chainstate::restore_omitted_branch(const Chain& chain, const Hash& target, std::optional<Hash> replay_through) {
     auto& state = *impl_;
     require_usable();
     if (!state.supports_branch_omissions || chain.undo_source_.lock() != state.undo_source)
@@ -2237,16 +2234,41 @@ void Chainstate::restore_omitted_branch(const Chain& chain, const Hash& target) 
             ancestor = chain.entry(ancestor).header.previous;
         }
         std::reverse(lineage.begin(), lineage.end());
+        if (lineage.empty()) return;
 
         Statement body(state.database, "SELECT b.arrival,b.body_hash,p.body IS NOT NULL,p.omitted FROM blocks b "
                                        "LEFT JOIN block_bodies p ON p.arrival=b.arrival WHERE b.id=?1");
-        for (const auto& id : lineage) {
+        const auto require_local_body = [&](const Hash& id) {
             const auto& checksum = chain.entry(id).body_hash;
             body.bytes(1, id);
             if (!body.row() || fixed<48>(body.bytes(1, 48)) != checksum)
                 throw CoinViewError("branch recovery body record differs from the loaded chain index");
             state.require_body(body, body.number(2) == 1, 3, body.number(0), id, checksum);
             body.reset();
+        };
+        for (const auto& id : lineage) require_local_body(id);
+
+        if (!replay_through || !chain.contains(*replay_through)) return;
+        const auto target_height = chain.header(target).height;
+        std::vector<Hash> following;
+        auto id = *replay_through;
+        while (id != target && following.size() < MAX_BRANCH_REPLAY_BLOCKS - 1) {
+            const auto header = chain.header(id);
+            if (header.height <= target_height) break;
+            following.push_back(id);
+            id = header.previous;
+        }
+        if (id != target) return;
+        for (auto next = following.rbegin(); next != following.rend(); ++next) {
+            if (lineage.size() == MAX_BRANCH_REPLAY_BLOCKS ||
+                !state.branch_omitted(*next, state.require_root(*next))) break;
+            try {
+                require_local_body(*next);
+            } catch (const BlockBodyUnavailable&) {
+                // Extra trees must never delay the required recovery for another download.
+                break;
+            }
+            lineage.push_back(*next);
         }
     });
     if (lineage.empty()) return;

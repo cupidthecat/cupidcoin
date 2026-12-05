@@ -94,7 +94,9 @@ public:
     Block block(const Hash& id) const;
     /** Restore a known omitted body while the node owns its chainstate. */
     bool restore_omitted_body(const Block& block) { return chainstate_.restore_omitted_body(chain_, block); }
-    void restore_omitted_branch(const Hash& target) { chainstate_.restore_omitted_branch(chain_, target); }
+    void restore_omitted_branch(const Hash& target, std::optional<Hash> replay_through = {}) {
+        chainstate_.restore_omitted_branch(chain_, target, replay_through);
+    }
     /** Fully revalidate all stored branches and compare every cached ledger delta. */
     void verify() const;
     /** Compare selected state and stored authenticated roots against a chain

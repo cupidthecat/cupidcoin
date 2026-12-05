@@ -10,6 +10,8 @@ struct sqlite3;
 namespace cupid { class Chain; }
 
 namespace cupid::detail {
+inline constexpr std::size_t MAX_BRANCH_REPLAY_BLOCKS = 256;
+
 /** One checked owning read from the chainstate connection. The store owns the
  * provider; chains hold only weak references, and returned deltas are immutable
  * owning values independent of the connection. No decoded cache is retained.

@@ -159,6 +159,9 @@ std::size_t undo_items(const LedgerDelta& delta) noexcept {
 }
 } // namespace
 
+BranchStateUnavailable::BranchStateUnavailable(const Hash& block)
+    : CoinViewError("branch state is explicitly omitted: " + hex(block)), id(block) {}
+
 ChainEntry::ChainEntry(BlockHeader header_value, const Hash& body, const Work& cumulative,
                        LedgerDelta delta)
     : header(header_value), body_hash(body), work(cumulative),
@@ -654,6 +657,18 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
         auto remaining = std::numeric_limits<std::size_t>::max();
         paths = branch_paths(tip_, b.header.previous, remaining).value();
     }
+    const detail::SpanBlockPath resident_disconnect(paths.disconnect), resident_connect(paths.connect);
+    const auto connecting_delta = [&](const BlockPath& path, std::uint64_t i) {
+        try {
+            return delta(path.at(i));
+        } catch (BranchStateUnavailable& missing) {
+            // Each connected block may need the tree of its parent to replay undo.
+            const auto following = std::min<std::uint64_t>(path.size() - i - 1,
+                                                           detail::MAX_BRANCH_REPLAY_BLOCKS - 1);
+            if (following != 0) missing.replay_through = header(path.at(i + following)).previous;
+            throw;
+        }
+    };
     const LedgerCoinView resident_parent(ledger_);
     std::optional<detail::BranchState> fork_state;
     std::optional<ComparedParent> compared;
@@ -662,7 +677,8 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
         if (disk_selected_) fork_state.emplace(*parent_view, disk_counts_.coins, disk_counts_.transaction_ids);
         else fork_state.emplace(ledger_, *parent_view);
         for (const auto& old : paths.disconnect) fork_state->disconnect(*delta(old));
-        for (const auto& next : paths.connect) fork_state->connect(*delta(next));
+        for (std::uint64_t i = 0; i < resident_connect.size(); ++i)
+            fork_state->connect(*connecting_delta(resident_connect, i));
         parent_view = &*fork_state;
     }
     if (authenticated_parent) {
@@ -686,7 +702,6 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
         indexed_connect.emplace(*metadata_index_, plan.parent,
             connected == 0 ? 0 : plan.common_height + 1, connected, false);
     }
-    const detail::SpanBlockPath resident_disconnect(paths.disconnect), resident_connect(paths.connect);
     const BlockPath& disconnect = indexed_disconnect ? static_cast<const BlockPath&>(*indexed_disconnect) :
                                                       resident_disconnect;
     const BlockPath& connect = indexed_connect ? static_cast<const BlockPath&>(*indexed_connect) : resident_connect;
@@ -703,7 +718,7 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
             for (std::uint64_t i = 0; i < disconnect.size(); ++i)
                 reorg->disconnect(*this->delta(disconnect.at(i)));
             for (std::uint64_t i = 0; i < connect.size(); ++i)
-                reorg->connect(*this->delta(connect.at(i)));
+                reorg->connect(*connecting_delta(connect, i));
             if (reorg->root() != *authenticated_parent_root) {
                 *disagreement = true;
                 throw CoinViewError("authenticated parent differs from independently reconstructed state; reopen the node");
