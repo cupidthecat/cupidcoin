@@ -1,0 +1,980 @@
+{
+  "environment": "Linux-5.15.153.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "binary_sha256": {
+    "cupidcoin": "4b8117f035238e67007198d7d89ae23f67ce54bbd6daf7046876630292f3a6ef",
+    "cupidcoin-history": "6a528c5f733f0b18c438875d9805dcef3f2755161df2cb1528eeb14847c84bee",
+    "history_archive_fixture": "a18f6124da94ef788a91d39b9af8b41ad0a65e59e809f4fdbfc297e362e41eba"
+  },
+  "source_sha256": {
+    "src/history_archive.cpp": "ee4236fa807e2eb756187e1e4d828e79c55d17b2bc9a736aeb2a955471337d6d",
+    "src/history_archive_main.cpp": "11671993a0a6531895f7ccf9bef59dd721f5d37988b673ba65156b028aff8e33",
+    "benchmarks/history_archive_fixture.cpp": "f746656007da0c678c3cf95bb078dae2a11969eac36ad40d6379d6e1e9f64dac",
+    "contrib/measure-history-archive.py": "b1f8e5db248d0196403b2c6e797d5f5c9039cf5679ead94f7e8d4b7b3e2e62d4"
+  },
+  "method": "GNU time per-process maximum RSS, monotonic wall time; no OS cache eviction",
+  "workloads": [
+    {
+      "blocks": 100,
+      "source_files_before_export": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 147456,
+        "mempool.dat": 4
+      },
+      "source_files_after_export": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 147456,
+        "mempool.dat": 4
+      },
+      "archive_sha256": "e580bdcb9e952436d3159c227ddcc7a9302315aec564aaee46879dbee472b293",
+      "restored_files_after_verify": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 147456
+      },
+      "phases": {
+        "prepare": {
+          "elapsed_ms": 184.399926,
+          "peak_rss_kib": 10576,
+          "result": {
+            "blocks": 100,
+            "payments": 0,
+            "signatures": 0,
+            "body_bytes": 23900,
+            "tip": "04e13878907a2c65e4bdfe70343c8735fb90c7e71f2df7011e379de3ca1ee5c2feb403e444488a77a022e34cf9d0491b"
+          },
+          "stderr": ""
+        },
+        "export": {
+          "elapsed_ms": 12.394729,
+          "peak_rss_kib": 10240,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "04e13878907a2c65e4bdfe70343c8735fb90c7e71f2df7011e379de3ca1ee5c2feb403e444488a77a022e34cf9d0491b",
+            "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+            "commitment": "70a958966d007c4a3acccd14e3e506d42349c193f1853d41a69dcb4b0950da22a93dd0786b71ac8fa1fbf408633aa5d7",
+            "block_records": 100,
+            "body_bytes": 23900,
+            "largest_body_bytes": 239,
+            "archive_bytes": 29380,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "verify": {
+          "elapsed_ms": 4.245581,
+          "peak_rss_kib": 8800,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "04e13878907a2c65e4bdfe70343c8735fb90c7e71f2df7011e379de3ca1ee5c2feb403e444488a77a022e34cf9d0491b",
+            "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+            "commitment": "70a958966d007c4a3acccd14e3e506d42349c193f1853d41a69dcb4b0950da22a93dd0786b71ac8fa1fbf408633aa5d7",
+            "block_records": 100,
+            "body_bytes": 23900,
+            "largest_body_bytes": 239,
+            "archive_bytes": 29380,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "restore": {
+          "elapsed_ms": 196.931351,
+          "peak_rss_kib": 10312,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "04e13878907a2c65e4bdfe70343c8735fb90c7e71f2df7011e379de3ca1ee5c2feb403e444488a77a022e34cf9d0491b",
+            "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+            "commitment": "70a958966d007c4a3acccd14e3e506d42349c193f1853d41a69dcb4b0950da22a93dd0786b71ac8fa1fbf408633aa5d7",
+            "block_records": 100,
+            "body_bytes": 23900,
+            "largest_body_bytes": 239,
+            "archive_bytes": 29380,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "restored_verify": {
+          "elapsed_ms": 8.608107,
+          "peak_rss_kib": 10400,
+          "result": {
+            "network": "regtest",
+            "height": 100,
+            "tip": "04e13878907a2c65e4bdfe70343c8735fb90c7e71f2df7011e379de3ca1ee5c2feb403e444488a77a022e34cf9d0491b",
+            "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+            "utxos": 100,
+            "stored_blocks": 100,
+            "mempool": 0,
+            "indexed_chain_metadata": false,
+            "recovered_tail": false
+          },
+          "stderr": ""
+        }
+      },
+      "export_comparison": {
+        "source_migration": {
+          "elapsed_ms": 26.886811,
+          "peak_rss_kib": 10900,
+          "result": {
+            "network": "regtest",
+            "height": 100,
+            "tip": "04e13878907a2c65e4bdfe70343c8735fb90c7e71f2df7011e379de3ca1ee5c2feb403e444488a77a022e34cf9d0491b",
+            "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+            "utxos": 100,
+            "stored_blocks": 100,
+            "mempool": 0,
+            "indexed_chain_metadata": false,
+            "recovered_tail": false
+          },
+          "stderr": ""
+        },
+        "source_files_after_export": {
+          "blocks.log": 64,
+          "chainstate.required": 112,
+          "chainstate.sqlite": 495616,
+          "chainstate.sqlite-shm": 32768,
+          "chainstate.sqlite-wal": 0,
+          "mempool.dat": 4
+        },
+        "source_state": {
+          "blocks": {
+            "rows": 100,
+            "sha256": "c4e32e598752b9c79d92b3b4cc9aab9a1d8c10ae3ff2215514943f24ebb5ce43"
+          },
+          "coins": {
+            "rows": 100,
+            "sha256": "a4169ebcacda601bce7c7ce070706795b9a7a7d95ed3320363173c8349964e23"
+          },
+          "transaction_ids": {
+            "rows": 100,
+            "sha256": "fd1529b880ea2dfc2c2dbe0a49c36c6e7ed779ab0d2ac10be94c33b4ab5c9360"
+          },
+          "tip": {
+            "rows": 1,
+            "sha256": "8ff5a030b11174f9d0bd398b1e11f851975d6fbc3afdafb16c0bf5910597cc22"
+          },
+          "schema": 3
+        },
+        "pairs": [
+          {
+            "order": [
+              "export",
+              "export-disk"
+            ],
+            "results": {
+              "export": {
+                "elapsed_ms": 21.023544,
+                "peak_rss_kib": 10980,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "04e13878907a2c65e4bdfe70343c8735fb90c7e71f2df7011e379de3ca1ee5c2feb403e444488a77a022e34cf9d0491b",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "commitment": "70a958966d007c4a3acccd14e3e506d42349c193f1853d41a69dcb4b0950da22a93dd0786b71ac8fa1fbf408633aa5d7",
+                  "block_records": 100,
+                  "body_bytes": 23900,
+                  "largest_body_bytes": 239,
+                  "archive_bytes": 29380,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "export-disk": {
+                "elapsed_ms": 290.908008,
+                "peak_rss_kib": 12660,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "04e13878907a2c65e4bdfe70343c8735fb90c7e71f2df7011e379de3ca1ee5c2feb403e444488a77a022e34cf9d0491b",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "commitment": "70a958966d007c4a3acccd14e3e506d42349c193f1853d41a69dcb4b0950da22a93dd0786b71ac8fa1fbf408633aa5d7",
+                  "block_records": 100,
+                  "body_bytes": 23900,
+                  "largest_body_bytes": 239,
+                  "archive_bytes": 29380,
+                  "source_bound": true
+                },
+                "stderr": ""
+              }
+            }
+          },
+          {
+            "order": [
+              "export-disk",
+              "export"
+            ],
+            "results": {
+              "export-disk": {
+                "elapsed_ms": 295.308854,
+                "peak_rss_kib": 12616,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "04e13878907a2c65e4bdfe70343c8735fb90c7e71f2df7011e379de3ca1ee5c2feb403e444488a77a022e34cf9d0491b",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "commitment": "70a958966d007c4a3acccd14e3e506d42349c193f1853d41a69dcb4b0950da22a93dd0786b71ac8fa1fbf408633aa5d7",
+                  "block_records": 100,
+                  "body_bytes": 23900,
+                  "largest_body_bytes": 239,
+                  "archive_bytes": 29380,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "export": {
+                "elapsed_ms": 18.458105,
+                "peak_rss_kib": 11036,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "04e13878907a2c65e4bdfe70343c8735fb90c7e71f2df7011e379de3ca1ee5c2feb403e444488a77a022e34cf9d0491b",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "commitment": "70a958966d007c4a3acccd14e3e506d42349c193f1853d41a69dcb4b0950da22a93dd0786b71ac8fa1fbf408633aa5d7",
+                  "block_records": 100,
+                  "body_bytes": 23900,
+                  "largest_body_bytes": 239,
+                  "archive_bytes": 29380,
+                  "source_bound": true
+                },
+                "stderr": ""
+              }
+            }
+          },
+          {
+            "order": [
+              "export",
+              "export-disk"
+            ],
+            "results": {
+              "export": {
+                "elapsed_ms": 19.214706,
+                "peak_rss_kib": 10880,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "04e13878907a2c65e4bdfe70343c8735fb90c7e71f2df7011e379de3ca1ee5c2feb403e444488a77a022e34cf9d0491b",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "commitment": "70a958966d007c4a3acccd14e3e506d42349c193f1853d41a69dcb4b0950da22a93dd0786b71ac8fa1fbf408633aa5d7",
+                  "block_records": 100,
+                  "body_bytes": 23900,
+                  "largest_body_bytes": 239,
+                  "archive_bytes": 29380,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "export-disk": {
+                "elapsed_ms": 293.497514,
+                "peak_rss_kib": 12664,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "04e13878907a2c65e4bdfe70343c8735fb90c7e71f2df7011e379de3ca1ee5c2feb403e444488a77a022e34cf9d0491b",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "commitment": "70a958966d007c4a3acccd14e3e506d42349c193f1853d41a69dcb4b0950da22a93dd0786b71ac8fa1fbf408633aa5d7",
+                  "block_records": 100,
+                  "body_bytes": 23900,
+                  "largest_body_bytes": 239,
+                  "archive_bytes": 29380,
+                  "source_bound": true
+                },
+                "stderr": ""
+              }
+            }
+          },
+          {
+            "order": [
+              "export-disk",
+              "export"
+            ],
+            "results": {
+              "export-disk": {
+                "elapsed_ms": 263.227484,
+                "peak_rss_kib": 12744,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "04e13878907a2c65e4bdfe70343c8735fb90c7e71f2df7011e379de3ca1ee5c2feb403e444488a77a022e34cf9d0491b",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "commitment": "70a958966d007c4a3acccd14e3e506d42349c193f1853d41a69dcb4b0950da22a93dd0786b71ac8fa1fbf408633aa5d7",
+                  "block_records": 100,
+                  "body_bytes": 23900,
+                  "largest_body_bytes": 239,
+                  "archive_bytes": 29380,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "export": {
+                "elapsed_ms": 24.271412,
+                "peak_rss_kib": 10900,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "04e13878907a2c65e4bdfe70343c8735fb90c7e71f2df7011e379de3ca1ee5c2feb403e444488a77a022e34cf9d0491b",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000650",
+                  "commitment": "70a958966d007c4a3acccd14e3e506d42349c193f1853d41a69dcb4b0950da22a93dd0786b71ac8fa1fbf408633aa5d7",
+                  "block_records": 100,
+                  "body_bytes": 23900,
+                  "largest_body_bytes": 239,
+                  "archive_bytes": 29380,
+                  "source_bound": true
+                },
+                "stderr": ""
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "blocks": 1000,
+      "source_files_before_export": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 2777088,
+        "fee-estimator.dat": 3188,
+        "mempool.age": 172,
+        "mempool.dat": 4
+      },
+      "source_files_after_export": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 2777088,
+        "fee-estimator.dat": 3188,
+        "mempool.age": 172,
+        "mempool.dat": 4
+      },
+      "archive_sha256": "411ecae3723fcb7f5e93bd7ff003c14ff03dca76eaa15e5a2168424cf936de31",
+      "restored_files_after_verify": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 2777088
+      },
+      "phases": {
+        "prepare": {
+          "elapsed_ms": 7532.631223,
+          "peak_rss_kib": 14684,
+          "result": {
+            "blocks": 1000,
+            "payments": 225,
+            "signatures": 225,
+            "body_bytes": 1473350,
+            "tip": "078fde7d256c745a8bfe1de9f46551fb8761c798cd39d7e06b2def5dde2e61140cea51abc0d1357f16aee96654db4ea4"
+          },
+          "stderr": ""
+        },
+        "export": {
+          "elapsed_ms": 128.432782,
+          "peak_rss_kib": 15284,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "078fde7d256c745a8bfe1de9f46551fb8761c798cd39d7e06b2def5dde2e61140cea51abc0d1357f16aee96654db4ea4",
+            "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+            "commitment": "0e5db46d54ceab8d68d15812931fb5cea2fa3bf40271b57cc87d9bc42343a2452196cc6b3b888ea75bb8b424d1c4bc80",
+            "block_records": 1000,
+            "body_bytes": 1473350,
+            "largest_body_bytes": 5725,
+            "archive_bytes": 1525630,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "verify": {
+          "elapsed_ms": 61.239597,
+          "peak_rss_kib": 9716,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "078fde7d256c745a8bfe1de9f46551fb8761c798cd39d7e06b2def5dde2e61140cea51abc0d1357f16aee96654db4ea4",
+            "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+            "commitment": "0e5db46d54ceab8d68d15812931fb5cea2fa3bf40271b57cc87d9bc42343a2452196cc6b3b888ea75bb8b424d1c4bc80",
+            "block_records": 1000,
+            "body_bytes": 1473350,
+            "largest_body_bytes": 5725,
+            "archive_bytes": 1525630,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "restore": {
+          "elapsed_ms": 1070.322923,
+          "peak_rss_kib": 14192,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "078fde7d256c745a8bfe1de9f46551fb8761c798cd39d7e06b2def5dde2e61140cea51abc0d1357f16aee96654db4ea4",
+            "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+            "commitment": "0e5db46d54ceab8d68d15812931fb5cea2fa3bf40271b57cc87d9bc42343a2452196cc6b3b888ea75bb8b424d1c4bc80",
+            "block_records": 1000,
+            "body_bytes": 1473350,
+            "largest_body_bytes": 5725,
+            "archive_bytes": 1525630,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "restored_verify": {
+          "elapsed_ms": 92.646943,
+          "peak_rss_kib": 15404,
+          "result": {
+            "network": "regtest",
+            "height": 1000,
+            "tip": "078fde7d256c745a8bfe1de9f46551fb8761c798cd39d7e06b2def5dde2e61140cea51abc0d1357f16aee96654db4ea4",
+            "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+            "utxos": 1225,
+            "stored_blocks": 1000,
+            "mempool": 0,
+            "indexed_chain_metadata": false,
+            "recovered_tail": false
+          },
+          "stderr": ""
+        }
+      },
+      "export_comparison": {
+        "source_migration": {
+          "elapsed_ms": 334.198301,
+          "peak_rss_kib": 19916,
+          "result": {
+            "network": "regtest",
+            "height": 1000,
+            "tip": "078fde7d256c745a8bfe1de9f46551fb8761c798cd39d7e06b2def5dde2e61140cea51abc0d1357f16aee96654db4ea4",
+            "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+            "utxos": 1225,
+            "stored_blocks": 1000,
+            "mempool": 0,
+            "indexed_chain_metadata": false,
+            "recovered_tail": false
+          },
+          "stderr": ""
+        },
+        "source_files_after_export": {
+          "blocks.log": 64,
+          "chainstate.required": 112,
+          "chainstate.sqlite": 9211904,
+          "chainstate.sqlite-shm": 32768,
+          "chainstate.sqlite-wal": 0,
+          "fee-estimator.dat": 3188,
+          "mempool.age": 172,
+          "mempool.dat": 4
+        },
+        "source_state": {
+          "blocks": {
+            "rows": 1000,
+            "sha256": "50c9e8a4ad7a5a4fa8387b447a487ca49e8f8d362ae893ac3664911a5e71ac9b"
+          },
+          "coins": {
+            "rows": 1225,
+            "sha256": "f9f0bedc04cbfbfe95f1bbfde4d540ab7351f95bffba00af07355d45aeeb6436"
+          },
+          "transaction_ids": {
+            "rows": 1225,
+            "sha256": "b7e6e51a4d24180e56cd0d256a119228f9c942528942440699a880f9e09744b0"
+          },
+          "tip": {
+            "rows": 1,
+            "sha256": "ae1116aaf5ff64764d3de41ce03f2181896eec0c945b3fdd017cdc451b530319"
+          },
+          "schema": 3
+        },
+        "pairs": [
+          {
+            "order": [
+              "export",
+              "export-disk"
+            ],
+            "results": {
+              "export": {
+                "elapsed_ms": 319.119543,
+                "peak_rss_kib": 20856,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "078fde7d256c745a8bfe1de9f46551fb8761c798cd39d7e06b2def5dde2e61140cea51abc0d1357f16aee96654db4ea4",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "commitment": "0e5db46d54ceab8d68d15812931fb5cea2fa3bf40271b57cc87d9bc42343a2452196cc6b3b888ea75bb8b424d1c4bc80",
+                  "block_records": 1000,
+                  "body_bytes": 1473350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 1525630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "export-disk": {
+                "elapsed_ms": 3469.370657,
+                "peak_rss_kib": 32512,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "078fde7d256c745a8bfe1de9f46551fb8761c798cd39d7e06b2def5dde2e61140cea51abc0d1357f16aee96654db4ea4",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "commitment": "0e5db46d54ceab8d68d15812931fb5cea2fa3bf40271b57cc87d9bc42343a2452196cc6b3b888ea75bb8b424d1c4bc80",
+                  "block_records": 1000,
+                  "body_bytes": 1473350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 1525630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              }
+            }
+          },
+          {
+            "order": [
+              "export-disk",
+              "export"
+            ],
+            "results": {
+              "export-disk": {
+                "elapsed_ms": 3582.273432,
+                "peak_rss_kib": 32500,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "078fde7d256c745a8bfe1de9f46551fb8761c798cd39d7e06b2def5dde2e61140cea51abc0d1357f16aee96654db4ea4",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "commitment": "0e5db46d54ceab8d68d15812931fb5cea2fa3bf40271b57cc87d9bc42343a2452196cc6b3b888ea75bb8b424d1c4bc80",
+                  "block_records": 1000,
+                  "body_bytes": 1473350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 1525630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "export": {
+                "elapsed_ms": 323.18256,
+                "peak_rss_kib": 21368,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "078fde7d256c745a8bfe1de9f46551fb8761c798cd39d7e06b2def5dde2e61140cea51abc0d1357f16aee96654db4ea4",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "commitment": "0e5db46d54ceab8d68d15812931fb5cea2fa3bf40271b57cc87d9bc42343a2452196cc6b3b888ea75bb8b424d1c4bc80",
+                  "block_records": 1000,
+                  "body_bytes": 1473350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 1525630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              }
+            }
+          },
+          {
+            "order": [
+              "export",
+              "export-disk"
+            ],
+            "results": {
+              "export": {
+                "elapsed_ms": 306.902911,
+                "peak_rss_kib": 21252,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "078fde7d256c745a8bfe1de9f46551fb8761c798cd39d7e06b2def5dde2e61140cea51abc0d1357f16aee96654db4ea4",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "commitment": "0e5db46d54ceab8d68d15812931fb5cea2fa3bf40271b57cc87d9bc42343a2452196cc6b3b888ea75bb8b424d1c4bc80",
+                  "block_records": 1000,
+                  "body_bytes": 1473350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 1525630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "export-disk": {
+                "elapsed_ms": 3566.327958,
+                "peak_rss_kib": 32488,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "078fde7d256c745a8bfe1de9f46551fb8761c798cd39d7e06b2def5dde2e61140cea51abc0d1357f16aee96654db4ea4",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "commitment": "0e5db46d54ceab8d68d15812931fb5cea2fa3bf40271b57cc87d9bc42343a2452196cc6b3b888ea75bb8b424d1c4bc80",
+                  "block_records": 1000,
+                  "body_bytes": 1473350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 1525630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              }
+            }
+          },
+          {
+            "order": [
+              "export-disk",
+              "export"
+            ],
+            "results": {
+              "export-disk": {
+                "elapsed_ms": 3568.407458,
+                "peak_rss_kib": 32412,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "078fde7d256c745a8bfe1de9f46551fb8761c798cd39d7e06b2def5dde2e61140cea51abc0d1357f16aee96654db4ea4",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "commitment": "0e5db46d54ceab8d68d15812931fb5cea2fa3bf40271b57cc87d9bc42343a2452196cc6b3b888ea75bb8b424d1c4bc80",
+                  "block_records": 1000,
+                  "body_bytes": 1473350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 1525630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "export": {
+                "elapsed_ms": 343.708135,
+                "peak_rss_kib": 21344,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "078fde7d256c745a8bfe1de9f46551fb8761c798cd39d7e06b2def5dde2e61140cea51abc0d1357f16aee96654db4ea4",
+                  "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003e90",
+                  "commitment": "0e5db46d54ceab8d68d15812931fb5cea2fa3bf40271b57cc87d9bc42343a2452196cc6b3b888ea75bb8b424d1c4bc80",
+                  "block_records": 1000,
+                  "body_bytes": 1473350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 1525630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "blocks": 3000,
+      "source_files_before_export": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 8663040,
+        "fee-estimator.dat": 3188,
+        "mempool.age": 172,
+        "mempool.dat": 4
+      },
+      "source_files_after_export": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 8663040,
+        "fee-estimator.dat": 3188,
+        "mempool.age": 172,
+        "mempool.dat": 4
+      },
+      "archive_sha256": "86933b360461bf3313c43cd5a1474e51770987fe03087a599d95832569125fcb",
+      "restored_files_after_verify": {
+        "blocks.log": 64,
+        "chainstate.required": 112,
+        "chainstate.sqlite": 8663040
+      },
+      "phases": {
+        "prepare": {
+          "elapsed_ms": 26960.344702,
+          "peak_rss_kib": 21624,
+          "result": {
+            "blocks": 3000,
+            "payments": 725,
+            "signatures": 725,
+            "body_bytes": 4694350,
+            "tip": "02e824cd82d53702cadb5abd3836cad601aa7da19dcd7b0ad8af5deb64c2c09367ab94dc41e865ccba0c7206ced04902"
+          },
+          "stderr": ""
+        },
+        "export": {
+          "elapsed_ms": 461.933567,
+          "peak_rss_kib": 25276,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "02e824cd82d53702cadb5abd3836cad601aa7da19dcd7b0ad8af5deb64c2c09367ab94dc41e865ccba0c7206ced04902",
+            "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+            "commitment": "6ab76e4e5e3f59cf79583e1933b1ab7fd3688c24e2d68ab72d6c1f7f93ebe52e16d9579922c8a85e320bcc4593251f69",
+            "block_records": 3000,
+            "body_bytes": 4694350,
+            "largest_body_bytes": 5725,
+            "archive_bytes": 4850630,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "verify": {
+          "elapsed_ms": 231.83053,
+          "peak_rss_kib": 12696,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "02e824cd82d53702cadb5abd3836cad601aa7da19dcd7b0ad8af5deb64c2c09367ab94dc41e865ccba0c7206ced04902",
+            "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+            "commitment": "6ab76e4e5e3f59cf79583e1933b1ab7fd3688c24e2d68ab72d6c1f7f93ebe52e16d9579922c8a85e320bcc4593251f69",
+            "block_records": 3000,
+            "body_bytes": 4694350,
+            "largest_body_bytes": 5725,
+            "archive_bytes": 4850630,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "restore": {
+          "elapsed_ms": 3834.215789,
+          "peak_rss_kib": 21200,
+          "result": {
+            "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+            "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+            "tip": "02e824cd82d53702cadb5abd3836cad601aa7da19dcd7b0ad8af5deb64c2c09367ab94dc41e865ccba0c7206ced04902",
+            "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+            "commitment": "6ab76e4e5e3f59cf79583e1933b1ab7fd3688c24e2d68ab72d6c1f7f93ebe52e16d9579922c8a85e320bcc4593251f69",
+            "block_records": 3000,
+            "body_bytes": 4694350,
+            "largest_body_bytes": 5725,
+            "archive_bytes": 4850630,
+            "source_bound": true
+          },
+          "stderr": ""
+        },
+        "restored_verify": {
+          "elapsed_ms": 410.294557,
+          "peak_rss_kib": 25172,
+          "result": {
+            "network": "regtest",
+            "height": 3000,
+            "tip": "02e824cd82d53702cadb5abd3836cad601aa7da19dcd7b0ad8af5deb64c2c09367ab94dc41e865ccba0c7206ced04902",
+            "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+            "utxos": 3725,
+            "stored_blocks": 3000,
+            "mempool": 0,
+            "indexed_chain_metadata": false,
+            "recovered_tail": false
+          },
+          "stderr": ""
+        }
+      },
+      "export_comparison": {
+        "source_migration": {
+          "elapsed_ms": 1661.44515,
+          "peak_rss_kib": 21960,
+          "result": {
+            "network": "regtest",
+            "height": 3000,
+            "tip": "02e824cd82d53702cadb5abd3836cad601aa7da19dcd7b0ad8af5deb64c2c09367ab94dc41e865ccba0c7206ced04902",
+            "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+            "utxos": 3725,
+            "stored_blocks": 3000,
+            "mempool": 0,
+            "indexed_chain_metadata": false,
+            "recovered_tail": false
+          },
+          "stderr": ""
+        },
+        "source_files_after_export": {
+          "blocks.log": 64,
+          "chainstate.required": 112,
+          "chainstate.sqlite": 31666176,
+          "chainstate.sqlite-shm": 32768,
+          "chainstate.sqlite-wal": 0,
+          "fee-estimator.dat": 3188,
+          "mempool.age": 172,
+          "mempool.dat": 4
+        },
+        "source_state": {
+          "blocks": {
+            "rows": 3000,
+            "sha256": "b0d6d8dfbc5697e9749a86b4c3b6ecc15bf9a7319967e43cdc88356585392a08"
+          },
+          "coins": {
+            "rows": 3725,
+            "sha256": "75906ba90e468e621770e4d1e1153794f97a686da44121c31f85f6efd51a3620"
+          },
+          "transaction_ids": {
+            "rows": 3725,
+            "sha256": "b821915f71aaa883f4e12b472655a185be1ba74c40ade72c734d097ba2528dfd"
+          },
+          "tip": {
+            "rows": 1,
+            "sha256": "1bee1179b9e292587713a4c9ff912471562791664c768b651143ba14ae584e07"
+          },
+          "schema": 3
+        },
+        "pairs": [
+          {
+            "order": [
+              "export",
+              "export-disk"
+            ],
+            "results": {
+              "export": {
+                "elapsed_ms": 1535.18674,
+                "peak_rss_kib": 25696,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "02e824cd82d53702cadb5abd3836cad601aa7da19dcd7b0ad8af5deb64c2c09367ab94dc41e865ccba0c7206ced04902",
+                  "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "commitment": "6ab76e4e5e3f59cf79583e1933b1ab7fd3688c24e2d68ab72d6c1f7f93ebe52e16d9579922c8a85e320bcc4593251f69",
+                  "block_records": 3000,
+                  "body_bytes": 4694350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 4850630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "export-disk": {
+                "elapsed_ms": 16892.648464,
+                "peak_rss_kib": 33544,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "02e824cd82d53702cadb5abd3836cad601aa7da19dcd7b0ad8af5deb64c2c09367ab94dc41e865ccba0c7206ced04902",
+                  "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "commitment": "6ab76e4e5e3f59cf79583e1933b1ab7fd3688c24e2d68ab72d6c1f7f93ebe52e16d9579922c8a85e320bcc4593251f69",
+                  "block_records": 3000,
+                  "body_bytes": 4694350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 4850630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              }
+            }
+          },
+          {
+            "order": [
+              "export-disk",
+              "export"
+            ],
+            "results": {
+              "export-disk": {
+                "elapsed_ms": 14691.154887,
+                "peak_rss_kib": 33436,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "02e824cd82d53702cadb5abd3836cad601aa7da19dcd7b0ad8af5deb64c2c09367ab94dc41e865ccba0c7206ced04902",
+                  "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "commitment": "6ab76e4e5e3f59cf79583e1933b1ab7fd3688c24e2d68ab72d6c1f7f93ebe52e16d9579922c8a85e320bcc4593251f69",
+                  "block_records": 3000,
+                  "body_bytes": 4694350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 4850630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "export": {
+                "elapsed_ms": 1418.637686,
+                "peak_rss_kib": 25800,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "02e824cd82d53702cadb5abd3836cad601aa7da19dcd7b0ad8af5deb64c2c09367ab94dc41e865ccba0c7206ced04902",
+                  "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "commitment": "6ab76e4e5e3f59cf79583e1933b1ab7fd3688c24e2d68ab72d6c1f7f93ebe52e16d9579922c8a85e320bcc4593251f69",
+                  "block_records": 3000,
+                  "body_bytes": 4694350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 4850630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              }
+            }
+          },
+          {
+            "order": [
+              "export",
+              "export-disk"
+            ],
+            "results": {
+              "export": {
+                "elapsed_ms": 1326.363394,
+                "peak_rss_kib": 25936,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "02e824cd82d53702cadb5abd3836cad601aa7da19dcd7b0ad8af5deb64c2c09367ab94dc41e865ccba0c7206ced04902",
+                  "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "commitment": "6ab76e4e5e3f59cf79583e1933b1ab7fd3688c24e2d68ab72d6c1f7f93ebe52e16d9579922c8a85e320bcc4593251f69",
+                  "block_records": 3000,
+                  "body_bytes": 4694350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 4850630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "export-disk": {
+                "elapsed_ms": 13575.657277,
+                "peak_rss_kib": 33484,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "02e824cd82d53702cadb5abd3836cad601aa7da19dcd7b0ad8af5deb64c2c09367ab94dc41e865ccba0c7206ced04902",
+                  "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "commitment": "6ab76e4e5e3f59cf79583e1933b1ab7fd3688c24e2d68ab72d6c1f7f93ebe52e16d9579922c8a85e320bcc4593251f69",
+                  "block_records": 3000,
+                  "body_bytes": 4694350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 4850630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              }
+            }
+          },
+          {
+            "order": [
+              "export-disk",
+              "export"
+            ],
+            "results": {
+              "export-disk": {
+                "elapsed_ms": 13336.446232,
+                "peak_rss_kib": 33676,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "02e824cd82d53702cadb5abd3836cad601aa7da19dcd7b0ad8af5deb64c2c09367ab94dc41e865ccba0c7206ced04902",
+                  "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "commitment": "6ab76e4e5e3f59cf79583e1933b1ab7fd3688c24e2d68ab72d6c1f7f93ebe52e16d9579922c8a85e320bcc4593251f69",
+                  "block_records": 3000,
+                  "body_bytes": 4694350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 4850630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              },
+              "export": {
+                "elapsed_ms": 1159.463815,
+                "peak_rss_kib": 25908,
+                "result": {
+                  "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+                  "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+                  "tip": "02e824cd82d53702cadb5abd3836cad601aa7da19dcd7b0ad8af5deb64c2c09367ab94dc41e865ccba0c7206ced04902",
+                  "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+                  "commitment": "6ab76e4e5e3f59cf79583e1933b1ab7fd3688c24e2d68ab72d6c1f7f93ebe52e16d9579922c8a85e320bcc4593251f69",
+                  "block_records": 3000,
+                  "body_bytes": 4694350,
+                  "largest_body_bytes": 5725,
+                  "archive_bytes": 4850630,
+                  "source_bound": true
+                },
+                "stderr": ""
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
