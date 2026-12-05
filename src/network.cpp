@@ -117,19 +117,29 @@ std::optional<Bytes> request_historical_body(const PeerEndpoint& endpoint, std::
 }
 
 Bytes fetch_from_peers(std::span<const PeerEndpoint> peers, std::uint32_t network, const Hash& genesis,
-                       const OmittedBodyIdentity& record, SyncBudget& budget) {
+                       const BlockBodyIdentity& record, SyncBudget& budget) {
     std::string failure;
-    for (const auto& peer : peers) {
-        budget.begin_page();
-        try {
-            if (auto body = request_historical_body(peer, network, genesis, record.id, record.body_hash, budget))
-                return std::move(*body);
-            failure = peer.to_string() + " reports the body unavailable";
-        } catch (const Error& error) {
-            failure = peer.to_string() + ": " + error.what();
+    try {
+        for (const auto& peer : peers) {
+            budget.begin_page();
+            try {
+                if (auto body = request_historical_body(peer, network, genesis, record.id, record.body_hash, budget))
+                    return std::move(*body);
+                failure = peer.to_string() + " reports the body unavailable";
+            } catch (const Error& error) {
+                failure = peer.to_string() + ": " + error.what();
+            }
         }
+    } catch (const LimitReached& reached) {
+        switch (reached.reason) {
+            case SyncStop::block_limit: throw Error("peer recovery exhausted the block request allowance");
+            case SyncStop::byte_limit: throw Error("peer recovery exhausted the wire byte allowance");
+            case SyncStop::time_limit: throw Error("peer recovery exceeded its network time allowance");
+            case SyncStop::complete: throw Error("unexpected peer recovery limit");
+        }
+        throw Error("unknown peer recovery limit");
     }
-    throw Error("could not recover omitted block " + hex(record.id) + ": " + failure);
+    throw Error("could not recover historical block " + hex(record.id) + ": " + failure);
 }
 
 void write_candidate(std::FILE* file, std::span<const Byte> body) {
@@ -218,18 +228,8 @@ PeerBodyRecoveryReport restore_omissions_from_peers(const std::filesystem::path&
         throw Error("cannot open private peer recovery staging file");
     SyncBudget budget(limits);
     const auto genesis = block_id(genesis_block(params).header);
-    try {
-        for (const auto& record : omitted)
-            write_candidate(stage.get(), fetch_from_peers(peers, params.network, genesis, record, budget));
-    } catch (const LimitReached& reached) {
-        switch (reached.reason) {
-            case SyncStop::block_limit: throw Error("peer recovery exhausted the block request allowance");
-            case SyncStop::byte_limit: throw Error("peer recovery exhausted the wire byte allowance");
-            case SyncStop::time_limit: throw Error("peer recovery exceeded its network time allowance");
-            case SyncStop::complete: throw Error("unexpected peer recovery limit");
-        }
-        throw Error("unknown peer recovery limit");
-    }
+    for (const auto& record : omitted)
+        write_candidate(stage.get(), fetch_from_peers(peers, params.network, genesis, record, budget));
     if (std::fflush(stage.get()) != 0 || std::fseek(stage.get(), 0, SEEK_SET) != 0)
         throw Error("cannot finish peer recovery staging");
     const auto count = Chainstate::restore_omitted_bodies(directory, params, [&](const Chainstate::BodyConsumer& consume) {
@@ -239,6 +239,28 @@ PeerBodyRecoveryReport restore_omissions_from_peers(const std::filesystem::path&
             throw Error("invalid end of peer recovery staging file");
     }, mode);
     return {count, budget.charged_bytes()};
+}
+
+PeerBranchRecoveryReport restore_branch_from_peers(const std::filesystem::path& directory,
+    const ConsensusParams& params, const RestartAnchor& anchor, const Hash& ancestor, const Hash& target,
+    std::span<const PeerEndpoint> peers, SyncLimits limits) {
+    if (peers.empty()) throw Error("peer recovery requires at least one explicit endpoint");
+    for (const auto& peer : peers) peer.require_peer();
+    validate_sync_limits(limits);
+    const auto genesis = block_id(genesis_block(params).header);
+    PeerBranchRecoveryReport report;
+    report.branch = Chainstate::restore_branch_nodes(directory, params, anchor, ancestor, target,
+        [&](std::span<const BlockBodyIdentity> lineage, const Chainstate::BodyConsumer& consume) {
+            if (lineage.size() > limits.max_blocks)
+                throw Error("peer recovery exhausted the block request allowance");
+            SyncBudget budget(limits);
+            for (const auto& identity : lineage) {
+                auto body = fetch_from_peers(peers, params.network, genesis, identity, budget);
+                consume(decode_block(body), identity.body_hash);
+            }
+            report.charged_bytes = budget.charged_bytes();
+        });
+    return report;
 }
 
 Hash relay_transaction(const Transaction& tx, const PeerEndpoint& endpoint,

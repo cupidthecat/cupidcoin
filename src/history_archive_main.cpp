@@ -23,6 +23,7 @@ void usage() {
         "  cupidcoin-history omit-bodies PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT BLOCKS:DIGEST BLOCK-ID [BLOCK-ID...]\n"
         "  cupidcoin-history prune-history PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT BLOCKS:DIGEST KEEP-RECENT\n"
         "  cupidcoin-history restore-branch PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT BLOCKS:DIGEST ANCESTOR-ID TARGET-ID\n"
+        "  cupidcoin-history restore-branch-peer PROFILE STOPPED-DIRECTORY BLOCKS:DIGEST ANCESTOR-ID TARGET-ID [--limits REQUESTS BYTES MS] PEER [PEER...]\n"
         "  cupidcoin-history restore-omissions PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT [--reindex]\n"
         "  cupidcoin-history restore-peer PROFILE STOPPED-DIRECTORY [--reindex] [--limits REQUESTS BYTES MS] PEER [PEER...]\n"
         "Profiles: regtest, private-test, testnet-v1\n"
@@ -34,6 +35,7 @@ void usage() {
         "Omit-bodies replaces selected v5 or v6 block bodies with checked markers.\n"
         "Prune-history omits bodies and undo below the retained height window in schema v6.\n"
         "Restore-branch replays up to 256 accepted blocks from an intact ancestor tree.\n"
+        "Restore-branch-peer replays that range using bodies fetched from explicit peers.\n"
         "Keep the source archive and restart anchor outside the node directory.\n"
         "Restore-omissions fills body omissions in a v5 or v6 store from a bound archive.\n"
         "Restore-peer uses explicit numeric endpoints and shares its limits across all requests.\n"
@@ -47,10 +49,13 @@ std::uint64_t parse_number(std::string_view value, const char* message) {
     return number;
 }
 
-PeerBodyRecoveryReport recover_from_arguments(int argc, char** argv, const ConsensusParams& params,
-                                              HistoryRecoveryMode mode) {
+struct PeerRecoveryArguments {
     SyncLimits limits;
-    int index = mode == HistoryRecoveryMode::reindex ? 5 : 4;
+    std::vector<PeerEndpoint> peers;
+};
+
+PeerRecoveryArguments parse_peer_arguments(int argc, char** argv, int index) {
+    PeerRecoveryArguments arguments;
     if (index < argc && std::string_view(argv[index]) == "--limits") {
         if (argc - index < 5) throw Error("--limits requires a request count, byte count, and duration before peer endpoints");
         const auto requests = parse_number(argv[index + 1], "invalid peer recovery request count");
@@ -59,14 +64,14 @@ PeerBodyRecoveryReport recover_from_arguments(int argc, char** argv, const Conse
         if (requests > std::numeric_limits<std::size_t>::max() || bytes > std::numeric_limits<std::size_t>::max() ||
             millis > static_cast<std::uint64_t>(std::chrono::milliseconds::max().count()))
             throw Error("peer recovery allowance is outside the supported range");
-        limits.max_blocks = static_cast<std::size_t>(requests);
-        limits.max_bytes = static_cast<std::size_t>(bytes);
-        limits.max_duration = std::chrono::milliseconds(static_cast<std::chrono::milliseconds::rep>(millis));
+        arguments.limits.max_blocks = static_cast<std::size_t>(requests);
+        arguments.limits.max_bytes = static_cast<std::size_t>(bytes);
+        arguments.limits.max_duration =
+            std::chrono::milliseconds(static_cast<std::chrono::milliseconds::rep>(millis));
         index += 4;
     }
-    std::vector<PeerEndpoint> peers;
-    for (; index < argc; ++index) peers.push_back(PeerEndpoint::parse(argv[index]));
-    return restore_omissions_from_peers(argv[3], params, peers, limits, mode);
+    for (; index < argc; ++index) arguments.peers.push_back(PeerEndpoint::parse(argv[index]));
+    return arguments;
 }
 void print(const HistoryArchiveReport& report, bool source_bound) {
     std::cout << "{\"genesis\":\"" << hex(report.genesis)
@@ -161,6 +166,17 @@ int main(int argc, char** argv) {
             std::cout << "{\"replayed_blocks\":" << report.replayed_blocks << ",\"body_bytes\":" << report.body_bytes
                       << ",\"restored_nodes\":" << report.restored_nodes << ",\"archive_commitment\":\""
                       << hex(expected) << "\"}\n";
+        } else if (command == "restore-branch-peer" && argc >= 8) {
+            const auto anchor = parse_restart_anchor(argv[4]);
+            const auto ancestor = hash_from_hex(argv[5]);
+            const auto target = hash_from_hex(argv[6]);
+            const auto arguments = parse_peer_arguments(argc, argv, 7);
+            const auto report = restore_branch_from_peers(argv[3], *profile, anchor, ancestor, target,
+                arguments.peers, arguments.limits);
+            std::cout << "{\"replayed_blocks\":" << report.branch.replayed_blocks
+                      << ",\"body_bytes\":" << report.branch.body_bytes
+                      << ",\"restored_nodes\":" << report.branch.restored_nodes
+                      << ",\"charged_bytes\":" << report.charged_bytes << "}\n";
         } else if (command == "restore-omissions" &&
                    (argc == 6 || (argc == 7 && std::string_view(argv[6]) == "--reindex"))) {
             const auto expected = hash_from_hex(argv[5]);
@@ -174,7 +190,9 @@ int main(int argc, char** argv) {
         } else if (command == "restore-peer") {
             const bool reindex = argc > 4 && std::string_view(argv[4]) == "--reindex";
             const auto mode = reindex ? HistoryRecoveryMode::reindex : HistoryRecoveryMode::verify;
-            const auto report = recover_from_arguments(argc, argv, *profile, mode);
+            const auto arguments = parse_peer_arguments(argc, argv, reindex ? 5 : 4);
+            const auto report = restore_omissions_from_peers(argv[3], *profile, arguments.peers,
+                arguments.limits, mode);
             std::cout << "{\"restored_bodies\":" << report.restored_bodies
                       << ",\"charged_bytes\":" << report.charged_bytes;
             if (reindex) std::cout << ",\"reindexed\":true";

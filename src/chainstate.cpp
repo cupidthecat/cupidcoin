@@ -2313,6 +2313,13 @@ std::size_t Chainstate::omit_undo(const std::filesystem::path& directory, const 
 BranchRestoreReport Chainstate::restore_branch_nodes(const std::filesystem::path& directory,
     const ConsensusParams& params, const RestartAnchor& anchor, const Hash& ancestor,
     const Hash& target, const BodySource& read) {
+    return restore_branch_nodes(directory, params, anchor, ancestor, target,
+        [&](std::span<const BlockBodyIdentity>, const BodyConsumer& consume) { read(consume); });
+}
+
+BranchRestoreReport Chainstate::restore_branch_nodes(const std::filesystem::path& directory,
+    const ConsensusParams& params, const RestartAnchor& anchor, const Hash& ancestor,
+    const Hash& target, const BranchBodySource& read) {
     constexpr std::size_t max_replay_blocks = 256;
     check_history_directory(directory);
     Chain chain(params);
@@ -2353,8 +2360,11 @@ BranchRestoreReport Chainstate::restore_branch_nodes(const std::filesystem::path
     BranchRestoreReport report;
     {
         const std::set<Hash> requested(lineage.begin(), lineage.end());
+        std::vector<BlockBodyIdentity> identities;
+        identities.reserve(lineage.size());
+        for (const auto& id : lineage) identities.push_back({id, chain.entry(id).body_hash});
         Statement insert(state.database, "INSERT INTO temp.branch_replay_bodies VALUES(?1,?2)");
-        read([&](const Block& block, const Hash& checksum) {
+        read(identities, [&](const Block& block, const Hash& checksum) {
             const auto id = block_id(block.header);
             if (!requested.contains(id)) return;
             const auto entry = chain.entry(id);

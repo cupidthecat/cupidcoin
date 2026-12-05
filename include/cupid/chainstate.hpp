@@ -81,10 +81,12 @@ struct StartupStorageReport {
     bool operator==(const StartupStorageReport&) const = default;
 };
 
-struct OmittedBodyIdentity {
+struct BlockBodyIdentity {
     Hash id{};
     Hash body_hash{};
 };
+
+using OmittedBodyIdentity = BlockBodyIdentity;
 
 struct HistoryPruneReport {
     std::uint64_t through_height = 0;
@@ -115,6 +117,7 @@ public:
                                   const Hash& id, const Hash& expected_body_hash, const Bytes& canonical);
     using BodyConsumer = std::function<void(const Block&, const Hash&)>;
     using BodySource = std::function<void(const BodyConsumer&)>;
+    using BranchBodySource = std::function<void(std::span<const BlockBodyIdentity>, const BodyConsumer&)>;
     /** Omit selected bodies from a stopped v5 or v6 store. Each target must be
      * covered by the restart anchor and supplied by the verified local source.
      * The source must finish authenticating its input before the write can
@@ -129,12 +132,17 @@ public:
     static HistoryPruneReport prune_history(const std::filesystem::path& directory, const ConsensusParams& params,
         const RestartAnchor& anchor, std::uint64_t keep_recent, const BodySource& read);
     /** Repair missing nodes from an intact ancestor and a complete local
-     * restart anchor. The source supplies canonical bodies and authenticates
-     * its input before the chainstate write starts. Each replayed root and undo
-     * commitment must match accepted history. At most 256 blocks per call. */
+     * restart anchor. The source receives the accepted IDs and checksums in
+     * replay order and supplies exact bodies before the primary write starts.
+     * Each replayed root and undo commitment must match accepted history.
+     * At most 256 blocks per call. The source must finish all checks before it
+     * returns and may neither retain the consumer nor reenter the store. */
     static BranchRestoreReport restore_branch_nodes(const std::filesystem::path& directory,
         const ConsensusParams& params, const RestartAnchor& anchor, const Hash& ancestor,
         const Hash& target, const BodySource& read);
+    static BranchRestoreReport restore_branch_nodes(const std::filesystem::path& directory,
+        const ConsensusParams& params, const RestartAnchor& anchor, const Hash& ancestor,
+        const Hash& target, const BranchBodySource& read);
     /** Stream candidate bodies into a stopped v5 or v6 store. Only checked omissions
      * can be replaced. The source runs synchronously in the write transaction
      * and must finish checking its input before returning. It must use local
