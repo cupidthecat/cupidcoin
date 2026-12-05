@@ -1155,6 +1155,14 @@ struct Chainstate::Impl {
 
         // An archive caller has already matched the complete block against
         // its authenticated header and body commitment.
+        // A previous prune may also have omitted its parent tree. An exact
+        // marker covered by the loaded anchor needs no new undo omission.
+        // Keep replaying when the parent is retained, and never use this path
+        // to discard a previously retained undo record.
+        if (archived && supports_branch_omissions && retained == undo_omission::encode(
+                static_cast<std::uint64_t>(arrival), id, state_hash, entry.undo_items()) &&
+            branch_omitted(entry.header.previous, require_root(entry.header.previous)))
+            return false;
         const auto delta = archived ? replay_undo(chain, *archived, nullptr)
                                     : replay_omitted_undo(chain, id, entry.undo_items());
         const auto canonical = codec::delta(delta);
