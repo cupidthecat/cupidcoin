@@ -600,12 +600,12 @@ void require_disk_archive_store(const Chain& chain, const Chainstate& store) {
         throw Error("history replay requires authenticated indexed state");
 }
 
-HistoryArchiveReport verify_archive_disk(const fs::path& archive, const ConsensusParams& params,
+HistoryArchiveReport replay_disk_archive(int fd, const ConsensusParams& params,
     const fs::path& workspace_parent, std::optional<Hash> expected,
-    const std::function<void(const HistoryArchiveLocation&)>& visit) {
-    Descriptor file(open_archive(archive));
-    (void)read_archive_header(file.get(), params, regular_size(file.get()));
-    if (::lseek(file.get(), 0, SEEK_SET) < 0) io_error("rewind history archive header");
+    const std::function<void(const HistoryArchiveLocation&)>& visit,
+    const std::function<void(const Chain&, const Chainstate&)>& finish = {}) {
+    (void)read_archive_header(fd, params, regular_size(fd));
+    if (::lseek(fd, 0, SEEK_SET) < 0) io_error("rewind history archive header");
     // Reuse exclusive directory staging and cleanup, but never publish a name.
     Destination workspace(workspace_parent / temporary_name());
     workspace.create_directory();
@@ -619,15 +619,61 @@ HistoryArchiveReport verify_archive_disk(const fs::path& archive, const Consensu
         Chainstate store(workspace.stage(), params);
         store.load(replay, legacy, ChainstateMode::indexed_metadata, std::nullopt, true);
         require_disk_archive_store(replay, store);
-        report = replay_archive(file.get(), replay, [&](const Block& block, std::uint64_t now) {
+        report = replay_archive(fd, replay, [&](const Block& block, std::uint64_t now) {
             return store.accept_block(replay, block, now);
         }, expected, visit);
+        if (finish) finish(replay, store);
         store.require_usable();
     }
     workspace.discard_directory();
     return report;
 }
+
+HistoryArchiveReport verify_archive_disk(const fs::path& archive, const ConsensusParams& params,
+    const fs::path& workspace_parent, std::optional<Hash> expected,
+    const std::function<void(const HistoryArchiveLocation&)>& visit) {
+    Descriptor file(open_archive(archive));
+    return replay_disk_archive(file.get(), params, workspace_parent, expected, visit);
+}
 } // namespace
+
+HistoryArchiveReport export_history_archive_disk(const fs::path& source, const ConsensusParams& params,
+    const fs::path& archive, const fs::path& workspace_parent) {
+    for (const auto* name : {"blocks.log", "chainstate.required", "chainstate.sqlite"}) {
+        if (!fs::is_regular_file(fs::symlink_status(source / name)))
+            throw Error("export requires an existing initialized chainstate");
+    }
+    Chain chain(params);
+    BlockLog legacy(source, chain.genesis_id(), params.network);
+    Chainstate store(source, params);
+    store.load(chain, legacy, ChainstateMode::indexed_metadata, std::nullopt, true);
+    if (!store.loaded_cache()) throw Error("export requires a completed cached chainstate");
+    require_disk_archive_store(chain, store);
+    Destination destination(archive);
+    Descriptor file(destination.create_file());
+    const auto written = stream_chain(chain, [&](const Hash& id) {
+        return store.read_block(id, chain.entry(id).body_hash);
+    }, file.get());
+    sync_archive(file.get());
+    if (::lseek(file.get(), 0, SEEK_SET) < 0) io_error("rewind staged history archive");
+    const auto derived = derived_state_digest(chain, [&](const auto& coins, const auto& history) {
+        return store.visit_selected_state(chain, coins, history);
+    });
+    const auto source_anchor = store.restart_anchor(chain);
+    const auto checked = replay_disk_archive(file.get(), params, workspace_parent, written.commitment, {},
+        [&](const Chain& replay, const Chainstate& replay_store) {
+            if (!replay.same_arrivals(chain) || replay_store.restart_anchor(replay) != source_anchor ||
+                derived_state_digest(replay, [&](const auto& coins, const auto& history) {
+                    return replay_store.visit_selected_state(replay, coins, history);
+                }) != derived)
+                throw Error("history archive replay disagrees with source ledger or history");
+        });
+    if (checked != written) throw Error("history archive replay disagrees with source archive");
+    store.require_usable();
+    file.close_checked();
+    destination.publish();
+    return checked;
+}
 
 HistoryArchiveReport verify_history_archive(const fs::path& archive, const ConsensusParams& params,
                                             std::optional<Hash> expected) {

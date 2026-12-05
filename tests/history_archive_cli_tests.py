@@ -174,6 +174,19 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
         check(db.execute("PRAGMA user_version").fetchone()[0] == 3,
               "disk restore initializes the authenticated branch schema")
     run(archive, "restore-disk", "regtest", output, disk_target, commitment, success=False)
+    disk_output = root / "disk-export.archive"
+    run(archive, "export-disk", "regtest", source, disk_output, scratch, success=False)
+    run(archive, "export-disk", "private-test", disk_target, disk_output, scratch, success=False)
+    run(archive, "export-disk", "regtest", disk_target, disk_output, root / "missing-scratch", success=False)
+    check(not disk_output.exists() and not list(scratch.iterdir()), "failed indexed exports publish nothing")
+    (disk_target / "mempool.dat").write_bytes(b"invalid pending policy")
+    check(json.loads(run(archive, "export-disk", "regtest", disk_target, disk_output, scratch)) == exported and
+          disk_output.read_bytes() == original and not list(scratch.iterdir()),
+          "indexed export independently replays and publishes identical bytes")
+    check((disk_target / "mempool.dat").read_bytes() == b"invalid pending policy",
+          "indexed export neither opens nor modifies pending policy")
+    run(archive, "export-disk", "regtest", disk_target, disk_output, scratch, success=False)
+    check(disk_output.read_bytes() == original, "indexed export never replaces an existing archive")
     repair_args = ("repair-body", "regtest", target, location["id"], location["body_hash"], recovered)
     run(archive, *repair_args, success=False)
     run(core, "--datadir", target, "enable-branch-state")

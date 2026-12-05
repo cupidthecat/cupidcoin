@@ -1,0 +1,82 @@
+{
+  "network": "testnet-v1",
+  "source_peer": "45.56.117.237:39454",
+  "comparison_peer": "3.144.252.148:39454",
+  "source_sync": {
+    "new_blocks": 14,
+    "height": 14,
+    "stop": "complete",
+    "charged_bytes": 12526
+  },
+  "comparison_sync": {
+    "new_blocks": 14,
+    "height": 14,
+    "stop": "complete",
+    "charged_bytes": 12526
+  },
+  "source_verified": {
+    "network": "testnet-v1",
+    "height": 14,
+    "tip": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+    "chainwork": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000329dd",
+    "utxos": 15,
+    "stored_blocks": 14,
+    "mempool": 0,
+    "indexed_chain_metadata": false,
+    "recovered_tail": false
+  },
+  "comparison_verified": {
+    "network": "testnet-v1",
+    "height": 14,
+    "tip": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+    "chainwork": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000329dd",
+    "utxos": 15,
+    "stored_blocks": 14,
+    "mempool": 0,
+    "indexed_chain_metadata": false,
+    "recovered_tail": false
+  },
+  "export": {
+    "genesis": "000bbe49ac64ac8d2bf7ed1b6bf4738ffd51969c060c2958528e7b5c13f0cec818e4b9561c077147527fe22feb93f3cf",
+    "parameters": "ff19fea8fc2a660e10b93166b884c1ae3d2c8089ec24241730dd3bde59f9c8356a93c666c90062940c0b0f50f76cc751",
+    "tip": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+    "work": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000329dd",
+    "commitment": "1ee08788e6c4aed30b590036d42977d9f39efac7ef21439e5badfb2b960396d8518776da4c31db812e2bb5c2e966802e",
+    "block_records": 14,
+    "body_bytes": 8832,
+    "largest_body_bytes": 5725,
+    "archive_bytes": 9840,
+    "source_bound": true
+  },
+  "restore": {
+    "genesis": "000bbe49ac64ac8d2bf7ed1b6bf4738ffd51969c060c2958528e7b5c13f0cec818e4b9561c077147527fe22feb93f3cf",
+    "parameters": "ff19fea8fc2a660e10b93166b884c1ae3d2c8089ec24241730dd3bde59f9c8356a93c666c90062940c0b0f50f76cc751",
+    "tip": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+    "work": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000329dd",
+    "commitment": "1ee08788e6c4aed30b590036d42977d9f39efac7ef21439e5badfb2b960396d8518776da4c31db812e2bb5c2e966802e",
+    "block_records": 14,
+    "body_bytes": 8832,
+    "largest_body_bytes": 5725,
+    "archive_bytes": 9840,
+    "source_bound": true
+  },
+  "restored_verified": {
+    "network": "testnet-v1",
+    "height": 14,
+    "tip": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+    "chainwork": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000329dd",
+    "utxos": 15,
+    "stored_blocks": 14,
+    "mempool": 0,
+    "indexed_chain_metadata": false,
+    "recovered_tail": false
+  },
+  "restart_anchor": "14:da0f3be743dd6008bd9d3e9c459d530d0922f70b808d8e9f5886ea7479ed51ca965ba9757f949a136d5f63190fc491d3",
+  "archive_sha256": "27a04eed1f7717158363451d3f002c8b5016a302dc1b3f4746120a07c6c09d60",
+  "resident_archive_sha256": "27a04eed1f7717158363451d3f002c8b5016a302dc1b3f4746120a07c6c09d60",
+  "binary_sha256": {
+    "cupidcoin": "bf718b069c8156a793a12be7bf523a0da994b790d052707c482c8bc5e2bf1fe9",
+    "cupidcoin-history": "275580d6fc60a86512f0f8ca40679a802637e897af7197bfbe4aa1c20fa7d8e9"
+  },
+  "scratch_empty": true
+}
