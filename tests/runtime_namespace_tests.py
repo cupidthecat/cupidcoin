@@ -11,7 +11,7 @@ def unavailable(reason):
     return 77
 
 
-def inside(binary, parent_namespace):
+def configure(parent_namespace):
     if os.readlink("/proc/self/ns/net") == parent_namespace:
         raise RuntimeError("refusing runtime fixture setup in the parent namespace")
     commands = [["ip", "link", "set", "lo", "up"],
@@ -33,6 +33,13 @@ def inside(binary, parent_namespace):
         if result.returncode:
             return unavailable(f"isolated setup {' '.join(command)}: {result.stderr.strip()}")
     print("RUNTIME_NAMESPACE_READY: isolated IPv4/IPv6 fixture addresses", flush=True)
+    return 0
+
+
+def inside(binary, parent_namespace):
+    status = configure(parent_namespace)
+    if status:
+        return status
     result = subprocess.run([binary, "--nonloopback"], timeout=120)
     if result.returncode == 0:
         print("RUNTIME_NAMESPACE_PASSED: one owner served both real native families", flush=True)
@@ -40,6 +47,8 @@ def inside(binary, parent_namespace):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--configure":
+        return configure(sys.argv[2])
     if len(sys.argv) == 4 and sys.argv[1] == "--inside":
         return inside(sys.argv[2], sys.argv[3])
     if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "--require"):
