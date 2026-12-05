@@ -242,6 +242,20 @@ void check_queries(const std::filesystem::path& directory, const KeyPair& alice,
         require(history.history.entries.size() == 1 && history.history.entries.front().received == 50 * COIN,
                 "history reports reward");
         rejects("stale history tip", [&] { client.watch_history(both, 1, 1, Hash{}); });
+        const auto receipts = client.watch_first_receipts(both, 1, 1, info.tip);
+        require(receipts.tip == info.tip && receipts.tip_height == 1 && receipts.entries.size() == 2,
+                "first receipts identify the selected snapshot");
+        for (std::size_t i = 0; i < both.values().size(); ++i) {
+            const auto& receipt = receipts.entries[i];
+            require(receipt.owner == both.values()[i] &&
+                    receipt.height == (receipt.owner == alice_owner ? std::optional<std::uint64_t>{1} : std::nullopt),
+                    "first receipts retain canonical owner order and represent no match");
+        }
+        rejects("stale receipt tip", [&] { client.watch_first_receipts(both, 1, 1, Hash{}); });
+        rejects("receipt range beyond selected tip", [&] { client.watch_first_receipts(both, 1, 2, info.tip); });
+        rejects("receipt range over the RPC block limit", [&] {
+            client.watch_first_receipts(both, 1, MAX_HISTORY_BLOCKS + 1, info.tip);
+        });
         const auto page = client.watch_utxos(both, 1);
         require(page.entries.size() == 1 && page.cursor, "UTXO page returns continuation");
         const auto tail = client.watch_utxos(both, 1, page.cursor);

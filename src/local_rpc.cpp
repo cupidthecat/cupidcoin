@@ -25,11 +25,13 @@ enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history =
                         submit = 6, prepare = 7, prepare_multi = 8, observe_fee = 9,
                         prepare_batches = 10, mining_header = 11, mining_proof = 12, transaction_status = 13,
                         prepare_batches_rate = 14, estimate_fee = 15, mining_template = 16,
-                        prepare_batches_economical = 17, collect_private_indexes = 18 };
+                        prepare_batches_economical = 17, collect_private_indexes = 18, first_receipts = 19 };
 constexpr Byte ok = 0, rejected = 1, history_unavailable = 2;
 constexpr auto max_history_entries = MAX_HISTORY_BLOCKS * (MAX_BLOCK_SIGNATURES + 1);
 constexpr auto max_mining_request = 2 + sizeof(std::uint32_t) + 2 * Hash{}.size() + sizeof(std::uint64_t);
 constexpr auto max_collection_reply = 3 + 2 * (1 + 7 * sizeof(std::uint64_t));
+constexpr auto max_first_receipts_reply =
+    3 + 2 * Hash{}.size() + (3 + MAX_WATCH_OWNERS) * sizeof(std::uint64_t);
 constexpr auto mining_refresh = std::chrono::seconds(30);
 constexpr auto scope_size = sizeof(std::uint32_t) + Hash{}.size();
 
@@ -39,11 +41,18 @@ bool mining_operation(Byte operation) noexcept {
 }
 
 bool scans_confirmed_history(Byte operation) noexcept {
-    return operation == Operation::history || operation == Operation::observe_fee;
+    return operation == Operation::history || operation == Operation::observe_fee ||
+           operation == Operation::first_receipts;
 }
 
 std::size_t mining_reply_limit(Byte operation) noexcept {
     return 3 + (operation == Operation::mining_template ? MAX_BLOCK_BYTES : BLOCK_HEADER_BYTES);
+}
+
+std::size_t wallet_reply_limit(Byte operation) noexcept {
+    if (operation == Operation::collect_private_indexes) return max_collection_reply;
+    if (operation == Operation::first_receipts) return max_first_receipts_reply;
+    return MAX_LOCAL_RPC_REPLY;
 }
 
 std::size_t wallet_scope_size(const Chain& chain) noexcept {
@@ -583,6 +592,21 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         }
         return;
     }
+    case Operation::first_receipts: {
+        const auto owners = owners_read(reader);
+        const auto expected_tip = reader.hash();
+        const auto first = reader.integer<std::uint64_t>();
+        const auto count = reader.integer<std::uint64_t>();
+        reader.finish();
+        check_history_count(first, count);
+        const auto result = confirmed_first_receipts(node, owners, first, count, expected_tip);
+        tip_write(reply, result.tip, result.tip_height);
+        reply.hash(owners.commitment());
+        reply.integer(first);
+        reply.integer(count);
+        for (const auto& entry : result.entries) reply.integer(entry.height.value_or(0));
+        return;
+    }
     case Operation::submit: {
         const auto expected = reader.hash();
         const auto tx = decode_transaction(reader.rest());
@@ -883,9 +907,7 @@ struct LocalRpcRuntime::Impl {
                 auto reply = dispatch_request(node, p.body, wallet_enabled, mining ? &*mining : nullptr);
                 const auto operation = p.body[1]; // dispatch read both request bytes successfully
                 const auto limit = mining_operation(operation) ? mining_reply_limit(operation)
-                    : wallet_enabled ? (operation == Operation::collect_private_indexes ? max_collection_reply
-                                                                                      : MAX_LOCAL_RPC_REPLY) +
-                                           wallet_scope_size(node.chain()) : 3;
+                    : wallet_enabled ? wallet_reply_limit(operation) + wallet_scope_size(node.chain()) : 3;
                 if (reply.empty() || reply.size() > limit)
                     throw Error("Local RPC reply exceeds limit");
                 Writer length;
@@ -989,7 +1011,7 @@ bool LocalRpcServer::serve_one(Milliseconds wait) {
         const auto reply = dispatch_request(impl.node, request);
         const auto reply_deadline = request[1] == Operation::collect_private_indexes
             ? Clock::now() + impl.timeout : deadline;
-        send_frame(peer.get(), reply, MAX_LOCAL_RPC_REPLY + extra, reply_deadline);
+        send_frame(peer.get(), reply, wallet_reply_limit(request[1]) + extra, reply_deadline);
     } catch (const Error&) {
         // Authentication, framing and transport errors affect this peer only.
     } catch (const std::bad_alloc&) {
@@ -1022,8 +1044,7 @@ Bytes LocalRpcClient::exchange(Byte operation, std::span<const Byte> body, Milli
     const auto version = scoped ? scoped_version : legacy_version;
     const auto extra = scoped ? scope_size : 0;
     const auto request_limit = mining ? max_mining_request : MAX_LOCAL_RPC_REQUEST + extra;
-    const auto reply_limit = mining ? mining_reply_limit(operation)
-        : (operation == Operation::collect_private_indexes ? max_collection_reply : MAX_LOCAL_RPC_REPLY) + extra;
+    const auto reply_limit = mining ? mining_reply_limit(operation) : wallet_reply_limit(operation) + extra;
     if (body.size() > request_limit - 2 - extra) throw Error("Local RPC request exceeds limit");
     const auto deadline = Clock::now() + timeout;
     const Directory directory(directory_, false);
@@ -1220,6 +1241,32 @@ WatchHistoryPage LocalRpcClient::watch_history(const WatchOwners& owners, std::u
         *page.next_height > page.tip_height))
         throw Error("Invalid local RPC history continuation");
     return {owners, std::move(page)};
+}
+
+OwnerFirstReceipts LocalRpcClient::watch_first_receipts(const WatchOwners& owners, std::uint64_t first,
+        std::uint64_t count, const Hash& expected_tip) const {
+    check_history_count(first, count);
+    Writer writer;
+    owners_write(writer, owners);
+    writer.hash(expected_tip);
+    writer.integer(first);
+    writer.integer(count);
+    const auto response = exchange(Operation::first_receipts, writer.data);
+    Reader reader(response);
+    OwnerFirstReceipts result{reader.hash(), reader.integer<std::uint64_t>(), {}};
+    if (result.tip != expected_tip || first > result.tip_height ||
+        count - 1 > result.tip_height - first || reader.hash() != owners.commitment() ||
+        reader.integer<std::uint64_t>() != first || reader.integer<std::uint64_t>() != count)
+        throw Error("Local RPC receipt snapshot mismatch");
+    result.entries.reserve(owners.values().size());
+    for (const auto& owner : owners.values()) {
+        const auto height = reader.integer<std::uint64_t>();
+        if (height != 0 && (height < first || height - first >= count))
+            throw Error("Invalid local RPC receipt height");
+        result.entries.push_back({owner, height == 0 ? std::nullopt : std::optional(height)});
+    }
+    reader.finish();
+    return result;
 }
 
 PaymentRequest LocalRpcClient::prepare_payment(const Hash& owner, const Hash& recipient,

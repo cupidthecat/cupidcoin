@@ -269,8 +269,10 @@ HdRecoveryScan Controller::scan_recovery(HdWalletState bounds, std::span<const B
         const std::function<void(const HdRecoveryPage&)>& visit) const {
     verify_vault(passphrase);
     if (has_review() && !submission_uncertain()) throw Error("Finish or discard the current payment review first");
-    if (!node_) throw Error("Full confirmed recovery scan requires direct node access");
-    const auto result = TestHdWallet::scan_recovery(vault_, passphrase, node(), bounds, visit, info().tip, network());
+    const auto selected = info();
+    const auto result = rpc_ ? TestHdWallet::scan_recovery_rpc(vault_, passphrase, *rpc_, bounds, visit,
+                                                             selected.tip, network())
+        : TestHdWallet::scan_recovery(vault_, passphrase, node(), bounds, visit, selected.tip, network());
     verify_vault(passphrase);
     if (result.issued_at_start != state_) throw Error("Vault changed during recovery scan");
     return result;

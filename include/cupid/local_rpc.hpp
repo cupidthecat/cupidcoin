@@ -56,6 +56,7 @@ public:
     /** Use network- and genesis-bound wallet requests with named non-regtest profiles. */
     LocalRpcClient(std::filesystem::path directory, const ConsensusParams& params,
                    std::chrono::milliseconds timeout = LOCAL_RPC_TIMEOUT);
+    std::uint32_t network() const { return network_; }
     LocalRpcInfo info() const;
     /** Collect the running node's enabled private indexes. Work pauses the
      * serialized node owner. The finite client deadline does not cancel work;
@@ -70,6 +71,10 @@ public:
     /** Throws BlockBodyUnavailable with the required ID if a selected body is omitted. */
     WatchHistoryPage watch_history(const WatchOwners& owners, std::uint64_t first, std::uint64_t count,
                                   std::optional<Hash> expected_tip = std::nullopt) const;
+    /** Scan 1..MAX_HISTORY_BLOCKS selected bodies for first receipts at the
+     * exact tip. Throws BlockBodyUnavailable for required omitted bodies. */
+    OwnerFirstReceipts watch_first_receipts(const WatchOwners& owners, std::uint64_t first,
+                                           std::uint64_t count, const Hash& expected_tip) const;
     PaymentRequest prepare_payment(const Hash& owner, const Hash& recipient,
                                    Amount amount, Amount fee) const;
     /** Prepare a multi-owner request and independently check its authenticated

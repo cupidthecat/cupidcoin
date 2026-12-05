@@ -151,6 +151,7 @@ void usage() {
         "hd-recovery-owners FILE PURPOSE START COUNT   Preview owners for recovery scans\n"
         "hd-recovery-scan FILE RECEIVE CHANGE [TIP]   Scan explicit index ranges at one selected tip\n"
         "hd-recovery-scan-indexed FILE RECEIVE CHANGE [TIP]   Use verified persistent history for recovery\n"
+        "hd-recovery-scan-rpc FILE RECEIVE CHANGE [TIP]   Scan via the running local node\n"
         "hd-advance-recovery FILE RECEIVE CHANGE   Record independently established next indices\n"
         "hd-resume-issuance FILE RECEIVE CHANGE   Private-test: confirm independent bounds and resume issuance\n"
         "hd-backup FILE BACKUP             Re-encrypt a deterministic wallet snapshot\n"
@@ -855,9 +856,8 @@ std::optional<Hash> read_public_owner(std::istream& input, std::uint32_t network
 
 /** Print a stream of page records and a separate successful completion record.
  * Callers must discard incomplete output if the process fails. */
-void print_hd_recovery(const std::filesystem::path& file, std::span<const Byte> passphrase,
-                       const Node& node, HdWalletState bounds, std::optional<Hash> tip, bool indexed) {
-    const auto network = node.chain().params().network;
+template <class Scan>
+void print_hd_recovery(HdWalletState bounds, std::uint32_t network, Scan scan) {
     std::uint64_t scanned = 0;
     const auto total = static_cast<std::uint64_t>(bounds.receive_count) + bounds.change_count;
     const auto visit = [&](const HdRecoveryPage& page) {
@@ -882,12 +882,7 @@ void print_hd_recovery(const std::filesystem::path& file, std::span<const Byte> 
             std::cout << "]}" << std::endl;
             if (!std::cout) throw Error("cannot write recovery scan progress");
         };
-    if (tip && *tip != node.chain().tip()) throw Error("recovery tip changed; restart the scan");
-    const auto report = [&] {
-        if (!indexed) return TestHdWallet::scan_recovery(file, passphrase, node, bounds, visit, tip, network);
-        const WalletHistoryIndex history(node);
-        return TestHdWallet::scan_recovery_indexed(file, passphrase, history, bounds, visit, tip, network);
-    }();
+    const auto report = scan(visit);
     std::cout << "{\"type\":\"summary\",\"tip\":\"" << hex(report.tip)
               << "\",\"tip_height\":" << report.tip_height << ",\"issued_at_start\":";
     print_hd_counts(report.issued_at_start);
@@ -1097,6 +1092,7 @@ int main(int argc, char** argv) {
                 command == "hd-submission" || command == "hd-export-submission" || command == "hd-abandon-submission" ||
                 command == "hd-address" || command == "hd-owners" || command == "hd-recovery-owners" ||
                 command == "hd-recovery-scan" || command == "hd-recovery-scan-indexed" ||
+                command == "hd-recovery-scan-rpc" ||
                 command == "hd-advance-recovery" ||
                 command == "hd-resume-issuance" || command == "hd-backup" || command == "hd-restore" ||
                 command == "hd-sign-payment" || command == "hd-send" || command == "hd-create-payment" ||
@@ -1645,7 +1641,8 @@ int main(int argc, char** argv) {
                     print_hd_address(owner, params.network);
                 }
                 std::cout << "]\n";
-            } else if (command == "hd-recovery-scan" || command == "hd-recovery-scan-indexed") {
+            } else if (command == "hd-recovery-scan" || command == "hd-recovery-scan-indexed" ||
+                       command == "hd-recovery-scan-rpc") {
                 need(3,4);
                 const auto file = hd_path(argv[index]);
                 const HdWalletState bounds{hd_index(argv[index+1]), hd_index(argv[index+2])};
@@ -1653,9 +1650,21 @@ int main(int argc, char** argv) {
                 Passphrase passphrase;
                 read_passphrase(passphrase_fd, passphrase, false);
                 if (directory.empty()) directory = default_directory(params.network);
-                const auto node = open_history_node();
-                print_hd_recovery(file, passphrase.value(), node, bounds, tip,
-                                  command == "hd-recovery-scan-indexed");
+                print_hd_recovery(bounds, params.network, [&](const auto& visit) {
+                    if (command == "hd-recovery-scan-rpc") {
+                        const LocalRpcClient client(directory, params);
+                        return TestHdWallet::scan_recovery_rpc(file, passphrase.value(), client, bounds,
+                                                               visit, tip, params.network);
+                    }
+                    const auto node = open_history_node();
+                    if (command == "hd-recovery-scan")
+                        return TestHdWallet::scan_recovery(file, passphrase.value(), node, bounds,
+                                                           visit, tip, params.network);
+                    if (tip && *tip != node.chain().tip()) throw Error("recovery tip changed; restart the scan");
+                    const WalletHistoryIndex history(node);
+                    return TestHdWallet::scan_recovery_indexed(file, passphrase.value(), history, bounds,
+                                                               visit, tip, params.network);
+                });
             } else if (command == "hd-advance-recovery" || command == "hd-resume-issuance") {
                 need(3,3);
                 if (command == "hd-resume-issuance" && !supports_wallet_issuance_suspension(params.network))
