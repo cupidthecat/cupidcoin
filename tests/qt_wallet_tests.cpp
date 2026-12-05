@@ -340,7 +340,7 @@ void check_rpc_controller(const std::filesystem::path& root) {
         copy = decode_transaction(read_file(root / "unresolved.tx", MAX_TX_BYTES));
         require(transaction_id(copy) == accepted && copy.outputs[1].owner == review.change.owner &&
                 controller.submission_uncertain(), "exact signed copy preserves tracking");
-        require(controller.check_submission(accepted) == SubmissionStatus::pending &&
+        require(controller.check_submission(accepted).transaction.status == TransactionStatus::pending &&
                 !controller.has_review() && !std::filesystem::exists(record),
                 "exact pending ID reconciles and clears the saved submission");
 
@@ -1067,10 +1067,28 @@ void check_killed_submitter(const std::filesystem::path& root) {
     const auto empty_node = root / "empty-crash-observer";
     std::filesystem::create_directory(empty_node);
     recovered.attach_node(empty_node);
-    require(recovered.check_submission(id) == TransactionStatus::unknown && recovered.submission_uncertain() &&
-            read_file(record_path, record.size()) == record, "unknown outcome preserves the exact recovery record");
+    const auto absent = recovered.check_submission(id);
+    require(absent.transaction.status == TransactionStatus::unknown && absent.inputs == PaymentInputState::missing &&
+            recovered.submission_uncertain() && read_file(record_path, record.size()) == record,
+            "missing inputs preserve the exact recovery record");
     recovered.detach_node();
     recovered.close_vault();
+    {
+        Service observer(empty_node);
+        WalletWindow window;
+        window.show();
+        QApplication::processEvents();
+        widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString(vault.string()));
+        password_click(window, widget<QPushButton>(window, "vaultOpen"));
+        widget<QLineEdit>(window, "nodePath").setText(QString::fromStdString(empty_node.string()));
+        widget<QPushButton>(window, "rpcConnect").click();
+        auto& check = widget<QPushButton>(window, "paymentCheck");
+        check.click();
+        require(check.isEnabled() && widget<QLabel>(window, "walletStatus").text().contains(
+                    QStringLiteral("input is missing")) && read_file(record_path, record.size()) == record,
+                "the graphical recovery action reports a missing input and retains the payment");
+        observer.stop();
+    }
     {
         Node node(directory, params);
         require(node.pending().size() == 1 &&
@@ -1130,7 +1148,8 @@ void check_killed_submitter(const std::filesystem::path& root) {
         Controller older(params);
         older.open_vault(stale, bytes(pass));
         older.attach_node(directory);
-        require(older.check_submission(id) == SubmissionStatus::confirmed && older.submission_uncertain() &&
+        require(older.check_submission(id).transaction.status == TransactionStatus::confirmed &&
+                older.submission_uncertain() &&
                 read_file(record_path, record.size()) == record,
                 "confirmed transaction does not erase the stale vault's later issuance evidence");
         const auto prior = read_file(stale, 4096);
@@ -1204,7 +1223,7 @@ void check_suspended_submission_recovery(const std::filesystem::path& root) {
     rejects("cannot resume while tracking a submission",
             [&] { recovered.resume_issuance({2, 1}, bytes(pass)); });
     recovered.attach_rpc(directory);
-    require(recovered.check_submission(payment.txid) == SubmissionStatus::pending &&
+    require(recovered.check_submission(payment.txid).transaction.status == TransactionStatus::pending &&
             recovered.submission_uncertain(), "positive pending status retains missing issuance bounds");
     recovered.advance_recovery({2, 1}, bytes(pass));
     require(recovered.state() == HdWalletState{2, 1, true} && recovered.submission_uncertain(),

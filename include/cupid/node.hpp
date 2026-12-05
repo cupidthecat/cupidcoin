@@ -40,6 +40,14 @@ struct TransactionObservation {
     TransactionStatus status;
 };
 
+enum class PaymentInputState : Byte { present = 1, missing = 2, reserved = 3 };
+
+struct PaymentObservation {
+    TransactionObservation transaction;
+    // Only checked when the transaction is absent from the selected chain and pool.
+    std::optional<PaymentInputState> inputs;
+};
+
 /** Synchronous stream of bounded public owner sets. Return nullopt at the end.
  * The producer must not mutate or reenter the Node. */
 using PaymentOwnerPages = std::function<std::optional<WatchOwners>()>;
@@ -78,6 +86,7 @@ public:
     const Transaction* pending_transaction(const Hash& id) const;
     /** Query the selected chain and local pending pool by exact base transaction ID. */
     TransactionObservation transaction_status(const Hash& id) const;
+    PaymentObservation payment_status(const Transaction& tx) const;
     /** Estimate a rate from locally observed mature admission cohorts. */
     ConfirmationFeeEstimate estimate_confirmation_fee(std::uint64_t target,
         std::optional<Hash> expected_tip = std::nullopt) const;

@@ -68,28 +68,34 @@ def raw_reply(directory, payload):
             return reply
 
 
-def reject_fabricated_reply(command, directory, request, reply, reason):
+def exchange_fabricated_replies(command, directory, query, exchanges):
     path = directory / "local-rpc.sock"
     with socket.socket(socket.AF_UNIX) as listener:
         listener.bind(str(path))
         path.chmod(0o600)
         listener.listen()
         listener.settimeout(5)
-        process = subprocess.Popen([*command, "rpc-fee-observe", "1"], stdout=subprocess.PIPE,
+        process = subprocess.Popen([*command, *map(str, query)], stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True)
         try:
-            with listener.accept()[0] as peer:
-                peer.settimeout(5)
-                with peer.makefile("rb") as stream:
-                    assert stream.read() == frame(request)
-                peer.sendall(frame(reply))
+            for request, reply in exchanges:
+                with listener.accept()[0] as peer:
+                    peer.settimeout(5)
+                    with peer.makefile("rb") as stream:
+                        assert stream.read() == frame(request)
+                    peer.sendall(frame(reply))
             output, errors = process.communicate(timeout=10)
-            assert process.returncode != 0 and not output and reason in errors, (output, errors)
+            return process.returncode, output, errors
         finally:
             if process.poll() is None:
                 process.kill()
                 process.communicate(timeout=5)
             path.unlink()
+
+
+def reject_fabricated_reply(command, directory, request, reply, reason, query=("rpc-fee-observe", "1")):
+    code, output, errors = exchange_fabricated_replies(command, directory, query, [(request, reply)])
+    assert code != 0 and not output and reason in errors, (output, errors)
 
 
 def index_checkpoint(directory):
@@ -215,20 +221,30 @@ def observe_pruned_wallet(root):
     execute(command, "mine", "1", owner)
     execute(command, "mine", "99", miner)
 
-    def payment(recipient, value, path):
-        txid = json.loads(execute(wallet, "hd-create-payment", vault, recipient, value, "0.001", path,
+    def sign(recipient, value, path):
+        return json.loads(execute(wallet, "hd-create-payment", vault, recipient, value, "0.001", path,
                                   secret=password))["txid"]
-        assert execute(command, "submit", path, txid) == txid
-        return txid
 
-    confirmed = payment(payee, "1.25", root / "confirmed.tx")
+    confirmed_file, pending_file, competing_file = (root / (name + ".tx")
+                                                   for name in ("confirmed", "pending", "competing"))
+    competing = sign(next_payee, "1.50", competing_file)
+    competing_query = ("payment-status", competing_file, competing)
+    assert json.loads(execute(command, *competing_query))["inputs"] == "present"
+    confirmed = sign(payee, "1.25", confirmed_file)
+    assert execute(command, "submit", confirmed_file, confirmed) == confirmed
+    assert json.loads(execute(command, *competing_query))["inputs"] == "reserved"
     confirmation = json.loads(execute(command, "mine", "1", miner))
     tip = json.loads(execute(command, "mine", "1", miner))
-    pending = payment(next_payee, "2.50", root / "pending.tx")
+    pending = sign(next_payee, "2.50", pending_file)
+    assert execute(command, "submit", pending_file, pending) == pending
+    execute(command, "payment-status", competing_file, confirmed, error="does not match the reviewed transaction ID")
     queries = [
         ("transaction-status", confirmed),
         ("transaction-status", pending),
         ("transaction-status", "42" * 48),
+        ("payment-status", confirmed_file, confirmed),
+        ("payment-status", pending_file, pending),
+        competing_query,
         ("pending-history", next_payee),
         ("watch-pending", next_payee),
         ("watch-balance", payee),
@@ -238,6 +254,11 @@ def observe_pruned_wallet(root):
     expected = {query: json.loads(execute(command, *query)) for query in queries}
     for query, state in zip(queries[:3], ("confirmed", "pending", "unknown"), strict=True):
         assert expected[query] == {"txid": query[1], "tip": tip["tip"], "tip_height": tip["height"], "status": state}
+    for query, state, inputs in zip(queries[3:6], ("confirmed", "pending", "unknown"),
+                                    (None, None, "missing"), strict=True):
+        assert expected[query] == {
+            "txid": query[2], "tip": tip["tip"], "tip_height": tip["height"], "status": state, "inputs": inputs
+        }
     assert expected[("watch-balance", payee)]["confirmed"] == "1.25000000"
     assert expected[("watch-pending", next_payee)]["entries"] == [
         {"txid": pending, "received": "2.50000000", "spent": "0.00000000"}
@@ -261,6 +282,16 @@ def observe_pruned_wallet(root):
         for (name, *args), observation in expected.items():
             if name != "pending-history":
                 assert json.loads(execute(command, "rpc-" + name, *args)) == observation, (name, args)
+    request = bytes((1, 20)) + competing_file.read_bytes()
+    status = bytes.fromhex(competing + tip["tip"]) + struct.pack("<QB", tip["height"], 0)
+    rpc_query = ("rpc-payment-status", competing_file, competing)
+    reject_fabricated_reply(command, directory, request, bytes((1, 20, 0)) + status + b"\0",
+                            "Invalid local RPC payment input state", rpc_query)
+    code, output, errors = exchange_fabricated_replies(command, directory, rpc_query, [
+        (request, bytes((1, 20, 1))),
+        (bytes((1, 13)) + bytes.fromhex(competing), bytes((1, 13, 0)) + status),
+    ])
+    assert code == 0 and json.loads(output) == {**expected[competing_query], "inputs": None}, errors
     assert execute(command, *startup, *indexed, "restart-anchor") == anchor
 
 

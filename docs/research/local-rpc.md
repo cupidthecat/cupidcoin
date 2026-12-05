@@ -20,6 +20,16 @@ Status 2 means confirmed history (operation 5), historical fee observation (oper
 
 Wallet operation 13 receives a single nonzero 48-byte base transaction ID. Its successful payload echoes the ID and includes the selected tip hash, tip height as a u64, and a status byte. Status 0 means unknown, 1 means present in the local pending pool, and 2 means included in the selected chain. The operation uses the wallet framing for the selected network. The query checks the complete selected transaction-ID set without scanning block bodies or unlocking a vault. An unknown result leaves the outcome of a prior submission unresolved. [Wallet recovery and CLI examples](wallet-submission-recovery.md)
 
+Wallet operation 20 accepts canonical payment bytes within the transaction
+size limit. It returns the operation 13 fields followed by one input-state
+byte. For a pending or confirmed payment the byte is 0. For an unknown
+payment it is 1 when the selected unspent outputs include all inputs and
+the local pool reserves none, 2 when at least one input is missing, or 3
+when all are present and the pool reserves at least one. Both observations
+come from the same node and selected tip. When a server rejects operation
+20 with the ordinary rejection frame, the client can fall back to checking
+the ID with operation 13. [Saved-payment recovery](wallet-submission-recovery.md)
+
 Wallet operation 19 receives the bounded sorted owner set, the required tip
 hash, a starting height (u64, at least 1) and a block count (u64, 1–16).
 The whole range must be within the selected chain. The reply contains the
