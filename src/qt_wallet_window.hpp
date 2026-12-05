@@ -30,6 +30,7 @@ private:
     void prepare_payment();
     void prepare_rate_payment();
     void prepare_economical_payment();
+    void prepare_replacement();
     void finish_payment(bool export_file);
     void restore_vault();
     void backup_vault();
@@ -57,7 +58,7 @@ private:
         *prepare_{}, *prepare_rate_{}, *prepare_economical_{}, *export_{}, *submit_{}, *discard_{}, *rpc_open_{}, *watch_open_{},
         *watch_close_{}, *recovery_preview_{}, *recovery_advance_{}, *check_submission_{},
         *resume_issuance_{},
-        *offline_change_{}, *offline_sign_{}, *recovery_scan_{}, *issued_page_{}, *clear_page_{};
+        *offline_change_{}, *offline_sign_{}, *recovery_scan_{}, *issued_page_{}, *clear_page_{}, *replace_{};
     QString page_scope_;
     QPlainTextEdit* review_text_{};
     QTableWidget *history_{}, *pending_{}, *utxos_{};

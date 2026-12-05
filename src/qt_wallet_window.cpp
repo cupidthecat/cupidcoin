@@ -18,6 +18,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -177,6 +178,10 @@ QString review_description(const PaymentReview& review, std::uint32_t network) {
              money(review.amount + review.fee), money(review.change_amount), format_owner(review.change.owner, network))
         .arg(number(review.input_count), number(review.bytes), digest(review.txid),
              review.offline ? QStringLiteral("Unavailable (offline; inputs not proven unspent)") : digest(review.tip));
+    description += QStringLiteral("\nChange index: %1").arg(number(review.change.index));
+    if (review.replaced)
+        description += QStringLiteral("\nOriginal payment ID: %1\nOriginal fee: %2\nFee increase: %3")
+            .arg(digest(review.replaced->txid), money(review.replaced->fee), money(review.fee - review.replaced->fee));
     if (review.rate_per_kb)
         description += QStringLiteral("\nRequested rate: %1 atomic units per 1,000 framed bytes\nFramed size: %2 bytes")
             .arg(number(*review.rate_per_kb), number(review.bytes + 4));
@@ -325,7 +330,10 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
     activity_layout->addWidget(plain_label(QStringLiteral(
         "Local pending activity (may disappear). Amounts are gross across issued addresses, including internal transfers.")));
     pending_ = table({QStringLiteral("Transaction ID"), QStringLiteral("Received"), QStringLiteral("Spent")}, "pendingTable");
+    pending_->setSelectionMode(QAbstractItemView::SingleSelection);
     activity_layout->addWidget(pending_, 1);
+    replace_ = button(QStringLiteral("Prepare fee bump…"), "pendingFeeBump");
+    activity_layout->addWidget(replace_, 0, Qt::AlignLeft);
     tabs->addTab(activity, QStringLiteral("Activity"));
 
     auto* coins = new QWidget;
@@ -590,6 +598,11 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
         })) refresh_views();
     }); });
     connect(offline_sign_, &QPushButton::clicked, this, [this] { action([&] { prepare_offline(); }); });
+    connect(pending_, &QTableWidget::itemSelectionChanged, this, [this] { update_controls(); });
+    connect(replace_, &QPushButton::clicked, this, [this, tabs, send] { action([&] {
+        prepare_replacement();
+        if (controller_.has_review()) tabs->setCurrentWidget(send);
+    }); });
     connect(export_, &QPushButton::clicked, this, [this] { action([&] { finish_payment(true); }); });
     connect(submit_, &QPushButton::clicked, this, [this] { action([&] { finish_payment(false); }); });
     connect(discard_, &QPushButton::clicked, this, [this] { action([&] {
@@ -610,6 +623,7 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
         const auto id = review->txid;
         const auto result = controller_.check_submission(id);
         if (result.transaction.status == TransactionStatus::unknown) {
+            const auto original = controller_.observe_replaced_payment();
             auto message = QStringLiteral("This node reports an unknown outcome.");
             if (result.inputs == PaymentInputState::missing)
                 message = QStringLiteral("At least one input is missing from the selected chain's unspent outputs.");
@@ -617,6 +631,11 @@ WalletWindow::WalletWindow(ConsensusParams params, QWidget* parent) : QMainWindo
                 message = QStringLiteral("Another payment in this node's pending pool uses at least one input.");
             else if (result.inputs == PaymentInputState::present)
                 message = QStringLiteral("The payment is unknown here. Its inputs are unspent and unreserved at this node.");
+            if (original && original->tip == result.transaction.tip) {
+                const auto state = original->status == TransactionStatus::confirmed ? QStringLiteral("confirmed")
+                    : original->status == TransactionStatus::pending ? QStringLiteral("pending") : QStringLiteral("unknown");
+                message += QStringLiteral(" Original payment: %1.").arg(state);
+            }
             status(message + QStringLiteral(" The signed transaction remains saved."));
         } else {
             status(QStringLiteral("Exact transaction %1 observed: %2").arg(
@@ -713,6 +732,9 @@ void WalletWindow::update_controls() {
     rate_->setEnabled(controller_.can_prepare());
     prepare_rate_->setEnabled(controller_.can_prepare());
     prepare_economical_->setEnabled(controller_.can_prepare());
+    const auto* pending_id = pending_->currentRow() >= 0 ? pending_->item(pending_->currentRow(), 0) : nullptr;
+    replace_->setEnabled(controller_.can_prepare_replacement() && pending_id && pending_id->isSelected() &&
+                         pending_id->data(Qt::UserRole).toBool());
     offline_change_->setEnabled(!node && vault && !suspended && !review &&
                                 controller_.state().change_count < MAX_HD_WALLET_COUNT);
     offline_sign_->setEnabled(!node && vault && !suspended && !review && controller_.state().change_count != 0);
@@ -795,6 +817,7 @@ void WalletWindow::show_pending(const PendingHistory& page) {
     for (std::size_t i = 0; i < page.entries.size(); ++i) {
         const auto& entry = page.entries[i];
         cells(pending_, static_cast<int>(i), {digest(entry.txid), money(entry.received), money(entry.spent)});
+        pending_->item(static_cast<int>(i), 0)->setData(Qt::UserRole, entry.spent != 0);
     }
 }
 
@@ -911,6 +934,51 @@ void WalletWindow::prepare_economical_payment() {
     })) refresh_views();
 }
 
+void WalletWindow::prepare_replacement() {
+    const auto* selected = pending_->item(pending_->currentRow(), 0);
+    if (!controller_.can_prepare_replacement() || !selected || !selected->isSelected() ||
+        !selected->data(Qt::UserRole).toBool()) throw Error("Select an outgoing pending payment");
+    const auto original = hash_from_hex(selected->text().toStdString());
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("Prepare fee bump"));
+    auto* layout = new QFormLayout(&dialog);
+    auto* recipient = field("bumpRecipient");
+    auto* amount = field("bumpAmount");
+    auto* fee = field("bumpFee");
+    auto* index = new QSpinBox;
+    index->setObjectName(QStringLiteral("bumpChangeIndex"));
+    index->setRange(0, static_cast<int>(controller_.state().change_count - 1));
+    recipient->setMaxLength(113);
+    amount->setMaxLength(33);
+    fee->setMaxLength(33);
+    layout->addRow(QStringLiteral("Original payment ID"), plain_label(digest(original)));
+    layout->addRow(QStringLiteral("Original recipient"), recipient);
+    layout->addRow(QStringLiteral("Original amount"), amount);
+    layout->addRow(QStringLiteral("Original change index"), index);
+    layout->addRow(QStringLiteral("New total fee (coins)"), fee);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("Review fee"));
+    layout->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) return;
+    if (recipient->text().size() > 112 || amount->text().size() > 32 || fee->text().size() > 32)
+        throw Error("Recipient or amount text exceeds the supported length");
+    const auto owner = parse_address(recipient->text().toStdString(), controller_.network());
+    const auto value = parse_amount(amount->text().toStdString());
+    const auto new_fee = parse_amount(fee->text().toStdString());
+    passphrase(this, QStringLiteral("Unlock vault for fee replacement"), false, [&](auto secret) {
+        const auto review = controller_.prepare_replacement(original, static_cast<std::uint32_t>(index->value()),
+            owner, value, new_fee, secret, [&](const PaymentReview& quote) {
+                return confirm(this, QStringLiteral("Review fee replacement"),
+                    review_description(quote, controller_.network()) +
+                    QStringLiteral("\n\nSign this replacement for review?"));
+            });
+        status(review ? QStringLiteral("Signed replacement ready for submission or export.")
+                      : QStringLiteral("Fee replacement declined."));
+    });
+}
+
 void WalletWindow::finish_payment(bool export_file) {
     const auto* current = controller_.review();
     if (!current) throw Error("No signed payment review");
@@ -921,11 +989,14 @@ void WalletWindow::finish_payment(bool export_file) {
         if (destination.isEmpty()) return;
     }
     const bool uncertain = controller_.submission_uncertain();
-    if (!confirm(this, export_file ? QStringLiteral("Confirm signed file export") : QStringLiteral("Confirm node submission"),
+    const auto title = export_file ? QStringLiteral("Confirm signed file export") :
+        review.replaced ? QStringLiteral("Confirm fee replacement") : QStringLiteral("Confirm node submission");
+    if (!confirm(this, title,
         review_description(review, controller_.network()) + (export_file
             ? (uncertain ? QStringLiteral("\n\nSave these exact signed bytes for reconciliation? This does not establish whether the node accepted them.")
                          : QStringLiteral("\n\nExport this exact transaction? Inputs will not be reserved."))
-            : QStringLiteral("\n\nSubmit this exact transaction to the connected node?")))) return;
+            : (review.replaced ? QStringLiteral("\n\nReplace the original pending payment on the connected node?")
+                               : QStringLiteral("\n\nSubmit this exact transaction to the connected node?"))))) return;
     const auto id = review.txid;
     if (export_file) {
         controller_.export_payment(id, native_path(destination));

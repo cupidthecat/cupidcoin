@@ -5,8 +5,7 @@
 
 namespace cupid {
 struct FeeBumpTerms {
-    Hash original_id;
-    Amount original_fee;
+    ReplacedPayment original;
     std::size_t framed_bytes;
 };
 

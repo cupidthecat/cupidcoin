@@ -11,5 +11,5 @@ void require_envelope(const std::filesystem::path& vault, const Hash& expected, 
 std::optional<HdWalletSubmission> read(const std::filesystem::path& vault, const TestWalletRoot& root,
     HdWalletState current, std::uint32_t network);
 Bytes encode(const Hash& anchor, const Hash& genesis, const Hash& tip, const HdWalletAddress& change,
-    Amount fee, HdWalletState issued, const Transaction& tx);
+    Amount fee, HdWalletState issued, const Transaction& tx, std::optional<ReplacedPayment> replaced = std::nullopt);
 } // namespace cupid::wallet_submission

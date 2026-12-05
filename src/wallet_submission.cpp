@@ -15,11 +15,14 @@ namespace wallet_submission {
 namespace {
 constexpr std::array<Byte, 8> magic_v1{'C', 'U', 'P', 'S', 'U', 'B', 1, 0};
 constexpr std::array<Byte, 8> magic_v2{'C', 'U', 'P', 'S', 'U', 'B', 2, 0};
+constexpr std::array<Byte, 8> magic_v3{'C', 'U', 'P', 'S', 'U', 'B', 3, 0};
 constexpr std::string_view checksum_domain_v1 = "CupidCoin/wallet-submission/v1";
 constexpr std::string_view checksum_domain_v2 = "CupidCoin/wallet-submission/v2";
+constexpr std::string_view checksum_domain_v3 = "CupidCoin/wallet-submission/v3";
 constexpr auto header_size_v1 = magic_v1.size() + 4 * Hash{}.size() + sizeof(std::uint32_t) + sizeof(Amount);
-constexpr auto header_size = header_size_v1 + 2 * sizeof(std::uint32_t);
-constexpr auto max_record_size = header_size + MAX_TX_BYTES + Hash{}.size();
+constexpr auto header_size_v2 = header_size_v1 + 2 * sizeof(std::uint32_t);
+constexpr auto header_size_v3 = header_size_v2 + Hash{}.size() + sizeof(Amount);
+constexpr auto max_record_size = header_size_v3 + MAX_TX_BYTES + Hash{}.size();
 
 template<class UInt>
 void append_integer(Bytes& output, UInt value) {
@@ -41,6 +44,11 @@ Hash read_hash(std::span<const Byte>& input) {
     std::copy_n(input.begin(), value.size(), value.begin());
     input = input.subspan(value.size());
     return value;
+}
+
+void check_replacement(const ReplacedPayment& replaced, const Transaction& tx, Amount fee) {
+    if (is_zero(replaced.txid) || replaced.txid == transaction_id(tx) || replaced.fee >= fee)
+        throw Error("Invalid original payment in wallet replacement record");
 }
 } // namespace
 
@@ -70,11 +78,14 @@ std::optional<HdWalletSubmission> read(const std::filesystem::path& vault, const
     if (record.size() <= header_size_v1 + Hash{}.size())
         throw Error("Invalid wallet submission record");
     const bool legacy = std::equal(magic_v1.begin(), magic_v1.end(), record.begin());
-    if (!legacy && (!std::equal(magic_v2.begin(), magic_v2.end(), record.begin()) ||
-                    record.size() <= header_size + Hash{}.size()))
+    const bool replacement = std::equal(magic_v3.begin(), magic_v3.end(), record.begin());
+    const auto header_size = legacy ? header_size_v1 : replacement ? header_size_v3 : header_size_v2;
+    if ((!legacy && !replacement && !std::equal(magic_v2.begin(), magic_v2.end(), record.begin())) ||
+        record.size() <= header_size + Hash{}.size() || record.size() > header_size + MAX_TX_BYTES + Hash{}.size())
         throw Error("Invalid wallet submission record");
     auto body = std::span<const Byte>(record).first(record.size() - Hash{}.size());
-    const auto checksum = tagged_hash(legacy ? checksum_domain_v1 : checksum_domain_v2, body);
+    const auto domain = legacy ? checksum_domain_v1 : replacement ? checksum_domain_v3 : checksum_domain_v2;
+    const auto checksum = tagged_hash(domain, body);
     if (!std::equal(checksum.begin(), checksum.end(), std::span<const Byte>(record).last(checksum.size()).begin()))
         throw Error("Wallet submission record checksum mismatch");
     body = body.subspan(magic_v1.size());
@@ -96,6 +107,8 @@ std::optional<HdWalletSubmission> read(const std::filesystem::path& vault, const
             issued.change_count <= change_index)
             throw Error("Invalid issuance bounds in wallet submission record");
     }
+    std::optional<ReplacedPayment> replaced;
+    if (replacement) replaced = ReplacedPayment{read_hash(body), read_integer<Amount>(body)};
     auto tx = decode_transaction(body);
     if (tx.network != network || tx.version != 1 || tx.coinbase || tx.inputs.empty() ||
         tx.outputs.empty() || tx.outputs.size() > 2)
@@ -108,26 +121,34 @@ std::optional<HdWalletSubmission> read(const std::filesystem::path& vault, const
         throw Error("Wallet submission record has invalid payment outputs");
     const auto owner = KeyPair::derive_from_seed(root.derive(0, WalletPurpose::change, change_index)).owner();
     if (owner != change_owner) throw Error("Wallet submission record has foreign change");
+    if (replaced) check_replacement(*replaced, tx, fee);
     return HdWalletSubmission{anchor, genesis, tip, {WalletPurpose::change, change_index, owner}, fee,
-                              issued, current, std::move(tx), std::move(record)};
+                              issued, current, std::move(tx), std::move(record), replaced};
 }
 
 Bytes encode(const Hash& anchor, const Hash& genesis, const Hash& tip, const HdWalletAddress& change,
-        Amount fee, HdWalletState issued, const Transaction& tx) {
+        Amount fee, HdWalletState issued, const Transaction& tx, std::optional<ReplacedPayment> replaced) {
     if (issued.issuance_suspended || issued.change_count <= change.index)
         throw Error("Vault issuance state does not include the reviewed change reservation");
+    if (replaced) check_replacement(*replaced, tx, fee);
     const auto signed_bytes = encode_transaction(tx);
+    const auto& magic = replaced ? magic_v3 : magic_v2;
+    const auto header_size = replaced ? header_size_v3 : header_size_v2;
     Bytes record;
     record.reserve(header_size + signed_bytes.size() + Hash{}.size());
-    record.insert(record.end(), magic_v2.begin(), magic_v2.end());
+    record.insert(record.end(), magic.begin(), magic.end());
     for (const auto* hash : std::array<const Hash*, 4>{&anchor, &genesis, &tip, &change.owner})
         record.insert(record.end(), hash->begin(), hash->end());
     append_integer(record, change.index);
     append_integer(record, fee);
     append_integer(record, issued.receive_count);
     append_integer(record, issued.change_count);
+    if (replaced) {
+        record.insert(record.end(), replaced->txid.begin(), replaced->txid.end());
+        append_integer(record, replaced->fee);
+    }
     record.insert(record.end(), signed_bytes.begin(), signed_bytes.end());
-    const auto checksum = tagged_hash(checksum_domain_v2, record);
+    const auto checksum = tagged_hash(replaced ? checksum_domain_v3 : checksum_domain_v2, record);
     record.insert(record.end(), checksum.begin(), checksum.end());
     return record;
 }

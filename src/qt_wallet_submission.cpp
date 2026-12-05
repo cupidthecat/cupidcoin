@@ -14,15 +14,16 @@ std::optional<Controller::Draft> Controller::read_submission(const std::filesyst
     const auto& tx = saved->transaction;
     const auto& recipient = tx.outputs.front();
     const auto change_amount = tx.outputs.size() == 2 ? tx.outputs.back().amount : 0;
-    const PaymentReview review{transaction_id(tx), saved->tip, recipient.owner, recipient.amount, saved->fee,
-                               saved->change, change_amount, tx.inputs.size(), encode_transaction(tx).size()};
+    PaymentReview review{transaction_id(tx), saved->tip, recipient.owner, recipient.amount, saved->fee,
+                         saved->change, change_amount, tx.inputs.size(), encode_transaction(tx).size()};
+    review.replaced = saved->replaced;
     return Draft{review, std::move(saved->transaction), std::move(saved->record), saved->recorded};
 }
 
 void Controller::persist_submission(Draft& draft) {
     wallet_submission::require_envelope(vault_, vault_envelope_, network());
     auto record = wallet_submission::encode(vault_anchor_, block_id(genesis_block(params_).header),
-        draft.review.tip, draft.review.change, draft.review.fee, state_, draft.transaction);
+        draft.review.tip, draft.review.change, draft.review.fee, state_, draft.transaction, draft.review.replaced);
     const auto path = wallet_submission::path(vault_, vault_anchor_);
     wallet_file::write_private(path, record);
     draft.record = std::move(record);

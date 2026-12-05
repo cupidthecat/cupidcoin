@@ -20,6 +20,8 @@ cupidcoin --network testnet-v1 --datadir "$NODE_DIR" payment-status "$SIGNED_FIL
 
 Use `transaction-status` or `rpc-transaction-status` if you have only the reviewed ID.
 
+For fee replacements, `hd-submission` also reports `original_txid` and `original_fee`. Use both IDs when reconciling an interrupted replacement. Qt reports the original's status alongside an unknown replacement when both observations share a selected tip. Recovery keeps the record until the replacement itself is pending or confirmed and the issuance bounds are present, or until you explicitly abandon tracking.
+
 For a stopped node with pruned history, pass its restart anchor and
 `--allow-omitted-bodies` before the command. Transaction status, pending
 activity, watch balances and watch UTXOs use the selected state and the
@@ -66,6 +68,8 @@ Qt refuses to open a vault with a damaged or unreadable submission record and le
 
 Version 1 has the eight-byte magic `CUPSUB\x01\x00`, four 48-byte hashes (the vault identity, profile genesis, selected tip and change owner), a little-endian u32 change index, a little-endian u64 fee, one canonical signed transaction, then a 48-byte domain-separated SHA3-384 checksum over the preceding bytes. Version 2 uses `CUPSUB\x02\x00` and inserts two little-endian u32 issuance counts, receive then change, after the fee and before the transaction. Its checksum domain is `CupidCoin/wallet-submission/v2`. The reader still accepts version 1 and uses its change index plus one as the minimum change count, with no additional receive bound. Older clients cannot read version 2.
 
-The transaction carries the network ID. Recovery verifies the checksum, vault and genesis, derives the recorded change owner from the unlocked vault, and checks that version 2's counters are in range and include the reserved change index. A restored earlier vault can verify the address without advancing its counters. The checksum detects storage corruption but does not authenticate the metadata against a malicious writer. The owner-only filesystem permissions remain the trust boundary for the public record.
+Version 3 is used for fee replacements. It uses the magic `CUPSUB\x03\x00` and appends the original 48-byte transaction ID and little-endian u64 original fee after the issuance counts, before the signed replacement. Its checksum domain is `CupidCoin/wallet-submission/v3`. The original ID must be nonzero and distinct from the replacement ID, and the original fee must be lower than the replacement fee. Ordinary submissions continue to write version 2. Use a current wallet to recover a version 3 record.
+
+The transaction carries the network ID. Recovery verifies the checksum, vault and genesis. It derives the recorded change owner from the unlocked vault and checks that the counters in versions 2 and 3 are in range and include the recorded change index. A restored earlier vault can verify the address without advancing its counters. The owner-only filesystem permissions protect the public record from other users. The checksum detects storage corruption.
 
 The wallet writes and flushes a temporary file, publishes it without replacing an occupied name, and flushes the directory before sending the transaction. The wallet directory lock serializes publication and removal. Removal compares the record's exact bytes before unlinking it and flushes the directory. A failure before publication blocks submission. A failure after publishing, or after a node admits the transaction, can leave a record to reconcile when the wallet reopens. A successful acknowledgement still represents local pool admission. [Linux rename semantics](https://man7.org/linux/man-pages/man2/rename.2.html) · [Linux fsync semantics](https://man7.org/linux/man-pages/man2/fsync.2.html)

@@ -28,6 +28,13 @@ struct PaymentIntent {
     Amount fee;
 };
 
+/** The original payment's identity and fee, kept with a reviewed replacement. */
+struct ReplacedPayment {
+    Hash txid;
+    Amount fee;
+    bool operator==(const ReplacedPayment&) const = default;
+};
+
 struct PaymentInspection {
     PaymentIntent intent;
     Hash txid;

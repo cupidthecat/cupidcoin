@@ -21,6 +21,7 @@ struct PaymentReview {
     std::optional<EconomicalPaymentPolicy> policy{};
     Amount excess_fee{};
     std::vector<std::pair<OutPoint, TxOutput>> policy_inputs{};
+    std::optional<ReplacedPayment> replaced{};
 };
 
 /** Test-network controller with explicit direct or same-UID RPC access.
@@ -77,6 +78,9 @@ public:
             state_.change_count < MAX_HD_WALLET_COUNT &&
             (!uses_rpc() || owner_count() < MAX_LOCAL_RPC_PAYMENT_OWNERS);
     }
+    bool can_prepare_replacement() const noexcept {
+        return has_vault() && has_node() && !has_review() && !state_.issuance_suspended && state_.change_count != 0;
+    }
 
     /** Preview addresses for manual recovery. This does not issue addresses. */
     std::vector<HdWalletAddress> recovery_owners(WalletPurpose purpose, std::uint32_t start,
@@ -112,6 +116,11 @@ public:
     std::optional<PaymentReview> prepare_economical(const Hash& recipient, Amount amount,
         EconomicalPaymentPolicy policy, std::span<const Byte> passphrase,
         const std::function<bool(const PaymentReview&)>& approve);
+    /** Review the exact replacement before signing. The operator supplies the
+     * original payment intent and its issued change index. */
+    std::optional<PaymentReview> prepare_replacement(const Hash& original_id, std::uint32_t change_index,
+        const Hash& recipient, Amount amount, Amount fee, std::span<const Byte> passphrase,
+        const std::function<bool(const PaymentReview&)>& approve);
     /** Sign a multi-owner request against independently established intent and
      * an already issued change index, with no node attached. Export only. */
     PaymentReview prepare_offline(const PaymentRequest& request, const Hash& expected_txid,
@@ -128,6 +137,7 @@ public:
     /** Look for the exact ID in the local pool and the full selected chain.
      * Unknown results and unrecorded issuance bounds retain the saved record. */
     PaymentObservation check_submission(const Hash& expected_txid);
+    std::optional<TransactionObservation> observe_replaced_payment() const;
     /** Export exact signed bytes; retain unresolved submission state if any.
      * An export is not evidence that the inputs remain unspent. */
     void export_payment(const Hash& expected_txid, const std::filesystem::path& destination);

@@ -140,7 +140,7 @@ if(BUILD_TESTING)
         target_link_options(qt_wallet_tests PRIVATE -Wl,--wrap=send)
         # Each group initializes its own fixtures. Keep the Argon2-heavy Qt
         # groups from competing with one another in a parallel CTest run.
-        foreach(group direct rpc interrupted_submission submission_binding suspended_submission testnet offline large)
+        foreach(group direct rpc interrupted_submission submission_binding suspended_submission pending_replacement testnet offline large)
             add_test(NAME qt_wallet_${group} COMMAND qt_wallet_tests --group ${group})
             set_tests_properties(qt_wallet_${group} PROPERTIES
                 ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180 RESOURCE_LOCK qt_wallet)
