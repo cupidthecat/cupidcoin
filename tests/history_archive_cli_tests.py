@@ -695,6 +695,31 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     check(json.loads(run(archive, *prune_branches, 2, 2)) ==
           {**state_prune, "omitted_roots": 0, "nodes_removed": 0},
           "repeating a retention policy reuses the durable omission records")
+    check(json.loads(run(archive, *prune, 2)) == {**zero, "through_height": 3} and
+          branch_nodes() == expected_nodes and body_rows() == pruned_bodies and derived_rows() == pruned_state,
+          "repeating history pruning after tree pruning needs no previously omitted parent")
+    run(archive, *prune[:2], bad_fork, *prune[3:], 2, success=False, reason="final commitment failed")
+    check(branch_nodes() == expected_nodes and body_rows() == pruned_bodies and derived_rows() == pruned_state,
+          "a damaged archive cannot pass an idempotent history prune")
+    # Corrupt an existing undo marker whose parent is explicitly omitted.
+    # The repeat must not treat arbitrary bytes as an authorized omission.
+    child = next(key for key, header in by_id.items()
+                 if header[8:56] in marked and int.from_bytes(header[116:124], "little") <= 3)
+    with closing(sqlite3.connect(db_path)) as db, db:
+        old_marker, = db.execute("SELECT undo FROM blocks WHERE id=?", (child,)).fetchone()
+        assert old_marker.startswith(b"UND1")
+        db.execute("UPDATE blocks SET undo=? WHERE id=?", (old_marker[:-1] + bytes([old_marker[-1] ^ 1]), child))
+    damaged_markers = derived_rows()
+    run(archive, *prune, 2, success=False, reason="undo omission marker differs")
+    check(branch_nodes() == expected_nodes and body_rows() == pruned_bodies and derived_rows() == damaged_markers,
+          "a corrupted existing marker still prevents a repeat without changing the store")
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE blocks SET undo=? WHERE id=?", (old_marker, child))
+    # Advancing the cutoff can remove new undo. It must still validate the
+    # parent even though older markers no longer need their omitted trees.
+    run(archive, *prune, 1, success=False, reason="branch state is explicitly omitted")
+    check(branch_nodes() == expected_nodes and body_rows() == pruned_bodies and derived_rows() == pruned_state,
+          "a missing parent prevents new omission and rolls back the whole batch")
     check(json.loads(run(core, *keeper, "collect-branch-garbage")) ==
           {"roots_verified": len(roots), "roots_anchored": len(roots), "roots_omitted": len(marked),
            "nodes_retained": len(expected_nodes), "nodes_removed": 0},

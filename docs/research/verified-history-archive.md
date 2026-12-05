@@ -190,8 +190,12 @@ file-backed temporary index. It checks each body's identity, replays it
 against the authenticated parent tree and compares the computed undo bytes
 with the stored commitment. The archive must pass its final commitment check
 before SQLite commits any body or undo omission. A repeat checks the archive
-and replay again. The report counts bodies and undo records changed separately
-because previous manual operations may have omitted one without the other.
+again and replays undo against retained parents. If the parent tree is already
+explicitly omitted, an existing undo marker must match the authenticated
+arrival, block, undo commitment and item count. No new undo can be omitted
+without replay against its parent. The report counts bodies and undo records
+changed separately because previous manual operations may have omitted one
+without the other.
 [SQLite transactions](https://www.sqlite.org/lang_transaction.html)
 
 The window is local storage policy. Branch roots and their reachable nodes

@@ -25,7 +25,10 @@ transaction. The archive must cover the older trees that remain omitted as
 well as the newly eligible trees. To widen the retained window or change the
 interval, restore any currently omitted trees that the new policy would keep.
 When combining this with body and undo pruning, omit bodies and undo first
-while their parent trees are readable.
+while their parent trees are readable. Repeating history pruning after tree
+pruning checks the existing undo markers and bound archive without requiring
+the already omitted parent trees. Restore the parent of any newly eligible
+retained undo before extending the history cutoff.
 
 ## Publication and recovery
 
