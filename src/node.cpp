@@ -157,6 +157,15 @@ void check_preparation_deadline(const PaymentPreparationLimits& budget) {
     if (budget.deadline && std::chrono::steady_clock::now() >= *budget.deadline)
         throw Error("payment preparation work deadline exceeded");
 }
+
+Transaction unsigned_base(const Transaction& tx) {
+    Transaction result{tx.version, tx.network, tx.coinbase, tx.lock_height,
+                       tx.coinbase_height, tx.coinbase_nonce, {}, tx.outputs};
+    result.inputs.reserve(tx.inputs.size());
+    for (const auto& input : tx.inputs)
+        result.inputs.push_back({input.previous, input.sequence, {}, {}});
+    return result;
+}
 }
 
 Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMode mode,
@@ -993,6 +1002,31 @@ PaymentRequest Node::prepare_payment_batches_economical(const PaymentOwnerPages&
     return request;
 }
 
+PaymentRequest Node::pending_payment_request(const Hash& id, const PaymentPreparationLimits& budget) const {
+    chainstate_.require_usable();
+    const auto found = std::ranges::find(pending_.scores, id, &PendingScore::id);
+    if (found == pending_.scores.end() || expired(found->admitted_at, clock_()))
+        throw Error("fee bump requires an unexpired pending payment");
+    const auto& pending = pending_.transactions[static_cast<std::size_t>(found - pending_.scores.begin())];
+    if (pending.outputs.size() != 2 || pending.outputs[0].owner == pending.outputs[1].owner)
+        throw Error("fee bump requires a distinct change output");
+    if (pending.inputs.size() > budget.coin_rows)
+        throw Error("payment preparation coin lookup budget exceeded");
+
+    check_preparation_deadline(budget);
+    PaymentSelection selection{unsigned_base(pending), {}};
+    selection.coins.reserve(pending.inputs.size());
+    chainstate_.with_coin_view(chain_, [&](const CoinView& view) {
+        for (const auto& input : pending.inputs) {
+            check_preparation_deadline(budget);
+            const auto coin = view.coin(input.previous);
+            if (!coin) throw CoinViewError("pending input missing from the selected coin view");
+            selection.coins.push_back(*coin);
+        }
+    });
+    return prepare_selected_payment(std::move(selection), PaymentRequestMode::multi_owner, budget);
+}
+
 PaymentRequest Node::prepare_selected_payment(PaymentSelection selection, PaymentRequestMode mode,
                                                const PaymentPreparationLimits& budget) const {
     PaymentRequest request{std::move(selection.transaction), {}, mode};
@@ -1012,12 +1046,7 @@ PaymentRequest Node::prepare_selected_payment(PaymentSelection selection, Paymen
             check_preparation_deadline(budget);
             const auto id = transaction_id(tx);
             if (!ids.contains(id)) continue;
-            Transaction parent{tx.version, tx.network, tx.coinbase, tx.lock_height,
-                               tx.coinbase_height, tx.coinbase_nonce, {}, tx.outputs};
-            parent.inputs.reserve(tx.inputs.size());
-            for (const auto& input : tx.inputs)
-                parent.inputs.push_back({input.previous, input.sequence, {}, {}});
-            if (!parents.emplace(id, std::move(parent)).second)
+            if (!parents.emplace(id, unsigned_base(tx)).second)
                 throw CoinViewError("duplicate selected payment parent");
         }
     }

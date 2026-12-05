@@ -206,6 +206,8 @@ void usage() {
         "prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare an unsigned payment without a wallet\n"
         "inspect-payment REQUEST [RATE]    Check parent hashes and exact payment details, optionally verify rate\n"
         "prepare-fee-bump REQUEST OLD_ID NEW_FEE FILE  Prepare a replacement using the original change\n"
+        "prepare-pending-fee-bump OLD_ID CHANGE RECIPIENT AMOUNT NEW_FEE FILE [--single-owner]\n"
+        "                                  Prepare a replacement from this node's pending payment\n"
         "inspect-payment-policy REQUEST POLICY  Verify an unsigned request against an independent fee policy\n"
         "sign-payment REQUEST TXID RECIPIENT AMOUNT FEE FILE  Sign a reviewed request without a node\n"
         "submit FILE [TXID]                Validate and queue a transaction file\n"
@@ -236,6 +238,8 @@ void usage() {
         "rpc-fee-estimate TARGET [TIP]     Query local confirmation evidence over RPC\n"
         "rpc-submit FILE TXID              Submit signed transaction with mandatory reviewed ID\n"
         "rpc-replace-pending FILE OLD_ID NEW_ID FEE  Explicitly replace a pending payment on the running node\n"
+        "rpc-prepare-pending-fee-bump OLD_ID CHANGE RECIPIENT AMOUNT NEW_FEE FILE [--single-owner]\n"
+        "                                  Prepare a replacement from the running node's pending payment\n"
         "verify                            Fully validate stored blocks and compare chainstate\n"
         "reindex                           Rebuild chainstate by validating stored blocks\n"
         "enable-branch-state               Validate history and enable persistent branch roots\n"
@@ -1048,6 +1052,7 @@ int main(int argc, char** argv) {
             throw Error("--allow-omitted-bodies requires --restart-anchor");
         const bool wallet_query = command == "history" || command == "history-indexed" ||
             command == "pending-history" || command == "transaction-status" || command == "payment-status" ||
+            command == "prepare-pending-fee-bump" ||
             is_watch_command(command) ||
             command == "fee-observe" ||
             command == "hd-recovery-scan" || command == "hd-recovery-scan-indexed";
@@ -1158,7 +1163,7 @@ int main(int argc, char** argv) {
                        command != "hd-prepare-payment" && command != "hd-prepare-payment-rate" &&
                        command != "hd-prepare-payment-policy" && command != "inspect-payment-policy" &&
                        command != "wallet-fee-costs" && command != "inspect-payment" &&
-                       command != "prepare-fee-bump" &&
+                       command != "prepare-fee-bump" && command != "prepare-pending-fee-bump" &&
                        !deterministic_wallet && !is_watch_command(command) && !command.starts_with("rpc-")) {
                 throw Error("command is not supported on " + std::string(test_network_name(params.network)));
             }
@@ -1180,6 +1185,35 @@ int main(int argc, char** argv) {
         if (command == "owner-address") {
             need(1,1);
             std::cout << address(hash_from_hex(argv[index]), params.network, AddressFormat::bech32m) << '\n';
+            return 0;
+        }
+        if (command == "prepare-pending-fee-bump" || command == "rpc-prepare-pending-fee-bump") {
+            need(6,7);
+            if (plaintext || passphrase_fd >= 0) throw Error("Fee bump preparation does not accept wallet options");
+            const auto id = hash_from_hex(argv[index]);
+            const auto change = parse_address(argv[index+1], params.network);
+            const auto recipient = parse_address(argv[index+2], params.network);
+            const auto amount = parse_amount(argv[index+3]);
+            const auto fee = parse_amount(argv[index+4]);
+            const bool single_owner = argc-index == 7;
+            if (single_owner && (params.network != REGTEST_NETWORK ||
+                                std::string_view(argv[index+6]) != "--single-owner"))
+                throw Error("Only regtest supports the --single-owner fee bump option");
+            if (is_zero(id) || change == recipient || amount == 0 || fee == 0)
+                throw Error("Fee bump requires a transaction ID, distinct payment and change, and positive amounts");
+
+            if (directory.empty()) directory = default_directory(params.network);
+            auto request = command == "rpc-prepare-pending-fee-bump"
+                ? LocalRpcClient(directory, params).pending_payment_request(id)
+                : open_query_node().pending_payment_request(id);
+            const auto& outputs = request.transaction.outputs;
+            if (outputs.size() != 2 || outputs[0].owner != recipient || outputs[0].amount != amount ||
+                outputs[1].owner != change)
+                throw Error("Pending payment differs from the reviewed recipient, amount or change");
+            if (single_owner) request.mode = PaymentRequestMode::single_owner;
+            const auto bump = prepare_fee_bump(request, id, fee, params.network);
+            write_file_new(argv[index+5], encode_payment_request(request, params.network));
+            print_payment(request, params.network, std::nullopt, std::nullopt, nullptr, &bump);
             return 0;
         }
         if (command.starts_with("rpc-")) {

@@ -223,20 +223,25 @@ def observe_pruned_wallet(root):
 
     def sign(recipient, value, path):
         return json.loads(execute(wallet, "hd-create-payment", vault, recipient, value, "0.001", path,
-                                  secret=password))["txid"]
+                                  secret=password))
 
     confirmed_file, pending_file, competing_file = (root / (name + ".tx")
                                                    for name in ("confirmed", "pending", "competing"))
-    competing = sign(next_payee, "1.50", competing_file)
+    competing = sign(next_payee, "1.50", competing_file)["txid"]
     competing_query = ("payment-status", competing_file, competing)
     assert json.loads(execute(command, *competing_query))["inputs"] == "present"
-    confirmed = sign(payee, "1.25", confirmed_file)
+    confirmed = sign(payee, "1.25", confirmed_file)["txid"]
     assert execute(command, "submit", confirmed_file, confirmed) == confirmed
     assert json.loads(execute(command, *competing_query))["inputs"] == "reserved"
     confirmation = json.loads(execute(command, "mine", "1", miner))
     tip = json.loads(execute(command, "mine", "1", miner))
-    pending = sign(next_payee, "2.50", pending_file)
+    receipt = sign(next_payee, "2.50", pending_file)
+    pending = receipt["txid"]
     assert execute(command, "submit", pending_file, pending) == pending
+    saved_bump = root / "retained-parents-bump.cprq"
+    bump_args = (pending, receipt["change"]["address"], next_payee, "2.50", "0.002")
+    quote = json.loads(execute(command, "prepare-pending-fee-bump", *bump_args, saved_bump))
+    assert quote["original_txid"] == pending and quote["fee"] == "0.00200000"
     execute(command, "payment-status", competing_file, confirmed, error="does not match the reviewed transaction ID")
     queries = [
         ("transaction-status", confirmed),
@@ -278,10 +283,17 @@ def observe_pruned_wallet(root):
             assert json.loads(execute(command, *startup, *options, *query)) == observation, (query, options)
     execute([*command, *startup, *indexed], "history", payee, confirmation["height"], 1,
             error=f"block body is explicitly omitted: {confirmation['tip']}")
+    missing_parent = f"block body is explicitly omitted: {confirmation['tip']}"
+    withheld_bump = root / "omitted-parent-bump.cprq"
+    execute([*command, *startup, *indexed], "prepare-pending-fee-bump", *bump_args, withheld_bump,
+            error=missing_parent)
     with service(command, (*startup, *indexed)):
         for (name, *args), observation in expected.items():
             if name != "pending-history":
                 assert json.loads(execute(command, "rpc-" + name, *args)) == observation, (name, args)
+        execute(command, "rpc-prepare-pending-fee-bump", *bump_args, withheld_bump, error=missing_parent)
+    assert not withheld_bump.exists()
+    assert json.loads(execute(command, "inspect-payment", saved_bump))["txid"] == quote["txid"]
     request = bytes((1, 20)) + competing_file.read_bytes()
     status = bytes.fromhex(competing + tip["tip"]) + struct.pack("<QB", tip["height"], 0)
     rpc_query = ("rpc-payment-status", competing_file, competing)

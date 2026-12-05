@@ -362,30 +362,38 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
         tip = data(online, "rpc-info")["tip"]
         original_id = run(online, "rpc-hd-prepare-batches", tip, next_change, recipient, "1", "0.001",
                           original_request, owner, change, next_change)
+        original = data(offline, "inspect-payment", original_request)
         run(offline, "hd-sign-payment", wallet, 1, original_request, original_id, recipient, "1", "0.001",
             original_signed, password_input=password)
+        original_request.unlink()
         check(run(online, "rpc-submit", original_signed, original_id) == original_id,
               "original payment was not admitted before mining allocation")
-        preparer = root / "offline-fee-bump"
-        run(preparer, "prepare-fee-bump", original_request, original_id, "0.002", bumped_request,
+        original_work = allocation(online, scope)
+        bump_command = "rpc-prepare-pending-fee-bump"
+        run(online, bump_command, original_id, next_change, recipient, "1", "0.002", bumped_request,
             profile="private-test", success=False)
-        check(not bumped_request.exists(), "Fee bump for another network published a request")
-        original = data(preparer, "inspect-payment", original_request)
-        bump = data(preparer, "prepare-fee-bump", original_request, original_id, "0.002", bumped_request)
+        for old_id, change_owner, receiver, amount in (
+            (original_id, change, recipient, "1"),
+            (original_id, next_change, owner, "1"),
+            (original_id, next_change, recipient, "2"),
+            ("42" * 48, next_change, recipient, "1"),
+        ):
+            run(online, bump_command, old_id, change_owner, receiver, amount, "0.002", bumped_request, success=False)
+            check(not bumped_request.exists(), "Rejected pending fee preparation published a request")
+        bump = data(online, bump_command, original_id, next_change, recipient, "1", "0.002", bumped_request)
         bumped_id = bump["txid"]
-        check(not preparer.exists() and bump["original_txid"] == original_id and
+        check(not original_request.exists() and bump["original_txid"] == original_id and
               bump["original_fee"] == "0.00100000" and bump["fee"] == "0.00200000" and
               bump["inputs"] == original["inputs"] and bump["recipient"] == recipient and
               bump["amount"] == "1.00000000" and bump["change_owner"] == next_change and
               data(online, "rpc-transaction-status", original_id)["status"] == "pending",
-              "Offline fee bump did not preserve the pending payment's reviewed terms")
+              "Fee bump without the original request did not preserve the pending payment's reviewed terms")
         run(offline, "hd-sign-payment", wallet, 0, bumped_request, bumped_id, recipient, "1", "0.002",
             bumped_signed, password_input=password, success=False)
         check(not bumped_signed.exists(), "Replacement signer accepted a different change branch index")
         run(offline, "hd-sign-payment", wallet, 1, bumped_request, bumped_id, recipient, "1", "0.002",
             bumped_signed, password_input=password)
         check(bumped_signed.stat().st_size + 4 == bump["framed_bytes"], "Signed replacement differs from its quote")
-        original_work = allocation(online, scope)
         original_nonce = get_nonce(original_work[0], True, original_work[2], original_work[3])
         invalid_nonce = get_nonce(original_work[0], False, original_work[2], original_work[3])
         run(online, "rpc-replace-pending", bumped_signed, original_id, bumped_id, "0.0019", success=False)
@@ -416,6 +424,9 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
               data(online, "rpc-transaction-status", original_id)["status"] == "unknown" and
               data(online, "rpc-fee-observe", 1)["total_fee_units"] == 200000,
               "new mining job did not confirm the exact replacement and approved fee")
+        next_request = root / "confirmed-bump.pay"
+        run(online, bump_command, bumped_id, next_change, recipient, "1", "0.003", next_request, success=False)
+        check(not next_request.exists(), "A confirmed payment was available as a pending replacement")
     check(data(online, "verify")["tip"] == solved_id.hex() and
           data(online, "transaction-status", bumped_id)["status"] == "confirmed" and
           data(online, "watch-balance", recipient)["confirmed"] == "2.25000000",

@@ -168,6 +168,11 @@ public:
      * change owner in that set. The signer must independently authorize change. */
     PaymentRequest prepare_payment(const WatchOwners& owners, const Hash& change_owner,
                                    const Hash& recipient, Amount amount, Amount fee) const;
+    /** Reconstruct the unsigned base and authenticated parents of an unexpired
+     * pending wallet payment. No coin selection, reservation or pool mutation.
+     * An omitted parent body is reported by block ID. */
+    PaymentRequest pending_payment_request(const Hash& id,
+        const PaymentPreparationLimits& budget = {}) const;
     /** Select once across all pages at the current selected tip. The change
      * owner must occur in the stream. Repeated owners across pages cannot
      * count the same coin twice. Caller serializes Node access. */

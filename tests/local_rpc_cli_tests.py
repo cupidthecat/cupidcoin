@@ -149,6 +149,17 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-cli-") as temporary:
     bumped_id = run(directory, "--plaintext-regtest", "create-payment", bob, "1", "0.0001", bumped)
     final_id = run(directory, "--plaintext-regtest", "create-payment", bob, "1", "0.0002", bumped_again)
     run(directory, "submit", original, original_id)
+    direct_request, rpc_request = root / "direct-bump.cprq", root / "rpc-bump.cprq"
+    direct_bump = json.loads(run(directory, "prepare-pending-fee-bump", original_id, alice, bob,
+                                 "1", "0.0001", direct_request, "--single-owner"))
+    check(direct_bump["txid"] == bumped_id and direct_bump["request_version"] == 2 and
+          direct_bump["change_owner"] == alice and direct_bump["fee"] == "0.00010000",
+          "Direct fee bump did not reconstruct the equivalent single-owner payment")
+    with service(directory):
+        rpc_bump = json.loads(run(directory, "rpc-prepare-pending-fee-bump", original_id, alice, bob,
+                                  "1", "0.0001", rpc_request, "--single-owner"))
+        check(rpc_bump == direct_bump and rpc_request.read_bytes() == direct_request.read_bytes(),
+              "RPC and direct fee preparation did not return the same request")
     run(directory, "replace-pending", bumped, original_id, bumped_id, "0.00009", success=False)
     check(run(directory, "replace-pending", bumped, original_id, bumped_id, "0.0001") == bumped_id,
           "direct CLI acknowledges explicit reviewed replacement")
@@ -202,5 +213,13 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-cli-") as temporary:
                     status_header + struct.pack("<QB", 0, 2),
                     status_header + struct.pack("<QB", 1, 1) + b"\x00"):
         malformed_reply(fake, frame(payload), ("rpc-transaction-status", txid), status_request)
+
+    substituted = direct_request.read_bytes()
+    version_three = substituted[:4] + struct.pack("<I", 3) + substituted[8:]
+    discarded = root / "substituted-bump.cprq"
+    malformed_reply(fake, frame(bytes((1, 24, 0)) + version_three),
+                    ("rpc-prepare-pending-fee-bump", original_id, alice, bob, "1", "0.001", discarded),
+                    bytes((1, 24)) + bytes.fromhex(original_id))
+    check(not discarded.exists(), "RPC client published a replacement for the wrong pending ID")
 
 print(f"{checks} local RPC CLI checks passed")
