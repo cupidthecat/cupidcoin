@@ -87,6 +87,47 @@ remain subject to the ordinary consensus rules. The exported block preserves
 the reviewed template's transactions and reward address; exporting it does not
 change the payout or grant authority to spend it.
 
+## Coordinated nonce ranges
+
+Several local workers can request separate portions of the retained job. The
+node operator starts the mining-enabled service as above. Each allocation
+publishes the ordinary work file and reports the job, parent, `epoch`, `first`
+and `count` in JSON. Keep this report with the file when distributing work to
+an external hashing program or machine.
+
+```sh
+cupidcoin --network regtest --datadir ./node mining-work allocate work.bin
+cupidcoin --network regtest --datadir ./node mining-work fetch-template template.bin
+cupidcoin --network regtest mining-work review-template template.bin JOB PARENT ADDRESS ATOMS reviewed.bin
+cupidcoin --network regtest mining-work search reviewed.bin JOB PARENT FIRST COUNT proof.bin
+cupidcoin --network regtest --datadir ./node mining-work submit-range reviewed.bin proof.bin JOB PARENT EPOCH FIRST
+```
+
+Use the identities and interval from the allocation report. If the separately
+fetched template differs from the allocated job, discard the range and obtain
+another allocation. An external hashing program can also use `prove` to encode
+its nonce. The submission checks the proof, job and parent as before, and both
+the CLI and node check range membership. The node additionally checks that the
+range was issued for the current epoch. A stale reply is explicit; a missing
+acknowledgment still requires checking the chain before retrying. The job and
+proof formats remain unchanged. `seal-template` remains available if the issuing
+service is no longer available.
+
+Each allocation contains 1,048,576 consecutive nonces and starts at a multiple
+of that size. The node advances its cursor for every issued range, even when
+the caller discards it, loses the reply or cannot publish the work file. The
+cursor never rewinds during the runtime, including after a job change. A node
+restart starts a new cursor and generates a new epoch, so nonce work can be
+repeated after restart if the same header returns. The server rejects old
+epochs. The epoch is public lifecycle metadata; the Unix socket authenticates
+only the effective local UID. All processes running under that UID can submit
+issued ranges. Do not mix this interface with uncoordinated legacy workers on
+the same template if avoiding duplicate hashing matters.
+
+The [local protocol](mining-worker.md#coordinated-mining-ranges) uses two
+additional version-one operations. It has no remote listener, per-worker
+credentials, share difficulty, pool payout or accounting protocol.
+
 ## File format, version 1
 
 All hashes are 48 bytes in the same byte order as their displayed hex. Integers
@@ -115,7 +156,7 @@ size; there are no optional or variable length fields.
 The same-UID RPC version-one operation 16 accepts the existing network and
 genesis request body and returns the canonical block. It shares the cached job
 and refresh rules with operation 11 (header). Only operation 16 can receive a
-block-sized reply; the header and proof limits stay unchanged. The local socket
+block-sized reply; the legacy header and proof limits stay unchanged. The local socket
 serves one request at a time with the existing five-second deadline and
 64 KiB transport quantum. Template encoding and verification are synchronous
 bounded work; the deadline does not interrupt CPU or storage work.
@@ -141,9 +182,9 @@ miners. CupidCoin's first offline exchange keeps the current immutable template
 and partitions only its native 64-bit nonce field. This avoids introducing
 Bitcoin's different header, target and coinbase conventions.
 
-This is file interoperability for full-target solo work. It does not allocate
-ranges automatically, implement an authenticated remote transport, distribute
-shares, manage payouts for pools, or provide job notifications. Full template
+This is interoperability for full-target work, with optional allocation through
+the local Unix socket. It does not implement an authenticated remote transport,
+distribute shares, manage payouts for pools, or provide job notifications. Full template
 disclosure allows workers to reject a job with an unexpected payout or
 transaction set. The node operator still selects the transactions and payout.
 [Stratum V2 job declaration](https://stratumprotocol.org/specification/06-job-declaration-protocol/)

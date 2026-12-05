@@ -13,11 +13,14 @@
 namespace cupid {
 namespace {
 constexpr std::array<Byte, 8> magic{'C','U','P','F','E','E',1,0};
+constexpr std::array<Byte, 8> replacement_magic{'C','U','P','F','E','E',2,0};
 constexpr std::string_view file_tag = "CupidCoin/confirmation-fees/v1";
+constexpr std::string_view replacement_tag = "CupidCoin/confirmation-fees/replacement/v2";
 constexpr std::string_view pool_tag = "CupidCoin/confirmation-fee-pool/v1";
 constexpr std::size_t record_bytes = 48 + 4 * 8 + 1;
 constexpr std::size_t max_file = 8 + 4 + 4 * 48 + 2 * 8 + 4 +
     MAX_CONFIRMATION_FEE_RECORDS * record_bytes + 48;
+constexpr std::size_t max_replacement_file = replacement_magic.size() + 2 * (48 + 4 + max_file) + 48;
 constexpr std::uint64_t min_bytes = 5428; // 41 + 5325 + 58 + 4
 static_assert(MAX_MONEY <= std::numeric_limits<Amount>::max() / 1000);
 
@@ -136,11 +139,37 @@ void ConfirmationFeeEstimator::load(const Chain& chain, std::span<const FeePoolE
     policy_ = policy;
     try {
         if (!std::filesystem::exists(file_)) return;
-        const auto data = read_file(file_, max_file);
-        if (data.empty()) return; // Deliberately invalidated before pool publication.
-        if (data.size() < Hash{}.size()) throw Error("truncated confirmation fee history checksum");
-        const auto payload = std::span(data).first(data.size() - Hash{}.size());
-        if (!std::ranges::equal(tagged_hash(file_tag, payload), std::span(data).last(Hash{}.size())))
+        const auto data = read_file(file_, max_replacement_file);
+        std::span<const Byte> snapshot(data);
+        if (snapshot.size() >= replacement_magic.size() &&
+            std::ranges::equal(snapshot.first(replacement_magic.size()), replacement_magic)) {
+            replacement_snapshot_ = true;
+            if (snapshot.size() < replacement_magic.size() + Hash{}.size())
+                throw Error("truncated replacement fee history");
+            const auto body = snapshot.first(snapshot.size() - Hash{}.size());
+            if (!std::ranges::equal(tagged_hash(replacement_tag, body), snapshot.last(Hash{}.size())))
+                throw Error("replacement fee history checksum mismatch");
+            Reader staged(body.subspan(replacement_magic.size()));
+            const auto old_pool = staged.hash();
+            const auto old_size = staged.get<std::uint32_t>();
+            if (old_size > max_file) throw Error("replacement fee history exceeds bound");
+            const auto old = staged.take(old_size);
+            const auto new_pool = staged.hash();
+            const auto new_size = staged.get<std::uint32_t>();
+            if (new_size > max_file || new_pool == old_pool) throw Error("invalid replacement fee history");
+            const auto next = staged.take(new_size);
+            if (!staged.empty()) throw Error("trailing replacement fee history bytes");
+            const auto current = pool_commitment(pending);
+            if (current == old_pool) snapshot = old;
+            else if (current == new_pool) snapshot = next;
+            else return;
+            if (snapshot.empty()) { unavailable(height); return; }
+        }
+        if (snapshot.empty()) return; // Deliberately invalidated or unavailable history.
+        if (snapshot.size() > max_file || snapshot.size() < Hash{}.size())
+            throw Error("invalid confirmation fee history length");
+        const auto payload = snapshot.first(snapshot.size() - Hash{}.size());
+        if (!std::ranges::equal(tagged_hash(file_tag, payload), snapshot.last(Hash{}.size())))
             throw Error("confirmation fee history checksum mismatch");
         Reader reader(payload);
         if (!std::ranges::equal(reader.take(magic.size()), magic) ||
@@ -198,26 +227,35 @@ void ConfirmationFeeEstimator::load(const Chain& chain, std::span<const FeePoolE
 }
 
 void ConfirmationFeeEstimator::before_pool_change() {
-    // The file is never renamed after creation. After a successful truncate
-    // and fsync, an interrupted same-tip pool replacement cannot resurrect an
-    // older snapshot even if the same transactions are admitted again.
+    // First make any observed replacement snapshot's directory entry durable.
+    // Truncation then cannot leave an older inode recoverable after a crash.
+    stabilize_replacement_snapshot();
     const File file(::open(file_.c_str(), O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
     if (file.fd < 0) {
-        if (errno == ENOENT) return;
+        if (errno == ENOENT) { replacement_snapshot_ = false; return; }
         available_ = false;
         throw Error("cannot invalidate confirmation fee history before pool publication");
     }
     try {
         check_regular(file.fd);
         truncate_file(file.fd);
+        replacement_snapshot_ = false;
     } catch (...) {
         available_ = false;
         throw;
     }
 }
 
-void ConfirmationFeeEstimator::persist(const Chain& chain, std::span<const FeePoolEntry> pending) {
-    if (records_.empty()) return;
+void ConfirmationFeeEstimator::stabilize_replacement_snapshot() {
+    if (!replacement_snapshot_) return;
+    const auto parent = file_.parent_path().empty() ? std::filesystem::path(".") : file_.parent_path();
+    const File directory(::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (directory.fd < 0 || ::fsync(directory.fd) != 0)
+        throw Error("cannot stabilize replacement fee history directory");
+}
+
+Bytes ConfirmationFeeEstimator::encode(const Chain& chain, std::span<const FeePoolEntry> pending) const {
+    if (!available_) return {};
     Bytes data(magic.begin(), magic.end());
     put(data, chain.params().network);
     put_hash(data, chain.genesis_id());
@@ -236,46 +274,87 @@ void ConfirmationFeeEstimator::persist(const Chain& chain, std::span<const FeePo
         put(data, record.confirmed);
     }
     put_hash(data, tagged_hash(file_tag, data));
+    return data;
+}
+
+ConfirmationFeeEstimator ConfirmationFeeEstimator::stage_replacement(const Chain& chain,
+        std::span<const FeePoolEntry> before, std::span<const FeePoolEntry> after, const Hash& admitted) {
+    auto next = *this;
+    next.observe_publication(chain, after, admitted, false, false);
+    const auto old_pool = pool_commitment(before);
+    const auto new_pool = pool_commitment(after);
+    if (old_pool == new_pool) throw Error("replacement must change the pending pool identity");
+    const auto old = encode(chain, before);
+    const auto updated = next.encode(chain, after);
+    Bytes data(replacement_magic.begin(), replacement_magic.end());
+    for (const auto& [commitment, snapshot] : {std::pair{&old_pool, &old}, std::pair{&new_pool, &updated}}) {
+        put_hash(data, *commitment);
+        put(data, static_cast<std::uint32_t>(snapshot->size()));
+        data.insert(data.end(), snapshot->begin(), snapshot->end());
+    }
+    put_hash(data, tagged_hash(replacement_tag, data));
+    const File previous(::open(file_.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
+    if (previous.fd >= 0) check_regular(previous.fd);
+    else if (errno != ENOENT) throw Error("cannot inspect confirmation fee history before replacement");
+    // The node has stabilized the old pool and directory entry before this
+    // call. A partial write cannot destroy the prior complete fee snapshot.
+    replacement_snapshot_ = true;
+    next.replacement_snapshot_ = true;
+    write_file_atomic(file_, data);
+    return next;
+}
+
+void ConfirmationFeeEstimator::persist(const Chain& chain, std::span<const FeePoolEntry> pending) {
+    if (records_.empty() && !replacement_snapshot_) return;
+    stabilize_replacement_snapshot();
+    const auto data = encode(chain, pending);
     const File file(::open(file_.c_str(), O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
     if (file.fd < 0) {
         if (errno != ENOENT) throw Error("cannot open confirmation fee history for writing");
         write_file_new(file_, data);
+        replacement_snapshot_ = false;
         return;
     }
     check_regular(file.fd);
     overwrite_file(file.fd, data);
+    replacement_snapshot_ = false;
+}
+
+void ConfirmationFeeEstimator::observe_publication(const Chain& chain, std::span<const FeePoolEntry> pending,
+        std::optional<Hash> newly_admitted, bool extension, bool reorganization) {
+    const auto height = chain.tip_header().height;
+    if (!available_ || reorganization) reset(height);
+    std::erase_if(records_, [height](const auto& item) {
+        return !within_window(item.second.admitted, height);
+    });
+    std::shared_ptr<const LedgerDelta> confirmed;
+    for (auto& [id, record] : records_) {
+        if (record.outcome != Outcome::pending) continue;
+        if (extension && !confirmed) confirmed = chain.delta(chain.tip());
+        if (confirmed && confirmed->transaction_ids.contains(id)) {
+            record.outcome = Outcome::confirmed;
+            record.confirmed = height;
+        } else if (!find_pending(pending, id) || (newly_admitted && *newly_admitted == id)) {
+            // A removal (even if the same ID was immediately readmitted)
+            // ends this observation. Never infer a subsequent success.
+            record.outcome = Outcome::removed;
+        }
+    }
+    if (newly_admitted && !records_.contains(*newly_admitted)) {
+        if (records_.size() == MAX_CONFIRMATION_FEE_RECORDS) reset(height);
+        const auto* entry = find_pending(pending, *newly_admitted);
+        if (!entry) throw Error("admission is absent from published pool");
+        records_.emplace(entry->id, Record{height, entry->fee, entry->bytes, Outcome::pending, 0});
+    }
 }
 
 void ConfirmationFeeEstimator::published(const Chain& chain, std::span<const FeePoolEntry> pending,
         std::optional<Hash> newly_admitted, bool extension, bool reorganization) noexcept {
-    const auto height = chain.tip_header().height;
     try {
-        if (!available_ || reorganization) reset(height);
-        std::erase_if(records_, [height](const auto& item) {
-            return !within_window(item.second.admitted, height);
-        });
-        std::shared_ptr<const LedgerDelta> confirmed;
-        for (auto& [id, record] : records_) {
-            if (record.outcome != Outcome::pending) continue;
-            if (extension && !confirmed) confirmed = chain.delta(chain.tip());
-            if (confirmed && confirmed->transaction_ids.contains(id)) {
-                record.outcome = Outcome::confirmed;
-                record.confirmed = height;
-            } else if (!find_pending(pending, id) || (newly_admitted && *newly_admitted == id)) {
-                // A removal (even if the same ID was immediately readmitted)
-                // ends this observation. Never infer a subsequent success.
-                record.outcome = Outcome::removed;
-            }
-        }
-        if (newly_admitted && !records_.contains(*newly_admitted)) {
-            if (records_.size() == MAX_CONFIRMATION_FEE_RECORDS) reset(height);
-            const auto* entry = find_pending(pending, *newly_admitted);
-            if (!entry) throw Error("admission is absent from published pool");
-            records_.emplace(entry->id, Record{height, entry->fee, entry->bytes, Outcome::pending, 0});
-        }
+        observe_publication(chain, pending, newly_admitted, extension, reorganization);
         persist(chain, pending);
     } catch (...) {
-        unavailable(height);
+        unavailable(chain.tip_header().height);
     }
 }
 

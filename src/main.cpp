@@ -191,6 +191,7 @@ void usage() {
         "mine COUNT [ADDRESS]              Mine local blocks (1..10000)\n"
         "mine-worker COUNT                 Mine on a running node (0 until stopped)\n"
         "mining-work fetch FILE            Export the retained mining header\n"
+        "mining-work allocate FILE         Export a disjoint range of the retained job\n"
         "mining-work inspect FILE          Inspect exported work for this profile\n"
         "mining-work fetch-template FILE   Export the complete retained block template\n"
         "mining-work inspect-template FILE Inspect the committed transactions and payout\n"
@@ -199,6 +200,7 @@ void usage() {
         "mining-work prove FILE JOB PARENT NONCE PROOF\n"
         "mining-work seal-template TEMPLATE PROOF JOB PARENT BLOCK\n"
         "mining-work submit FILE PROOF JOB PARENT\n"
+        "mining-work submit-range FILE PROOF JOB PARENT EPOCH FIRST\n"
         "send ADDRESS AMOUNT FEE           Sign and queue a payment; decimal coin units\n"
         "create-payment ADDRESS AMOUNT FEE FILE  Sign a transaction into a new file\n"
         "prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare an unsigned payment without a wallet\n"
@@ -206,6 +208,7 @@ void usage() {
         "inspect-payment-policy REQUEST POLICY  Verify an unsigned request against an independent fee policy\n"
         "sign-payment REQUEST TXID RECIPIENT AMOUNT FEE FILE  Sign a reviewed request without a node\n"
         "submit FILE [TXID]                Validate and queue a transaction file\n"
+        "replace-pending FILE OLD_ID NEW_ID FEE  Explicitly replace one pending payment with reviewed signed bytes\n"
         "export-block HASH FILE            Export an accepted block to a new file\n"
         "import-block FILE                 Validate and store a block\n"
         "serve ENDPOINT                    Serve blocks and transactions at a numeric address\n"
@@ -231,6 +234,7 @@ void usage() {
         "rpc-fee-observe [BLOCKS] [TIP]    Observe recent selected-chain fees over local RPC\n"
         "rpc-fee-estimate TARGET [TIP]     Query local confirmation evidence over RPC\n"
         "rpc-submit FILE TXID              Submit signed transaction with mandatory reviewed ID\n"
+        "rpc-replace-pending FILE OLD_ID NEW_ID FEE  Explicitly replace a pending payment on the running node\n"
         "verify                            Fully validate stored blocks and compare chainstate\n"
         "reindex                           Rebuild chainstate by validating stored blocks\n"
         "enable-branch-state               Validate history and enable persistent branch roots\n"
@@ -239,7 +243,7 @@ void usage() {
         "enable-undo-omissions             Enable checked undo markers in schema v6\n"
         "omit-undo BLOCK_ID [BLOCK_ID...]  Replace checked undo records on a stopped schema-v6 node\n"
         "restart-anchor                    Print a local validated-prefix commitment\n"
-        "collect-branch-garbage            Verify all branch roots and remove unreachable nodes\n"
+        "collect-branch-garbage [MAX-REMOVALS] Verify all branch roots and remove unreachable nodes\n"
         "--version                         Print the core and dependency versions\n\n"
         "Retain restart anchors independently from your own validated local history.\n"
         "Never use an anchor from a peer or untrusted database. An older anchor cannot\n"
@@ -1070,9 +1074,17 @@ int main(int argc, char** argv) {
         };
         // Reject malformed indexed opens before taking ownership of the store.
         // Network commands validate their endpoints and options at their own opens.
+        std::optional<std::uint64_t> branch_gc_limit;
+        if (command == "collect-branch-garbage") {
+            need(0,1);
+            if (index < argc) {
+                branch_gc_limit = integer(argv[index]);
+                if (*branch_gc_limit == 0 || *branch_gc_limit > MAX_BRANCH_GC_REMOVALS)
+                    throw Error("branch collection deletion limit must be in 1..100000");
+            }
+        }
         if (indexed_metadata) {
-            if (command == "info" || command == "verify" || command == "restart-anchor" ||
-                command == "collect-branch-garbage") need(0,0);
+            if (command == "info" || command == "verify" || command == "restart-anchor") need(0,0);
             else if (command == "mine") {
                 need(1,2);
                 const auto count = integer(argv[index]);
@@ -1089,8 +1101,9 @@ int main(int argc, char** argv) {
         if (command == "mining-work") {
             need(2,7);
             if (plaintext || passphrase_fd >= 0) throw Error("Mining work does not accept wallet secrets");
-            if (directory.empty() && (std::string_view(argv[index]) == "fetch" ||
-                                      std::string_view(argv[index]) == "submit"))
+            const std::string_view operation = argv[index];
+            if (directory.empty() && (operation == "fetch" || operation == "fetch-template" ||
+                                      operation == "allocate" || operation == "submit" || operation == "submit-range"))
                 directory = default_directory(params.network);
             std::vector<std::string_view> args;
             for (int i = index; i < argc; ++i) args.emplace_back(argv[i]);
@@ -1130,7 +1143,7 @@ int main(int argc, char** argv) {
                        command != "enable-undo-omissions" && command != "omit-undo" &&
                        command != "restart-anchor" && command != "collect-branch-garbage" &&
                        command != "run" && command != "serve" && command != "sync" && command != "mine-worker" &&
-                       command != "relay" && command != "submit" &&
+                       command != "relay" && command != "submit" && command != "replace-pending" &&
                        command != "export-block" && command != "import-block" &&
                        command != "history" && command != "history-indexed" && command != "pending-history" &&
                        command != "transaction-status" && command != "payment-status" &&
@@ -1206,6 +1219,13 @@ int main(int argc, char** argv) {
                 const auto expected = hash_from_hex(argv[index+1]);
                 const auto tx = read_reviewed_transaction(argv[index], expected);
                 std::cout << hex(client.submit(tx, expected)) << '\n';
+            } else if (command == "rpc-replace-pending") {
+                need(4,4);
+                const auto old_id = hash_from_hex(argv[index+1]);
+                const auto expected = hash_from_hex(argv[index+2]);
+                const auto tx = read_reviewed_transaction(argv[index], expected);
+                const auto fee = parse_amount(argv[index+3]);
+                std::cout << hex(client.replace_pending(old_id, tx, expected, fee)) << '\n';
             } else if (command == "rpc-prepare-payment") {
                 need(5,5);
                 if (params.network != REGTEST_NETWORK) throw Error("Single-owner payment preparation is regtest only");
@@ -1558,6 +1578,18 @@ int main(int argc, char** argv) {
             std::cout << hex(node.submit(tx)) << '\n';
             return 0;
         }
+        if (command == "replace-pending") {
+            need(4,4);
+            const auto old_id = hash_from_hex(argv[index+1]);
+            const auto expected = hash_from_hex(argv[index+2]);
+            const auto tx = read_reviewed_transaction(argv[index], expected);
+            const auto fee = parse_amount(argv[index+3]);
+            if (tx.network != params.network) throw Error("transaction belongs to another network");
+            if (directory.empty()) directory = default_directory(params.network);
+            Node node(directory, params);
+            std::cout << hex(node.replace_pending(old_id, tx, expected, fee)) << '\n';
+            return 0;
+        }
         if (command == "fee-quote") {
             need(3,3);
             const auto inputs = integer(argv[index]);
@@ -1829,7 +1861,7 @@ int main(int argc, char** argv) {
         }
         if (command == "reindex" || command == "enable-branch-state" || command == "enable-block-metadata" ||
             command == "separate-block-bodies" || command == "enable-undo-omissions" ||
-            command == "restart-anchor" || command == "collect-branch-garbage")
+            command == "restart-anchor")
             need(0,0);
         if (directory.empty()) directory = default_directory(params.network);
         if (command == "restart-anchor" && !std::filesystem::is_regular_file(directory / "chainstate.required"))
@@ -1983,12 +2015,13 @@ int main(int argc, char** argv) {
             if (command == "verify") node.verify();
             print_info(node);
         } else if (command == "collect-branch-garbage") {
-            const auto report = node.collect_branch_garbage(restart_anchor);
+            const auto report = node.collect_branch_garbage(restart_anchor, branch_gc_limit);
             std::cout << "{\"roots_verified\":" << report.roots_verified
                       << ",\"nodes_retained\":" << report.nodes_retained
                       << ",\"nodes_removed\":" << report.nodes_removed;
             if (restart_anchor) std::cout << ",\"roots_anchored\":" << report.roots_anchored;
             if (report.roots_omitted) std::cout << ",\"roots_omitted\":" << report.roots_omitted;
+            if (branch_gc_limit) std::cout << ",\"unreachable_remaining\":" << report.unreachable_remaining;
             std::cout << "}\n";
         } else if (command == "balance") {
             need(0,1);

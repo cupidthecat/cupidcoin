@@ -1,11 +1,13 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/local_rpc.hpp"
 #include "local_rpc_runtime.hpp"
+#include "mining_ranges.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <limits>
 #include <new>
+#include <openssl/rand.h>
 #include <type_traits>
 #include <utility>
 #include <fcntl.h>
@@ -26,14 +28,15 @@ enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history =
                         prepare_batches = 10, mining_header = 11, mining_proof = 12, transaction_status = 13,
                         prepare_batches_rate = 14, estimate_fee = 15, mining_template = 16,
                         prepare_batches_economical = 17, collect_private_indexes = 18, first_receipts = 19,
-                        payment_status = 20 };
+                        payment_status = 20, mining_allocate = 21, mining_range_proof = 22,
+                        replace_pending = 23 };
 constexpr Byte ok = 0, rejected = 1, history_unavailable = 2;
 class RequestRejected : public Error {
 public:
     using Error::Error;
 };
 constexpr auto max_history_entries = MAX_HISTORY_BLOCKS * (MAX_BLOCK_SIGNATURES + 1);
-constexpr auto max_mining_request = 2 + sizeof(std::uint32_t) + 2 * Hash{}.size() + sizeof(std::uint64_t);
+constexpr auto max_mining_request = 2 + sizeof(std::uint32_t) + 3 * Hash{}.size() + 2 * sizeof(std::uint64_t);
 constexpr auto max_collection_reply = 3 + 2 * (1 + 7 * sizeof(std::uint64_t));
 constexpr auto max_first_receipts_reply =
     3 + 2 * Hash{}.size() + (3 + MAX_WATCH_OWNERS) * sizeof(std::uint64_t);
@@ -42,7 +45,8 @@ constexpr auto scope_size = sizeof(std::uint32_t) + Hash{}.size();
 
 bool mining_operation(Byte operation) noexcept {
     return operation == Operation::mining_header || operation == Operation::mining_proof ||
-           operation == Operation::mining_template;
+           operation == Operation::mining_template || operation == Operation::mining_allocate ||
+           operation == Operation::mining_range_proof;
 }
 
 bool scans_confirmed_history(Byte operation) noexcept {
@@ -51,12 +55,16 @@ bool scans_confirmed_history(Byte operation) noexcept {
 }
 
 std::size_t mining_reply_limit(Byte operation) noexcept {
+    if (operation == Operation::mining_allocate)
+        return 3 + scope_size + Hash{}.size() + 2 * sizeof(std::uint64_t) + BLOCK_HEADER_BYTES;
+    if (operation == Operation::mining_range_proof) return 3 + scope_size + 1 + Hash{}.size();
     return 3 + (operation == Operation::mining_template ? MAX_BLOCK_BYTES : BLOCK_HEADER_BYTES);
 }
 
 std::size_t wallet_reply_limit(Byte operation) noexcept {
     if (operation == Operation::collect_private_indexes) return max_collection_reply;
     if (operation == Operation::first_receipts) return max_first_receipts_reply;
+    if (operation == Operation::replace_pending) return 3 + Hash{}.size();
     return MAX_LOCAL_RPC_REPLY;
 }
 
@@ -640,6 +648,15 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         reply.hash(node.submit(tx));
         return;
     }
+    case Operation::replace_pending: {
+        const auto old_id = reader.hash();
+        const auto expected = reader.hash();
+        const auto fee = reader.amount();
+        const auto tx = decode_transaction(reader.rest());
+        reply.data.reserve(reply.data.size() + expected.size());
+        reply.hash(node.replace_pending(old_id, tx, expected, fee));
+        return;
+    }
     case Operation::prepare: {
         const auto owner = reader.hash();
         const auto recipient = reader.hash();
@@ -748,7 +765,11 @@ class MiningJob {
 public:
     explicit MiningJob(const Hash& reward_owner) : reward_owner_(reward_owner) {}
 
-    void invalidate() noexcept { current_.reset(); }
+    void invalidate() noexcept {
+        current_.reset();
+        epoch_.reset();
+        ranges_.begin_job();
+    }
 
     void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         if (!mining_operation(operation))
@@ -757,14 +778,36 @@ public:
         const auto genesis = reader.hash();
         if (network != node.chain().params().network || genesis != node.chain().genesis_id())
             throw Error("Mining worker network or genesis differs from node");
-        if (operation == Operation::mining_header || operation == Operation::mining_template) {
+        const bool allocate = operation == Operation::mining_allocate;
+        const bool range_proof = operation == Operation::mining_range_proof;
+        if (allocate || range_proof) {
+            reply.integer(network);
+            reply.hash(genesis);
+        }
+        if (operation == Operation::mining_header || operation == Operation::mining_template || allocate) {
             reader.finish();
             if (!current_ || current_->header.previous != node.chain().tip() || Clock::now() >= refresh_at_) {
                 auto replacement = node.mining_template(reward_owner_);
                 const auto id = block_id(replacement.header);
+                if (!current_ || id != id_) {
+                    epoch_.reset();
+                    ranges_.begin_job();
+                }
                 current_ = std::move(replacement);
                 id_ = id;
                 refresh_at_ = Clock::now() + mining_refresh;
+            }
+            if (allocate) {
+                if (!epoch_) {
+                    Hash epoch{};
+                    if (RAND_bytes(epoch.data(), static_cast<int>(epoch.size())) != 1 || is_zero(epoch))
+                        throw Error("Cannot generate mining allocation epoch");
+                    epoch_ = epoch;
+                }
+                const auto first = ranges_.allocate();
+                reply.hash(*epoch_);
+                reply.integer(first);
+                reply.integer(LOCAL_MINING_RANGE_NONCES);
             }
             if (operation == Operation::mining_template) reply.append(encode_block(*current_));
             else reply.append(encode_header(current_->header));
@@ -772,21 +815,26 @@ public:
         }
 
         const auto job = reader.hash();
+        const auto epoch = range_proof ? std::optional<Hash>(reader.hash()) : std::nullopt;
+        const auto first = range_proof ? reader.integer<std::uint64_t>() : 0;
         const auto nonce = reader.integer<std::uint64_t>();
         reader.finish();
-        if (!current_ || job != id_ || current_->header.previous != node.chain().tip()) {
+        if (!current_ || job != id_ || current_->header.previous != node.chain().tip() ||
+            (range_proof && (!epoch_ || epoch != epoch_))) {
             reply.flag(false);
             return;
         }
+        if (range_proof && (!ranges_.issued(first) || !mining_range_contains(first, nonce)))
+            throw Error("Mining proof outside an issued nonce range");
         auto solved = current_->header;
         solved.nonce = nonce;
         if (!valid_proof(solved, node.chain().params())) throw Error("Invalid mining proof");
         const auto identifier = block_id(solved);
         Block block{solved, current_->transactions};
-        reply.data.reserve(4 + identifier.size());
+        reply.data.reserve(reply.data.size() + 1 + identifier.size());
         const auto accepted = node.accept_block(block);
         if (!accepted.added || !accepted.tip_changed) throw Error("Mined block did not advance the tip");
-        current_.reset();
+        invalidate();
         reply.flag(true);
         reply.hash(identifier);
     }
@@ -795,6 +843,8 @@ private:
     std::optional<Block> current_;
     Hash id_{};
     Deadline refresh_at_{};
+    MiningRangeCursor ranges_;
+    std::optional<Hash> epoch_;
 };
 
 Bytes dispatch_request(Node& node, std::span<const Byte> request, bool wallet_enabled = true,
@@ -822,8 +872,11 @@ Bytes dispatch_request(Node& node, std::span<const Byte> request, bool wallet_en
                 reply.hash(genesis);
             }
             dispatch(node, operation, reader, reply);
-            if (mining && operation == Operation::submit) mining->invalidate();
+            if (mining && (operation == Operation::submit || operation == Operation::replace_pending)) mining->invalidate();
         }
+    } catch (const ReplacementPublicationUncertain&) {
+        if (mining) mining->invalidate();
+        reply.data = {version, operation, rejected};
     } catch (const BlockBodyUnavailable& missing) {
         reply.data = {version, operation, rejected};
         if (scans_confirmed_history(operation)) {
@@ -1195,6 +1248,48 @@ std::optional<Hash> LocalRpcClient::submit_mining_proof(const BlockHeader& solve
     return id;
 }
 
+LocalMiningRange LocalRpcClient::allocate_mining_range(std::uint32_t network, const Hash& genesis) const {
+    Writer request;
+    request.integer(network);
+    request.hash(genesis);
+    const auto response = exchange(Operation::mining_allocate, request.data);
+    Reader reader(response);
+    if (reader.integer<std::uint32_t>() != network || reader.hash() != genesis)
+        throw Error("Local RPC mining allocation network or genesis mismatch");
+    const auto epoch = reader.hash();
+    const auto first = reader.integer<std::uint64_t>();
+    const auto count = reader.integer<std::uint64_t>();
+    const auto header = decode_header(reader.rest());
+    if (header.version != 1 || header.network != network || header.nonce != 0 || header.height == 0 ||
+        is_zero(header.previous) || is_zero(epoch) || count != LOCAL_MINING_RANGE_NONCES ||
+        !mining_range_contains(first, first))
+        throw Error("Invalid local RPC mining allocation");
+    return {header, epoch, first, count};
+}
+
+std::optional<Hash> LocalRpcClient::submit_mining_range_proof(const BlockHeader& solved, const Hash& genesis,
+                                                              const Hash& epoch, std::uint64_t first) const {
+    if (is_zero(epoch) || !mining_range_contains(first, solved.nonce))
+        throw Error("Mining proof outside the specified nonce range");
+    auto template_header = solved;
+    template_header.nonce = 0;
+    Writer request;
+    request.integer(solved.network);
+    request.hash(genesis);
+    request.hash(block_id(template_header));
+    request.hash(epoch);
+    request.integer(first);
+    request.integer(solved.nonce);
+    const auto response = exchange(Operation::mining_range_proof, request.data);
+    Reader reader(response);
+    if (reader.integer<std::uint32_t>() != solved.network || reader.hash() != genesis)
+        throw Error("Local RPC mining proof network or genesis mismatch");
+    const auto id = reader.flag() ? std::optional<Hash>(reader.hash()) : std::nullopt;
+    reader.finish();
+    if (id && *id != block_id(solved)) throw Error("Local RPC mining acknowledgment differs from the solved header");
+    return id;
+}
+
 WatchBalance LocalRpcClient::watch_balance(const WatchOwners& owners) const {
     Writer writer;
     owners_write(writer, owners);
@@ -1538,6 +1633,28 @@ Hash LocalRpcClient::submit(const Transaction& tx, const Hash& expected_txid) co
     const auto id = reader.hash();
     reader.finish();
     if (id != expected_txid) throw Error("Local RPC submission acknowledgement mismatch");
+    return id;
+}
+
+Hash LocalRpcClient::replace_pending(const Hash& old_id, const Transaction& tx,
+        const Hash& expected_id, Amount expected_fee) const {
+    if (tx.network != network_ || transaction_id(tx) != expected_id || old_id == expected_id || expected_fee > MAX_MONEY)
+        throw Error("Local RPC replacement does not match the reviewed network, IDs or fee");
+    Writer writer;
+    writer.hash(old_id);
+    writer.hash(expected_id);
+    writer.integer(expected_fee);
+    writer.append(encode_transaction(tx));
+    Bytes response;
+    try {
+        response = exchange(Operation::replace_pending, writer.data);
+    } catch (const Error& error) {
+        throw Error(std::string("Local RPC replacement not acknowledged; check both transaction IDs before retrying: ") + error.what());
+    }
+    Reader reader(response);
+    const auto id = reader.hash();
+    reader.finish();
+    if (id != expected_id) throw Error("Local RPC replacement acknowledgement mismatch");
     return id;
 }
 } // namespace cupid

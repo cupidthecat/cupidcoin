@@ -13,6 +13,8 @@ namespace cupid {
 inline constexpr std::size_t MAX_MEMPOOL_BYTES = 8'388'608;
 inline constexpr std::size_t MAX_MEMPOOL_TXS = 256;
 inline constexpr std::uint64_t DEFAULT_MEMPOOL_AGE_SECONDS = 14 * 24 * 60 * 60;
+/** Local explicit replacement policy: one atomic unit per new framed byte. */
+inline constexpr Amount REPLACEMENT_INCREMENT_PER_BYTE = 1;
 // Authenticated owner queries have a shared finite cost per request.
 inline constexpr std::size_t MAX_DISK_OWNER_SCAN_NODES = 8192;
 inline constexpr auto DISK_OWNER_SCAN_TIME = std::chrono::milliseconds{500};
@@ -26,6 +28,12 @@ struct MempoolLimits {
 
 /** Local admission clock, independent of block and peer timestamps. */
 using MempoolClock = std::function<std::uint64_t()>;
+
+/** The new pool is visible in this process, but its directory sync failed. */
+class ReplacementPublicationUncertain : public Error {
+public:
+    using Error::Error;
+};
 
 struct WalletBalance {
     Amount confirmed{};
@@ -117,8 +125,9 @@ public:
         const std::function<void(const Hash&)>& history) const {
         return chainstate_.visit_selected_state(chain_, coins, history);
     }
-    BranchGcReport collect_branch_garbage(std::optional<RestartAnchor> anchor = std::nullopt) {
-        return chainstate_.collect_branch_garbage(chain_, anchor);
+    BranchGcReport collect_branch_garbage(std::optional<RestartAnchor> anchor = std::nullopt,
+                                          std::optional<std::uint64_t> max_removals = std::nullopt) {
+        return chainstate_.collect_branch_garbage(chain_, anchor, max_removals);
     }
     /** Explicit maintenance for enabled private indexes on the serialized owner. */
     PrivateIndexCollectionReport collect_private_indexes() {
@@ -132,6 +141,10 @@ public:
      */
     std::size_t try_accept_losing_batch(std::span<const Block> blocks, std::uint64_t now = unix_time());
     Hash submit(const Transaction& tx);
+    /** Replace exactly one unexpired pending payment with a fully signed
+     * payment spending the same confirmed inputs. Both IDs and the exact new
+     * absolute fee must be explicitly approved. No unrelated eviction. */
+    Hash replace_pending(const Hash& old_id, const Transaction& tx, const Hash& expected_id, Amount expected_fee);
     /** Persist and remove expired reservations. Call from the serialized
      * owner before serving idle-pool queries or relaying pending payments.
      * Returns the number removed. A write failure leaves the live pool
@@ -222,7 +235,7 @@ private:
     /** Admit a validated, nonconflicting payment only if every eviction improves fee rate. */
     bool admit_pending(PendingState& state, const Transaction& tx, const Hash& id, Amount fee,
                        std::uint64_t admitted_at) const;
-    void save_pending(const PendingState& state, std::uint64_t now);
+    void save_pending(const PendingState& state, std::uint64_t now, bool* renamed = nullptr);
     /** Common same-tip pool publication path for admission and expiry. */
     void publish_pending(PendingState candidate, std::uint64_t now, std::optional<Hash> newly_admitted = std::nullopt);
     void load_pending();

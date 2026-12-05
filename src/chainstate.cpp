@@ -15,6 +15,7 @@
 #include "root_authority.hpp"
 #include "chain_metadata_index.hpp"
 #include "restart_metadata_shadow.hpp"
+#include "restart_cache_descriptor.hpp"
 #include "owner_coin_index.hpp"
 #if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
 #include "startup_timing.hpp"
@@ -364,20 +365,37 @@ void check_history_directory(const std::filesystem::path& directory) {
         check_regular(directory / name, false);
 }
 
-/** Sweep exactly the complement of the authenticated temporary mark set. */
-std::pair<std::uint64_t, std::uint64_t> sweep_branch_nodes(sqlite3* database) {
+struct BranchSweep {
+    std::uint64_t retained, removed, remaining;
+};
+
+/** Sweep the complement of the authenticated temporary mark set, optionally
+ * stopping after a bounded batch. Never reuse marks across transactions. */
+BranchSweep sweep_branch_nodes(sqlite3* database,
+                              std::optional<std::uint64_t> max_removals = std::nullopt) {
     const auto retained = scalar(database, "SELECT count(*) FROM temp.gc_marks");
     const auto total = scalar(database, "SELECT count(*) FROM branch_nodes");
     if (retained < 0 || total < retained) throw CoinViewError("branch collection mark count is inconsistent");
-    const auto removed = total - retained;
-    execute(database, "DELETE FROM branch_nodes WHERE NOT EXISTS "
-        "(SELECT 1 FROM temp.gc_marks WHERE gc_marks.hash=branch_nodes.hash)");
+    const auto unreachable = total - retained;
+    const auto removed = max_removals
+        ? std::min(unreachable, static_cast<sqlite3_int64>(*max_removals)) : unreachable;
+    if (max_removals) {
+        Statement remove(database, "DELETE FROM branch_nodes WHERE hash IN ("
+            "SELECT n.hash FROM branch_nodes n WHERE NOT EXISTS "
+            "(SELECT 1 FROM temp.gc_marks WHERE gc_marks.hash=n.hash) ORDER BY n.hash LIMIT ?1)");
+        remove.number(1, removed);
+        remove.done();
+    } else {
+        execute(database, "DELETE FROM branch_nodes WHERE NOT EXISTS "
+            "(SELECT 1 FROM temp.gc_marks WHERE gc_marks.hash=branch_nodes.hash)");
+    }
     if (sqlite3_changes64(database) != removed ||
-        scalar(database, "SELECT count(*) FROM branch_nodes") != retained ||
+        scalar(database, "SELECT count(*) FROM branch_nodes") != total - removed ||
         scalar(database, "SELECT count(*) FROM temp.gc_marks WHERE NOT EXISTS "
             "(SELECT 1 FROM branch_nodes WHERE branch_nodes.hash=gc_marks.hash)") != 0)
         throw CoinViewError("branch collection sweep differs from authenticated marks");
-    return {static_cast<std::uint64_t>(retained), static_cast<std::uint64_t>(removed)};
+    return {static_cast<std::uint64_t>(retained), static_cast<std::uint64_t>(removed),
+            static_cast<std::uint64_t>(unreachable - removed)};
 }
 }
 
@@ -1492,7 +1510,8 @@ struct Chainstate::Impl {
     }
     /** Append only locally validated records while the caller owns a read snapshot. */
     template<class Records>
-    void commit_restart_snapshot(RestartCommitment& commitment, Records&& records) {
+    void commit_restart_snapshot(RestartCommitment& commitment, Records&& records,
+                                 detail::RestartRootMapCommitment* root_map = nullptr) {
         check_branch_tables();
         check_root_count(*roots);
         sqlite3_int64 arrival = 0;
@@ -1501,7 +1520,9 @@ struct Chainstate::Impl {
         records([&](const AnchoredIndexRecord& record) {
             if (durable_metadata) block_metadata::check_record(database, ++arrival, record.id,
                 encode_header(record.header), record.body_hash);
-            commitment.add(record, require_root(record.id));
+            const auto root = require_root(record.id);
+            commitment.add(record, root);
+            if (root_map) root_map->add(record.id, root);
         });
     }
     template<class Consumer> void read_snapshot(const std::optional<Hash>& expected_tip, Consumer&& consume);
@@ -2768,7 +2789,8 @@ BranchPruneReport Chainstate::prune_branch_state(const std::filesystem::path& di
             ++report.omitted_roots;
         }
     }
-    const auto [retained, removed] = sweep_branch_nodes(state.database);
+    const auto [retained, removed, remaining] = sweep_branch_nodes(state.database);
+    if (remaining != 0) throw CoinViewError("branch pruning did not complete its sweep");
     report.nodes_retained = retained;
     report.nodes_removed = removed;
     state.require_changes(before, report.omitted_roots + report.nodes_removed);
@@ -2807,12 +2829,18 @@ RestartAnchor Chainstate::restart_anchor(const Chain& chain) const {
 }
 void Chainstate::with_metadata_shadow(const Chain& selected,
     const std::function<void(const detail::MetadataShadowBinding&,
-                             const detail::MetadataShadowSession&)>& consume) const {
+                             const detail::MetadataShadowSession&)>& consume,
+    const std::function<void(const detail::RestartCacheDescriptor&,
+                             const detail::MetadataShadowSession&)>& descriptor_consume) const {
     auto& state = *impl_;
     if (state.operation_active)
         throw CoinViewError("metadata shadow requires an idle owning chainstate");
     if (!state.metadata_shadow_eligible || !state.metadata_index)
         throw Error("metadata shadow requires a successful unanchored indexed open");
+    if (descriptor_consume) {
+        if (!state.owner_index) throw Error("restart cache descriptor requires disk-selected state");
+        state.owner_index->require_collectable();
+    }
     state.metadata_index->require_collectable();
     require_usable();
     if (selected.undo_source_.lock() != state.undo_source ||
@@ -2856,23 +2884,74 @@ void Chainstate::with_metadata_shadow(const Chain& selected,
         };
         try {
             RestartCommitment commitment(state.params);
+            std::optional<detail::RestartRootMapCommitment> root_map;
+            std::optional<Statement> primary_records;
+            if (descriptor_consume) {
+                if (scalar(state.database, "PRAGMA user_version") != 3)
+                    throw Error("restart cache descriptor requires schema v3");
+                if (state.roots->size() != snapshot.arrival_count)
+                    throw CoinViewError("restart descriptor root authority count differs from accepted arrivals");
+                root_map.emplace(binding.genesis);
+                primary_records.emplace(state.database,
+                    "SELECT arrival,id,body_hash,work,state_hash FROM blocks ORDER BY arrival");
+            }
             state.commit_restart_snapshot(commitment, [&](const auto& append) {
-                source.visit_ordered(detail::OrderedMetadata::arrival, [&](std::uint64_t, const Hash& id) {
+                source.visit_ordered(detail::OrderedMetadata::arrival, [&](std::uint64_t ordinal, const Hash& id) {
                     const auto record = source.find(id);
                     if (!record) {
                         state.failed = true;
                         throw CoinViewError("shadow arrival lacks a verified metadata entry; reopen the node");
                     }
+                    if (primary_records) {
+                        if (!primary_records->row() ||
+                            !std::in_range<sqlite3_int64>(ordinal + 1) ||
+                            primary_records->number(0) != static_cast<sqlite3_int64>(ordinal + 1) ||
+                            fixed<48>(primary_records->bytes(1, 48)) != record->id ||
+                            fixed<48>(primary_records->bytes(2, 48)) != record->body_hash ||
+                            fixed<64>(primary_records->bytes(3, 64)) != record->work ||
+                            fixed<48>(primary_records->bytes(4, 48)) != record->undo_hash)
+                            throw CoinViewError("restart descriptor primary arrivals differ from verified metadata");
+                    }
                     append(*record);
                 });
-            });
+            }, root_map ? &*root_map : nullptr);
             const auto anchor = commitment.finish();
             if (anchor.blocks != binding.arrivals)
                 throw CoinViewError("metadata shadow restart count differs from its captured generation");
             binding.anchor = anchor.digest;
             binding.selected_root = state.require_root(binding.tip);
             scope.require_pinned();
-            consume(binding, source);
+            if (descriptor_consume) {
+                if (primary_records->row())
+                    throw CoinViewError("restart descriptor primary arrivals contain extra records");
+                primary_records.reset();
+                // The arrival walk checks each entry's membership; this
+                // independent traversal also checks complete entry coverage.
+                source.visit_entries([](const AnchoredIndexRecord&) {});
+                Hash previous{};
+                source.visit_ordered(detail::OrderedMetadata::active, [&](std::uint64_t height, const Hash& id) {
+                    if (height == 0) {
+                        if (id != binding.genesis) throw CoinViewError("restart descriptor active genesis differs");
+                    } else {
+                        const auto record = source.find(id);
+                        if (!record || record->header.height != height || record->header.previous != previous)
+                            throw CoinViewError("restart descriptor active ancestry differs");
+                    }
+                    previous = id;
+                });
+                if (previous != binding.tip)
+                    throw CoinViewError("restart descriptor active tip differs");
+                const SqliteBranchNodes nodes(state.database, false, &scope);
+                if (state.check_streamed_ledger(nodes, binding.selected_root) != counts)
+                    throw CoinViewError("restart descriptor selected counts differ");
+                const detail::PersistentBranchView selected_view(nodes, binding.selected_root);
+                const auto owner_root = state.owner_index->verified_root(binding.tip, binding.selected_root,
+                    counts.coins, selected_view);
+                const detail::RestartCacheDescriptor descriptor{
+                    binding, root_map->finish(binding.arrivals), owner_root, binding.coins};
+                descriptor_consume(descriptor, source);
+            }
+            if (consume) consume(binding, source);
             scope.require_pinned();
             (void)source.snapshot();
             if (!unchanged()) {
@@ -2902,7 +2981,10 @@ void Chainstate::verify_branch_state(const Chain& verified) const {
         });
     });
 }
-BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain, std::optional<RestartAnchor> anchor) {
+BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain, std::optional<RestartAnchor> anchor,
+                                                  std::optional<std::uint64_t> max_removals) {
+    if (max_removals && (*max_removals == 0 || *max_removals > MAX_BRANCH_GC_REMOVALS))
+        throw Error("branch collection deletion limit must be in 1..100000");
     auto& state = *impl_;
     require_usable();
     if (state.operation_active || chain.undo_source_.lock() != state.undo_source)
@@ -3022,7 +3104,7 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain, std::optio
         }
         const auto before = sqlite3_total_changes64(state.database);
         transaction.begin_apply();
-        const auto [retained, removed] = sweep_branch_nodes(state.database);
+        const auto [retained, removed, remaining] = sweep_branch_nodes(state.database, max_removals);
         if (sqlite3_total_changes64(state.database) - before != static_cast<sqlite3_int64>(removed))
             throw CoinViewError("branch collection sweep differs from authenticated marks");
         state.require_tip(chain.tip());
@@ -3030,6 +3112,7 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain, std::optio
         execute(state.database, "DROP TABLE temp.gc_roots; DROP TABLE temp.gc_marks");
         report.nodes_retained = retained;
         report.nodes_removed = removed;
+        report.unreachable_remaining = remaining;
         transaction.begin_selected();
         transaction.commit();
         return report;

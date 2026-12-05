@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/node.hpp"
+#include "../src/mining_ranges.hpp"
 #include <sqlite3.h>
 #include <algorithm>
 #include <cstdlib>
@@ -81,6 +82,28 @@ public:
     ~TemporaryDirectory() { std::error_code ignored; std::filesystem::remove_all(path, ignored); }
     std::filesystem::path path;
 };
+void range_cursor_test() {
+    constexpr auto size = LOCAL_MINING_RANGE_NONCES;
+    constexpr auto last = std::numeric_limits<std::uint64_t>::max();
+    MiningRangeCursor cursor;
+    require(!cursor.issued(0), "unallocated nonce range is not issued");
+    require(cursor.allocate() == 0 && cursor.allocate() == size &&
+                cursor.issued(0) && cursor.issued(size) && !cursor.issued(2 * size) &&
+                !cursor.issued(size + 1), "disjoint aligned ranges advance exactly once");
+    cursor.begin_job();
+    require(!cursor.issued(0) && !cursor.issued(size) && cursor.allocate() == 2 * size &&
+                cursor.issued(2 * size), "job replacement retires ranges without rewinding");
+    MiningRangeCursor boundary(MiningRangeCursor::capacity - 1);
+    const auto first = boundary.allocate();
+    require(first == last - (size - 1) && boundary.issued(first) &&
+                mining_range_contains(first, last) && !mining_range_contains(first, first - 1) &&
+                !mining_range_contains(first, 0) && !mining_range_contains(first + 1, last),
+            "the final aligned range contains UINT64_MAX without wraparound");
+    rejects("exhausted range space", [&] { (void)boundary.allocate(); }, "exhausted");
+    boundary.begin_job();
+    require(!boundary.issued(first), "final range retires on replacement");
+    rejects("exhausted replacement", [&] { (void)boundary.allocate(); }, "exhausted");
+}
 ConsensusParams parameters() {
     ConsensusParams params;
     params.coinbase_maturity = 1;
@@ -487,6 +510,7 @@ int main(int argc, char** argv) {
         const bool allocation_only = argc == 2 && std::string_view(argv[1]) == "--allocation-only";
         if (argc != 1 && !allocation_only) throw Error("usage: mining_tests [--allocation-only]");
         require_crypto();
+        range_cursor_test();
         TemporaryDirectory temporary;
         const auto alice = KeyPair::generate();
         const auto bob = KeyPair::generate();

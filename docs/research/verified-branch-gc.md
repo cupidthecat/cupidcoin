@@ -63,6 +63,24 @@ Unexpected writes, SQL errors and commit failures abort the operation; an
 ambiguous commit acknowledgement requires reopening. Scratch tables are
 removed before commit and are never stored in the durable schema.
 
+To limit the number of deleted rows in one transaction, pass an explicit
+budget between 1 and 100,000:
+
+```sh
+cupidcoin --network private-test --datadir DIRECTORY collect-branch-garbage 10000
+```
+
+The report includes `unreachable_remaining` when a budget is supplied.
+`nodes_retained` continues to count reachable nodes, excluding orphan rows
+left for later batches. Each invocation verifies the entire current root set
+and creates fresh marks, including after a restart or new blocks. No saved
+cursor or mark set can authorize deletion in a later generation. An
+interrupted batch can be retried after reopening, without losing previously
+committed batches. The limit bounds deleted rows, not total verification
+work, SQLite page writes, WAL size or pause duration. Marking and replay
+still scale with the retained history. Omitting the argument preserves the
+complete-sweep behavior.
+
 Retaining every accepted root requires disk space proportional to
 accumulated changes. Temporary files and the WAL may grow during maintenance.
 SQLite can reuse reclaimed pages while keeping the database file at its

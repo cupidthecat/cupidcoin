@@ -44,22 +44,67 @@ resulting block ID after that operation returns.
 
 The owner still assembles and validates blocks synchronously. Nonce search
 and socket waits happen outside that work. Templates have the existing block
-size and signature limits. Mining requests and replies are at most 110 and 135
-bytes before their length prefixes. Each node has one reward destination and
-a shared nonce space. Run one CPU worker per node to avoid duplicate searches.
+size and signature limits. Operations 11 and 12 have requests and replies of
+at most 110 and 135 bytes before their length prefixes. Each node has one reward
+destination and a shared nonce space. Run only one uncoordinated `mine-worker`
+per node to avoid duplicate searches. The coordinated interface below is for
+multiple external workers.
+
+## Coordinated mining ranges
+
+The version-one local RPC adds two mining operations. As with operations 11
+and 12, the request begins with the network u32 and genesis ID. Successful
+responses to the new operations echo those 52 bytes after the status byte.
+All integers are unsigned little endian and all hashes are 48 bytes. There is
+no second socket or change to peer authentication.
+
+| Operation | Request after scope | Successful response after echoed scope |
+| --- | --- | --- |
+| 21, allocate range | Empty | 48-byte epoch, first nonce u64, count u64, 132-byte nonce-zero header |
+| 22, submit allocated proof | Job ID, epoch, first nonce u64, solved nonce u64 | One byte `0` for stale, or `1` and the accepted block ID |
+
+The count is always 2^20. The first nonce is aligned to that count. The node
+stores a range cursor and a lower bound for the current job, so allocation
+state occupies constant memory regardless of the number of requests. It never
+reassigns a range in a single runtime, and exhaustion rejects a new request
+without wrapping the 64-bit nonce space. The first allocation for a new job
+generates a nonzero 48-byte epoch with the cryptographic random generator.
+The epoch changes when the job is replaced or invalidated. A refresh that
+returns the identical job keeps its epoch and existing allocations. Restart
+discards the cursor and epoch.
+
+Operation 22 rejects a current-job submission with an unaligned, unissued or
+out-of-range nonce or invalid proof. A stale job, epoch or parent returns `0`.
+The same template refresh policy as operation 11 applies: the 30-second refresh
+is checked when requesting work, not a separate deadline on proof submission.
+Successful block acceptance and wallet RPC admission invalidate the retained
+job. The server still validates and commits the full block through ordinary
+consensus. The client checks the echoed scope and accepted block identity.
+
+The new request frames are at most 166 bytes and new reply frames at most 251
+bytes, excluding the four-byte length prefixes. The existing five-second I/O
+deadline and 64 KiB service quantum apply. Operation 16 alone retains the
+larger full-template reply allowance. The epoch is not a secret or an access
+control token: same-UID callers can submit any issued range. This interface
+does not isolate workers within the account, collect partial-target shares or
+implement Stratum. Older nodes do not support the additional operations and
+may reject or disconnect; callers must explicitly select the legacy path if
+appropriate. See the
+[CLI and file exchange](external-mining-work.md#coordinated-nonce-ranges).
 
 ## Relation to mining protocols
 
 Bitcoin's `getblocktemplate` allows a miner to assemble from transaction
-data and defines work identifiers for submission. The local service passes
-only the fixed header and keeps coinbase and transaction selection on the
-owner. Pool extensions add separate share targets, time limits and mutation
+data and defines work identifiers for submission. The local service discloses
+the fixed header or full template and keeps coinbase and transaction selection
+on the owner. Pool extensions add separate share targets, time limits and mutation
 rules. [BIP 22](https://bips.dev/22/) · [BIP 23](https://bips.dev/23/)
 
 Stratum V2 separates mining and share submission, job declaration and
 template distribution. Pool work for CupidCoin would need a protocol for its
 132-byte header, SHA3-384 target and payout rules, along with authenticated
-remote transport. The current service is a local solo interface.
+remote transport. The current service distributes full-target work under one
+local UID and reward owner.
 [Stratum V2 protocol overview](https://stratumprotocol.org/specification/03-protocol-overview/)
 
 ## Validation
@@ -67,7 +112,8 @@ remote transport. The current service is a local solo interface.
 The testnet-v1 CLI test relays a disposable payment, mines it through the
 worker and synchronizes a follower while the mining node is running. The
 node rejects an invalid nonce, altered job ID and wrong genesis. When a
-competing branch wins, a valid proof for the old job is stale. The worker
+competing branch wins, valid proofs for both the old job and its allocated
+range are stale. The worker
 mines a replacement confirmation and continues after the node and worker
 restart.
 

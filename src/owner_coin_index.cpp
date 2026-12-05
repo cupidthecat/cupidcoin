@@ -382,7 +382,7 @@ struct OwnerCoinIndex::Impl {
             if (size.nodes == std::numeric_limits<std::uint64_t>::max())
                 corrupt("owner collection node count overflow");
             ++size.nodes;
-            visit(frame.id);
+            visit(frame.id, current);
             if (current.leaf()) {
                 if (size.coins == std::numeric_limits<std::uint64_t>::max())
                     corrupt("owner collection coin count overflow");
@@ -498,6 +498,29 @@ void OwnerCoinIndex::require_collectable() const {
         corrupt("owner collection requires an idle built index");
     require_usable();
 }
+Hash OwnerCoinIndex::verified_root(const Hash& tip, const Hash& primary, std::size_t coins,
+                                   const CoinView& selected) const {
+    auto& state = *impl_;
+    require_collectable();
+    state.source(tip, primary);
+    const auto snapshot = state.published;
+    if (snapshot.coins != coins) corrupt("owner index cardinality differs from selected state");
+    const ReaderGuard reader(state.readers);
+    const auto size = state.walk(snapshot.root, [&](const Hash&, const Node& node) {
+        if (!node.leaf()) return;
+        const auto point = codec::outpoint(std::span(node.key).subspan(HASH_BYTES));
+        const auto coin = codec::coin(node.value);
+        if (selected.coin(point) != std::optional<Coin>(coin)) {
+            state.invalidate();
+            corrupt("owner index coin differs from authenticated selected state");
+        }
+    });
+    if (size.coins != coins || snapshot != state.published) {
+        state.invalidate();
+        corrupt("owner index coverage differs from selected state");
+    }
+    return snapshot.root;
+}
 IndexCollectionReport OwnerCoinIndex::collect(const Hash& tip, const Hash& primary, std::size_t coins) {
 #if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING
     private_index_timing::CollectorScope timing(private_index_timing::Index::owner);
@@ -527,7 +550,7 @@ IndexCollectionReport OwnerCoinIndex::collect(const Hash& tip, const Hash& prima
         Impl::TreeSize marked;
         {
             const auto mark = prepare_sql(state.db(), "INSERT INTO temp.owner_gc_marks VALUES(?1)");
-            marked = state.walk(snapshot.root, [&](const Hash& id) {
+            marked = state.walk(snapshot.root, [&](const Hash& id, const Node&) {
                 bind_blob(state.db(), mark.get(), 1, id);
                 if (sqlite3_step(mark.get()) != SQLITE_DONE || sqlite3_changes64(state.db()) != 1)
                     sql_error(state.db(), "mark owner collection node");
@@ -560,7 +583,7 @@ IndexCollectionReport OwnerCoinIndex::collect(const Hash& tip, const Hash& prima
 #endif
         // Authenticate the retained tree again without using marks to skip any
         // child. A mistaken deletion must fail while rollback is available.
-        if (state.walk(snapshot.root, [](const Hash&) {}) != marked || state.published != snapshot ||
+        if (state.walk(snapshot.root, [](const Hash&, const Node&) {}) != marked || state.published != snapshot ||
             sqlite3_total_changes64(state.db()) != changes_after_sweep)
             corrupt("owner collection changed the published tree");
 #if defined(CUPID_PRIVATE_INDEX_PHASE_TIMING) && CUPID_PRIVATE_INDEX_PHASE_TIMING

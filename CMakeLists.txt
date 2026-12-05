@@ -72,6 +72,7 @@ add_library(cupid_core
     src/codec.cpp src/bech32m.cpp src/crypto.cpp src/pow.cpp src/consensus.cpp src/amount.cpp
     src/chain.cpp src/branch_state.cpp src/persistent_branch_tree.cpp src/root_authority.cpp src/chain_metadata_index.cpp
     src/chain_metadata_tree.cpp src/restart_metadata_shadow.cpp src/restart_metadata_shadow_access.cpp
+    src/restart_cache_descriptor.cpp
     src/owner_coin_index.cpp src/reorg_workspace.cpp
     src/storage.cpp src/chainstate.cpp src/chainstate_codec.cpp src/persistent_undo.cpp
     src/node.cpp src/wallet_history.cpp src/wallet_history_index.cpp

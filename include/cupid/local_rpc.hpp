@@ -9,13 +9,22 @@ namespace cupid {
 inline constexpr char LOCAL_RPC_SOCKET[] = "local-rpc.sock";
 inline constexpr std::chrono::milliseconds LOCAL_RPC_TIMEOUT{5000};
 inline constexpr std::chrono::milliseconds LOCAL_RPC_COLLECTION_TIMEOUT{300000};
-inline constexpr std::size_t MAX_LOCAL_RPC_REQUEST = MAX_TX_BYTES + 2 + Hash{}.size();
+inline constexpr std::size_t MAX_LOCAL_RPC_REQUEST = MAX_TX_BYTES + 2 + 2 * Hash{}.size() + sizeof(Amount);
 inline constexpr std::size_t MAX_LOCAL_RPC_REPLY = MAX_PAYMENT_REQUEST_BYTES + 3;
 /** Independent, deliberately finite limits for operation 10. */
 inline constexpr std::size_t MAX_LOCAL_RPC_PAYMENT_OWNERS = 1024;
 inline constexpr std::size_t MAX_LOCAL_RPC_PAYMENT_COIN_ROWS = 8192;
 inline constexpr std::size_t MAX_LOCAL_RPC_PAYMENT_PARENT_BLOCKS = 16;
 inline constexpr std::chrono::milliseconds LOCAL_RPC_PAYMENT_WORK_TIMEOUT{500};
+/** Fixed, disjoint work units for the coordinated mining interface. */
+inline constexpr std::uint64_t LOCAL_MINING_RANGE_NONCES = std::uint64_t{1} << 20;
+
+struct LocalMiningRange {
+    BlockHeader header;
+    Hash epoch;
+    std::uint64_t first;
+    std::uint64_t count;
+};
 
 struct LocalRpcInfo {
     Hash tip;
@@ -109,6 +118,8 @@ public:
      * Node independently validates the supplied complete signed transaction.
      */
     Hash submit(const Transaction& tx, const Hash& expected_txid) const;
+    /** Explicitly authorize one replacement by reviewed old/new IDs and absolute fee. */
+    Hash replace_pending(const Hash& old_id, const Transaction& tx, const Hash& expected_id, Amount expected_fee) const;
     /** Fetch the retained nonce-zero job from a mining-only node. Both
      * operations bind the selected network and genesis. A stale submission
      * returns nullopt. Invalid proof or transport failure throws. */
@@ -118,6 +129,14 @@ public:
      * and independently establish parent validity before mining. */
     Block mining_template(std::uint32_t network, const Hash& genesis) const;
     std::optional<Hash> submit_mining_proof(const BlockHeader& solved, const Hash& genesis) const;
+    /** Allocate a fresh nonce interval for the retained job. A lost reply may
+     * consume the range; intervals are never reissued during a node run. */
+    LocalMiningRange allocate_mining_range(std::uint32_t network, const Hash& genesis) const;
+    /** Submit a full-target proof within an allocated range. Returns nullopt
+     * for a stale job or epoch; malformed or unissued ranges are rejected.
+     * Authentication remains the local same-UID socket boundary. */
+    std::optional<Hash> submit_mining_range_proof(const BlockHeader& solved, const Hash& genesis,
+                                                 const Hash& epoch, std::uint64_t first) const;
 private:
     PaymentRequest prepare_manifest(std::span<const Hash> owners, const Hash& expected_tip,
         const Hash& change_owner, const Hash& recipient, Amount amount, Amount fee_or_rate,

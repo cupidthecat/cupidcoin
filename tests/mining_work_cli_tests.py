@@ -15,6 +15,7 @@ binary = str(Path(sys.argv[1]).resolve(strict=True))
 checks = 0
 tag = b"CupidCoin/block/v1"
 prefix = struct.pack("<I", len(tag)) + tag
+range_size = 1 << 20
 
 
 def check(condition, message):
@@ -86,7 +87,28 @@ def proof_bytes(work, nonce):
     return b"CUPPRF01" + work[8:56] + digest(work[56:]) + struct.pack("<Q", nonce)
 
 
-def forged_reply(profile, directory, work, proof, job, parent, reply):
+def rpc_request(directory, operation, body):
+    """Independent implementation of the one-frame Unix RPC protocol."""
+    with socket.socket(socket.AF_UNIX) as peer:
+        peer.settimeout(5)
+        peer.connect(str(directory / "local-rpc.sock"))
+        payload = bytes((1, operation)) + body
+        peer.sendall(struct.pack("<I", len(payload)) + payload)
+        peer.shutdown(socket.SHUT_WR)
+        response = bytearray()
+        while chunk := peer.recv(4096):
+            response.extend(chunk)
+    check(len(response) >= 7 and struct.unpack_from("<I", response)[0] == len(response) - 4 and
+          response[4:6] == bytes((1, operation)), "malformed local RPC response")
+    return bytes(response[6:])
+
+
+def range_body(scope, report, nonce, first=None, epoch=None):
+    return (scope + bytes.fromhex(report["job"]) + bytes.fromhex(epoch or report["epoch"]) +
+            struct.pack("<QQ", int(report["first"] if first is None else first), nonce))
+
+
+def forged_reply(profile, directory, work, proof, job, parent, reply, epoch=None, first=None):
     """An authenticated local peer lies or disconnects after receiving the proof."""
     directory.mkdir(mode=0o700)
     path = directory / "local-rpc.sock"
@@ -95,8 +117,9 @@ def forged_reply(profile, directory, work, proof, job, parent, reply):
         os.chmod(path, 0o600)
         listener.listen(2)
         listener.settimeout(5)
-        process = subprocess.Popen(command(profile, directory, "mining-work", "submit",
-                                           work, proof, job, parent),
+        operation = "submit" if epoch is None else "submit-range"
+        args = [work, proof, job, parent] if epoch is None else [work, proof, job, parent, epoch, first]
+        process = subprocess.Popen(command(profile, directory, "mining-work", operation, *args),
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             with listener.accept()[0] as peer:
@@ -104,8 +127,14 @@ def forged_reply(profile, directory, work, proof, job, parent, reply):
                 request = b""
                 while chunk := peer.recv(4096):
                     request += chunk
-                check(len(request) == 114 and request[4:6] == b"\x01\x0c",
-                      "unexpected proof submission frame")
+                if epoch is None:
+                    check(len(request) == 114 and request[4:6] == b"\x01\x0c",
+                          "unexpected proof submission frame")
+                else:
+                    expected = (work.read_bytes()[60:64] + work.read_bytes()[8:56] + bytes.fromhex(job) +
+                                bytes.fromhex(epoch) + struct.pack("<Q", int(first)) + proof.read_bytes()[-8:])
+                    check(len(request) == 170 and request[4:6] == b"\x01\x16" and request[6:] == expected,
+                          "unexpected allocated proof submission frame")
                 if reply is not None:
                     peer.sendall(struct.pack("<I", len(reply)) + reply)
             out, error = process.communicate(timeout=8)
@@ -125,7 +154,7 @@ def forged_reply(profile, directory, work, proof, job, parent, reply):
                 process.communicate(timeout=5)
 
 
-def forged_template_reply(profile, directory, destination, genesis, reply):
+def forged_template_reply(profile, directory, destination, genesis, reply, operation=16):
     directory.mkdir(mode=0o700)
     path = directory / "local-rpc.sock"
     with socket.socket(socket.AF_UNIX) as listener:
@@ -133,7 +162,8 @@ def forged_template_reply(profile, directory, destination, genesis, reply):
         os.chmod(path, 0o600)
         listener.listen(1)
         listener.settimeout(5)
-        process = subprocess.Popen(command(profile, directory, "mining-work", "fetch-template", destination),
+        name = "fetch-template" if operation == 16 else "allocate"
+        process = subprocess.Popen(command(profile, directory, "mining-work", name, destination),
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             with listener.accept()[0] as peer:
@@ -141,7 +171,7 @@ def forged_template_reply(profile, directory, destination, genesis, reply):
                 request = bytearray()
                 while chunk := peer.recv(4096):
                     request.extend(chunk)
-                check(len(request) == 58 and request[4:6] == b"\x01\x10" and
+                check(len(request) == 58 and request[4:6] == bytes((1, operation)) and
                       request[10:] == bytes.fromhex(genesis), "unexpected template request")
                 peer.sendall(reply)
             out, error = process.communicate(timeout=8)
@@ -151,6 +181,107 @@ def forged_template_reply(profile, directory, destination, genesis, reply):
             if process.poll() is None:
                 process.kill()
                 process.communicate(timeout=5)
+
+
+def coordinated_work(root, offline):
+    profile = "regtest"
+    directory = root / "coordinated"
+    directory.mkdir(mode=0o700)
+    genesis = data(profile, directory, "info")["tip"]
+    reward = invoke(profile, directory, "owner-address", "ad" * 48)
+    paths = [root / f"allocated-{i}.work" for i in range(4)]
+    proof = root / "allocated.proof"
+    fresh_path, next_path = root / "fresh.work", root / "next.work"
+    with service(profile, directory, reward):
+        # Independent CLI processes contend for the same service and retained job.
+        processes = [subprocess.Popen(command(profile, directory, "mining-work", "allocate", path),
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for path in paths]
+        reports = []
+        try:
+            for process in processes:
+                out, error = process.communicate(timeout=15)
+                check(process.returncode == 0, f"concurrent allocation failed: {error}")
+                reports.append(json.loads(out))
+        finally:
+            for process in processes:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate(timeout=5)
+        report = reports[0]
+        raw = paths[0].read_bytes()
+        header = raw[56:]
+        scope = header[4:8] + bytes.fromhex(genesis)
+        check(sorted(int(r["first"]) for r in reports) == [i * range_size for i in range(4)] and
+              all(r["count"] == range_size and r["job"] == digest(header).hex() and
+                  r["epoch"] == report["epoch"] and r["epoch"] != "00" * 48 and
+                  p.read_bytes() == raw for r, p in zip(reports, paths)),
+              "concurrent workers received overlapping ranges or different retained jobs")
+        check(rpc_request(directory, 21, scope + b"x") == b"\x01" and
+              rpc_request(directory, 21, scope[:-1] + bytes((scope[-1] ^ 1,))) == b"\x01" and
+              rpc_request(directory, 21, bytes(4) + scope[4:]) == b"\x01" and
+              rpc_request(directory, 1, b"") == b"\x01", "invalid scope or wallet operation accepted")
+        # A failed local file publication may consume a range, but cannot reuse or overwrite it.
+        invoke(profile, directory, "mining-work", "allocate", paths[0], success=False)
+        check(paths[0].read_bytes() == raw, "allocation overwrote work")
+        direct = rpc_request(directory, 21, scope)
+        check(len(direct) == 1 + 52 + 48 + 16 + 132 and direct[:53] == b"\x00" + scope and
+              direct[53:101].hex() == report["epoch"] and direct[117:] == header and
+              struct.unpack_from("<QQ", direct, 101) == (5 * range_size, range_size),
+              "abandoned allocation was reused or malformed request consumed a range")
+        first = int(report["first"])
+        nonce = next(n for n in range(first, first + 1000) if valid(header, n))
+        invalid = next(n for n in range(first, first + 1000) if not valid(header, n))
+        other_start = 6 * range_size
+        outside = next(n for n in range(other_start, other_start + 1000) if valid(header, n))
+        body = range_body(scope, report, nonce)
+        for bad in (range_body(scope, report, invalid), range_body(scope, report, outside),
+                    range_body(scope, report, outside, first=other_start),
+                    range_body(scope, report, nonce, first=first + 1), body[:-1],
+                    bytes(4) + body[4:]):
+            check(rpc_request(directory, 22, bad) == b"\x01", "invalid allocated proof was accepted")
+        check(rpc_request(directory, 22, range_body(scope, report, nonce, epoch="ff" * 48)) ==
+              b"\x00" + scope + b"\x00", "wrong allocation epoch was not stale")
+        created = data(profile, offline, "mining-work", "prove", paths[0], report["job"], report["parent"],
+                       nonce, proof)
+        check(proof.read_bytes() == proof_bytes(raw, nonce), "external range proof differs")
+        args = [paths[0], proof, report["job"], report["parent"], report["epoch"], report["first"]]
+        accepted = data(profile, directory, "mining-work", "submit-range", *args)
+        check(accepted["status"] == "accepted" and accepted["block"] == created["block"] ==
+              solved_hash(header, nonce).hex(), "allocated proof did not advance the node")
+        check(data(profile, directory, "mining-work", "submit-range", *args)["status"] == "stale",
+              "accepted allocation was replayed")
+        next_report = data(profile, directory, "mining-work", "allocate", next_path)
+        next_header = next_path.read_bytes()[56:]
+        old_nonce = next(n for n in range(first, first + 1000) if valid(next_header, n))
+        check(next_report["epoch"] != report["epoch"] and next_report["parent"] == accepted["block"] and
+              int(next_report["first"]) == 6 * range_size and
+              rpc_request(directory, 22, range_body(scope, next_report, old_nonce, first=first)) == b"\x01",
+              "new job reissued or accepted an old range")
+    with service(profile, directory, reward):
+        fresh = data(profile, directory, "mining-work", "allocate", fresh_path)
+        fresh_header = fresh_path.read_bytes()[56:]
+        fresh_nonce = next(n for n in range(1000) if valid(fresh_header, n))
+        check(fresh["epoch"] != next_report["epoch"] and fresh["parent"] == accepted["block"] and
+              fresh["first"] == "0" and
+              rpc_request(directory, 22, range_body(scope, fresh, fresh_nonce, epoch=next_report["epoch"])) ==
+              b"\x00" + scope + b"\x00", "restart accepted the previous allocation epoch")
+        fresh_id = solved_hash(fresh_header, fresh_nonce)
+        check(rpc_request(directory, 22, range_body(scope, fresh, fresh_nonce)) ==
+              b"\x00" + scope + b"\x01" + fresh_id, "independent protocol submission failed")
+    check(data(profile, directory, "verify")["tip"] == fresh_id.hex(), "allocated blocks failed restart verification")
+    # Same-UID fake replies must not publish invalid work or claim a false ACK.
+    frame = b"\x01\x15\x00" + scope + bytes.fromhex(report["epoch"])
+    for i, malformed in enumerate((frame[:3] + bytes(52) + frame[55:] + struct.pack("<QQ", 0, range_size) + header,
+                                   frame[:55] + bytes(48) + struct.pack("<QQ", 0, range_size) + header,
+                                   frame + struct.pack("<QQ", 1, range_size) + header,
+                                   frame + struct.pack("<QQ", 0, range_size - 1) + header,
+                                   frame + struct.pack("<QQ", 0, range_size) + header[:-1])):
+        forged_template_reply(profile, root / f"bad-allocation-{i}", root / f"bad-work-{i}", genesis,
+                              struct.pack("<I", len(malformed)) + malformed, operation=21)
+    for i, response in enumerate((b"\x01\x16\x00" + scope + b"\x01" + bytes(48),
+                                  b"\x01\x16\x00" + bytes(52) + b"\x00", None)):
+        forged_reply(profile, root / f"bad-range-ack-{i}", paths[0], proof, report["job"],
+                     report["parent"], response, report["epoch"], report["first"])
 
 
 with tempfile.TemporaryDirectory(prefix="cupid-work-") as temporary:
@@ -180,6 +311,12 @@ with tempfile.TemporaryDirectory(prefix="cupid-work-") as temporary:
                   job == digest(header).hex() and report["target"] == f"{target(header):096x}",
                   "work file disagrees with independent parser")
             check(report["height"] == 1 and parent == genesis, "unexpected parent")
+            allocated = root / f"{profile}.allocated"
+            assignment = data(profile, directory, "mining-work", "allocate", allocated)
+            check(assignment["job"] == job and assignment["parent"] == parent and
+                  assignment["count"] == range_size and assignment["first"] == "0" and
+                  assignment["epoch"] != "00" * 48 and allocated.read_bytes() == raw,
+                  "allocated work did not retain the exact portable job for this profile")
             disclosed = data(profile, directory, "mining-work", "fetch-template", template)
             template_bytes = template.read_bytes()
             check(template_bytes[:8] == b"CUPTPL01" and template_bytes[8:56].hex() == genesis and
@@ -317,6 +454,9 @@ with tempfile.TemporaryDirectory(prefix="cupid-work-") as temporary:
                   "valid external proof was not acknowledged")
             stale = data(profile, directory, "mining-work", "submit", work, proof, job, parent)
             check(stale["status"] == "stale", "old proof accepted twice")
+            scope = header[4:8] + bytes.fromhex(genesis)
+            check(rpc_request(directory, 22, range_body(scope, assignment, hit)) ==
+                  b"\x00" + scope + b"\x00", "legacy acceptance did not retire allocated work")
             if profile == "regtest":
                 # Retain the next job, but never submit its proof to this service.
                 next_template = root / "unsubmitted.template"
@@ -398,5 +538,6 @@ with tempfile.TemporaryDirectory(prefix="cupid-work-") as temporary:
             forged_reply(profile, root / "false-ack", work, proof, job, parent,
                          b"\x01\x0c\x00\x01" + bytes(48))
             forged_reply(profile, root / "lost-ack", work, proof, job, parent, None)
+    coordinated_work(root, offline)
     check(not offline.exists(), "offline commands opened a node directory")
 print(f"{checks} mining work CLI checks passed")
