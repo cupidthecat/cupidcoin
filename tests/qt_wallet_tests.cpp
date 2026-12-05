@@ -1066,6 +1066,7 @@ void check_killed_submitter(const std::filesystem::path& root) {
             "both submission record versions export identical signed bytes");
     const auto empty_node = root / "empty-crash-observer";
     std::filesystem::create_directory(empty_node);
+    std::filesystem::permissions(empty_node, std::filesystem::perms::owner_all);
     recovered.attach_node(empty_node);
     const auto absent = recovered.check_submission(id);
     require(absent.transaction.status == TransactionStatus::unknown && absent.inputs == PaymentInputState::missing &&
