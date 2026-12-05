@@ -82,25 +82,29 @@ the authoritative Node to determine the result. Progress callbacks may
 throw to cancel; their messages do not establish durable coverage.
 
 After commit, the index starts a separate read transaction, reads metadata
-to establish a snapshot and verifies its entire row set and integrity again
-against the source-derived anchors. This closes the gap between commit and
-read-snapshot acquisition. A successfully pinned read transaction prevents
-ordinary SQLite writers from committing changes to this rollback-journal
-database while that snapshot is held. See SQLite's
+to establish a snapshot and checks its integrity again. It recomputes each
+block's event digest from the pinned rows and checks the ordered block IDs
+and digests against the commitment prepared before commit. This detects
+changes made between commit and read-snapshot acquisition. A successfully
+pinned read transaction prevents ordinary SQLite writers from committing
+changes to this rollback-journal database while that snapshot is held.
+See SQLite's
 [transaction](https://www.sqlite.org/lang_transaction.html) and
 [isolation](https://www.sqlite.org/isolation.html) documentation. Queries
 check that the transaction is still a read snapshot and that the Node's
-selected tip and any caller-supplied expected tip agree. A tip change
-requires refresh; an old continuation cannot silently switch to the new tip.
+selected tip and any caller-supplied expected tip agree. History pages
+read block IDs and events from the same snapshot. A tip change requires
+refresh. Callers must start a new scan for the new tip.
 
-Within a running index instance, independently derived anchors are retained
-for the unchanged prefix. Refresh compares the durable prefix against these
-anchors without rereading its block bodies. It reads source bodies only for
-unverified or newly selected heights. Reopening after process exit verifies
-every selected source block again because no independent trusted anchors
-survive in memory. Refresh still reads and checks all retained cache rows and
-performs full integrity checks. It is incremental in source-body reads and
-row replacement, not constant-time in total chain size.
+The running index retains one SHA3-384 commitment to the verified sequence
+of block IDs and event digests, bound to the genesis and consensus
+parameters. When the cached tip, height and sequence still match, refresh
+can check the retained event rows against their verified digests without
+rereading those block bodies. A mismatch sends the retained prefix back to
+the canonical source for verification. Reopening also verifies every
+selected source block because the commitment lives only in memory.
+Verification keeps one block's events at a time. Refresh still scans the
+retained cache and performs full integrity checks.
 
 The database and rollback journal must be private, regular files owned by
 the effective UID, without additional hard links. Unexpected WAL files and
@@ -169,8 +173,8 @@ backup also stops at an omission without a recovery summary or a change
 to the vault's issuance counters. Restore the bodies and rescan before
 using the recovery result.
 
-Index construction and refresh retain one digest and block ID per selected
-height in memory, bounded working records per block, and database pages.
+Index construction and refresh use a fixed-size verification commitment,
+bounded working records per block, and SQLite's database pages.
 The index grows with confirmed public owner activity. Query storage is
 bounded by owner and block-page limits. This first implementation does
 not include a background indexer, an automatic RPC refresh,
@@ -178,3 +182,15 @@ or an authoritative chainstate migration. It does not persist wallet
 derivation counters, select coins, or authorize signatures. The checked
 UTXO query can still scan resident ledger rows; further optimization must
 preserve its independent completeness checks.
+
+## Refresh allocation check
+
+We opened two copies of the same signed regtest fixture at height 3,000
+and measured ordinary C++ allocations of at least 32 KiB, starting after
+the Node opened. The previous index retained 384 KiB in that size class
+and peaked at 960 KiB on warm refresh. The streaming index made no
+allocations in that size class on construction or across five warm
+refreshes. Both builds read 3,000 source blocks on construction and zero
+on warm refresh, and wrote byte-identical history databases. The
+measurement covers this allocation size class in the fixture. SQLite,
+OpenSSL, and whole-process memory are outside its scope.
