@@ -682,6 +682,10 @@ void expiry_lifecycle(const std::filesystem::path& path, const KeyPair& alice, c
         const auto mining = node.mining_template(alice.owner(), block_time + 10);
         require(!includes(mining, first) && includes(mining, second),
                 "mining omits expired payments before an explicit sweep");
+        rejects("pending fee preparation rejects an expired admission before the sweep", [&] {
+            (void)node.pending_payment_request(first);
+        }, "unexpired pending payment");
+        require_pending(node.pending(), {first, second}, "fee preparation does not sweep pending payments");
         require(node.expire_pending() == 1 && !node.pending_transaction(first) &&
                 node.transaction_status(first).status == TransactionStatus::unknown,
                 "expiry publishes removal and releases exact pending status");

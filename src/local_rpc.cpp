@@ -29,7 +29,7 @@ enum Operation : Byte { info = 1, balance = 2, pending = 3, utxos = 4, history =
                         prepare_batches_rate = 14, estimate_fee = 15, mining_template = 16,
                         prepare_batches_economical = 17, collect_private_indexes = 18, first_receipts = 19,
                         payment_status = 20, mining_allocate = 21, mining_range_proof = 22,
-                        replace_pending = 23 };
+                        replace_pending = 23, pending_payment_request = 24 };
 constexpr Byte ok = 0, rejected = 1, history_unavailable = 2;
 class RequestRejected : public Error {
 public:
@@ -49,9 +49,9 @@ bool mining_operation(Byte operation) noexcept {
            operation == Operation::mining_range_proof;
 }
 
-bool scans_confirmed_history(Byte operation) noexcept {
+bool reads_confirmed_bodies(Byte operation) noexcept {
     return operation == Operation::history || operation == Operation::observe_fee ||
-           operation == Operation::first_receipts;
+           operation == Operation::first_receipts || operation == Operation::pending_payment_request;
 }
 
 std::size_t mining_reply_limit(Byte operation) noexcept {
@@ -657,6 +657,18 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
         reply.hash(node.replace_pending(old_id, tx, expected, fee));
         return;
     }
+    case Operation::pending_payment_request: {
+        const auto id = reader.hash();
+        reader.finish();
+        const auto deadline = Clock::now() + LOCAL_RPC_PAYMENT_WORK_TIMEOUT;
+        const PaymentPreparationLimits budget{MAX_LOCAL_RPC_PAYMENT_COIN_ROWS,
+            MAX_LOCAL_RPC_PAYMENT_PARENT_BLOCKS, deadline};
+        const auto request = node.pending_payment_request(id, budget);
+        const auto encoded = encode_payment_request(request, node.chain().params().network);
+        if (Clock::now() >= deadline) throw Error("Local RPC payment preparation expired");
+        reply.append(encoded);
+        return;
+    }
     case Operation::prepare: {
         const auto owner = reader.hash();
         const auto recipient = reader.hash();
@@ -879,7 +891,7 @@ Bytes dispatch_request(Node& node, std::span<const Byte> request, bool wallet_en
         reply.data = {version, operation, rejected};
     } catch (const BlockBodyUnavailable& missing) {
         reply.data = {version, operation, rejected};
-        if (scans_confirmed_history(operation)) {
+        if (reads_confirmed_bodies(operation)) {
             reply.data.back() = history_unavailable;
             if (scoped) {
                 reply.integer(chain.params().network);
@@ -1145,7 +1157,7 @@ Bytes LocalRpcClient::exchange(Byte operation, std::span<const Byte> body, Milli
         reader.finish();
         throw RequestRejected("Local RPC request rejected by node");
     }
-    if (status != ok && (status != history_unavailable || !scans_confirmed_history(operation)))
+    if (status != ok && (status != history_unavailable || !reads_confirmed_bodies(operation)))
         throw Error("Invalid local RPC reply status");
     if (scoped && (reader.integer<std::uint32_t>() != network_ || reader.hash() != *genesis_))
         throw Error("Local RPC reply network or genesis mismatch");
@@ -1656,5 +1668,14 @@ Hash LocalRpcClient::replace_pending(const Hash& old_id, const Transaction& tx,
     reader.finish();
     if (id != expected_id) throw Error("Local RPC replacement acknowledgement mismatch");
     return id;
+}
+
+PaymentRequest LocalRpcClient::pending_payment_request(const Hash& id) const {
+    if (is_zero(id)) throw Error("Local RPC fee bump requires a nonzero transaction ID");
+    const auto response = exchange(Operation::pending_payment_request, id);
+    auto request = decode_payment_request(response, network_);
+    if (request.mode != PaymentRequestMode::multi_owner || transaction_id(request.transaction) != id)
+        throw Error("Local RPC pending payment differs from the requested transaction");
+    return request;
 }
 } // namespace cupid

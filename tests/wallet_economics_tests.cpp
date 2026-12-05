@@ -180,6 +180,26 @@ void check_consolidation(const std::filesystem::path& dir, const KeyPair& alice,
     const auto tx = sign_payment_request(consolidated, std::span(&alice, 1), owner,
         review.payment.txid, recipient, 30000, review.terms.fee);
     node.submit(tx);
+    const auto id = review.payment.txid;
+    require(encode_payment_request(node.pending_payment_request(id)) == encode_payment_request(consolidated),
+            "pending reconstruction preserves the original base and shared parent");
+    PaymentPreparationLimits budget;
+    budget.coin_rows = tx.inputs.size() - 1;
+    rejects("pending request rejects excessive coin lookups", [&] {
+        (void)node.pending_payment_request(id, budget);
+    }, "coin lookup budget");
+    budget.coin_rows = tx.inputs.size();
+    budget.parent_blocks = 0;
+    rejects("pending request rejects excessive parent bodies", [&] {
+        (void)node.pending_payment_request(id, budget);
+    }, "parent-block budget");
+    budget.parent_blocks = 1;
+    budget.deadline = std::chrono::steady_clock::now();
+    rejects("pending request rejects elapsed work deadline", [&] {
+        (void)node.pending_payment_request(id, budget);
+    }, "deadline");
+    require(node.pending().size() == 1 && node.pending_id(0) == id,
+            "pending reconstruction leaves the exact original in the pool");
     node.mine(owner, now);
     require(node.transaction_status(review.payment.txid).status == TransactionStatus::confirmed,
             "reviewed consolidation confirms through normal node validation");

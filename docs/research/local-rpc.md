@@ -45,6 +45,24 @@ The maximum wallet request is MAX_TX_BYTES plus the two header bytes, expected t
 
 The original single-owner preparation operation (7) remains available on regtest. Multi-owner preparation (8) carries a sorted, bounded set of public owners, a designated change owner within that set, the recipient, amount and fee. The client requires the version-three payment request, verifies its parent transaction IDs and prevout amounts, checks every input owner against the requested set, and compares the recipient, amount, fee and any change output against the original intent. It does not sign on behalf of the caller. The signing wallet must still establish the change owner independently and verify the reviewed transaction ID before signing. Fee observation (9) carries a block count and optional expected tip; the client checks the returned tip, observation bounds, sample status and integer rate against the reported totals. It is a historical observation, not a confirmation target. CLI clients use `rpc-hd-prepare-payment` and `rpc-fee-observe` respectively.
 
+## Pending payment recovery
+
+Wallet operation 24 takes one 48-byte pending base transaction ID and
+returns its original version-three unsigned request in the ordinary
+bounded reply. The request uses the existing regtest or named-profile
+scope. The server reconstructs the request from the unexpired pending
+transaction, point-lookups for its confirmed coins, and at most 16
+confirmed parent block bodies. The 500 ms cooperative preparation
+deadline covers lookups, reconstruction and encoding. An omitted body
+returns status 2 and the missing block ID under the same profile scope.
+
+`LocalRpcClient::pending_payment_request` authenticates the parent
+contents and checks the original transaction ID before returning the
+request. `rpc-prepare-pending-fee-bump` compares the supplied payment
+and change details before it constructs and publishes the replacement
+request. The operation leaves the node's pool and mining job intact.
+[Pending fee preparation](explicit-pending-replacement.md#preparing-from-a-pending-payment)
+
 ## Bounded owner manifests
 
 Operation 10 adds a finite public manifest of 1–1024 owners for scalable preparation. It does not alter operations 1–9 or the offline payment format. Its request body consists of a u32 owner count, that many globally sorted distinct nonzero 48-byte commitments, a mandatory nonzero expected tip hash, designated change owner, recipient, and two u64 amounts (payment and fee). The complete request frame is at most 49,318 bytes on regtest and 49,370 bytes on private-test or testnet-v1, excluding the four-byte transport length. The server validates the entire manifest and intent before selection, requires the expected selected tip, then feeds at most four pages of 256 owners to the same `Node::prepare_payment_batches` used by direct clients. There is no retained session, partial selection, wallet file, or private key at the RPC server.

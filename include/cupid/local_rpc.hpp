@@ -120,6 +120,10 @@ public:
     Hash submit(const Transaction& tx, const Hash& expected_txid) const;
     /** Explicitly authorize one replacement by reviewed old/new IDs and absolute fee. */
     Hash replace_pending(const Hash& old_id, const Transaction& tx, const Hash& expected_id, Amount expected_fee) const;
+    /** Fetch the original pending payment as a version-three unsigned
+     * request and verify its base ID and parents. Throws BlockBodyUnavailable
+     * when a required parent block is omitted. */
+    PaymentRequest pending_payment_request(const Hash& id) const;
     /** Fetch the retained nonce-zero job from a mining-only node. Both
      * operations bind the selected network and genesis. A stale submission
      * returns nullopt. Invalid proof or transport failure throws. */
