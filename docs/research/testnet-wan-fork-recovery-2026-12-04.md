@@ -50,8 +50,7 @@ chain from both public IPv4 endpoints. The test forks remained isolated.
 One operator administered both hosts. This exercise covered branch
 download and selection after reconnection through a tunnel. It used two
 short, valid forks with coinbase-only blocks. Long outages, concurrent
-public relay, reorganizations involving payments, and operation by
-independent operators remain open in
+public relay and operation by independent operators remain open in
 [issue #7](https://github.com/cupidthecat/cupidcoin/issues/7).
 
 ## Reproduce
@@ -72,6 +71,40 @@ python3 contrib/check-testnet-wan-reorg.py \
   --sha256 7b9a291a763f38509e4a8d489e526eb8e100c468fc5a6a81a45335271dab2976 \
   --seed 45.56.117.237:39454
 ```
+
+## Signed payment follow-up
+
+On December 5, the same harness ran on WSL and the original seed host with
+signed Linux x86-64 packages at revision `1844ee30db1136ac7154865fd5c14e7cbcd5d0c3`.
+Each run began at verified public height 14. With the public connections
+closed, the observer mined twelve private funding blocks and the publisher
+verified them through a loopback SSH tunnel. The two nodes then mined
+separate branches from private height 26. [Package attestation](https://github.com/cupidthecat/cupidcoin/actions/runs/47543283082)
+
+| Stage | Selected height | Recipient observation |
+| --- | ---: | --- |
+| Submit reviewed payment | 26 | 1.25000000 test CUP pending, with a 0.00100000 test CUP fee |
+| Select observer branch | 28 | Payment confirmed in block 27 |
+| Switch to the higher-work publisher branch | 29 | Payment returned to pending, and the older backup found no confirmed receipt |
+| Reindex and reopen | 29 | Same selected branch and pending payment |
+| Reconfirm and synchronize both nodes | 30 | The second block contained the exact originally signed bytes, and the older backup recovered the confirmed receipt |
+
+The recovered vault stayed suspended and byte-identical during both scans.
+The experiment uses disposable test wallets and both hosts are under one
+operator. All private blocks and the payment stayed inside the test
+directories and loopback tunnels. Both public peers still selected the
+original height-14 tip after the trials.
+[Default results](data/testnet-wan-fork-recovery-2026-12-04/signed-default.json) ·
+[Indexed results](data/testnet-wan-fork-recovery-2026-12-04/signed-indexed.json) ·
+[Public peer recheck](data/testnet-wan-fork-recovery-2026-12-04/public-after-signed.json)
+
+Use `--signed-payment` for this scenario. Add `--observer-branch-state`
+to run with disk-selected state and indexed metadata. A Linux controller
+can use `--local-observer` and its own verified binary in place of
+`--observer HOST`. Set `--publisher-user` to drop privileges on a remote
+publisher reached through a root SSH login. A WSL controller with mirrored
+loopback can select the Windows SSH client with `--ssh-program`. Both
+directions require loopback forwarding on the SSH host.
 
 Add `--observer-branch-state` for the second run. The seed is used only
 to fetch the base history. Run `contrib/check-testnet-peers.py` separately

@@ -1,0 +1,125 @@
+{
+  "network": "testnet-v1",
+  "started_utc": "2026-12-05T17:42:01+00:00",
+  "finished_utc": "2026-12-05T17:42:14+00:00",
+  "transport": "loopback TCP forwarded through SSH",
+  "binary_sha256": "60a7107f4e1728cc92619b1505c7f77a85c36ed26e0cc9efdc614243f9602e0c",
+  "observer_branch_state": true,
+  "common": {
+    "network": "testnet-v1",
+    "height": 26,
+    "tip": "0002f07373c7ef70a74a9242758cedd9d1f22f18e75aa504ee392a55d034558bdc624fa79b0e31e454858ab81307d157",
+    "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004032d",
+    "utxos": 27,
+    "stored_blocks": 26,
+    "mempool": 0,
+    "indexed_chain_metadata": true,
+    "recovered_tail": false
+  },
+  "losing": {
+    "network": "testnet-v1",
+    "height": 28,
+    "tip": "00028687323b92187823ca9316825f58a640dd4acadf15082469428abdedb30765a3e88e35bf752dc3cef6fa64085aaf",
+    "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004232b",
+    "utxos": 30,
+    "stored_blocks": 28,
+    "mempool": 0,
+    "indexed_chain_metadata": true,
+    "recovered_tail": false
+  },
+  "winning": {
+    "network": "testnet-v1",
+    "height": 29,
+    "tip": "0007def2b7b32d58b7c95ada2a9c86bd9c092e036f88948d5c7a738550bd0cd4cacd3dad84cca12d209f849ecfdae492",
+    "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004332a",
+    "utxos": 30,
+    "stored_blocks": 29,
+    "mempool": 0,
+    "indexed_chain_metadata": false,
+    "recovered_tail": false
+  },
+  "passes": [
+    {
+      "sync": {
+        "new_blocks": 1,
+        "height": 28,
+        "stop": "block_limit",
+        "charged_bytes": 1698
+      },
+      "verified": {
+        "height": 28,
+        "tip": "00028687323b92187823ca9316825f58a640dd4acadf15082469428abdedb30765a3e88e35bf752dc3cef6fa64085aaf",
+        "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004232b"
+      }
+    },
+    {
+      "sync": {
+        "new_blocks": 1,
+        "height": 28,
+        "stop": "block_limit",
+        "charged_bytes": 1566
+      },
+      "verified": {
+        "height": 28,
+        "tip": "00028687323b92187823ca9316825f58a640dd4acadf15082469428abdedb30765a3e88e35bf752dc3cef6fa64085aaf",
+        "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004232b"
+      }
+    },
+    {
+      "sync": {
+        "new_blocks": 1,
+        "height": 29,
+        "stop": "complete",
+        "charged_bytes": 1463
+      },
+      "verified": {
+        "height": 29,
+        "tip": "0007def2b7b32d58b7c95ada2a9c86bd9c092e036f88948d5c7a738550bd0cd4cacd3dad84cca12d209f849ecfdae492",
+        "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004332a"
+      }
+    }
+  ],
+  "selected": {
+    "network": "testnet-v1",
+    "height": 29,
+    "tip": "0007def2b7b32d58b7c95ada2a9c86bd9c092e036f88948d5c7a738550bd0cd4cacd3dad84cca12d209f849ecfdae492",
+    "chainwork": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004332a",
+    "utxos": 30,
+    "stored_blocks": 31,
+    "mempool": 1,
+    "indexed_chain_metadata": true,
+    "recovered_tail": false
+  },
+  "reindex_verified": true,
+  "payment": {
+    "txid": "3381491a41586f07e215a31f0f0aa33d9a6cac05378a366fb72a41ff1261872105d6cd6b9d02ad5ac88628e12052c8b6",
+    "signed_sha256": "65038e94712d0fa716e862b1216b5b2de7dc7394e7ae5d39c127c053d22e06fd",
+    "amount_test_cup": "1.25000000",
+    "fee_test_cup": "0.00100000",
+    "public": {
+      "network": "testnet-v1",
+      "height": 14,
+      "tip": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+      "chainwork": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000329dd",
+      "utxos": 15,
+      "stored_blocks": 14,
+      "mempool": 0,
+      "indexed_chain_metadata": false,
+      "recovered_tail": false
+    },
+    "first_confirmation": "00057f30b0c6ea2c2180ccdcffd73dbbe25a46f03cde7c2ba80f869d6be453f50cc391934b4794907fac5f6179d6c4a8",
+    "pending_after_reindex": true,
+    "reconfirmed": {
+      "network": "testnet-v1",
+      "height": 30,
+      "tip": "00009880346d558e3c9d8db26516f913addf30638bdfaa4fa77e52aec4868ae954a597f879d783f13e8aa5c9ef9acd65",
+      "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000044329",
+      "utxos": 32,
+      "stored_blocks": 32,
+      "mempool": 0,
+      "indexed_chain_metadata": true,
+      "recovered_tail": false
+    },
+    "suspended_backup_verified": true
+  }
+}
