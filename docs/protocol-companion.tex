@@ -1973,13 +1973,16 @@ zero bytes. The exchange shares the outbound slot budget and has a five-second
 deadline. Older peers can reject it independently of synchronization.
 
 The learned table retains up to 32 candidates on one operator-selected port.
-It excludes special-purpose addresses, limits each IPv4 /24 or IPv6 /48 to
-one live learned destination and admits at most four candidates from any
-reporting prefix. Only an explicit local advertisement or an endpoint that
-completed synchronization is eligible for outbound advertisement. Learned
-entries expire after 30 minutes without a complete pass. A separate opt-in
-restart cache records completed passes with their reporting prefixes and
-local timestamps. It is bound to the network, genesis and discovery port.
+It excludes special-purpose addresses and reserves each configured prefix for
+its configured endpoints. Other IPv4 /24 or IPv6 /48 prefixes can hold two
+learned endpoints from distinct reporting prefixes. A reporting prefix can
+introduce up to four candidates. At most one learned route per reporting or
+destination prefix can occupy an outbound slot. An explicit local advertisement
+or a completed synchronization pass makes an endpoint eligible for outbound
+advertisement. Learned entries expire after 30 minutes without a complete pass.
+A separate opt-in restart cache records the most recently observed complete
+pass per destination prefix, with its reporting prefix and a local timestamp.
+It is bound to the network, genesis and discovery port.
 A restart can probe observations younger than 24 hours, using at most 30
 minutes of their remaining allowance. Reuse of a cached route still requires
 a complete fresh pass before relay or advertisement. These rules bound

@@ -132,14 +132,17 @@ void run_peers(Node& node, RunOptions options, RunControl& control, RunCallbacks
 
 namespace cupid::transport {
 namespace {
+constexpr std::size_t MAX_LEARNED_PER_DESTINATION = 2;
+
 struct Listener {
     PeerEndpoint endpoint;
     Socket socket;
 };
 struct PeerState {
     PeerState(const PeerEndpoint& address, Clock::time_point now, Clock::duration initial)
-        : endpoint(address), due(now), retry(initial), relay_retry(initial) {}
+        : endpoint(address), group(address_group(address)), due(now), retry(initial), relay_retry(initial) {}
     PeerEndpoint endpoint;
+    AddressGroup group;
     std::optional<Hash> cursor;
     std::vector<Hash> waiting_for_bodies;
     std::optional<Hash> waiting_for_branch;
@@ -740,13 +743,15 @@ private:
         if (target == source || std::ranges::find(options_.advertise, candidate) != options_.advertise.end() ||
             std::ranges::find(options_.listen, candidate) != options_.listen.end()) return;
         const auto live = [&](const PeerState& peer) { return peer.active || now < peer.expires; };
-        const auto from_source = std::ranges::count_if(peers_, [&](const PeerState& peer) {
-            return peer.reported_by == source && live(peer);
-        });
-        if (from_source >= static_cast<std::ptrdiff_t>(MAX_FROM_REPORTER) ||
-            std::ranges::any_of(peers_, [&](const PeerState& peer) {
-                return live(peer) && address_group(peer.endpoint) == target;
-            })) return;
+        std::size_t from_source = 0, at_target = 0;
+        for (const auto& peer : peers_) {
+            if (!live(peer)) continue;
+            if (peer.reported_by == source) ++from_source;
+            if (peer.group != target) continue;
+            if (!peer.reported_by || peer.reported_by == source || peer.endpoint == candidate) return;
+            ++at_target;
+        }
+        if (from_source >= MAX_FROM_REPORTER || at_target >= MAX_LEARNED_PER_DESTINATION) return;
         PeerState learned(candidate, now, retry_initial_);
         learned.reported_by = source;
         learned.expires = expires;
@@ -763,8 +768,7 @@ private:
             const auto& peer = peers_[(next_advertised_ + turn) % peers_.size()];
             if (peer.sync_only || now >= peer.verified_until ||
                 !discoverable(peer.endpoint, *options_.discovery_port)) continue;
-            const auto group = address_group(peer.endpoint);
-            if (std::ranges::none_of(peers, [&](const auto& other) { return address_group(other) == group; }))
+            if (std::ranges::none_of(peers, [&](const auto& other) { return address_group(other) == peer.group; }))
                 peers.push_back(peer.endpoint);
         }
         if (!peers_.empty()) next_advertised_ = (next_advertised_ + 1) % peers_.size();
@@ -787,10 +791,9 @@ private:
     bool can_start(const PeerState& peer, Clock::time_point now, bool allow_learned) const noexcept {
         if (peer.active || now >= peer.expires) return false;
         if (!peer.reported_by) return true;
-        // Keep capacity available for another reporting group, including
-        // when only cached routes are available at startup.
+        // Keep capacity available for other reporting and destination prefixes.
         return allow_learned && std::ranges::none_of(peers_, [&](const PeerState& other) {
-            return other.active && other.reported_by == peer.reported_by;
+            return other.active && (other.reported_by == peer.reported_by || other.group == peer.group);
         });
     }
     bool recovery_slot_available() const noexcept {
