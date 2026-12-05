@@ -37,6 +37,13 @@ public:
     const Hash id;
 };
 
+/** The root mapping is authenticated but its materialized tree was omitted. */
+class BranchStateUnavailable : public CoinViewError {
+public:
+    explicit BranchStateUnavailable(const Hash& block);
+    const Hash id;
+};
+
 /** The operator must retain this commitment independently of the database.
  * It identifies a previously validated prefix of local block arrival order,
  * including accepted inactive branches. It is not a network checkpoint. */
@@ -52,12 +59,21 @@ struct BranchGcReport {
     std::uint64_t nodes_retained = 0;
     std::uint64_t nodes_removed = 0;
     std::uint64_t roots_anchored = 0;
+    std::uint64_t roots_omitted = 0;
 };
 
 struct BranchRestoreReport {
     std::size_t replayed_blocks = 0;
     std::uint64_t body_bytes = 0;
     std::size_t restored_nodes = 0;
+    std::size_t restored_roots = 0;
+};
+
+struct BranchPruneReport {
+    std::uint64_t through_height = 0;
+    std::uint64_t omitted_roots = 0;
+    std::uint64_t nodes_retained = 0;
+    std::uint64_t nodes_removed = 0;
 };
 
 /** Logical volume of the first cached startup scan, excluding genesis.
@@ -143,6 +159,12 @@ public:
     static BranchRestoreReport restore_branch_nodes(const std::filesystem::path& directory,
         const ConsensusParams& params, const RestartAnchor& anchor, const Hash& ancestor,
         const Hash& target, const BranchBodySource& read);
+    /** Retain recent trees and periodic ancestors on every branch. Authenticate
+     * the complete local history and confirm archive coverage before omitting
+     * any trees from a stopped schema-v6 or v7 directory. */
+    static BranchPruneReport prune_branch_state(const std::filesystem::path& directory,
+        const ConsensusParams& params, const RestartAnchor& anchor, std::uint64_t keep_recent,
+        std::uint64_t interval, const BodySource& read);
     /** Stream candidate bodies into a stopped v5 or v6 store. Only checked omissions
      * can be replaced. The source runs synchronously in the write transaction
      * and must finish checking its input before returning. It must use local

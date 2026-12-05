@@ -5,7 +5,7 @@ is an offline maintenance command for schema v3 or later. Stop the node
 before running it and select the network the directory uses. The JSON report
 counts checked roots, retained tree nodes and removed tree nodes.
 
-For a stopped schema-v5 or v6 node with checked omissions, supply a local
+For a stopped node with checked body omissions in schema v5 or later, supply a local
 [restart anchor](local-restart-anchor.md) you retained independently:
 
 ```sh
@@ -18,12 +18,14 @@ omissions on v6, the anchor suffices. Optional
 `--indexed-chain-metadata` and `--disk-selected-state` flags work together
 with anchored collection. The anchored report adds `roots_anchored`. Subtract
 it from `roots_verified` to get the number of records fully replayed during
-collection.
+collection. For a v7 store,
+[`roots_omitted`](branch-state-retention.md) counts intentionally absent
+trees whose commitments were checked within the anchored prefix.
 
-Every accepted block retains its own root, including losing forks and
-previously disconnected blocks. Collection does not remove block bodies,
-undo records, transaction identifiers, roots or any nodes reachable from
-those roots. The tree writer already avoids intermediate path-copy nodes,
+Every accepted block retains its own root commitment, including losing
+forks and previously disconnected blocks. Collection preserves block bodies,
+undo records, transaction identifiers, roots and all nodes reachable from
+available trees. The tree writer already avoids intermediate path-copy nodes,
 so a healthy database normally has nothing to collect. The collector can
 reclaim orphan rows without dropping the entire authenticated tree.
 
@@ -37,7 +39,7 @@ new root in a read-only node store, and compares it with the stored root.
 With an anchor, collection recomputes the prefix commitment inside the write
 transaction and compares each prefix record and root with the loaded chain
 and root authority. It checks the omission markers and the retained prefix
-headers. Once the commitment matches, it walks every anchored root, then
+headers. Once the commitment matches, it walks every available anchored root, then
 validates each unanchored block with the same replay used by ordinary
 collection. An invalid anchor, missing or substituted root, or missing or
 corrupt reachable node aborts collection before deletion. Full verification

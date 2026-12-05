@@ -52,8 +52,13 @@ using chainstate_snapshot::RestartCommitment;
 using detail::SqliteBranchNodes;
 constexpr int SCHEMA_VERSION = 2;
 constexpr int BRANCH_SCHEMA_VERSION = 3;
+constexpr int BRANCH_OMISSION_VERSION = 7;
+constexpr std::size_t MAX_BRANCH_REPLAY_BLOCKS = 256;
+bool undo_omission_version(sqlite3_int64 version) {
+    return version == undo_omission::VERSION || version == BRANCH_OMISSION_VERSION;
+}
 bool detached_body_version(sqlite3_int64 version) {
-    return version == block_bodies::VERSION || version == undo_omission::VERSION;
+    return version == block_bodies::VERSION || undo_omission_version(version);
 }
 bool metadata_version(sqlite3_int64 version) { return version == block_metadata::VERSION || detached_body_version(version); }
 bool branch_version(sqlite3_int64 version) { return version == BRANCH_SCHEMA_VERSION || metadata_version(version); }
@@ -67,6 +72,9 @@ constexpr char BRANCH_ROOTS_TABLE[] =
     "CREATE TABLE branch_roots(block_id BLOB PRIMARY KEY NOT NULL CHECK(length(block_id)=48),"
     "root BLOB NOT NULL CHECK(length(root)=48),"
     "FOREIGN KEY(block_id) REFERENCES blocks(id)) WITHOUT ROWID";
+constexpr char BRANCH_OMISSIONS_TABLE[] =
+    "CREATE TABLE branch_omissions(block_id BLOB PRIMARY KEY CHECK(length(block_id)=48) REFERENCES branch_roots(block_id),"
+    "marker BLOB NOT NULL CHECK(length(marker)=48)) STRICT, WITHOUT ROWID";
 constexpr int APPLICATION_ID = 0x43555043;
 constexpr std::size_t MARKER_PREFIX_BYTES = 8 + 2 * Hash{}.size();
 
@@ -355,6 +363,22 @@ void check_history_directory(const std::filesystem::path& directory) {
     for (const auto* name : {"blocks.log", "chainstate.required", "chainstate.sqlite"})
         check_regular(directory / name, false);
 }
+
+/** Sweep exactly the complement of the authenticated temporary mark set. */
+std::pair<std::uint64_t, std::uint64_t> sweep_branch_nodes(sqlite3* database) {
+    const auto retained = scalar(database, "SELECT count(*) FROM temp.gc_marks");
+    const auto total = scalar(database, "SELECT count(*) FROM branch_nodes");
+    if (retained < 0 || total < retained) throw CoinViewError("branch collection mark count is inconsistent");
+    const auto removed = total - retained;
+    execute(database, "DELETE FROM branch_nodes WHERE NOT EXISTS "
+        "(SELECT 1 FROM temp.gc_marks WHERE gc_marks.hash=branch_nodes.hash)");
+    if (sqlite3_changes64(database) != removed ||
+        scalar(database, "SELECT count(*) FROM branch_nodes") != retained ||
+        scalar(database, "SELECT count(*) FROM temp.gc_marks WHERE NOT EXISTS "
+            "(SELECT 1 FROM branch_nodes WHERE branch_nodes.hash=gc_marks.hash)") != 0)
+        throw CoinViewError("branch collection sweep differs from authenticated marks");
+    return {static_cast<std::uint64_t>(retained), static_cast<std::uint64_t>(removed)};
+}
 }
 
 struct Chainstate::BodyRepair {
@@ -366,6 +390,9 @@ struct Chainstate::BodyRepair {
 
 BlockBodyUnavailable::BlockBodyUnavailable(const Hash& block)
     : Error("block body is explicitly omitted: " + hex(block)), id(block) {}
+
+BranchStateUnavailable::BranchStateUnavailable(const Hash& block)
+    : CoinViewError("branch state is explicitly omitted: " + hex(block)), id(block) {}
 
 RestartAnchor parse_restart_anchor(std::string_view text) {
     const auto colon = text.find(':');
@@ -408,6 +435,7 @@ struct Chainstate::Impl {
     bool separate_bodies = false;
     std::shared_ptr<const detail::UndoSource> undo_source;
     bool supports_undo_omissions = false;
+    bool supports_branch_omissions = false;
     std::optional<std::uint64_t> undo_omission_prefix;
 
     Impl(const std::filesystem::path& directory, const ConsensusParams& parameters)
@@ -570,6 +598,9 @@ struct Chainstate::Impl {
             throw Error("unsupported chainstate database version");
         block_metadata::check_definition(database, metadata_version(version));
         block_bodies::check_definition(database, detached_body_version(version));
+        if (version != BRANCH_OMISSION_VERSION &&
+            scalar(database, "SELECT count(*) FROM sqlite_schema WHERE name='branch_omissions'") != 0)
+            throw Error("branch omissions require schema v7");
         if (!branch_version(version) &&
             scalar(database, "SELECT count(*) FROM sqlite_schema WHERE name IN ('branch_nodes','branch_roots')") != 0)
             throw Error("authenticated branch tables require their schema version");
@@ -716,7 +747,8 @@ struct Chainstate::Impl {
 #if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
         startup_timing::PhaseScope timing(startup_timing::Phase::primary_checks);
 #endif
-        const auto expected_version = supports_undo_omissions ? undo_omission::VERSION :
+        const auto expected_version = supports_branch_omissions ? BRANCH_OMISSION_VERSION :
+            supports_undo_omissions ? undo_omission::VERSION :
             (separate_bodies ? block_bodies::VERSION : (durable_metadata ? block_metadata::VERSION : BRANCH_SCHEMA_VERSION));
         if (scalar(database, "PRAGMA user_version") != expected_version)
             throw Error("authenticated branch schema version differs; reindex required");
@@ -730,6 +762,39 @@ struct Chainstate::Impl {
         };
         check("branch_nodes", BRANCH_NODES_TABLE);
         check("branch_roots", BRANCH_ROOTS_TABLE);
+        if (supports_branch_omissions) check("branch_omissions", BRANCH_OMISSIONS_TABLE);
+    }
+
+    static Hash branch_omission_marker(const Hash& id, const Hash& root) {
+        return tagged_hash_parts("CupidCoin/chainstate-branch-omission/v1", {id, root});
+    }
+
+    bool branch_omitted(const Hash& id, const Hash& root) const {
+        if (!supports_branch_omissions || id == genesis) return false;
+        return coin_view_read([&] {
+            Statement query(database, "SELECT marker FROM branch_omissions WHERE block_id=?1");
+            query.bytes(1, id);
+            if (!query.row()) return false;
+            if (fixed<48>(query.bytes(0, 48)) != branch_omission_marker(id, root) || query.row())
+                throw CoinViewError("branch omission marker differs from accepted history");
+            return true;
+        });
+    }
+
+    void check_branch_omissions(const std::optional<RestartAnchor>& anchor, const Hash& tip) const {
+        if (!supports_branch_omissions) return;
+        Statement records(database, "SELECT o.block_id,o.marker,b.arrival,r.root FROM branch_omissions o "
+                                    "LEFT JOIN blocks b ON b.id=o.block_id "
+                                    "LEFT JOIN branch_roots r ON r.block_id=o.block_id");
+        while (records.row()) {
+            const auto id = fixed<48>(records.bytes(0, 48));
+            const auto arrival = records.number(2);
+            if (arrival <= 0 || id == genesis || id == tip ||
+                fixed<48>(records.bytes(1, 48)) != branch_omission_marker(id, fixed<48>(records.bytes(3, 48))))
+                throw CoinViewError("branch omission marker differs from accepted history or selected state");
+            if (!anchor || static_cast<std::uint64_t>(arrival) > anchor->blocks)
+                throw Error("omitted branch state requires a local restart anchor covering the omission");
+        }
     }
 
     Hash stored_root(const Hash& id) const {
@@ -761,6 +826,11 @@ struct Chainstate::Impl {
     Hash require_root(const Hash& id) const {
         if (!roots) throw CoinViewError("verified root authority is unavailable");
         return require_root(*roots, id);
+    }
+    Hash materialized_root(const Hash& id) const {
+        const auto root = require_root(id);
+        if (branch_omitted(id, root)) throw BranchStateUnavailable(id);
+        return root;
     }
     void publish_roots(const PreparedRoots& prepared) {
         if (!persistent) return;
@@ -802,6 +872,8 @@ struct Chainstate::Impl {
                      const Block& block, const std::vector<BlockHeader>& headers,
                      const LedgerDelta& delta, bool writing) {
         const auto parent = require_root(verified, block.header.previous);
+        if (branch_omitted(block.header.previous, parent))
+            throw BranchStateUnavailable(block.header.previous);
         const detail::PersistentBranchView view(nodes, parent);
         if (validate_block_delta(block, headers, view, params,
                 std::max(unix_time(), block.header.timestamp)) != delta)
@@ -1000,7 +1072,7 @@ struct Chainstate::Impl {
 
     LedgerDelta replay_undo(const Chain& chain, const Block& block, const CoinViewScope* scope) {
         return coin_view_read([&] {
-            const auto parent = require_root(block.header.previous);
+            const auto parent = materialized_root(block.header.previous);
             const SqliteBranchNodes nodes(database, false, scope);
             const detail::PersistentBranchView view(nodes, parent);
             const auto headers = chain.validation_ancestry(block.header.previous);
@@ -1095,7 +1167,7 @@ struct Chainstate::Impl {
     }
 
     std::uint64_t restore_omissions(const BodySource& read) {
-        if (!separate_bodies) throw Error("restoring omitted bodies requires schema v5 or v6");
+        if (!separate_bodies) throw Error("restoring omitted bodies requires schema v5 or later");
         Statement lookup(database, "SELECT b.arrival,b.body_hash,p.omitted FROM blocks b "
                                    "JOIN block_bodies p ON p.arrival=b.arrival "
                                    "WHERE b.id=?1 AND p.body IS NULL");
@@ -1349,10 +1421,13 @@ struct Chainstate::Impl {
         if (rebuild_branches) {
             // Only derived tree data is replaced. Canonical block records and
             // their arrival order remain intact. Rollback preserves old roots.
-            execute(database, "DROP TABLE IF EXISTS branch_roots; DROP TABLE IF EXISTS branch_nodes");
+            execute(database, "DROP TABLE IF EXISTS branch_omissions; DROP TABLE IF EXISTS branch_roots;"
+                              " DROP TABLE IF EXISTS branch_nodes");
             create_branch_tables();
+            if (supports_branch_omissions) execute(database, BRANCH_OMISSIONS_TABLE);
             verified = derive_roots(chain, true, false);
-            execute(database, supports_undo_omissions ? "PRAGMA user_version=6" :
+            execute(database, supports_branch_omissions ? "PRAGMA user_version=7" :
+                supports_undo_omissions ? "PRAGMA user_version=6" :
                 (separate_bodies ? "PRAGMA user_version=5" :
                 (durable_metadata ? "PRAGMA user_version=4" : "PRAGMA user_version=3")));
             check_branch_tables();
@@ -1446,18 +1521,19 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     const auto ready = state.metadata("ready", 1);
     state.durable_metadata = metadata_version(version);
     state.separate_bodies = detached_body_version(version);
-    state.supports_undo_omissions = version == undo_omission::VERSION;
+    state.supports_undo_omissions = undo_omission_version(version);
+    state.supports_branch_omissions = version == BRANCH_OMISSION_VERSION;
     const bool allow_anchored_omissions = body_policy == OmittedBodyPolicy::allow_anchored;
     if (allow_anchored_omissions && (!anchor || !state.separate_bodies))
-        throw Error("allowing omitted bodies requires schema v5 or v6 and a local restart anchor");
+        throw Error("allowing omitted bodies requires schema v5 or later and a local restart anchor");
     if (repair && (!state.durable_metadata || ready != Bytes{1} || !state.marker_present))
-        throw Error("body repair requires an existing schema v4, v5 or v6 chainstate");
+        throw Error("body repair requires an existing schema v4 or later chainstate");
     if (mode == ChainstateMode::block_metadata && (!branch_version(version) || ready != Bytes{1} || !state.marker_present))
         throw Error("block metadata requires an existing activated branch-state database");
     if (mode == ChainstateMode::separate_bodies && (!state.durable_metadata || ready != Bytes{1} || !state.marker_present))
         throw Error("separate block bodies require an existing v4 or later chainstate");
     if (mode == ChainstateMode::undo_omissions && (!state.separate_bodies || ready != Bytes{1} || !state.marker_present))
-        throw Error("undo omission support requires an existing v5 or v6 chainstate");
+        throw Error("undo omission support requires an existing v5 or later chainstate");
     const bool indexed_metadata = mode == ChainstateMode::indexed_metadata;
     if (indexed_metadata && (!branch_version(version) || ready != Bytes{1} || !state.marker_present))
         throw Error("indexed metadata requires an existing activated branch-state database");
@@ -1517,6 +1593,7 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
             std::function<Ledger(const Hash&)> selected;
             if (branch_version(version)) {
                 state.check_branch_tables();
+                state.check_branch_omissions(anchor, tip);
                 {
 #if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
                     startup_timing::PhaseScope build(startup_timing::Phase::root_authority_build);
@@ -1689,7 +1766,7 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
         std::optional<detail::PersistentBranchView> authenticated_parent;
         Hash parent_root{};
         if (state.persistent) {
-            parent_root = state.require_root(block.header.previous);
+            parent_root = state.materialized_root(block.header.previous);
             parent_nodes.emplace(state.database, false, &parent_scope);
             authenticated_parent.emplace(*parent_nodes, parent_root);
         }
@@ -1853,7 +1930,7 @@ std::size_t Chainstate::accept_losing_batch(Chain& chain, std::span<const Block>
         std::optional<detail::PersistentBranchView> authenticated_parent;
         Hash first_root{}, selected_root{};
         if (state.persistent && first_parent != expected_tip && chain.contains(first_parent)) {
-            first_root = state.require_root(first_parent);
+            first_root = state.materialized_root(first_parent);
             selected_root = state.require_root(expected_tip);
             parent_nodes.emplace(state.database, false, &parent_scope);
             authenticated_parent.emplace(*parent_nodes, first_root);
@@ -1978,9 +2055,10 @@ std::vector<OmittedBodyIdentity> Chainstate::omitted_bodies(const std::filesyste
     Chainstate store(directory, params);
     auto& state = *store.impl_;
     const auto version = scalar(state.database, "PRAGMA user_version");
-    if (!detached_body_version(version)) throw Error("peer body recovery requires schema v5 or v6");
+    if (!detached_body_version(version)) throw Error("peer body recovery requires schema v5 or later");
     state.durable_metadata = state.separate_bodies = true;
-    state.supports_undo_omissions = version == undo_omission::VERSION;
+    state.supports_undo_omissions = undo_omission_version(version);
+    state.supports_branch_omissions = version == BRANCH_OMISSION_VERSION;
     std::vector<OmittedBodyIdentity> result;
     const bool reindex = mode == HistoryRecoveryMode::reindex;
     const auto tip = reindex ? std::nullopt : std::optional<Hash>(fixed<48>(state.metadata("tip", 48)));
@@ -2162,9 +2240,9 @@ HistoryPruneReport Chainstate::omit_archived_history(const std::filesystem::path
     auto& state = *store.impl_;
     const auto version = scalar(state.database, "PRAGMA user_version");
     const bool prune = keep_recent.has_value();
-    if (prune && version != undo_omission::VERSION) throw Error("pruning bodies and undo requires schema v6");
+    if (prune && !undo_omission_version(version)) throw Error("pruning bodies and undo requires schema v6 or later");
     if (!detached_body_version(version))
-        throw Error("omitting bodies requires schema v5 or v6");
+        throw Error("omitting bodies requires schema v5 or later");
     store.load(chain, legacy, prune ? ChainstateMode::indexed_metadata : ChainstateMode::normal,
                anchor, prune, OmittedBodyPolicy::allow_anchored);
     if (prune && anchor.blocks != chain.arrival_count())
@@ -2283,8 +2361,8 @@ std::size_t Chainstate::omit_undo(const std::filesystem::path& directory, const 
     BlockLog legacy(directory, chain.genesis_id(), params.network);
     Chainstate store(directory, params);
     auto& state = *store.impl_;
-    if (scalar(state.database, "PRAGMA user_version") != undo_omission::VERSION)
-        throw Error("omitting undo requires schema v6");
+    if (!undo_omission_version(scalar(state.database, "PRAGMA user_version")))
+        throw Error("omitting undo requires schema v6 or later");
     store.load(chain, legacy, ChainstateMode::normal, anchor);
 
     WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
@@ -2320,7 +2398,6 @@ BranchRestoreReport Chainstate::restore_branch_nodes(const std::filesystem::path
 BranchRestoreReport Chainstate::restore_branch_nodes(const std::filesystem::path& directory,
     const ConsensusParams& params, const RestartAnchor& anchor, const Hash& ancestor,
     const Hash& target, const BranchBodySource& read) {
-    constexpr std::size_t max_replay_blocks = 256;
     check_history_directory(directory);
     Chain chain(params);
     BlockLog legacy(directory, chain.genesis_id(), params.network);
@@ -2341,7 +2418,7 @@ BranchRestoreReport Chainstate::restore_branch_nodes(const std::filesystem::path
         const auto header = chain.entry(id).header;
         if (header.height <= base_height)
             throw Error("branch recovery ancestor is not on the target's lineage");
-        if (lineage.size() == max_replay_blocks)
+        if (lineage.size() == MAX_BRANCH_REPLAY_BLOCKS)
             throw Error("branch recovery exceeds the 256-block replay limit");
         lineage.push_back(id);
         id = header.previous;
@@ -2385,7 +2462,7 @@ BranchRestoreReport Chainstate::restore_branch_nodes(const std::filesystem::path
 
     WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
     state.require_tip(chain.tip());
-    auto root = state.require_root(ancestor);
+    auto root = state.materialized_root(ancestor);
     {
         const WriteViewScope scope(transaction, WritePhase::parent);
         const SqliteBranchNodes nodes(state.database, false, &scope);
@@ -2419,12 +2496,163 @@ BranchRestoreReport Chainstate::restore_branch_nodes(const std::filesystem::path
         report.replayed_blocks = lineage.size();
         report.restored_nodes = nodes.inserted();
     }
-    state.require_changes(before, report.restored_nodes);
+    if (state.supports_branch_omissions) {
+        Statement restored(state.database, "DELETE FROM branch_omissions WHERE block_id=?1");
+        for (const auto& id : lineage) {
+            if (!state.branch_omitted(id, state.require_root(id))) continue;
+            restored.bytes(1, id);
+            restored.done();
+            if (sqlite3_changes64(state.database) != 1)
+                throw CoinViewError("failed to clear a recovered branch omission");
+            restored.reset();
+            ++report.restored_roots;
+        }
+    }
+    state.require_changes(before, report.restored_nodes + report.restored_roots);
     state.require_tip(chain.tip());
-    if (report.restored_nodes == 0) {
+    if (report.restored_nodes == 0 && report.restored_roots == 0) {
         if (!transaction.close()) throw CoinViewError("branch recovery transaction cleanup failed");
         return report;
     }
+    transaction.begin_selected();
+    transaction.commit();
+    return report;
+}
+
+BranchPruneReport Chainstate::prune_branch_state(const std::filesystem::path& directory,
+    const ConsensusParams& params, const RestartAnchor& anchor, std::uint64_t keep_recent,
+    std::uint64_t interval, const BodySource& read) {
+    if (keep_recent == 0) throw Error("branch pruning must retain at least one recent height");
+    if (interval < 2 || interval > MAX_BRANCH_REPLAY_BLOCKS)
+        throw Error("branch pruning interval must be from 2 through 256");
+    check_history_directory(directory);
+    Chain chain(params);
+    BlockLog legacy(directory, chain.genesis_id(), params.network);
+    Chainstate store(directory, params);
+    auto& state = *store.impl_;
+    if (!undo_omission_version(scalar(state.database, "PRAGMA user_version")))
+        throw Error("branch pruning requires schema v6 or v7");
+    store.load(chain, legacy, ChainstateMode::indexed_metadata, anchor, true, OmittedBodyPolicy::allow_anchored);
+    if (anchor.blocks != chain.arrival_count())
+        throw Error("branch pruning requires a restart anchor for the complete accepted history");
+    const auto tip = chain.tip();
+    const auto height = chain.tip_header().height;
+    BranchPruneReport report;
+    if (keep_recent < height) report.through_height = height - keep_recent;
+
+    if (sqlite3_compileoption_used("TEMP_STORE=3"))
+        throw Error("branch pruning requires file-backed SQLite temporary storage");
+    execute(state.database, "PRAGMA temp_store=FILE; PRAGMA temp.cache_size=-8192");
+    if (scalar(state.database, "PRAGMA temp_store") != 1 || scalar(state.database, "PRAGMA temp.cache_size") != -8192)
+        throw Error("cannot configure file-backed branch pruning workspace");
+    execute(state.database, "CREATE TEMP TABLE branch_prune_targets(id BLOB PRIMARY KEY,seen INTEGER NOT NULL DEFAULT 0)"
+                            " STRICT, WITHOUT ROWID");
+    {
+        Statement insert(state.database, "INSERT INTO temp.branch_prune_targets(id) VALUES(?1)");
+        chain.visit_arrivals([&](const Hash& id) {
+            const auto candidate = chain.entry(id).header.height;
+            if (candidate > report.through_height || candidate % interval == 0) return;
+            insert.bytes(1, id);
+            insert.done();
+            insert.reset();
+        });
+        Statement lookup(state.database, "SELECT seen FROM temp.branch_prune_targets WHERE id=?1");
+        Statement seen(state.database, "UPDATE temp.branch_prune_targets SET seen=1 WHERE id=?1");
+        read([&](const Block& block, const Hash& checksum) {
+            const auto id = block_id(block.header);
+            lookup.bytes(1, id);
+            if (!lookup.row()) {
+                lookup.reset();
+                return;
+            }
+            if (lookup.number(0) != 0) throw Error("archive repeats a branch pruning target");
+            lookup.reset();
+            const auto canonical = encode_block(block);
+            if (chain.entry(id).body_hash != checksum || canonical.size() > MAX_BLOCK_BYTES ||
+                block_body_checksum(canonical) != checksum)
+                throw Error("archive body differs from the accepted branch pruning target: " + hex(id));
+            seen.bytes(1, id);
+            seen.done();
+            seen.reset();
+        });
+        Statement missing(state.database, "SELECT id FROM temp.branch_prune_targets WHERE seen=0 LIMIT 1");
+        if (missing.row()) throw Error("archive lacks a branch pruning target: " + hex(fixed<48>(missing.bytes(0, 48))));
+    }
+
+    WriteTransactionScope transaction(state.database, state.operation_active, state.failed);
+    state.require_tip(tip);
+    state.check_branch_tables();
+    state.check_branch_omissions(anchor, tip);
+    execute(state.database, "CREATE TEMP TABLE gc_marks(hash BLOB PRIMARY KEY NOT NULL) WITHOUT ROWID");
+    {
+        const WriteViewScope scope(transaction, WritePhase::parent);
+        const SqliteBranchNodes nodes(state.database, false, &scope);
+        Statement mark(state.database, "INSERT INTO temp.gc_marks VALUES(?1) ON CONFLICT(hash) DO NOTHING");
+        const auto visit = [&](const Hash& hash) {
+            mark.bytes(1, hash);
+            mark.done();
+            const auto added = sqlite3_changes64(state.database);
+            mark.reset();
+            if (added != 0 && added != 1) throw CoinViewError("unexpected branch pruning mark count");
+            return added == 1;
+        };
+        const auto walk = [&](const char* sql, bool require_materialized) {
+            Statement roots(state.database, sql);
+            while (roots.row()) {
+                const auto id = fixed<48>(roots.bytes(0, 48));
+                const auto root = state.require_root(id);
+                if (state.branch_omitted(id, root)) {
+                    if (require_materialized) throw BranchStateUnavailable(id);
+                    continue;
+                }
+                detail::mark_branch_tree(nodes, root, visit);
+            }
+        };
+        // Check every tree currently promised, including trees about to be
+        // omitted. Damage to a required node must abort before the sweep.
+        walk("SELECT id FROM blocks ORDER BY arrival", false);
+        execute(state.database, "DELETE FROM temp.gc_marks");
+        walk("SELECT b.id FROM blocks b LEFT JOIN temp.branch_prune_targets t ON t.id=b.id "
+             "WHERE t.id IS NULL ORDER BY b.arrival", true);
+    }
+    const auto targets = scalar(state.database, "SELECT count(*) FROM temp.branch_prune_targets");
+    if (targets == 0) {
+        report.nodes_retained = static_cast<std::uint64_t>(scalar(state.database, "SELECT count(*) FROM branch_nodes"));
+        if (!transaction.close()) throw CoinViewError("branch pruning transaction cleanup failed");
+        return report;
+    }
+
+    transaction.begin_apply();
+    const auto before = sqlite3_total_changes64(state.database);
+    if (!state.supports_branch_omissions) {
+        execute(state.database, BRANCH_OMISSIONS_TABLE);
+        execute(state.database, "PRAGMA user_version=7");
+        state.supports_branch_omissions = true;
+    }
+    {
+        Statement planned(state.database, "SELECT id FROM temp.branch_prune_targets");
+        Statement insert(state.database, "INSERT INTO branch_omissions VALUES(?1,?2)");
+        while (planned.row()) {
+            const auto id = fixed<48>(planned.bytes(0, 48));
+            const auto root = state.require_root(id);
+            if (state.branch_omitted(id, root)) continue;
+            insert.bytes(1, id);
+            insert.bytes(2, state.branch_omission_marker(id, root));
+            insert.done();
+            insert.reset();
+            ++report.omitted_roots;
+        }
+    }
+    const auto [retained, removed] = sweep_branch_nodes(state.database);
+    report.nodes_retained = retained;
+    report.nodes_removed = removed;
+    state.require_changes(before, report.omitted_roots + report.nodes_removed);
+    state.require_tip(tip);
+    state.check_branch_tables();
+    state.check_branch_omissions(anchor, tip);
+    if (scalar(state.database, "SELECT count(*) FROM branch_omissions") != targets)
+        throw CoinViewError("branch omission coverage differs from the retention plan");
+    state.check_integrity();
     transaction.begin_selected();
     transaction.commit();
     return report;
@@ -2575,6 +2803,7 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain, std::optio
     try {
         state.require_tip(chain.tip());
         state.check_branch_tables();
+        state.check_branch_omissions(anchor, chain.tip());
         state.check_integrity();
         if (chain.disk_selected()) {
             const SqliteBranchNodes nodes(state.database, false);
@@ -2625,9 +2854,13 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain, std::optio
                 });
                 report.roots_anchored = seen;
                 // Prefix roots are tentative until the external commitment matches.
-                Statement prefix(state.database, "SELECT root FROM temp.gc_roots");
-                while (prefix.row())
-                    detail::mark_branch_tree(nodes, fixed<48>(prefix.bytes(0, 48)), visit);
+                Statement prefix(state.database, "SELECT block_id,root FROM temp.gc_roots");
+                while (prefix.row()) {
+                    const auto id = fixed<48>(prefix.bytes(0, 48));
+                    const auto anchored_root = fixed<48>(prefix.bytes(1, 48));
+                    if (state.branch_omitted(id, anchored_root)) ++report.roots_omitted;
+                    else detail::mark_branch_tree(nodes, anchored_root, visit);
+                }
             }
             state.entries(true, [&](CachedBlock record) {
                 const auto id = block_id(record.block.header);
@@ -2662,25 +2895,16 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain, std::optio
                 throw CoinViewError("branch collection root set differs from accepted history");
             report.roots_verified = seen;
         }
-        const auto retained = scalar(state.database, "SELECT count(*) FROM temp.gc_marks");
-        const auto total = scalar(state.database, "SELECT count(*) FROM branch_nodes");
-        if (retained < 0 || total < retained) throw CoinViewError("branch collection mark count is inconsistent");
-        const auto removed = total - retained;
         const auto before = sqlite3_total_changes64(state.database);
         transaction.begin_apply();
-        execute(state.database, "DELETE FROM branch_nodes WHERE NOT EXISTS "
-            "(SELECT 1 FROM temp.gc_marks WHERE gc_marks.hash=branch_nodes.hash)");
-        if (sqlite3_changes64(state.database) != removed ||
-            sqlite3_total_changes64(state.database) - before != removed ||
-            scalar(state.database, "SELECT count(*) FROM branch_nodes") != retained ||
-            scalar(state.database, "SELECT count(*) FROM temp.gc_marks WHERE NOT EXISTS "
-                "(SELECT 1 FROM branch_nodes WHERE branch_nodes.hash=gc_marks.hash)") != 0)
+        const auto [retained, removed] = sweep_branch_nodes(state.database);
+        if (sqlite3_total_changes64(state.database) - before != static_cast<sqlite3_int64>(removed))
             throw CoinViewError("branch collection sweep differs from authenticated marks");
         state.require_tip(chain.tip());
         state.check_integrity();
         execute(state.database, "DROP TABLE temp.gc_roots; DROP TABLE temp.gc_marks");
-        report.nodes_retained = static_cast<std::uint64_t>(retained);
-        report.nodes_removed = static_cast<std::uint64_t>(removed);
+        report.nodes_retained = retained;
+        report.nodes_removed = removed;
         transaction.begin_selected();
         transaction.commit();
         return report;

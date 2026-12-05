@@ -198,8 +198,11 @@ void InboundSession::service(short events) {
         catch (...) { std::rethrow_exception(failure); }
         if (node_failure) {
             const auto* unavailable = dynamic_cast<const BlockBodyUnavailable*>(&error);
-            if (!unavailable) node_failure_ = failure;
-            else if (phase_ == Phase::offered_body) missing_body_ = unavailable->id;
+            if (unavailable) {
+                if (phase_ == Phase::offered_body) missing_body_ = unavailable->id;
+            } else if (!dynamic_cast<const BranchStateUnavailable*>(&error)) {
+                node_failure_ = failure;
+            }
         }
         if (stop_ && stop_->requested()) { stop(); return; }
         reject();

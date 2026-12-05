@@ -696,6 +696,15 @@ BranchRestoreReport restore_history_branch_nodes(const fs::path& archive, const 
     });
 }
 
+BranchPruneReport prune_history_branch_state(const fs::path& archive, const fs::path& directory,
+    const ConsensusParams& params, const Hash& expected, const RestartAnchor& anchor,
+    std::uint64_t keep_recent, std::uint64_t interval) {
+    Descriptor file(open_archive(archive));
+    return Chainstate::prune_branch_state(directory, params, anchor, keep_recent, interval, [&](const auto& consume) {
+        stream_bound_bodies(file, params, expected, consume);
+    });
+}
+
 std::uint64_t restore_history_archive_omissions(const fs::path& archive, const fs::path& directory,
                                               const ConsensusParams& params, const Hash& expected,
                                               HistoryRecoveryMode mode) {

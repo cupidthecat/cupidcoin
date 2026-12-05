@@ -24,6 +24,7 @@ void usage() {
         "  cupidcoin-history prune-history PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT BLOCKS:DIGEST KEEP-RECENT\n"
         "  cupidcoin-history restore-branch PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT BLOCKS:DIGEST ANCESTOR-ID TARGET-ID\n"
         "  cupidcoin-history restore-branch-peer PROFILE STOPPED-DIRECTORY BLOCKS:DIGEST ANCESTOR-ID TARGET-ID [--limits REQUESTS BYTES MS] PEER [PEER...]\n"
+        "  cupidcoin-history prune-branch-state PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT BLOCKS:DIGEST KEEP-RECENT INTERVAL\n"
         "  cupidcoin-history restore-omissions PROFILE ARCHIVE STOPPED-DIRECTORY EXPECTED-COMMITMENT [--reindex]\n"
         "  cupidcoin-history restore-peer PROFILE STOPPED-DIRECTORY [--reindex] [--limits REQUESTS BYTES MS] PEER [PEER...]\n"
         "Profiles: regtest, private-test, testnet-v1\n"
@@ -31,13 +32,14 @@ void usage() {
         "establish completeness relative to a source. Locate verifies the full archive.\n"
         "Disk variants replay into a disposable store inside an owner-controlled parent.\n"
         "Recover-body checks one record against an independently retained ID and checksum.\n"
-        "Repair-body checks those same values and validates the full v4, v5 or v6 history.\n"
-        "Omit-bodies replaces selected v5 or v6 block bodies with checked markers.\n"
-        "Prune-history omits bodies and undo below the retained height window in schema v6.\n"
+        "Repair-body checks those same values and validates the full history in schema v4 or later.\n"
+        "Omit-bodies replaces selected bodies with checked markers in schema v5 or later.\n"
+        "Prune-history omits bodies and undo below the retained height window in schema v6 or later.\n"
         "Restore-branch replays up to 256 accepted blocks from an intact ancestor tree.\n"
         "Restore-branch-peer replays that range using bodies fetched from explicit peers.\n"
+        "Prune-branch-state retains recent trees and every INTERVALth ancestor on each branch.\n"
         "Keep the source archive and restart anchor outside the node directory.\n"
-        "Restore-omissions fills body omissions in a v5 or v6 store from a bound archive.\n"
+        "Restore-omissions fills checked body omissions in schema v5 or later from a bound archive.\n"
         "Restore-peer uses explicit numeric endpoints and shares its limits across all requests.\n"
         "With --reindex, either omission restore command rebuilds derived state in the same transaction.\n";
 }
@@ -164,7 +166,9 @@ int main(int argc, char** argv) {
             const auto report = restore_history_branch_nodes(argv[3], argv[4], *profile, expected, anchor,
                 ancestor, target);
             std::cout << "{\"replayed_blocks\":" << report.replayed_blocks << ",\"body_bytes\":" << report.body_bytes
-                      << ",\"restored_nodes\":" << report.restored_nodes << ",\"archive_commitment\":\""
+                      << ",\"restored_nodes\":" << report.restored_nodes;
+            if (report.restored_roots) std::cout << ",\"restored_roots\":" << report.restored_roots;
+            std::cout << ",\"archive_commitment\":\""
                       << hex(expected) << "\"}\n";
         } else if (command == "restore-branch-peer" && argc >= 8) {
             const auto anchor = parse_restart_anchor(argv[4]);
@@ -175,8 +179,18 @@ int main(int argc, char** argv) {
                 arguments.peers, arguments.limits);
             std::cout << "{\"replayed_blocks\":" << report.branch.replayed_blocks
                       << ",\"body_bytes\":" << report.branch.body_bytes
-                      << ",\"restored_nodes\":" << report.branch.restored_nodes
-                      << ",\"charged_bytes\":" << report.charged_bytes << "}\n";
+                      << ",\"restored_nodes\":" << report.branch.restored_nodes;
+            if (report.branch.restored_roots) std::cout << ",\"restored_roots\":" << report.branch.restored_roots;
+            std::cout << ",\"charged_bytes\":" << report.charged_bytes << "}\n";
+        } else if (command == "prune-branch-state" && argc == 9) {
+            const auto expected = hash_from_hex(argv[5]);
+            const auto anchor = parse_restart_anchor(argv[6]);
+            const auto keep = parse_number(argv[7], "invalid recent block count");
+            const auto interval = parse_number(argv[8], "invalid branch retention interval");
+            const auto report = prune_history_branch_state(argv[3], argv[4], *profile, expected, anchor, keep, interval);
+            std::cout << "{\"through_height\":" << report.through_height << ",\"omitted_roots\":" << report.omitted_roots
+                      << ",\"nodes_retained\":" << report.nodes_retained << ",\"nodes_removed\":" << report.nodes_removed
+                      << ",\"archive_commitment\":\"" << hex(expected) << "\"}\n";
         } else if (command == "restore-omissions" &&
                    (argc == 6 || (argc == 7 && std::string_view(argv[6]) == "--reindex"))) {
             const auto expected = hash_from_hex(argv[5]);

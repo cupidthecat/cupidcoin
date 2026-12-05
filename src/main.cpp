@@ -241,10 +241,12 @@ void usage() {
         "detect loss of its unanchored suffix. A mismatch fails; omit --restart-anchor\n"
         "for ordinary startup validation.\n"
         "--allow-omitted-bodies accepts checked omissions inside a supplied local\n"
-        "restart anchor on schema v5 or v6. Full verification still needs every body.\n"
-        "On schema v6 an anchor also allows checked undo omissions inside its prefix.\n"
+        "restart anchor on schema v5 or later. Full verification still needs every body.\n"
+        "An anchor allows checked undo omissions in schema v6 and later.\n"
+        "On schema v7 it also allows checked historical branch tree omissions inside its prefix.\n"
         "omit-undo requires --restart-anchor and all canonical block bodies.\n"
         "collect-branch-garbage accepts a local anchor and replays the suffix.\n"
+        "Opening a v7 store with omitted branch trees requires a covering local anchor.\n"
         "--disk-selected-state is experimental and requires an activated schema-v3 database.\n"
         "--indexed-chain-metadata uses an experimental authenticated metadata index on an\n"
         "existing activated schema-v3 database; it can combine with both startup options.\n"
@@ -1945,6 +1947,7 @@ int main(int argc, char** argv) {
                       << ",\"nodes_retained\":" << report.nodes_retained
                       << ",\"nodes_removed\":" << report.nodes_removed;
             if (restart_anchor) std::cout << ",\"roots_anchored\":" << report.roots_anchored;
+            if (report.roots_omitted) std::cout << ",\"roots_omitted\":" << report.roots_omitted;
             std::cout << "}\n";
         } else if (command == "balance") {
             need(0,1);
