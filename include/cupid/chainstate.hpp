@@ -12,6 +12,7 @@ namespace detail {
 class RestartMetadataShadow;
 class MetadataShadowSession;
 struct MetadataShadowBinding;
+struct RestartCacheDescriptor;
 }
 /** Explicit persistent_branches activation upgrades the database once, after
  * validating all canonical history. Subsequent normal opens use the new format.
@@ -286,7 +287,9 @@ private:
     friend class detail::RestartMetadataShadow;
     void with_metadata_shadow(const Chain& selected,
         const std::function<void(const detail::MetadataShadowBinding&,
-                                 const detail::MetadataShadowSession&)>& consume) const;
+                                 const detail::MetadataShadowSession&)>& consume,
+        const std::function<void(const detail::RestartCacheDescriptor&,
+                                 const detail::MetadataShadowSession&)>& descriptor_consume = {}) const;
     std::unique_ptr<Impl> impl_;
 };
 } // namespace cupid
