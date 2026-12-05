@@ -30,7 +30,7 @@ The [NIST FAQ](https://csrc.nist.gov/Projects/Post-Quantum-Cryptography/faqs) pe
 
 The [FIPS 204 publication page](https://csrc.nist.gov/pubs/fips/204/final) links a [potential-updates workbook](https://csrc.nist.gov/files/pubs/fips/204/final/docs/fips-204-potential-updates.xlsx), last updated July 31, 2026. The research reviewed its 12 entries. They include corrections to explanatory NTT and challenge-hash expressions, Montgomery-reduction bounds and signed representation, the `UseHint` output bound, and signing-repetition estimates. The proposed minimum cap for internal signing iterations changes from 814 to 821. NIST describes these entries as potential corrections rather than new technical requirements or already-issued official changes.
 
-The reviewed workbook has SHA-256 `5bc93ce63bc647e6d1d456cb2d3a171426c15aca4a7a0e0edd40d08b7a34c793`. CupidCoin calls the OpenSSL provider rather than implementing these internal algorithms. Reading the errata and passing the included NIST verification case do not establish that every provider path conforms to every correction. A complete errata-to-provider review remains required before a production release.
+The [provider review](research/fips204-provider-review.md) traces each proposed correction against the pinned OpenSSL source and reproduces the transform and hint arithmetic checks. Provider fault behavior, timing, and independent cryptographic review remain open.
 
 ## Hashes and quantum assumptions
 
