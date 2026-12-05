@@ -24,8 +24,10 @@ def inside(binary, parent_namespace):
     for address in ("2001:db8:1:1::2", "2001:db8:1:2::3", "2001:db8:1:3::4", "2001:db8:1:4::5", "2001:db8:2::2"):
         commands.append(["ip", "-6", "address", "add", f"{address}/128", "dev", "cupidruntime0", "nodad"])
     # Public-shaped addresses exercise the production dial filter. This namespace has no uplink.
-    commands.append(["ip", "address", "add", "11.0.17.2/32", "dev", "cupidruntime0"])
-    commands.append(["ip", "-6", "address", "add", "2600:1234:5678::2/128", "dev", "cupidruntime0", "nodad"])
+    for address in ("11.0.17.2", "11.0.18.2"):
+        commands.append(["ip", "address", "add", f"{address}/32", "dev", "cupidruntime0"])
+    for address in ("2600:1234:5678::2", "2600:1234:9abc::2"):
+        commands.append(["ip", "-6", "address", "add", f"{address}/128", "dev", "cupidruntime0", "nodad"])
     for command in commands:
         result = subprocess.run(command, text=True, capture_output=True, timeout=10)
         if result.returncode:
