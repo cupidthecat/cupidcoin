@@ -155,6 +155,9 @@ done
 
 ## Operational limits
 
+The December 5 rehearsal ran the switch and rollback in disposable systemd
+units on the seed host. [Systemd rehearsal](testnet-systemd-rehearsal-2026-12-05.md)
+
 The public process kept the same PID, executable digest and zero reported
 restarts across these checks. Both advertised listeners existed on the seed.
 WSL had no IPv6 route to the seed and a direct Windows IPv6 TCP attempt
