@@ -628,12 +628,86 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
         check(json.loads(run(archive, *peer_branch, complete))["restored_nodes"] == 0 and
               branch_nodes() == original_nodes and body_rows() == pruned_bodies and derived_rows() == pruned_state,
               "peer repair is idempotent and preserves the accepted commitments and omissions")
+    prune_branches = ("prune-branch-state", "regtest", fork_archive, target, fork_commitment, fork_anchor)
+    marked = {key for key, header in by_id.items()
+              if (height := int.from_bytes(header[116:124], "little")) <= 3 and height % 2}
+    kept_nodes = reachable(root for key, root in roots.items() if key not in marked)
+    expected_nodes = [(key, value) for key, value in original_nodes if key in kept_nodes]
+    check(len(marked) >= 2 and len(expected_nodes) < len(original_nodes),
+          "fixture has obsolete trees on competing branches")
+
+    def branch_schema():
+        with closing(sqlite3.connect(db_path)) as db:
+            return db.execute("PRAGMA user_version").fetchone()[0]
+
+    run(archive, *prune_branches, 0, 2, success=False, reason="retain at least one recent height")
+    for interval in (1, 257):
+        run(archive, *prune_branches, 2, interval, success=False, reason="interval must be from 2 through 256")
+    run(archive, *prune_branches[:2], output, target, commitment, fork_anchor, 2, 2,
+        success=False, reason="archive lacks a branch pruning target")
+    run(archive, *prune_branches[:2], bad_fork, *prune_branches[3:], 2, 2,
+        success=False, reason="final commitment failed")
+    check(branch_schema() == 6 and branch_nodes() == original_nodes,
+          "archive preflight failure keeps the original format and nodes")
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("CREATE TRIGGER fail_branch_sweep AFTER DELETE ON branch_nodes "
+                   "BEGIN SELECT RAISE(ABORT,'injected omission sweep fault'); END")
+    run(archive, *prune_branches, 2, 2, success=False, reason="injected omission sweep fault")
+    check(branch_schema() == 6 and branch_nodes() == original_nodes and derived_rows() == pruned_state,
+          "a sweep failure rolls back the schema upgrade and all new omission records")
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("DROP TRIGGER fail_branch_sweep")
+    removed_nodes = len(original_nodes) - len(expected_nodes)
+    state_prune = json.loads(run(archive, *prune_branches, 2, 2))
+    check(state_prune == {"through_height": 3, "omitted_roots": len(marked), "nodes_retained": len(expected_nodes),
+                          "nodes_removed": removed_nodes, "archive_commitment": fork_commitment}
+          and branch_schema() == 7 and branch_nodes() == expected_nodes,
+          "pruning keeps the exact reachable union of periodic and recent roots")
+    domain = b"CupidCoin/chainstate-branch-omission/v1"
+    marks = {key: sha3_384(len(domain).to_bytes(4, "little") + domain + key + roots[key]).digest() for key in marked}
+    with closing(sqlite3.connect(db_path)) as db:
+        check(dict(db.execute("SELECT block_id,marker FROM branch_omissions")) == marks,
+              "durable markers bind the exact block IDs and roots")
+    run(core, "--datadir", target, "info", success=False, reason="omitted branch state requires a local restart anchor")
+    run(core, "--datadir", target, "--restart-anchor", restart, "--allow-omitted-bodies", "info",
+        success=False, reason="covering the omission")
+    run(archive, *prune_branches, 20, 2, success=False, reason="branch state is explicitly omitted")
+    check(json.loads(run(archive, *prune_branches, 2, 2)) ==
+          {**state_prune, "omitted_roots": 0, "nodes_removed": 0},
+          "repeating a retention policy reuses the durable omission records")
+    check(json.loads(run(core, *keeper, "collect-branch-garbage")) ==
+          {"roots_verified": len(roots), "roots_anchored": len(roots), "roots_omitted": len(marked),
+           "nodes_retained": len(expected_nodes), "nodes_removed": 0},
+          "the collector authenticates the retained trees in the new schema")
+
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE branch_omissions SET marker=zeroblob(48) WHERE block_id=?", (base_id,))
+    run(core, *keeper, "info", success=False, reason="branch omission marker differs")
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE branch_omissions SET marker=? WHERE block_id=?", (marks[base_id], base_id))
+    run(archive, *branch, success=False, reason="branch state is explicitly omitted")
+    genesis = by_id[base_id][8:56].hex()
+    with serving(full_branch_peer, ipv6=True) as complete:
+        restore_base = (*peer_branch[:-2], genesis, base_id.hex(), complete)
+        ready = json.loads(run(archive, *restore_base))
+        check(ready["restored_roots"] == 1 and ready["replayed_blocks"] == 1 and
+              ready["charged_bytes"] > ready["body_bytes"],
+              "peer recovery from a retained ancestor clears the completed marker")
+        retried = json.loads(run(archive, *restore_base))
+        check("restored_roots" not in retried and retried["restored_nodes"] == 0,
+              "peer recovery retry leaves the repaired root intact")
+    check(json.loads(run(archive, *branch))["restored_roots"] >= 1
+          and run(core, *keeper, "restart-anchor") == fork_anchor,
+          "recovering the inactive lineage leaves accepted history and the selected tip unchanged")
 
     report = json.loads(run(archive, "restore-omissions", "regtest", fork_archive, target,
                             fork_commitment, "--reindex"))
     check(report["restored_bodies"] == 5 and derived_rows() == retained_state and body_rows() == retained_bodies and
           json.loads(run(core, "--datadir", target, "verify")) == after_recovery,
           "reindex restores exact body and undo rows from both branches")
+    with closing(sqlite3.connect(db_path)) as db:
+        check(branch_schema() == 7 and db.execute("SELECT count(*) FROM branch_omissions").fetchone() == (0,),
+              "full reindex fills every tree and clears the omission table")
 
     run(archive, "restore", "regtest", output, target, commitment, success=False)
     run(archive, "export", "regtest", source, output, success=False)

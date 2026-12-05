@@ -2445,6 +2445,89 @@ void branch_restore_faults(const std::filesystem::path& directory, const KeyPair
         node.verify();
     }
 }
+
+void branch_pruning_faults(const std::filesystem::path& base, const KeyPair& owner) {
+    const ConsensusParams params;
+    for (const auto kind : {Fault::disk_full, Fault::sync_error, Fault::crash_sync}) {
+        const auto directory = base / std::to_string(static_cast<int>(kind));
+        std::array<Block, 4> blocks;
+        RestartAnchor anchor;
+        {
+            Node node(directory, params, ChainstateMode::persistent_branches);
+            for (std::size_t index = 0; index < blocks.size(); ++index)
+                blocks[index] = node.mine(owner.owner(), params.genesis_timestamp + index + 1);
+            anchor = node.restart_anchor();
+        }
+        { Node node(directory, params, ChainstateMode::block_metadata); }
+        { Node node(directory, params, ChainstateMode::separate_bodies); }
+        { Node node(directory, params, ChainstateMode::undo_omissions); }
+        const auto supply = [&](const Chainstate::BodyConsumer& consume) {
+            for (const auto& block : blocks) consume(block, block_body_checksum(encode_block(block)));
+        };
+        const auto prune = [&] {
+            return Chainstate::prune_branch_state(directory, params, anchor, 1, 2, supply);
+        };
+        if (kind == Fault::crash_sync) {
+            const auto child = ::fork();
+            if (child < 0) throw Error("cannot fork branch pruning test");
+            if (child == 0) {
+                try {
+                    FaultVfs vfs;
+                    injection = {kind, 1, 0, true, false};
+                    (void)prune();
+                } catch (...) { ::_exit(90); }
+                ::_exit(89);
+            }
+            int status = 0;
+            require(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 88,
+                    "branch pruning interruption reaches a WAL sync");
+        } else {
+            FaultVfs vfs;
+            injection = {kind, 1, 0, true, false};
+            rejects("branch pruning WAL failure", [&] { (void)prune(); });
+            require(injection.fired, "branch pruning reaches the injected WAL failure");
+        }
+        sqlite3_int64 version, markers, absent;
+        {
+            Database db(directory);
+            version = db.scalar("PRAGMA user_version");
+            markers = version == 7 ? db.scalar("SELECT count(*) FROM branch_omissions") : 0;
+            absent = db.scalar("SELECT count(*) FROM branch_roots r WHERE NOT EXISTS "
+                               "(SELECT 1 FROM branch_nodes n WHERE n.hash=r.root)");
+            require(db.scalar("SELECT count(*) FROM sqlite_schema WHERE name='branch_omissions'") ==
+                    (version == 7 ? 1 : 0), "branch omission schema commits with the version");
+        }
+        require((version == 6 && absent == 0) ||
+                (kind != Fault::disk_full && version == 7 && markers == 2 && absent == 2),
+                "WAL recovery publishes the marks and sweep together");
+        require(prune().omitted_roots == static_cast<std::uint64_t>(2 - markers) && prune().omitted_roots == 0,
+                "branch pruning retries either durable outcome");
+        const auto omitted = block_id(blocks[0].header);
+        auto losing = blocks[1];
+        ++losing.transactions.front().coinbase_nonce;
+        losing.header.merkle = merkle_root(losing.transactions);
+        mine_header(losing.header, params);
+        const auto accept = [&](bool available) {
+            Node node(directory, params, ChainstateMode::indexed_metadata, {}, unix_time, anchor, true);
+            try {
+                const auto result = node.accept_block(losing, unix_time());
+                require(available && result.added && !result.tip_changed,
+                        "a losing child can extend its recovered historical parent");
+            } catch (const BranchStateUnavailable& error) {
+                require(!available && error.id == omitted && node.restart_anchor() == anchor,
+                        "only a checked missing parent reports operational unavailability");
+            }
+        };
+        accept(false);
+        const auto repair = Chainstate::restore_branch_nodes(directory, params, anchor,
+            block_id(genesis_block(params).header), omitted, supply);
+        require(repair.restored_roots == 1 && repair.restored_nodes > 0, "restoring a range clears only its own marker");
+        accept(true);
+        Node rebuilt(directory, params, ChainstateMode::reindex);
+        require(rebuilt.chain().arrival_count() == 5, "ordinary growth survives branch pruning and full reindex");
+        rebuilt.verify();
+    }
+}
 }
 
 int main() {
@@ -2488,6 +2571,7 @@ int main() {
         stopped_omission_faults(temporary.path / "body-omission-faults", alice, OmissionFixture::bodies);
         stopped_omission_faults(temporary.path / "history-prune-faults", alice, OmissionFixture::history);
         branch_restore_faults(temporary.path / "branch-restore-faults", alice);
+        branch_pruning_faults(temporary.path / "branch-pruning-faults", alice);
         std::cout << "storage: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

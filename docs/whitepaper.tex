@@ -262,14 +262,13 @@ for later fork validation. A local tree root has authority only through
 how the node established it.
 
 An operator can retain a local restart anchor and a separately verified
-history archive. In the optional retention mode, the archive supplies
-bodies for intentionally omitted history. Recovery checks the retrieved
-bytes against locally established commitments. An anchor binds a prefix of
-one node's previously accepted history. An old anchor cannot establish
-what the node accepted after that prefix, and an anchor provides no
-replacement copy of unavailable bodies. Ordinary full replay and reindex
-need complete canonical bodies. Automatic recovery of all deep branch
-data and total resource bounds remain open.
+history archive. The optional retention mode can omit old bodies, undo
+records, and historical trees. Offline recovery verifies archived or
+peer-supplied bodies and reconstructs trees against local commitments.
+An anchor binds a prefix of one node's accepted history. It covers only
+that prefix, and ordinary full replay and reindex need complete canonical
+bodies. Automatic deep-branch recovery and total resource bounds remain
+open.
 
 A receiver can check an offline witness inclusion proof against a block
 header. The leaf position and original count determine the directions

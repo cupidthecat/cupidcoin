@@ -460,10 +460,11 @@ These single-run observations do not establish a crossover point, a memory
 bound or a maximum temporary disk requirement. Keep resident verification
 as the default until larger and more varied workloads justify a change.
 
-Archive-backed retention checks an archive supplied by the operator. Unattended
-retention still needs a policy for durable availability, recovery after
-discarding authenticated parent state, and wallet and history coverage. The restart
-anchor authenticates the local prefix. Full verification replays complete
+Archive-backed retention checks an archive supplied by the operator.
+[`prune-branch-state`](branch-state-retention.md) applies an explicit policy
+for keeping recent trees and periodic ancestors. Unattended retention still
+needs a policy for durable availability and wallet and history coverage.
+The restart anchor authenticates the local prefix. Full verification replays complete
 canonical history, including bodies restored from an archive or a peer.
 The stopped node can reclaim unreachable branch nodes before restore by
 supplying its independent anchor to [branch collection](verified-branch-gc.md).

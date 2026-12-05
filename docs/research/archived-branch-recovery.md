@@ -10,7 +10,7 @@ cupidcoin-history restore-branch regtest ARCHIVE DIRECTORY ARCHIVE-COMMITMENT \
   BLOCKS:DIGEST ANCESTOR-ID TARGET-ID
 ```
 
-The command supports activated branch state in schemas v3 through v6. The
+The command supports activated branch state in schemas v3 through v7. The
 selected state and the ancestor tree must be readable. The ancestor must be
 strictly before the target on the target's own branch. Genesis can serve as
 the empty ancestor. The archive must cover every block from the ancestor's
@@ -73,16 +73,19 @@ together after checking the root mappings, tip and total row changes.
 [SQLite transaction semantics](https://www.sqlite.org/lang_transaction.html)
 · [SQLite change counts](https://www.sqlite.org/c3ref/total_changes.html)
 
-The command fills missing content-addressed node rows. Body and undo
-omission markers, root mappings, arrival order, coins and selected tip
-stay as they were. Full reindex from complete canonical bodies remains the
+The command fills missing content-addressed node rows. On v7 it clears
+the markers of the replayed trees in the same commit. Both commands report
+`restored_roots` when they clear markers. The commit writes only rebuilt
+nodes and deletes the repaired branch omission markers. Full reindex from
+complete canonical bodies remains the
 recovery path for a damaged selected tree, a corrupted node row, or a
 database missing its authenticated root mappings. Reopening after an
 interruption establishes which durable outcome occurred. The command can
 then retry the same range.
 
-The replay limit bounds one offline repair operation. Production retention
-of old parent trees, automatic discovery of a recovery ancestor and live
+The replay limit bounds one offline repair operation.
+[Branch state retention](branch-state-retention.md) records deliberate tree
+omissions in v7. Automatic discovery of a recovery ancestor and live
 retrieval of old branch state remain tracked in
 [issue #164](https://github.com/cupidthecat/cupidcoin/issues/164).
 
