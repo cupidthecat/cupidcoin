@@ -4,12 +4,18 @@
 #include <algorithm>
 #include <cerrno>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 namespace cupid::transport {
 using namespace wire;
+
+void set_tcp_nodelay(int fd) noexcept {
+    const int enabled = 1;
+    (void)::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &enabled, sizeof(enabled));
+}
 
 Socket::~Socket() { reset(); }
 void Socket::reset() noexcept { if (fd_ >= 0) ::close(std::exchange(fd_, -1)); }
@@ -150,7 +156,11 @@ void FrameIO::receive(std::initializer_list<Byte> allowed, std::size_t& bytes_le
         if (count < 0 && errno == EINTR) continue;
         if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
         if (count < 0) endpoint_error("receive peer data from", endpoint_, errno);
-        if (count == 0) error("truncated peer frame");
+        if (count == 0) {
+            if (incoming_header_size_ == 0)
+                throw PeerClosed("truncated peer frame: " + endpoint_.to_string());
+            error("truncated peer frame");
+        }
         const auto consumed = static_cast<std::size_t>(count);
         bytes_left -= consumed;
         progress();

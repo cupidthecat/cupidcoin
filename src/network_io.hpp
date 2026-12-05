@@ -14,7 +14,13 @@ inline constexpr std::size_t IO_ATTEMPTS_PER_ROUND = 16;
 inline constexpr std::size_t OUTBOUND_SLOT_BYTES = PEER_HEADER_BYTES + MAX_BLOCK_BYTES +
     4 + wire::MAX_LOCATORS * wire::HASH_BYTES;
 
+void set_tcp_nodelay(int fd) noexcept;
+
 struct NoBufferCredit {};
+class PeerClosed : public Error {
+public:
+    using Error::Error;
+};
 
 /** Only the owner consumes wake bytes; other threads and handlers only write. */
 class StopSignal {
