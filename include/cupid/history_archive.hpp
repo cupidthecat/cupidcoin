@@ -35,6 +35,14 @@ HistoryArchiveReport export_history_archive(const Node& source,
 HistoryArchiveReport export_history_archive(const std::filesystem::path& source,
                                             const ConsensusParams& params,
                                             const std::filesystem::path& archive);
+/** Export a stopped, already activated v3-or-later source using authenticated
+ * indexed metadata and disk-selected state. Independently replay staged bytes
+ * in a disposable store under workspace_parent; publish only after comparing
+ * the complete derived state and branch commitments. Requires all history.
+ * Neither wallet nor pending files are opened. */
+HistoryArchiveReport export_history_archive_disk(const std::filesystem::path& source,
+    const ConsensusParams& params, const std::filesystem::path& archive,
+    const std::filesystem::path& workspace_parent);
 /** Independently replay the complete archive, with no trust in cached state.
  * An expected commitment binds verification to an independently retained
  * export identity. Without it, validity alone cannot prove completeness

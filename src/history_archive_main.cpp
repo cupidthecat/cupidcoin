@@ -13,6 +13,7 @@ void usage() {
     std::cout <<
         "Usage (offline, explicit test profile):\n"
         "  cupidcoin-history export PROFILE SOURCE-DIRECTORY ARCHIVE\n"
+        "  cupidcoin-history export-disk PROFILE SOURCE-DIRECTORY ARCHIVE SCRATCH-PARENT\n"
         "  cupidcoin-history verify PROFILE ARCHIVE [EXPECTED-COMMITMENT]\n"
         "  cupidcoin-history verify-disk PROFILE ARCHIVE SCRATCH-PARENT [EXPECTED-COMMITMENT]\n"
         "  cupidcoin-history restore PROFILE ARCHIVE NEW-DIRECTORY EXPECTED-COMMITMENT\n"
@@ -32,6 +33,7 @@ void usage() {
         "Keep the exported commitment independently. Verification without it does not\n"
         "establish completeness relative to a source. Locate verifies the full archive.\n"
         "Disk verification variants replay into a disposable store inside an owner-controlled parent.\n"
+        "Export-disk requires an activated authenticated source with complete history.\n"
         "Restore-disk publishes a new v3 store after indexed replay and verified reopen.\n"
         "Recover-body checks one record against an independently retained ID and checksum.\n"
         "Repair-body checks those same values and validates the full history in schema v4 or later.\n"
@@ -105,6 +107,8 @@ int main(int argc, char** argv) {
         require_crypto();
         if (command == "export" && argc == 5) {
             print(export_history_archive(argv[3], *profile, argv[4]), true);
+        } else if (command == "export-disk" && argc == 6) {
+            print(export_history_archive_disk(argv[3], *profile, argv[4], argv[5]), true);
         } else if (command == "verify" && (argc == 4 || argc == 5)) {
             const auto expected = argc == 5 ? std::optional<Hash>(hash_from_hex(argv[4])) : std::nullopt;
             print(verify_history_archive(argv[3], *profile, expected), expected.has_value());

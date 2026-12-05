@@ -100,6 +100,29 @@ state is used.
 The new directory can subsequently be opened in the existing indexed mode.
 The ordinary `restore` command remains available with its original behavior.
 
+### Export using disk-selected state
+
+For an initialized, stopped v3 or later node with complete retained history:
+
+```sh
+cupidcoin-history export-disk regtest ./node-copy ./history-archive.bin ./verification-scratch
+```
+
+This opens the source in authenticated indexed mode without a restart anchor,
+so ordinary full startup verification still runs. The utility writes the same
+canonical archive format, syncs it, and independently replays the staged bytes
+in a fresh disk-backed store. It compares the complete arrival sequence,
+restart commitment and streamed derived-state digest (including all undo,
+selected coins and historical transaction identifiers). It removes the
+disposable store before exclusively publishing the archive. Existing output
+files and the source wallet and pending files remain untouched.
+
+Both source and replay avoid resident history and selected-ledger maps. The
+scratch parent must exist and be owner-controlled. Plan for another complete
+v3 database, private indexes and transient WAL alongside the staged archive.
+This is not a fixed total memory or disk-space guarantee. Pruned history must
+be restored before exporting a complete archive.
+
 ### Recover one known body
 
 The archive utility can also recover a single canonical block body to a new
@@ -379,8 +402,8 @@ derived-state comparison uses one encoded undo record at a time (existing
 body; it stores no derived state. These are logical bytes rather than actual
 filesystem allocation, SQLite page usage or total working memory.
 
-Ordinary verification retains a chain index, undo and selected ledger. Export
-also retains the source index and ledger during independent replay. The disk
+Ordinary verification retains a chain index, undo and selected ledger. Resident
+export also retains the source index and ledger during independent replay. The disk
 verifier moves these growing structures to a temporary v3 store and private
 indexes, at the cost of writing another copy of the bodies, undo and derived
 state. Its winning-reorganization preparation uses the existing indexed disk
@@ -391,8 +414,10 @@ and obsolete index paths still have resource costs. This is not a total memory
 or disk-space bound. `restore-disk` uses the same indexed storage approach for
 replay and readback, rather than retaining the complete ledger and metadata in
 memory. Both restore variants need space for the complete new SQLite database
-and transient WAL; the disk variant also needs its private indexes. No startup
-authority or pruning policy changes.
+and transient WAL; the disk variant also needs its private indexes. `export-disk`
+uses indexed storage for both the source and its independent replay, with space
+for the staged archive and the disposable replay database. No startup authority
+or pruning policy changes.
 
 ## Measurements and failure tests
 
@@ -488,6 +513,26 @@ maps, but the cost of the database and indexes dominates these small fixtures.
 These single-run observations do not establish a crossover point, a memory
 bound or a maximum temporary disk requirement. Keep resident verification
 as the default until larger and more varied workloads justify a change.
+
+On December 5, `export-disk` and `restore-disk` completed a round trip of the
+public `testnet-v1` history downloaded separately from the existing seed and
+Ohio AWS peer. Both bounded syncs completed at height 14 and full verification
+reported the same selected tip, work and 15 UTXOs. The indexed and resident
+exports matched byte-for-byte (9,840 bytes), the restored chain verified with
+the same state and restart anchor, and replay scratch was empty. See
+[`indexed-archive-testnet-2026-12-05.json`](../benchmarks/indexed-archive-testnet-2026-12-05.json)
+for binary hashes, commitments and both sync reports. Reproduce against these
+explicit testnet endpoints using:
+
+```sh
+python3 contrib/check-testnet-archive.py BUILD 45.56.117.237:39454 3.144.252.148:39454
+```
+
+This check uses new temporary node directories and bounded downloads. It does
+not modify either public service, mine blocks, use existing wallets or broadcast
+payments. The two endpoints are under project control; they do not constitute
+independent operator qualification. The small current chain does not establish
+long-history scalability.
 
 Archive-backed retention checks an archive supplied by the operator.
 [`prune-branch-state`](branch-state-retention.md) applies an explicit policy

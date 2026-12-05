@@ -127,6 +127,21 @@ HistoryArchiveReport signed_forks(const fs::path& root, const KeyPair& alice, co
     const auto disk_target = root / "disk-restored";
     require(restore_history_archive_disk(archive, disk_target, params, report.commitment) == report,
             "disk restore independently verifies and publishes the same history");
+    const auto disk_export = root / "disk-export.archive";
+    rejects("disk export refuses an unactivated source", [&] {
+        export_history_archive_disk(target, params, disk_export, scratch);
+    });
+    require(!fs::exists(disk_export) && fs::is_empty(scratch),
+            "unactivated source never publishes an archive");
+    require(export_history_archive_disk(disk_target, params, disk_export, scratch) == report &&
+                read_file(disk_export, FIXTURE_LIMIT) == read_file(archive, FIXTURE_LIMIT) &&
+                fs::is_empty(scratch),
+            "indexed export preserves signed competing branches, exact bytes and the complete source commitment");
+    rejects("indexed export never replaces an existing archive", [&] {
+        export_history_archive_disk(disk_target, params, disk_export, scratch);
+    }, "already exists");
+    require(read_file(disk_export, FIXTURE_LIMIT) == read_file(archive, FIXTURE_LIMIT),
+            "existing archive remains byte-identical");
     {
         Node restored(target, params);
         Node disk_restored(disk_target, params, ChainstateMode::indexed_metadata, {}, unix_time, std::nullopt, true);
@@ -561,6 +576,20 @@ void interruptions(const fs::path& root, const HistoryArchiveReport& report) {
                 "export final name appears only after verified exclusive publication");
         if (fs::exists(name)) (void)verify_history_archive(name, params);
     }
+    const auto indexed_source = root / "crash-indexed-source";
+    restore_history_archive_disk(original, indexed_source, params, report.commitment);
+    const auto scratch = root / "crash-indexed-scratch";
+    fs::create_directory(scratch);
+    for (const auto event : {Event::archive_written, Event::before_publish, Event::after_publish}) {
+        const auto name = root / ("crash-disk-export-" + std::to_string(static_cast<int>(event)));
+        crash(event, [&] { export_history_archive_disk(indexed_source, params, name, scratch); });
+        require(fs::exists(name) == (event == Event::after_publish),
+                "indexed export publishes only after verified replay and scratch cleanup");
+        if (fs::exists(name))
+            require(verify_history_archive(name, params, report.commitment) == report,
+                    "published interrupted indexed export is complete");
+    }
+    require(fs::is_empty(scratch), "indexed export closed its disposable verification store before publication");
     for (const auto event : {Event::restore_block_committed, Event::before_publish, Event::after_publish}) {
         const auto name = root / ("crash-restore-" + std::to_string(static_cast<int>(event)));
         crash(event, [&] { restore_history_archive(original, name, params, report.commitment); });
