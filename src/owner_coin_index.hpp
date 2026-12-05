@@ -55,6 +55,12 @@ public:
     /** Reject a busy or unbuilt index without issuing SQL or disturbing its
      * active operation. Call before collecting either shared-store index. */
     void require_collectable() const;
+    /** Authenticate every published dependency and match each complete leaf
+     * against the independently verified selected coin view. The trusted
+     * count and canonical keys establish complete coverage. Read only.
+     */
+    Hash verified_root(const Hash& tip, const Hash& primary, std::size_t coins,
+                       const CoinView& selected) const;
     /** Authenticate the published tree and remove unreachable private nodes.
      * Requires an idle index with no borrowed reader or prepared publication.
      * File-backed marking requests a separate bounded temporary page cache.

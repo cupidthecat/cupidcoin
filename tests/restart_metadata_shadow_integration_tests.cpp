@@ -50,6 +50,7 @@ using namespace branch_test;
 using detail::MetadataShadowBinding;
 using detail::MetadataShadowLimits;
 using detail::MetadataShadowSession;
+using detail::RestartCacheDescriptorBytes;
 using Shadow = detail::RestartMetadataShadow;
 constexpr MetadataShadowLimits allowance{100'000, 16 * 1024 * 1024};
 
@@ -380,6 +381,8 @@ void export_reopen(const std::filesystem::path& path, const std::filesystem::pat
         const auto file = artifacts / (std::to_string(target) + ".shadow");
         MetadataShadowBinding exported;
         detail::MetadataShadowReport report;
+        RestartCacheDescriptorBytes descriptor{};
+        Hash retained{};
         {
             Capture capture;
             auto node = indexed(path, disk);
@@ -395,8 +398,23 @@ void export_reopen(const std::filesystem::path& path, const std::filesystem::pat
             node_is(node, expected);
             const Handles handles(capture);
             const LiveState before(node, capture, handles);
-            report = Shadow::export_file(node, file, allowance);
+            if (disk) {
+                const auto captured = Shadow::export_file_with_descriptor(node, file, allowance);
+                descriptor = captured.descriptor;
+                report = captured.metadata;
+            } else report = Shadow::export_file(node, file, allowance);
             exported = binding_of(node);
+            if (disk) {
+                require(Shadow::capture_descriptor(node) == descriptor,
+                        "combined export and independent descriptor capture agree");
+                retained = detail::restart_cache_descriptor_digest(descriptor);
+                const auto parsed = detail::verify_restart_cache_descriptor(descriptor, retained);
+                require(parsed.metadata == exported && parsed.owner_coins == exported.coins &&
+                        is_zero(parsed.owner_root) == (target == 0),
+                        "descriptor binds the complete selected owner and metadata generation");
+                require(Shadow::compare_file_with_descriptor(node, file, allowance, descriptor, retained) == report,
+                        "externally supplied digest qualifies the complete shadow comparison");
+            }
             before.unchanged(node, capture, handles);
             require(std::filesystem::file_size(file) == detail::METADATA_SHADOW_HEADER_BYTES + report.frame_bytes &&
                     report.nodes > 0, "export reports its complete file and reachable active tree");
@@ -411,6 +429,9 @@ void export_reopen(const std::filesystem::path& path, const std::filesystem::pat
             metadata_is(old, old_expected);
             require(Shadow::compare_file(node, file, allowance) == report,
                     "collection preserves the exported current generation and copied leases");
+            if (disk)
+                require(Shadow::capture_descriptor(node) == descriptor,
+                        "collection preserves the complete restart descriptor");
         }
         {
             Capture capture;
@@ -423,6 +444,10 @@ void export_reopen(const std::filesystem::path& path, const std::filesystem::pat
             const LiveState before(node, capture, handles);
             require(binding_of(node) == exported && Shadow::compare_file(node, file, allowance) == report,
                     "fresh ordinary reconstruction exactly matches the independently retained shadow");
+            if (disk)
+                require(Shadow::capture_descriptor(node) == descriptor &&
+                        Shadow::compare_file_with_descriptor(node, file, allowance, descriptor, retained) == report,
+                        "ordinary reopen independently reconstructs the complete descriptor and artifact");
             before.unchanged(node, capture, handles);
             const auto again = artifacts / (std::to_string(target) + "-again.shadow");
             require(Shadow::export_file(node, again, allowance) == report &&
@@ -430,6 +455,190 @@ void export_reopen(const std::filesystem::path& path, const std::filesystem::pat
                     "rebuilding the same generation produces identical canonical shadow bytes");
         }
     }
+}
+
+void descriptor_codec(const RestartCacheDescriptorBytes& bytes) {
+    const auto descriptor = detail::decode_restart_cache_descriptor(bytes);
+    require(detail::encode_restart_cache_descriptor(descriptor) == bytes,
+            "descriptor round trip has one canonical encoding");
+    const Bytes prefix{'C','P','R','C','D','S','0','1',1,0,0,0,128,2,0,0,1,0,0,0,3,0,0,0,
+                       0x52,0x50,0x55,0x43,1,0,0,0};
+    require(std::ranges::equal(std::span(bytes).first(prefix.size()), prefix),
+            "descriptor has literal version, length, rules, schema, network and hash-domain fields");
+    const auto digest = tagged_hash("CupidCoin/restart-cache-descriptor/v1", bytes);
+    require(detail::restart_cache_descriptor_digest(bytes) == digest, "descriptor digest uses its own fixed domain");
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+        auto modified = bytes;
+        modified[i] ^= 1;
+        rejects("every descriptor byte is covered by the independent digest", [&] {
+            (void)detail::verify_restart_cache_descriptor(modified, digest);
+        });
+    }
+    for (const std::size_t offset : {8U,12U,16U,20U,24U,28U,464U,520U,576U,632U}) {
+        auto modified = bytes;
+        modified[offset] ^= 1;
+        rejects("unknown versions and contradictory cardinalities reject even with a fresh digest", [&] {
+            (void)detail::verify_restart_cache_descriptor(modified,
+                tagged_hash("CupidCoin/restart-cache-descriptor/v1", modified));
+        });
+    }
+    rejects("truncated descriptor rejects", [&] { (void)detail::decode_restart_cache_descriptor(std::span(bytes).first(bytes.size()-1)); });
+    Bytes trailing(bytes.begin(), bytes.end());
+    trailing.push_back(0);
+    rejects("trailing descriptor bytes reject", [&] { (void)detail::decode_restart_cache_descriptor(trailing); });
+    rejects("absent independently retained digest rejects", [&] {
+        (void)detail::verify_restart_cache_descriptor(bytes, Hash{});
+    });
+    for (const std::size_t offset : {135U,407U,415U}) {
+        auto modified = bytes;
+        modified[offset] |= 0x80;
+        rejects("counts outside primary SQLite range reject", [&] {
+            (void)detail::decode_restart_cache_descriptor(modified);
+        });
+    }
+}
+
+void descriptor_generations(const std::filesystem::path& base, const Forks& fixture, const Hash& owner) {
+    const auto left_path = base / "left", right_path = base / "right";
+    seed(left_path, fixture, 4);
+    seed(right_path, fixture, 4);
+    const auto old_file = base / "old.shadow", new_file = base / "new.shadow";
+    const auto alternate = candidate(fixture.funding.header, owner, 94);
+    RestartCacheDescriptorBytes old{}, current{};
+    Hash old_digest{}, current_digest{};
+    {
+        Capture capture;
+        auto left = indexed(left_path, true);
+        const Handles handles(capture);
+        old = Shadow::capture_descriptor(left);
+        old_digest = detail::restart_cache_descriptor_digest(old);
+        descriptor_codec(old);
+        (void)Shadow::export_file(left, old_file, allowance);
+        require(!left.accept_block(fixture.b2, now).tip_changed, "descriptor fixture advances an unchanged-tip losing generation");
+        current = Shadow::capture_descriptor(left);
+        current_digest = detail::restart_cache_descriptor_digest(current);
+        (void)Shadow::export_file(left, new_file, allowance);
+        const auto earlier = detail::decode_restart_cache_descriptor(old);
+        const auto latest = detail::decode_restart_cache_descriptor(current);
+        require(earlier.metadata.tip == latest.metadata.tip && earlier.metadata.selected_root == latest.metadata.selected_root &&
+                earlier.owner_root == latest.owner_root && earlier.metadata.arrivals + 1 == latest.metadata.arrivals &&
+                earlier.root_map != latest.root_map && old_digest != current_digest,
+                "root-map transcript and retained digest advance even for a losing arrival");
+        // Independent SQL scan supplies literal transcript input; do not use the
+        // implementation's RootMapCommitment helper to build the expectation.
+        const Hash empty{};
+        auto transcript = tagged_hash_parts("CupidCoin/restart-root-map/start/v1", {latest.metadata.genesis, empty});
+        std::uint64_t seen = 0;
+        {
+            Query records(handles.primary, "SELECT b.arrival,b.id,r.root FROM blocks b JOIN branch_roots r "
+                                           "ON b.id=r.block_id ORDER BY b.arrival");
+            while (records.row()) {
+                require(records.integer() == static_cast<sqlite3_int64>(seen + 1), "independent map scan is complete");
+                Bytes position;
+                append_integer(position, seen++, 8);
+                const auto id = records.bytes(1), root = records.bytes(2);
+                transcript = tagged_hash_parts("CupidCoin/restart-root-map/record/v1", {transcript, position, id, root});
+            }
+        }
+        Bytes count;
+        append_integer(count, seen, 8);
+        require(seen == latest.metadata.arrivals &&
+                latest.root_map == tagged_hash_parts("CupidCoin/restart-root-map/end/v1", {transcript, count}),
+                "descriptor root-map transcript binds every independently enumerated primary pair");
+        const LiveState before(left, capture, handles);
+        refuses_without_sql(capture, "incorrect independently retained digest rejects before any live reads", [&] {
+            (void)Shadow::compare_file_with_descriptor(left, new_file, allowance, current, old_digest);
+        });
+        rejects("stale descriptor cannot qualify current shadow", [&] {
+            (void)Shadow::compare_file_with_descriptor(left, new_file, allowance, old, old_digest);
+        }, "verified generation");
+        rejects("current descriptor cannot qualify stale metadata artifact", [&] {
+            (void)Shadow::compare_file_with_descriptor(left, old_file, allowance, current, current_digest);
+        }, "captured binding");
+        for (const std::size_t offset : {32U,80U,136U,184U,232U,288U,352U,416U,472U,528U,584U}) {
+            auto replacement = current;
+            replacement[offset] ^= 1;
+            const auto digest = detail::restart_cache_descriptor_digest(replacement);
+            rejects("a structurally valid rehashed descriptor still needs exact generation agreement", [&] {
+                (void)Shadow::compare_file_with_descriptor(left, new_file, allowance, replacement, digest);
+            }, "verified generation");
+        }
+        before.unchanged(left, capture, handles);
+    }
+    {
+        auto right = indexed(right_path, true);
+        require(Shadow::compare_file_with_descriptor(right, old_file, allowance, old, old_digest).nodes > 0,
+                "an independently retained older descriptor matches its actual older fully verified generation");
+        rejects("rolled back primary and cache cannot satisfy a newer retained descriptor", [&] {
+            (void)Shadow::compare_file_with_descriptor(right, old_file, allowance, current, current_digest);
+        }, "verified generation");
+        require(!right.accept_block(alternate, now).tip_changed, "equal-count competing descriptor fixture loses");
+        rejects("equal count and same tip cannot substitute a different arrival history", [&] {
+            (void)Shadow::compare_file_with_descriptor(right, new_file, allowance, current, current_digest);
+        }, "verified generation");
+    }
+    {
+        auto left = indexed(left_path, true);
+        require(Shadow::compare_file_with_descriptor(left, new_file, allowance, current, current_digest).nodes > 0,
+                "current independently retained descriptor survives complete reconstruction");
+    }
+    {
+        auto resident = indexed(left_path, false);
+        rejects("resident index has no owner-root descriptor", [&] { (void)Shadow::capture_descriptor(resident); }, "disk-selected");
+    }
+    {
+        RestartAnchor anchor;
+        { auto left = indexed(left_path, true); anchor = left.restart_anchor(); }
+        auto anchored = indexed(left_path, true, params, anchor);
+        rejects("anchored open cannot export descriptor authority", [&] { (void)Shadow::capture_descriptor(anchored); }, "unanchored");
+    }
+}
+
+void descriptor_live_corruption(const std::filesystem::path& base, const Forks& fixture) {
+    const auto path = base / "store";
+    seed(path, fixture, 4);
+    RestartCacheDescriptorBytes good{};
+    {
+        Capture capture;
+        auto node = indexed(path, true);
+        const Handles handles(capture);
+        good = Shadow::capture_descriptor(node);
+        const auto descriptor = detail::decode_restart_cache_descriptor(good);
+        Database primary(handles.primary);
+        const auto identity = " WHERE arrival=1";
+        const auto old = primary.bytes(std::string("SELECT body_hash FROM blocks") + identity);
+        auto replacement = old;
+        replacement[0] ^= 1;
+        primary.execute("UPDATE blocks SET body_hash=" + blob(replacement) + identity);
+        rejects("primary arrival commitment differs inside the pinned snapshot", [&] {
+            (void)Shadow::capture_descriptor(node);
+        }, "primary arrivals");
+        require_closed(handles.primary);
+        primary.execute("UPDATE blocks SET body_hash=" + blob(old) + identity);
+        require(Shadow::capture_descriptor(node) == good, "clean primary retry restores exact descriptor");
+        const auto root_condition = " WHERE block_id=" + blob(id(fixture.funding));
+        const auto old_root = primary.bytes("SELECT root FROM branch_roots" + root_condition);
+        auto changed_root = old_root;
+        changed_root[0] ^= 1;
+        primary.execute("UPDATE branch_roots SET root=" + blob(changed_root) + root_condition);
+        rejects("changed primary root binding cannot be exported under the process authority", [&] {
+            (void)Shadow::capture_descriptor(node);
+        }, "stored branch root");
+        require_closed(handles.primary);
+        primary.execute("UPDATE branch_roots SET root=" + blob(old_root) + root_condition);
+        require(Shadow::capture_descriptor(node) == good, "restored primary root agrees with the independent authority");
+        Database owner(handles.owner);
+        owner.execute("DELETE FROM owner_nodes WHERE hash=" + blob(descriptor.owner_root));
+        const auto primary_before = primary_rows(handles.primary);
+        rejects("missing live owner dependency rejects descriptor capture", [&] {
+            (void)Shadow::capture_descriptor(node);
+        }, "owner node is missing");
+        require(primary_rows(handles.primary) == primary_before, "failed owner dependency read does not modify primary");
+        require_closed(handles.primary);
+        rejects("failed owner authority requires reopening", [&] { (void)node.chain(); }, "reopen");
+    }
+    auto reopened = indexed(path, true);
+    require(Shadow::capture_descriptor(reopened) == good, "normal reopen reconstructs damaged private owner workspace");
 }
 
 void refusal_modes(const std::filesystem::path& base, bool disk) {
@@ -979,6 +1188,7 @@ void shorter_reorganization(const std::filesystem::path& base, bool disk) {
         return block;
     };
     const auto path = base / "store", file = base / "shorter.shadow";
+    RestartCacheDescriptorBytes descriptor{};
     {
         Node node(path, rules, ChainstateMode::persistent_branches);
         for (std::uint64_t height = 1; height <= 3; ++height) {
@@ -1001,7 +1211,8 @@ void shorter_reorganization(const std::filesystem::path& base, bool disk) {
         node_is(node, expected);
         const Handles handles(capture);
         const LiveState before(node, capture, handles);
-        (void)Shadow::export_file(node, file, allowance);
+        if (disk) descriptor = Shadow::export_file_with_descriptor(node, file, allowance).descriptor;
+        else (void)Shadow::export_file(node, file, allowance);
         require(Shadow::compare_file(node, file, allowance).nodes > 0, "shorter generation has complete current shadow metadata");
         before.unchanged(node, capture, handles);
         metadata_is(old, old_expected);
@@ -1012,6 +1223,10 @@ void shorter_reorganization(const std::filesystem::path& base, bool disk) {
     node_is(reopened, expected);
     require(Shadow::compare_file(reopened, file, allowance).nodes > 0,
             "ordinary reopen reconstructs the exact shorter winning metadata");
+    if (disk)
+        require(Shadow::compare_file_with_descriptor(reopened, file, allowance, descriptor,
+                    detail::restart_cache_descriptor_digest(descriptor)).nodes > 0,
+                "descriptor matches shorter higher-work selection after complete reopen");
 }
 } // namespace
 
@@ -1021,6 +1236,8 @@ int main() {
         TemporaryDirectory temporary;
         const auto alice = KeyPair::generate(), bob = KeyPair::generate();
         const Forks fixture(alice, bob);
+        descriptor_generations(temporary.path / "descriptor-generations", fixture, bob.owner());
+        descriptor_live_corruption(temporary.path / "descriptor-corruption", fixture);
         for (const bool disk : {false, true}) {
             const auto base = temporary.path / (disk ? "disk" : "resident");
             std::filesystem::create_directories(base / "history-files");
