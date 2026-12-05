@@ -295,6 +295,20 @@ void check_rpc_controller(const std::filesystem::path& root) {
         require(controller.history(1, 3).entries.size() == 3 && controller.utxos(2).cursor &&
                 controller.pending().entries.empty() && !controller.observe_fees().rate_per_kb,
                 "RPC history, UTXOs, pending and fee observation");
+        std::size_t recovered = 0;
+        const auto recovery = controller.scan_recovery({5, 0}, bytes(pass), [&](const HdRecoveryPage& page) {
+            for (const auto& entry : page.addresses) {
+                const auto index = entry.address.index;
+                require(entry.first_received_height ==
+                            (index < 3 ? std::optional<std::uint64_t>{index + 1} : std::nullopt) &&
+                        entry.confirmed == (index < 3 ? 50 * COIN : 0),
+                        "RPC recovery reports exact histories and balances for issued and unissued owners");
+                ++recovered;
+            }
+        });
+        require(recovered == 5 && recovery.observed == HdWalletState{3, 0} &&
+                recovery.issued_at_start == HdWalletState{4, 0} && controller.state() == HdWalletState{4, 0},
+                "RPC recovery visits explicit bounds without changing issuance");
         const auto review = controller.prepare(recipient, 60 * COIN, 1000, bytes(pass));
         accepted = review.txid;
         require(review.change_amount == 40 * COIN - 1000 && review.input_count == 2 &&
@@ -357,6 +371,13 @@ void check_rpc_controller(const std::filesystem::path& root) {
         controller.open_vault(vault, bytes(pass));
         require(controller.observe_fees().transactions == 2 &&
                 controller.history(4, 1).entries.size() == 2, "RPC sees mined payments and historical fees");
+        std::size_t spent_only = 0;
+        const auto recovered = controller.scan_recovery({4, 0}, bytes(pass), [&](const HdRecoveryPage& page) {
+            for (const auto& entry : page.addresses)
+                if (entry.first_received_height && entry.confirmed == 0) ++spent_only;
+        });
+        require(spent_only == 3 && recovered.observed == HdWalletState{3, 0} && recovered.tip_height == 4,
+                "RPC recovery includes spent-only receipts after the payments confirm");
         controller.close_vault();
         controller.detach_node();
         server.stop();
@@ -671,8 +692,9 @@ void check_rpc_widgets(const std::filesystem::path& root) {
     widget<QLineEdit>(window, "vaultPath").setText(QString::fromStdString((root / "rpc.hd").string()));
     password_click(window, widget<QPushButton>(window, "vaultOpen"));
     require(widget<QLabel>(window, "balanceText").text().contains(QStringLiteral("Selected height: 4")) &&
-            widget<QPushButton>(window, "paymentPrepare").isEnabled(),
-            "RPC GUI shows real selected chain and enables authorized payment preparation");
+            widget<QPushButton>(window, "paymentPrepare").isEnabled() &&
+            widget<QPushButton>(window, "recoveryScan").isEnabled(),
+            "RPC GUI exposes the selected chain, payment preparation and recovery scan");
     auto& estimate_button = widget<QPushButton>(window, "feeEstimate");
     require(estimate_button.isEnabled(), "connected RPC wallet can query confirmation evidence");
     auto& rate_input = widget<QLineEdit>(window, "paymentRate");

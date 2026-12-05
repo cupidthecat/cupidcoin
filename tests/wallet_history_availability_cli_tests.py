@@ -103,18 +103,13 @@ def index_checkpoint(directory):
 def exercise(root, profile):
     directory = root / profile
     command = [core, "--network", profile, "--datadir", directory]
+    wallet_command = [*command, "--passphrase-fd", "0"]
     vault, backup, restored = (root / f"{profile}-{name}.chd" for name in ("original", "backup", "restored"))
-    if profile == "regtest":
-        execute([*command, "--passphrase-fd", "0"], "hd-init", vault, secret=password * 2)
-        execute([*command, "--passphrase-fd", "0"], "hd-backup", vault, backup,
-                secret=password + backup_password * 2)
-        address = json.loads(execute([*command, "--passphrase-fd", "0"], "hd-address", vault, "receive",
-                                     secret=password))["address"]
-        execute([*command, "--passphrase-fd", "0"], "hd-restore", backup, restored,
-                secret=backup_password + password * 2)
-        vault_before = restored.read_bytes()
-    else:
-        address = execute(command, "owner-address", "a6" * 48)
+    execute(wallet_command, "hd-init", vault, secret=password * 2)
+    execute(wallet_command, "hd-backup", vault, backup, secret=password + backup_password * 2)
+    address = json.loads(execute(wallet_command, "hd-address", vault, "receive", secret=password))["address"]
+    execute(wallet_command, "hd-restore", backup, restored, secret=backup_password + password * 2)
+    vault_before = restored.read_bytes()
 
     first = json.loads(execute(command, "mine", "1", address))
     execute(command, "history-indexed", address, "1", "1")
@@ -145,11 +140,9 @@ def exercise(root, profile):
         assert index_checkpoint(directory) == (first["tip"], 1)
     execute(direct, "watch-history", "2", "2", address, error=missing)
     execute(direct, "fee-observe", "2", error=missing)
-    if profile == "regtest":
-        for scan in ("hd-recovery-scan", "hd-recovery-scan-indexed"):
-            execute([*direct, "--passphrase-fd", "0"], scan, restored, "1", "0",
-                    secret=password, error=missing)
-            assert restored.read_bytes() == vault_before
+    for scan in ("hd-recovery-scan", "hd-recovery-scan-indexed"):
+        execute([*direct, "--passphrase-fd", "0"], scan, restored, "1", "0", secret=password, error=missing)
+        assert restored.read_bytes() == vault_before
 
     version, scope = (1, b"") if profile == "regtest" else (2, canonical[4:8] + genesis)
     request = fee_request(version, scope)
@@ -158,6 +151,8 @@ def exercise(root, profile):
         assert raw_reply(directory, request) == reply
         execute(command, "rpc-watch-history", "2", "2", address, error=missing)
         execute(command, "rpc-fee-observe", "2", error=missing)
+        execute(wallet_command, "hd-recovery-scan-rpc", restored, "1", "0", secret=password, error=missing)
+        assert restored.read_bytes() == vault_before
         execute(command, "rpc-fee-observe", "2", "11" * 48, error="Local RPC request rejected by node")
         assert len(json.loads(execute(command, "rpc-watch-history", "1", "2", address))["entries"]) == 2
         assert json.loads(execute(command, "rpc-info"))["tip"] == complete["tip"]
@@ -181,17 +176,32 @@ def exercise(root, profile):
     result = json.loads(execute([history_tool], "restore-omissions", profile, archive, directory, commitment))
     assert result["restored_bodies"] == 1
     assert json.loads(execute(command, "verify"))["tip"] == complete["tip"]
-    if profile == "regtest":
-        scans = []
-        for scan in ("hd-recovery-scan", "hd-recovery-scan-indexed"):
-            output = execute([*command, "--passphrase-fd", "0"], scan, restored, "1", "0", secret=password)
-            scans.append([json.loads(line) for line in output.splitlines()])
-        assert scans[0] == scans[1] and scans[0][0]["matches"][0]["first_received_height"] == 1
-        assert scans[0][-1]["type"] == "summary" and scans[0][-1]["tip"] == complete["tip"]
-        assert not scans[0][-1]["counters_advanced"] and restored.read_bytes() == vault_before
-    else:
-        execute(command, "history-indexed", address, "1", "1")
+    scans = []
+    for scan in ("hd-recovery-scan", "hd-recovery-scan-indexed"):
+        output = execute(wallet_command, scan, restored, "1", "0", secret=password)
+        scans.append([json.loads(line) for line in output.splitlines()])
+    with service(command, ()):
+        output = execute(wallet_command, "hd-recovery-scan-rpc", restored, "1", "0",
+                         complete["tip"], secret=password)
+        scans.append([json.loads(line) for line in output.splitlines()])
+        execute(wallet_command, "hd-recovery-scan-rpc", restored, "1", "0", first["tip"],
+                secret=password, error="recovery tip changed")
+    assert scans[0] == scans[1] == scans[2] and scans[0][0]["matches"][0]["first_received_height"] == 1
+    assert scans[0][-1]["type"] == "summary" and scans[0][-1]["tip"] == complete["tip"]
+    assert not scans[0][-1]["counters_advanced"] and restored.read_bytes() == vault_before
+    if profile != "regtest":
+        assert scans[0][-1]["issuance_suspended"]
     assert index_checkpoint(directory) == (complete["tip"], 3)
+    if profile == "regtest":
+        late = json.loads(execute(wallet_command, "hd-address", vault, "change", secret=password))["address"]
+        execute(command, "mine", "14", address)
+        tail = json.loads(execute(command, "mine", "1", late))
+        expected = execute(wallet_command, "hd-recovery-scan", restored, "2", "1", secret=password)
+        with service(command, ()):
+            actual = execute(wallet_command, "hd-recovery-scan-rpc", restored, "2", "1", secret=password)
+        pages = [json.loads(line) for line in actual.splitlines()]
+        assert actual == expected and pages[1]["matches"][0]["first_received_height"] == 18
+        assert pages[-1]["tip"] == tail["tip"] and restored.read_bytes() == vault_before
 
 
 with tempfile.TemporaryDirectory(prefix="cupid-wallet-history-availability-") as workspace:

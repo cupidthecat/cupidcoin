@@ -678,7 +678,7 @@ void WalletWindow::update_controls() {
     recovery_advance_->setEnabled(vault && (!review || uncertain));
     resume_issuance_->setVisible(suspended);
     resume_issuance_->setEnabled(suspended && !review);
-    recovery_scan_->setEnabled(vault && node && !controller_.uses_rpc() && (!review || uncertain));
+    recovery_scan_->setEnabled(vault && node && (!review || uncertain));
     issued_page_->setEnabled(vault && controller_.owner_count() != 0 && !review);
     clear_page_->setEnabled(controller_.has_issued_page() && !review);
     backup_->setEnabled(vault);

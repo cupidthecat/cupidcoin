@@ -97,6 +97,31 @@ WatchHistoryPage watch_history(const Node& node, const WatchHistoryCursor& curso
     return {cursor.owners, scan_history(node, cursor.owners, cursor.next_height, count, cursor.tip)};
 }
 
+OwnerFirstReceipts confirmed_first_receipts(const Node& node, const WatchOwners& owners,
+        std::uint64_t first, std::uint64_t count, const Hash& expected_tip) {
+    const auto& chain = node.chain();
+    const auto height = chain.tip_header().height;
+    if (chain.tip() != expected_tip) throw Error("recovery tip changed; restart the scan");
+    if (first == 0 || first - 1 > height || count > height - (first - 1))
+        throw Error("receipt scan range exceeds the selected chain");
+    OwnerFirstReceipts result{expected_tip, height, {}};
+    result.entries.reserve(owners.values().size());
+    for (const auto& owner : owners.values()) result.entries.push_back({owner, std::nullopt});
+    for (std::uint64_t offset = 0; offset < count; ++offset) {
+        const auto selected_height = first + offset;
+        const auto block = node.block(chain.active_id(selected_height));
+        for (const auto& tx : block.transactions) {
+            for (const auto& output : tx.outputs) {
+                const auto found = std::lower_bound(result.entries.begin(), result.entries.end(), output.owner,
+                    [](const OwnerFirstReceipt& entry, const Hash& owner) { return entry.owner < owner; });
+                if (found != result.entries.end() && found->owner == output.owner && !found->height)
+                    found->height = selected_height;
+            }
+        }
+    }
+    return result;
+}
+
 WatchBalance Node::watch_balance(const WatchOwners& owners) const {
     const auto& selected = chain();
     WatchBalance result{selected.tip(), selected.tip_header().height};

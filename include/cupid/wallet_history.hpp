@@ -59,6 +59,20 @@ struct WatchHistoryPage {
     std::optional<WatchHistoryCursor> continuation() const;
 };
 
+struct OwnerFirstReceipt {
+    Hash owner;
+    std::optional<std::uint64_t> height;
+};
+
+/** First confirmed receipt for each requested public owner in WatchOwners
+ * order, within the range scanned at this tip. A missing receipt establishes
+ * no issuance information. */
+struct OwnerFirstReceipts {
+    Hash tip;
+    std::uint64_t tip_height{};
+    std::vector<OwnerFirstReceipt> entries;
+};
+
 /** Aggregate selected unspent balances, including confirmed outputs reserved
  * by pending payments. Pending receipts are excluded. */
 struct WatchBalance {
@@ -134,4 +148,10 @@ WatchHistoryPage watch_history(const Node& node, const WatchOwners& owners,
 /** Continue the exact owner set at its original tip; reject a changed tip. */
 WatchHistoryPage watch_history(const Node& node, const WatchHistoryCursor& cursor,
                                std::uint64_t count);
+
+/** Read the requested range of selected bodies at the exact tip. A zero
+ * count returns an empty observation at a valid starting height. Callers
+ * that service other work should impose a block limit on each invocation. */
+OwnerFirstReceipts confirmed_first_receipts(const Node& node, const WatchOwners& owners,
+    std::uint64_t first, std::uint64_t count, const Hash& expected_tip);
 } // namespace cupid

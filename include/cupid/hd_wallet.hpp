@@ -7,6 +7,7 @@
 namespace cupid {
 class Node;
 class WalletHistoryIndex;
+class LocalRpcClient;
 struct EconomicalPaymentPolicy;
 inline constexpr std::uint32_t MAX_HD_WALLET_COUNT = 1'000'000;
 inline constexpr std::uint32_t MAX_HD_EXPORT_PAGE = 128;
@@ -208,6 +209,13 @@ public:
      * Suspended wallets remain suspended. */
     static HdRecoveryScan scan_recovery_indexed(const std::filesystem::path& file,
         std::span<const Byte> passphrase, const WalletHistoryIndex& history, HdWalletState bounds,
+        const std::function<void(const HdRecoveryPage&)>& visit = {},
+        std::optional<Hash> expected_tip = std::nullopt, std::uint32_t network = REGTEST_NETWORK);
+    /** Recover through the authenticated local socket in bounded public
+     * requests. The vault is opened by the client. Pages and completion
+     * describe only the selected tip and explicit bounds. */
+    static HdRecoveryScan scan_recovery_rpc(const std::filesystem::path& file,
+        std::span<const Byte> passphrase, const LocalRpcClient& rpc, HdWalletState bounds,
         const std::function<void(const HdRecoveryPage&)>& visit = {},
         std::optional<Hash> expected_tip = std::nullopt, std::uint32_t network = REGTEST_NETWORK);
     /** Advance both counters after recovering their safe upper bounds. No counter

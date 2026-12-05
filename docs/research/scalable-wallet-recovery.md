@@ -88,6 +88,15 @@ summary is printed on a scan failure. The existing
 `hd-advance-recovery FILE RECEIVE CHANGE` command is a separate operation
 for recording independently established conservative issuance bounds.
 
+`hd-recovery-scan-rpc FILE RECEIVE CHANGE [TIP]` uses the same output and
+recovery rules while the node owns its directory. Set `--datadir` to the
+running node's directory and use the same test profile. The process that
+runs the command opens the vault and sends public owner commitments to
+the [authenticated local socket](local-rpc.md). Each receipt request
+reads at most 16 selected bodies. The next request names the same
+selected tip, so a scan cannot combine results from different chains.
+Discard streamed pages if the command exits without a successful summary.
+
 ## Remaining work
 
 The optional [persistent public history cache](persistent-wallet-history.md)
@@ -99,7 +108,7 @@ issuance suspension. The direct recovery path remains available.
 Preparing a payment derives public owner commitments linearly across
 the issued range, then locates the selected owners in a second bounded pass.
 With supplied locators, signing derives only the distinct input keys and
-change key. Direct recovery scans selected block bodies once per owner page and
+change key. Direct and RPC recovery scan selected block bodies once per owner page and
 may revisit UTXO rows on continuation. Memory is bounded by owner, UTXO and
 transaction page limits, but runtime increases with both chain length and
 requested owner count. A future persistent derivation owner index should bind

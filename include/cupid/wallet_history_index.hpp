@@ -24,20 +24,6 @@ struct HistoryIndexRefresh {
     std::uint64_t source_blocks_read{};
 };
 
-struct OwnerFirstReceipt {
-    Hash owner;
-    std::optional<std::uint64_t> height;
-};
-
-/** First confirmed receipt for each requested public owner, in WatchOwners
- * order. A null height says only that the owner has no selected-chain receipt
- * at this tip; it says nothing about wallet issuance or pending activity. */
-struct OwnerFirstReceipts {
-    Hash tip;
-    std::uint64_t tip_height{};
-    std::vector<OwnerFirstReceipt> entries;
-};
-
 /** Derived, public selected-chain history in wallet-history.sqlite. No wallet
  * secrets or address grouping are stored. Keep the referenced Node alive and
  * serialize all access to both objects on their owning thread. One instance
@@ -57,8 +43,8 @@ public:
     WalletHistoryIndex(const WalletHistoryIndex&) = delete;
     WalletHistoryIndex& operator=(const WalletHistoryIndex&) = delete;
 
-    /** Reuse source-derived anchors only for the unchanged active prefix of
-     * this instance. Progress is called after each checked height; callbacks
+    /** Reuse verified anchors for the unchanged active prefix of this
+     * instance. Progress is called after each checked height; callbacks
      * must not mutate the Node or reenter the index. An exception aborts the
      * refresh. */
     HistoryIndexRefresh refresh(const Progress& progress = {});
