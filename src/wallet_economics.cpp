@@ -14,6 +14,28 @@ Amount marginal_cost(Amount rate, std::size_t bytes) {
 }
 }
 
+FeeBumpTerms prepare_fee_bump(PaymentRequest& request, const Hash& expected_original_id,
+                             Amount fee, std::uint32_t network) {
+    const auto original = inspect_payment_request(request, network);
+    if (original.txid != expected_original_id)
+        throw Error("payment request does not match the reviewed original transaction ID");
+    auto& tx = request.transaction;
+    if (tx.outputs.size() != 2 || tx.outputs[1].owner == original.intent.recipient)
+        throw Error("fee bump requires a distinct change output");
+    if (fee <= original.intent.fee || fee - original.intent.fee > original.change)
+        throw Error("the additional fee must come from the original change");
+
+    const auto increase = fee - original.intent.fee;
+    const auto remaining_change = original.change - increase;
+    const auto bytes = quote_fee(tx.inputs.size(), remaining_change == 0 ? 1 : 2, 0).bytes;
+    // A smaller or equal signed size also guarantees that the fee rate increases.
+    if (increase < bytes * REPLACEMENT_INCREMENT_PER_BYTE)
+        throw Error("fee bump does not cover the incremental framed-byte fee");
+    if (remaining_change == 0) tx.outputs.pop_back();
+    else tx.outputs[1].amount = remaining_change;
+    return {original.txid, original.intent.fee, bytes};
+}
+
 WalletFeeCosts wallet_fee_costs(const EconomicalPaymentPolicy& policy) {
     if (policy.max_inputs == 0 || policy.max_inputs > MAX_INPUTS ||
         policy.max_fee > MAX_MONEY || policy.max_no_change_excess > policy.max_fee)

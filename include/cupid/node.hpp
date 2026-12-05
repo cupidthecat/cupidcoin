@@ -13,8 +13,6 @@ namespace cupid {
 inline constexpr std::size_t MAX_MEMPOOL_BYTES = 8'388'608;
 inline constexpr std::size_t MAX_MEMPOOL_TXS = 256;
 inline constexpr std::uint64_t DEFAULT_MEMPOOL_AGE_SECONDS = 14 * 24 * 60 * 60;
-/** Local explicit replacement policy: one atomic unit per new framed byte. */
-inline constexpr Amount REPLACEMENT_INCREMENT_PER_BYTE = 1;
 // Authenticated owner queries have a shared finite cost per request.
 inline constexpr std::size_t MAX_DISK_OWNER_SCAN_NODES = 8192;
 inline constexpr auto DISK_OWNER_SCAN_TIME = std::chrono::milliseconds{500};

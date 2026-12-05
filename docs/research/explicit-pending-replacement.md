@@ -2,7 +2,36 @@
 
 The confirmed-input mempool has no descendants to remove when a pending payment is replaced. A local operator can replace one unexpired transaction by supplying an independently signed transaction, the pending base ID to remove, the new base ID and the exact approved absolute fee. The node verifies the signature and previous outputs against the selected coin view and checks that the two input sets are identical. The new fee must exceed the old fee, its exact signed framed-byte rate must be higher, and the fee increment must cover at least one atomic unit per new framed byte. The increment is initial local policy, not a measured relay price or a consensus parameter. The replacement takes a new admission time and position. It may not evict unrelated payments or exceed the existing count and byte limits.
 
-Ordinary submission and peer relay still reject conflicts. There is no automatic fee increase, replacement signing, cancellation, network propagation guarantee or Qt replacement workflow. The original payment remains valid for inclusion in a block if its inputs are still available. A base ID does not include the signature; the signed file is validated independently and its exact canonical bytes are retained. An operator must review the replacement's outputs, local change and fee before authorizing it. Neither interface unlocks a wallet or receives any private material.
+Ordinary submission and peer relay still reject conflicts. The original payment remains valid for inclusion in a block if its inputs are still available. A base ID does not include the signature. The node validates the signed file independently and retains its exact canonical bytes. An operator must review the replacement's outputs, local change and fee before authorizing it. The replacement command accepts signed bytes and never needs a wallet secret.
+
+## Offline fee preparation
+
+Keep the original unsigned request and its independently reviewed ID. Use
+the same network profile that produced the request.
+
+```sh
+cupidcoin --network testnet-v1 prepare-fee-bump original.cprq "$OLD_ID" "$NEW_FEE" bumped.cprq
+```
+
+The command authenticates the original request and derives a new unsigned
+request with the same inputs, parents, recipient and payment amount. It
+takes the entire fee increase from the original, separately addressed
+change. When the increase consumes all change, the resulting transaction
+has one output. A payment without distinct change has no funds available
+for this operation. A lower or unchanged fee, or an increment smaller than
+one atomic unit per new signed framed byte, is rejected. The JSON review
+contains both IDs, both fees, the new signed byte count with framing and
+the usual payment details. The output file uses the existing request
+format and exclusive publication.
+
+Use the usual offline signing command with the new ID, the independently
+reviewed recipient, amount and fee, and the original HD change index when
+applicable. Then use `replace-pending` or `rpc-replace-pending` with
+the signed file and both IDs. The node checks that the original remains
+pending and the replacement satisfies current local admission policy.
+The preparer works without a wallet or chainstate. Its report leaves
+chain status unverified. The unsigned replacement workflow follows the
+established separation of preparation from signing. [Bitcoin Core offline fee bump](https://bitcoincore.org/en/doc/30.0.0/rpc/wallet/psbtbumpfee/)
 
 ## Publication and restart
 

@@ -215,6 +215,48 @@ with tempfile.TemporaryDirectory(prefix="cupid-offline-payment-") as temporary:
     shared.write_bytes(request_bytes(duplicate_parent_tx, maximum_parents[:1] * 2))
     run(root / "no-wallet", "inspect-payment", shared, success=False)
 
+    preparer = root / "fee-bump-preparer"
+    bumped_request, bumped_signed = root / "bumped.cprq", root / "bumped.bin"
+    framed_bytes = len(unsigned) + count * (1952 + 3309) + 4
+    minimum_fee = f"0.{100000 + framed_bytes:08d}"
+    for source, original_id, fee in (
+        (request, txid, "0.001"),
+        (request, txid, f"0.{100000 + framed_bytes - 1:08d}"),
+        (request, txid, "40.00000001"),
+        (forged_request, txid, minimum_fee),
+        (alternate, txid, minimum_fee),
+    ):
+        run(preparer, "prepare-fee-bump", source, original_id, fee, bumped_request, success=False)
+        check(not bumped_request.exists() and not preparer.exists(), "Rejected fee bump published data")
+    self_payment = root / "self-payment.cprq"
+    self_id = run(node, "prepare-payment", owner, owner, "60", "0.001", self_payment)
+    run(preparer, "prepare-fee-bump", self_payment, self_id, minimum_fee, bumped_request, success=False)
+    check(not bumped_request.exists(), "Fee bump reduced a payment to its own recipient address")
+
+    bumped = json.loads(run(preparer, "prepare-fee-bump", request, txid, minimum_fee, bumped_request))
+    check(bumped["original_txid"] == txid and bumped["txid"] != txid and
+          bumped["original_fee"] == inspected["fee"] and bumped["fee"] == minimum_fee and
+          bumped["inputs"] == inspected["inputs"] and bumped["recipient"] == recipient and
+          bumped["amount"] == inspected["amount"] and bumped["change_owner"] == owner and
+          bumped["framed_bytes"] == framed_bytes and bumped["chain_status"] == "unverified",
+          "Replacement did not preserve the reviewed intent or exact fee increment")
+    saved_bump = bumped_request.read_bytes()
+    run(preparer, "prepare-fee-bump", request, txid, minimum_fee, bumped_request, success=False)
+    check(bumped_request.read_bytes() == saved_bump, "Fee preparation overwrote an existing request")
+    empty_change_request = root / "no-change.cprq"
+    empty_change = json.loads(run(preparer, "prepare-fee-bump", request, txid, "40", empty_change_request))
+    check(empty_change["inputs"] == inspected["inputs"] and empty_change["recipient"] == recipient and
+          empty_change["amount"] == inspected["amount"] and empty_change["change_owner"] is None and
+          empty_change["change"] == "0.00000000" and empty_change["framed_bytes"] == framed_bytes - 58,
+          "Fee bump did not remove fully consumed change")
+    run(preparer, "prepare-fee-bump", empty_change_request, empty_change["txid"], "41", root / "invalid-bump.cprq",
+        success=False)
+    check(not preparer.exists() and request.read_bytes() == original,
+          "Offline fee preparation altered the original or opened local node data")
+    check(run(wallet, "sign-payment", bumped_request, bumped["txid"], recipient, "60", minimum_fee, bumped_signed,
+              secret=password) == bumped["txid"] and bumped_signed.stat().st_size + 4 == framed_bytes,
+          "Offline signer did not produce the quoted replacement bytes")
+
     check(run(wallet, "sign-payment", request, txid, recipient, "60", "0.001", signed,
               secret=password) == txid, "Signing changed the transaction identifier")
     signed_bytes = signed.read_bytes()
@@ -248,6 +290,7 @@ with tempfile.TemporaryDirectory(prefix="cupid-offline-payment-") as temporary:
     check(run(wallet, "sign-payment", request, txid, recipient, "60", "0.001", stale,
               secret=password) == txid, "Offline signer incorrectly depends on current chain state")
     run(node, "submit", stale, success=False)
+    run(node, "replace-pending", bumped_signed, txid, bumped["txid"], minimum_fee, success=False)
     run(node, "verify")
 
 print(f"offline_payment: {checks} checks passed")

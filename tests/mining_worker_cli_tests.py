@@ -355,24 +355,36 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
     check(data(online, "fee-estimate", 1) == estimate,
           "named testnet estimator evidence was lost on reopening")
 
-    # Keep the original admission/confirmation fixture above intact. Prepare
-    # two independently reviewed alternatives before reserving their inputs.
     next_change = data(offline, "hd-address", wallet, "change", password_input=password)["address"]
-    bumped_change = data(offline, "hd-address", wallet, "change", password_input=password)["address"]
     original_request, bumped_request, original_signed, bumped_signed = (
         root / name for name in ("replace-original.pay", "replace-bumped.pay", "replace-original.tx", "replace-bumped.tx"))
     with service(online, "--local-rpc", "--mine-to", reward):
         tip = data(online, "rpc-info")["tip"]
         original_id = run(online, "rpc-hd-prepare-batches", tip, next_change, recipient, "1", "0.001",
-                          original_request, owner, change, next_change, bumped_change)
-        bumped_id = run(online, "rpc-hd-prepare-batches", tip, bumped_change, recipient, "1", "0.002",
-                        bumped_request, owner, change, next_change, bumped_change)
+                          original_request, owner, change, next_change)
         run(offline, "hd-sign-payment", wallet, 1, original_request, original_id, recipient, "1", "0.001",
             original_signed, password_input=password)
-        run(offline, "hd-sign-payment", wallet, 2, bumped_request, bumped_id, recipient, "1", "0.002",
-            bumped_signed, password_input=password)
         check(run(online, "rpc-submit", original_signed, original_id) == original_id,
               "original payment was not admitted before mining allocation")
+        preparer = root / "offline-fee-bump"
+        run(preparer, "prepare-fee-bump", original_request, original_id, "0.002", bumped_request,
+            profile="private-test", success=False)
+        check(not bumped_request.exists(), "Fee bump for another network published a request")
+        original = data(preparer, "inspect-payment", original_request)
+        bump = data(preparer, "prepare-fee-bump", original_request, original_id, "0.002", bumped_request)
+        bumped_id = bump["txid"]
+        check(not preparer.exists() and bump["original_txid"] == original_id and
+              bump["original_fee"] == "0.00100000" and bump["fee"] == "0.00200000" and
+              bump["inputs"] == original["inputs"] and bump["recipient"] == recipient and
+              bump["amount"] == "1.00000000" and bump["change_owner"] == next_change and
+              data(online, "rpc-transaction-status", original_id)["status"] == "pending",
+              "Offline fee bump did not preserve the pending payment's reviewed terms")
+        run(offline, "hd-sign-payment", wallet, 0, bumped_request, bumped_id, recipient, "1", "0.002",
+            bumped_signed, password_input=password, success=False)
+        check(not bumped_signed.exists(), "Replacement signer accepted a different change branch index")
+        run(offline, "hd-sign-payment", wallet, 1, bumped_request, bumped_id, recipient, "1", "0.002",
+            bumped_signed, password_input=password)
+        check(bumped_signed.stat().st_size + 4 == bump["framed_bytes"], "Signed replacement differs from its quote")
         original_work = allocation(online, scope)
         original_nonce = get_nonce(original_work[0], True, original_work[2], original_work[3])
         invalid_nonce = get_nonce(original_work[0], False, original_work[2], original_work[3])
@@ -404,6 +416,10 @@ with tempfile.TemporaryDirectory(prefix="cupid-mining-") as temporary:
               data(online, "rpc-transaction-status", original_id)["status"] == "unknown" and
               data(online, "rpc-fee-observe", 1)["total_fee_units"] == 200000,
               "new mining job did not confirm the exact replacement and approved fee")
+    check(data(online, "verify")["tip"] == solved_id.hex() and
+          data(online, "transaction-status", bumped_id)["status"] == "confirmed" and
+          data(online, "watch-balance", recipient)["confirmed"] == "2.25000000",
+          "Reopening changed the replacement confirmation or the recipient's balance")
 
     private = root / "private"
     private.mkdir(mode=0o700)
