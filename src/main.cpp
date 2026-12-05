@@ -1019,26 +1019,27 @@ int main(int argc, char** argv) {
         const std::string command = argv[index++];
         if (body_policy == OmittedBodyPolicy::allow_anchored && !restart_anchor)
             throw Error("--allow-omitted-bodies requires --restart-anchor");
-        const bool reads_history = command == "history" || command == "history-indexed" ||
-            command == "watch-history" || command == "watch-history-indexed" || command == "fee-observe" ||
+        const bool wallet_query = command == "history" || command == "history-indexed" ||
+            command == "pending-history" || command == "transaction-status" || is_watch_command(command) ||
+            command == "fee-observe" ||
             command == "hd-recovery-scan" || command == "hd-recovery-scan-indexed";
-        if (restart_anchor && !reads_history && command != "run" && command != "serve" && command != "sync" &&
+        if (restart_anchor && !wallet_query && command != "run" && command != "serve" && command != "sync" &&
             command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
             command != "balance" && command != "export-block" && command != "import-block" &&
             command != "omit-undo" && command != "collect-branch-garbage")
             throw Error("command does not support a local restart anchor");
-        if (disk_selected && !reads_history && command != "run" && command != "serve" && command != "sync" &&
+        if (disk_selected && !wallet_query && command != "run" && command != "serve" && command != "sync" &&
             command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
             command != "balance" && command != "export-block" && command != "import-block" &&
             command != "collect-branch-garbage")
             throw Error("command does not support experimental disk-selected state");
-        if (indexed_metadata && !reads_history && command != "run" && command != "serve" && command != "sync" &&
+        if (indexed_metadata && !wallet_query && command != "run" && command != "serve" && command != "sync" &&
             command != "info" && command != "verify" && command != "restart-anchor" && command != "mine" &&
             command != "balance" && command != "export-block" && command != "import-block" &&
             command != "collect-branch-garbage")
             throw Error("command does not support experimental indexed chain metadata");
         const auto startup_mode = indexed_metadata ? ChainstateMode::indexed_metadata : ChainstateMode::normal;
-        const auto open_history_node = [&] {
+        const auto open_query_node = [&] {
             return Node(directory, params, startup_mode, {}, unix_time, restart_anchor, disk_selected, body_policy);
         };
         if (command == "--version") {
@@ -1389,7 +1390,7 @@ int main(int argc, char** argv) {
                 throw Error("history requires a positive first height and a count in 1..16");
             const auto tip = argc-index == 4 ? std::optional<Hash>(hash_from_hex(argv[index+3])) : std::nullopt;
             if (directory.empty()) directory = default_directory(params.network);
-            const auto node = open_history_node();
+            const auto node = open_query_node();
             if (command == "history-indexed") {
                 if (tip && *tip != node.chain().tip()) throw Error("history tip changed; restart the scan");
                 if (first > node.chain().tip_header().height && first - node.chain().tip_header().height != 1)
@@ -1403,7 +1404,7 @@ int main(int argc, char** argv) {
             need(1,1);
             const auto owner = parse_address(argv[index], params.network);
             if (directory.empty()) directory = default_directory(params.network);
-            const Node node(directory, params);
+            const auto node = open_query_node();
             print_pending_history(node.pending_history(owner));
             return 0;
         }
@@ -1411,7 +1412,7 @@ int main(int argc, char** argv) {
             need(1,1);
             const auto id = hash_from_hex(argv[index]);
             if (directory.empty()) directory = default_directory(params.network);
-            const Node node(directory, params);
+            const auto node = open_query_node();
             print_transaction_status(id, node.transaction_status(id));
             return 0;
         }
@@ -1542,7 +1543,7 @@ int main(int argc, char** argv) {
             if (count == 0 || count > MAX_FEE_OBSERVATION_BLOCKS) throw Error("Fee observation requires 1..16 blocks");
             const auto tip = argc-index == 2 ? std::optional<Hash>(hash_from_hex(argv[index+1])) : std::nullopt;
             if (directory.empty()) directory = default_directory(params.network);
-            const auto node = open_history_node();
+            const auto node = open_query_node();
             print_fee_observation(observe_fee_rate(node, count, tip));
             return 0;
         }
@@ -1656,7 +1657,7 @@ int main(int argc, char** argv) {
                         return TestHdWallet::scan_recovery_rpc(file, passphrase.value(), client, bounds,
                                                                visit, tip, params.network);
                     }
-                    const auto node = open_history_node();
+                    const auto node = open_query_node();
                     if (command == "hd-recovery-scan")
                         return TestHdWallet::scan_recovery(file, passphrase.value(), node, bounds,
                                                            visit, tip, params.network);

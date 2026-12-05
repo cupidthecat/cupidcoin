@@ -1,4 +1,4 @@
-"""A checked omission must stop historical queries without publishing their results."""
+"""Check historical and current wallet queries on nodes with body omissions."""
 from contextlib import closing, contextmanager
 from hashlib import sha3_384
 import json
@@ -204,7 +204,69 @@ def exercise(root, profile):
         assert pages[-1]["tip"] == tail["tip"] and restored.read_bytes() == vault_before
 
 
+def observe_pruned_wallet(root):
+    directory = root / "pruned-wallet"
+    command = [core, "--network", "regtest", "--datadir", directory]
+    wallet = [*command, "--passphrase-fd", "0"]
+    vault = root / "pruned-wallet.chd"
+    execute(wallet, "hd-init", vault, secret=password * 2)
+    owner = json.loads(execute(wallet, "hd-address", vault, "receive", secret=password))["address"]
+    miner, payee, next_payee = [execute(command, "owner-address", byte * 48) for byte in ("a5", "b6", "c7")]
+    execute(command, "mine", "1", owner)
+    execute(command, "mine", "99", miner)
+
+    def payment(recipient, value, path):
+        txid = json.loads(execute(wallet, "hd-create-payment", vault, recipient, value, "0.001", path,
+                                  secret=password))["txid"]
+        assert execute(command, "submit", path, txid) == txid
+        return txid
+
+    confirmed = payment(payee, "1.25", root / "confirmed.tx")
+    confirmation = json.loads(execute(command, "mine", "1", miner))
+    tip = json.loads(execute(command, "mine", "1", miner))
+    pending = payment(next_payee, "2.50", root / "pending.tx")
+    queries = [
+        ("transaction-status", confirmed),
+        ("transaction-status", pending),
+        ("transaction-status", "42" * 48),
+        ("pending-history", next_payee),
+        ("watch-pending", next_payee),
+        ("watch-balance", payee),
+        ("watch-utxos", "16", payee),
+        ("watch-utxos-economical", "1000", "1000", "16", payee),
+    ]
+    expected = {query: json.loads(execute(command, *query)) for query in queries}
+    for query, state in zip(queries[:3], ("confirmed", "pending", "unknown"), strict=True):
+        assert expected[query] == {"txid": query[1], "tip": tip["tip"], "tip_height": tip["height"], "status": state}
+    assert expected[("watch-balance", payee)]["confirmed"] == "1.25000000"
+    assert expected[("watch-pending", next_payee)]["entries"] == [
+        {"txid": pending, "received": "2.50000000", "spent": "0.00000000"}
+    ]
+
+    for step in ("enable-branch-state", "enable-block-metadata", "separate-block-bodies", "enable-undo-omissions"):
+        execute(command, step)
+    anchor = execute(command, "restart-anchor")
+    archive = root / "pruned-wallet.archive"
+    commitment = json.loads(execute([history_tool], "export", "regtest", directory, archive))["commitment"]
+    pruned = json.loads(execute([history_tool], "prune-history", "regtest", archive, directory, commitment, anchor, 1))
+    assert pruned["through_height"] == confirmation["height"] == 101 and pruned["omitted_bodies"] == 101
+    startup = ("--restart-anchor", anchor, "--allow-omitted-bodies")
+    indexed = ("--disk-selected-state", "--indexed-chain-metadata")
+    for options in ((), indexed[:1], indexed):
+        for query, observation in expected.items():
+            assert json.loads(execute(command, *startup, *options, *query)) == observation, (query, options)
+    execute([*command, *startup, *indexed], "history", payee, confirmation["height"], 1,
+            error=f"block body is explicitly omitted: {confirmation['tip']}")
+    with service(command, (*startup, *indexed)):
+        for (name, *args), observation in expected.items():
+            if name != "pending-history":
+                assert json.loads(execute(command, "rpc-" + name, *args)) == observation, (name, args)
+    assert execute(command, *startup, *indexed, "restart-anchor") == anchor
+
+
 with tempfile.TemporaryDirectory(prefix="cupid-wallet-history-availability-") as workspace:
     for network in ("regtest", "private-test"):
         exercise(Path(workspace), network)
         print(f"{network}: historical queries, preserved checkpoints and verified recovery passed")
+    observe_pruned_wallet(Path(workspace))
+    print("pruned regtest: current wallet observations match retained history and running RPC")
