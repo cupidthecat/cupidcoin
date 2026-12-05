@@ -57,7 +57,7 @@ public:
     const SyncResult& result() const noexcept { return result_; }
     std::exception_ptr failure() const noexcept { return failure_; }
     std::exception_ptr node_failure() const noexcept { return node_failure_; }
-    const std::optional<Hash>& missing_body() const noexcept { return missing_body_; }
+    std::span<const Hash> missing_bodies() const noexcept { return missing_bodies_; }
     const std::optional<BranchRecoveryRequest>& missing_branch() const noexcept { return missing_branch_; }
     const std::optional<Hash>& cursor() const noexcept { return cursor_; }
     /** The claimed tip of a completed, validated final page. */
@@ -117,7 +117,7 @@ private:
     SyncResult result_;
     std::exception_ptr failure_;
     std::exception_ptr node_failure_;
-    std::optional<Hash> missing_body_;
+    std::vector<Hash> missing_bodies_;
     std::optional<BranchRecoveryRequest> missing_branch_;
     bool node_call_ = false;
     bool finished_ = false;

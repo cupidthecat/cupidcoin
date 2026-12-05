@@ -30,13 +30,6 @@ enum class ChainstateMode {
 enum class OmittedBodyPolicy { require_all, allow_anchored };
 enum class HistoryRecoveryMode { verify, reindex };
 
-/** An accepted block has an explicit omission record and needs body recovery. */
-class BlockBodyUnavailable : public Error {
-public:
-    explicit BlockBodyUnavailable(const Hash& block);
-    const Hash id;
-};
-
 /** The operator must retain this commitment independently of the database.
  * It identifies a previously validated prefix of local block arrival order,
  * including accepted inactive branches. It is not a network checkpoint. */

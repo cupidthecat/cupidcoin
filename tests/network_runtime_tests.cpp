@@ -1197,6 +1197,17 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
     persistent_test::ConnectionCapture capture;
     Node node(directory, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
               OmittedBodyPolicy::allow_anchored);
+    auto excessive_reward = fixture.b5;
+    ++excessive_reward.transactions.front().outputs.front().amount;
+    excessive_reward.header.merkle = merkle_root(excessive_reward.transactions);
+    mine_header(excessive_reward.header, rules);
+    try {
+        node.accept_block(excessive_reward);
+        require(false, "a candidate with an excessive subsidy must fail validation");
+    } catch (const ConsensusViolation&) {
+        require(node.restart_anchor() == anchor,
+                "an invalid candidate cannot trigger body recovery or alter accepted history");
+    }
     Listener winning_peer("127.0.0.1"), history_peer("::1");
     auto configuration = options();
     configuration.max_outbound = 1;
@@ -1288,6 +1299,7 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
         require(finished.wait(Clock::now() + 10s), "runtime restores both omissions and retries the winner");
     });
     std::set<Hash> needed, missing_branches;
+    std::size_t body_batches = 0;
     bool won = false;
     Probe probe;
     probe.database = capture.get();
@@ -1296,7 +1308,10 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
         if (const auto* failure = std::get_if<std::exception_ptr>(&outcome.outcome)) {
             try { std::rethrow_exception(*failure); }
             catch (const BlockBodyUnavailable& missing) {
-                needed.insert(missing.id);
+                ++body_batches;
+                require(!missing.recovery.empty() && missing.recovery.front() == missing.id,
+                        "the blocked fork reports its required body group");
+                needed.insert(missing.recovery.begin(), missing.recovery.end());
                 require(node.chain().tip() == id(fixture.a4) && !node.chain().contains(id(fixture.b5)),
                         "missing history defers the winning candidate without publishing it");
             } catch (const BranchStateUnavailable& missing) {
@@ -1315,9 +1330,11 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
     }}, threads, probe);
     std::set<Hash> expected_bodies;
     for (const auto* body : omitted) expected_bodies.insert(id(*body));
+    auto fork_bodies = expected_bodies;
+    fork_bodies.erase(id(fixture.funding));
     require(won && requested_bodies == expected_bodies &&
                 unavailable >= omitted.size() && recovery_requests == omitted.size() + 2 &&
-                winner_downloads >= needed.size() + missing_branches.size() + 1,
+                body_batches == 1 && needed == fork_bodies && winner_downloads >= missing_branches.size() + 2,
             "the runtime fetches bodies from both branches before retrying the winner");
     require(probe.max_active_sockets <= 3, "one outbound slot covers both sync and by-ID recovery");
     branch_test::pending_is(node.pending(), {transaction_id(fixture.t), transaction_id(fixture.s)});
@@ -1332,8 +1349,8 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
                 "one replay fills both consecutive parents on the candidate branch");
         node.restore_omitted_branch(id(fixture.a3));
     } else {
-        require(missing_branches.empty() && needed == expected_bodies,
-                "body-only pruning continues to report each blocked block");
+        require(missing_branches.empty() && winner_downloads == 2,
+                "body-only pruning retries the winning candidate once after the whole group completes");
         require(node.restore_omitted_body(fixture.funding), "the common-ancestor body remained omitted during the fork");
     }
     verify(node, fixture.states.at(id(fixture.b5)), id(fixture.b5));
