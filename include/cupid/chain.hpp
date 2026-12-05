@@ -72,6 +72,20 @@ struct ChainChange {
     bool tip_changed = false;
 };
 
+struct BranchRecoveryRequest {
+    Hash id;
+    std::optional<Hash> replay_through;
+};
+
+/** An authenticated root is unavailable. A reconnect can supply a later
+ * parent on its accepted lineage for bounded, local-only recovery. */
+class BranchStateUnavailable : public CoinViewError {
+public:
+    explicit BranchStateUnavailable(const Hash& block);
+    const Hash id;
+    std::optional<Hash> replay_through;
+};
+
 struct SelectedStateCounts {
     std::size_t coins = 0;
     std::size_t transaction_ids = 0;

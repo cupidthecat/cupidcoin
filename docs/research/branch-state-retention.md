@@ -57,6 +57,10 @@ by-ID requests and download allowances as body recovery. It verifies and
 saves each fetched body before replay, so a restart can reuse that body.
 After the resulting roots and undo commitments match, the node commits
 the rebuilt nodes and clears the repaired tree markers in one transaction.
+When reconnecting a fork, the node can include later omitted parents from
+the same accepted lineage in that transaction. This look-ahead uses bodies
+already on disk and stops at a retained tree, a missing body, or the replay
+limit. It lets one repair serve several consecutive undo reads.
 Outbound sync can then retry the fork. An inbound sender needs to offer the
 block again. A listener can repair a tree with bodies it already has.
 
@@ -69,6 +73,15 @@ an operator needs to recover with an archive or explicit peers.
 the omitted root count.
 Full reindex from canonical bodies recreates every tree and clears all
 branch omission records.
+
+In a signed 3,200-record regtest rehearsal, a receiver restarted with the
+original anchor before a fork disconnected 510 blocks and connected 511.
+Both runs repaired 463 trees during sync. With look-ahead, the number of
+branch omission reports after restart fell from 213 to 20. The loopback
+run, including startup and restart, took 78 seconds compared with 243
+seconds on the earlier build. Most old bodies on the fork were staged
+locally before each run. After reindex, both archives matched the complete
+reference byte for byte.
 
 Sustained operation with independent archive providers and resource usage
 on long-running nodes remain tracked in

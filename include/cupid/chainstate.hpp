@@ -37,13 +37,6 @@ public:
     const Hash id;
 };
 
-/** The root mapping is authenticated but its materialized tree was omitted. */
-class BranchStateUnavailable : public CoinViewError {
-public:
-    explicit BranchStateUnavailable(const Hash& block);
-    const Hash id;
-};
-
 /** The operator must retain this commitment independently of the database.
  * It identifies a previously validated prefix of local block arrival order,
  * including accepted inactive branches. It is not a network checkpoint. */
@@ -179,7 +172,8 @@ public:
     bool restore_omitted_body(const Chain& chain, const Block& block);
     /** Replay from the nearest retained ancestor using locally stored bodies.
      * A checked missing body is reported before opening the write transaction. */
-    void restore_omitted_branch(const Chain& chain, const Hash& target);
+    void restore_omitted_branch(const Chain& chain, const Hash& target,
+                                std::optional<Hash> replay_through = {});
     /** Read checked omission records from a stopped v5 or v6 store. A later repair
      * must match these identities against its own write snapshot and validate
      * the complete history. The directory lock and snapshot end on return. */

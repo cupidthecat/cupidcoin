@@ -201,7 +201,8 @@ void InboundSession::service(short events) {
             if (unavailable) {
                 if (phase_ == Phase::offered_body) missing_body_ = unavailable->id;
             } else if (const auto* branch = dynamic_cast<const BranchStateUnavailable*>(&error)) {
-                if (phase_ == Phase::offered_body) missing_branch_ = branch->id;
+                if (phase_ == Phase::offered_body)
+                    missing_branch_ = BranchRecoveryRequest{branch->id, branch->replay_through};
             } else {
                 node_failure_ = failure;
             }
