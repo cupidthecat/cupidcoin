@@ -196,6 +196,8 @@ void usage() {
         "mining-work inspect-template FILE Inspect the committed transactions and payout\n"
         "mining-work review-template FILE JOB PARENT ADDRESS ATOMS WORK\n"
         "mining-work search FILE JOB PARENT FIRST COUNT PROOF\n"
+        "mining-work prove FILE JOB PARENT NONCE PROOF\n"
+        "mining-work seal-template TEMPLATE PROOF JOB PARENT BLOCK\n"
         "mining-work submit FILE PROOF JOB PARENT\n"
         "send ADDRESS AMOUNT FEE           Sign and queue a payment; decimal coin units\n"
         "create-payment ADDRESS AMOUNT FEE FILE  Sign a transaction into a new file\n"
