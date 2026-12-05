@@ -26,6 +26,15 @@ struct HdWalletState {
     bool operator==(const HdWalletState&) const = default;
 };
 
+/** Identity and counters authenticated against one exact encrypted envelope.
+ * The envelope digest is a local change detector, not a recovery credential. */
+struct HdWalletSnapshot {
+    HdWalletState state;
+    Hash anchor;
+    Hash envelope;
+    bool operator==(const HdWalletSnapshot&) const = default;
+};
+
 struct HdWalletAddress {
     WalletPurpose purpose;
     std::uint32_t index;
@@ -118,6 +127,8 @@ public:
                         std::uint32_t network = REGTEST_NETWORK);
     static HdWalletState load(const std::filesystem::path& file, std::span<const Byte> passphrase,
                               std::uint32_t network = REGTEST_NETWORK);
+    static HdWalletSnapshot snapshot(const std::filesystem::path& file, std::span<const Byte> passphrase,
+                                     std::uint32_t network = REGTEST_NETWORK);
     /** Read the saved submission under the wallet lock, without node access. */
     static std::optional<HdWalletSubmission> submission_recovery(const std::filesystem::path& file,
         std::span<const Byte> passphrase, std::uint32_t network = REGTEST_NETWORK);

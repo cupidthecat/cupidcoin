@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "wallet_submission.hpp"
+#include "hd_wallet_envelope.hpp"
 #include "wallet_file.hpp"
 #include "cupid/consensus.hpp"
 #include <algorithm>
@@ -45,6 +46,18 @@ Hash read_hash(std::span<const Byte>& input) {
 
 std::filesystem::path path(const std::filesystem::path& vault, const Hash& anchor) {
     return vault.parent_path() / (".cupid-submission-" + hex(anchor));
+}
+
+Hash envelope_digest(std::span<const Byte> ciphertext) {
+    return tagged_hash("CupidCoin/wallet-envelope-binding/v1", ciphertext);
+}
+
+void require_envelope(const std::filesystem::path& vault, const Hash& expected, std::uint32_t network) {
+    const auto length = hd_wallet_envelope::file_size(network);
+    std::array<Byte, hd_wallet_envelope::max_file_bytes + 1> bytes{};
+    const auto size = wallet_file::read_private(vault, bytes, length);
+    if (size != length || envelope_digest(std::span<const Byte>(bytes).first(size)) != expected)
+        throw Error("Vault changed; close and reopen it before submitting or removing a recovery record");
 }
 
 std::optional<HdWalletSubmission> read(const std::filesystem::path& vault, const TestWalletRoot& root,

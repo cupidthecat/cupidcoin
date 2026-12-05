@@ -294,6 +294,16 @@ HdWalletState TestHdWallet::load(const std::filesystem::path& file, std::span<co
     return state_of(payload);
 }
 
+HdWalletSnapshot TestHdWallet::snapshot(const std::filesystem::path& file,
+        std::span<const Byte> passphrase, std::uint32_t network) {
+    Payload payload(network);
+    wallet_file::Lock lock(directory(file));
+    const auto ciphertext = unlock(file, passphrase, payload);
+    const TestWalletRoot root(payload.root(), network);
+    return {state_of(payload), derive(root, WalletPurpose::receive, 0).owner(),
+            wallet_submission::envelope_digest(ciphertext)};
+}
+
 std::optional<HdWalletSubmission> TestHdWallet::submission_recovery(const std::filesystem::path& file,
         std::span<const Byte> passphrase, std::uint32_t network) {
     Payload payload(network);
