@@ -124,8 +124,22 @@ HistoryArchiveReport signed_forks(const fs::path& root, const KeyPair& alice, co
     }, "different consensus parameters");
     require(restore_history_archive(archive, target, params, report.commitment) == report,
             "restore independently verifies the archive and staged store");
+    const auto disk_target = root / "disk-restored";
+    require(restore_history_archive_disk(archive, disk_target, params, report.commitment) == report,
+            "disk restore independently verifies and publishes the same history");
     {
         Node restored(target, params);
+        Node disk_restored(disk_target, params, ChainstateMode::indexed_metadata, {}, unix_time, std::nullopt, true);
+        require(disk_restored.persistent_branches() && disk_restored.chain().disk_selected() &&
+                    disk_restored.chain().indexed_metadata() && disk_restored.pending().empty() &&
+                    disk_restored.chain().same_arrivals(source.chain()),
+                "disk restore can reopen in combined indexed mode without a migration");
+        disk_restored.compare_replayed_state(source.chain());
+        for (const auto& id : source.chain().arrival_order()) {
+            require(encode_block(disk_restored.block(id)) == encode_block(source.block(id)) &&
+                        *disk_restored.chain().delta(id) == *source.chain().delta(id),
+                    "disk restore retains each exact active and inactive body and undo");
+        }
         compare_nodes(source, restored);
         require(restored.pending().empty() && !fs::exists(target / "wallet-fixture") &&
                     !fs::exists(target / "mempool.dat") &&
@@ -135,17 +149,24 @@ HistoryArchiveReport signed_forks(const fs::path& root, const KeyPair& alice, co
         for (const auto* block : {&fixture.a5, &fixture.a6}) {
             source.accept_block(*block, now);
             restored.accept_block(*block, now);
+            disk_restored.accept_block(*block, now);
         }
         require(restored.chain().tip() == id(fixture.a6),
                 "restored inactive history remains eligible to become selected");
         compare_nodes(source, restored);
         restored.verify();
+        disk_restored.compare_replayed_state(source.chain());
+        require(disk_restored.chain().tip() == id(fixture.a6), "disk-restored branch can win a later reorganization");
+        disk_restored.verify();
     }
     const auto bytes = read_file(archive, FIXTURE_LIMIT);
     rejects("existing archive is never replaced", [&] { export_history_archive(source, archive); },
             "already exists");
     rejects("existing restore directory is never replaced", [&] {
         restore_history_archive(archive, target, params, report.commitment);
+    }, "already exists");
+    rejects("disk restore never replaces an existing directory", [&] {
+        restore_history_archive_disk(archive, disk_target, params, report.commitment);
     }, "already exists");
     require(read_file(archive, FIXTURE_LIMIT) == bytes, "existing archive survives failed replacement");
 
@@ -170,6 +191,10 @@ HistoryArchiveReport signed_forks(const fs::path& root, const KeyPair& alice, co
         restore_history_archive(subset, root / "subset-target", params, report.commitment);
     }, "expected export commitment");
     require(!fs::exists(root / "subset-target"), "wrong commitment leaves no published directory");
+    rejects("disk restore rejects a valid archive missing accepted branches", [&] {
+        restore_history_archive_disk(subset, root / "disk-subset-target", params, report.commitment);
+    }, "expected export commitment");
+    require(!fs::exists(root / "disk-subset-target"), "disk restore publishes nothing on a wrong commitment");
     return report;
 }
 
@@ -325,6 +350,10 @@ void forged_signature(const fs::path& root, const KeyPair& alice, const KeyPair&
         restore_history_archive(bad, root / "forged-target", params, commitment);
     }, "signature");
     require(!fs::exists(root / "forged-target"), "invalid signed history remains unpublished");
+    rejects("disk restore validates signatures before publication", [&] {
+        restore_history_archive_disk(bad, root / "disk-forged-target", params, commitment);
+    }, "signature");
+    require(!fs::exists(root / "disk-forged-target"), "invalid signed history cannot publish a disk store");
 
     // Even trusted local cache damage that survives normal structural checks
     // cannot be exported as a verified source when replay differs.
@@ -545,6 +574,18 @@ void interruptions(const fs::path& root, const HistoryArchiveReport& report) {
             restored.verify();
         }
     }
+    for (const auto event : {Event::restore_block_committed, Event::before_publish, Event::after_publish}) {
+        const auto name = root / ("crash-disk-restore-" + std::to_string(static_cast<int>(event)));
+        crash(event, [&] { restore_history_archive_disk(original, name, params, report.commitment); });
+        require(fs::exists(name) == (event == Event::after_publish),
+                "disk restore final name appears only after verified exclusive publication");
+        if (fs::exists(name)) {
+            Node restored(name, params, ChainstateMode::indexed_metadata, {}, unix_time, std::nullopt, true);
+            require(restored.chain().tip() == report.tip && restored.chain().arrival_count() == report.block_records,
+                    "published interrupted disk restore contains complete accepted history");
+            restored.verify();
+        }
+    }
     require(verify_history_archive(original, params, report.commitment) == report,
             "interruptions do not change the authoritative archive");
 }
@@ -605,6 +646,7 @@ void publication_races(const fs::path& root, const HistoryArchiveReport& report)
 fs::path damaged_stage_parent;
 Hash damaged_branch{};
 LedgerDelta damaged_undo;
+bool resident_readback = true;
 void damage_readback(Event event) {
     if (event != Event::restore_replay_finished) return;
     fs::path stage;
@@ -627,9 +669,11 @@ void damage_readback(Event event) {
     // Demonstrate that the altered inactive undo is structurally acceptable to
     // ordinary cached startup. The restore's independently captured digest
     // must still reject it before publishing the directory.
-    Node reopened(stage, params);
-    require(*reopened.chain().delta(damaged_branch) == damaged_undo,
-            "checksummed inactive undo survives ordinary cached load");
+    if (resident_readback) {
+        Node reopened(stage, params);
+        require(*reopened.chain().delta(damaged_branch) == damaged_undo,
+                "checksummed inactive undo survives ordinary cached load");
+    }
 }
 void persisted_readback_damage(const fs::path& root, const HistoryArchiveReport& report) {
     // Recover the actual losing branch from the original source. It has since
@@ -655,6 +699,13 @@ void persisted_readback_damage(const fs::path& root, const HistoryArchiveReport&
         restore_history_archive(root / "complete.archive", target, params, report.commitment);
     }, "readback disagrees");
     require(!fs::exists(target), "readback damage cannot publish a restore");
+    resident_readback = false;
+    const auto disk_target = root / "damaged-disk-readback-target";
+    rejects("checksummed inactive undo changed before indexed readback", [&] {
+        restore_history_archive_disk(root / "complete.archive", disk_target, params, report.commitment);
+    });
+    require(!fs::exists(disk_target), "indexed readback damage cannot publish a restore");
+    resident_readback = true;
 }
 
 void empty_and_private(const fs::path& root, const KeyPair& key) {
@@ -672,6 +723,11 @@ void empty_and_private(const fs::path& root, const KeyPair& key) {
                 "restore preserves selected profile and genesis");
         Node reopened(target, profile);
         compare_nodes(node, reopened);
+        const auto disk_target = root / ("profile-disk-target-" + suffix);
+        require(restore_history_archive_disk(path, disk_target, profile, report.commitment) == report,
+                "disk restore supports empty history and private profile");
+        Node disk_reopened(disk_target, profile, ChainstateMode::indexed_metadata, {}, unix_time, std::nullopt, true);
+        disk_reopened.compare_replayed_state(node.chain());
         if (report.block_records == 0)
             require(report.body_bytes == 0 && report.largest_body_bytes == 0 &&
                         report.archive_bytes == HEADER + FOOTER, "empty archive has only framing");

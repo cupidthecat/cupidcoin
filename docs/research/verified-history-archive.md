@@ -77,6 +77,29 @@ remove it only after the verifier has stopped. The archive is never changed.
 Both location visitors return provisional offsets until the complete replay
 and final checks succeed.
 
+### Restore using disk-selected state
+
+For archives too large for the resident restoration path, restore directly
+into a new v3 directory with authenticated indexed metadata and disk-selected
+state:
+
+```sh
+cupidcoin-history restore-disk regtest ./history-archive.bin ./new-node EXPECTED_COMMITMENT
+```
+
+Like `restore`, this requires the independently obtained complete archive
+commitment. It validates all bodies, including inactive branches, and retains
+their exact undo records. Before publication it closes and reopens the staged
+database using normal integrity checks in the combined indexed mode. The
+derived-state digest streams the selected coins and historical transaction IDs
+from authenticated storage; the archive commitment and digest must both agree
+with the independently replayed values. The new directory is published without
+replacement only after readback succeeds. No anchor, source database or assumed
+state is used.
+
+The new directory can subsequently be opened in the existing indexed mode.
+The ordinary `restore` command remains available with its original behavior.
+
 ### Recover one known body
 
 The archive utility can also recover a single canonical block body to a new
@@ -365,9 +388,11 @@ workspace. SQLite's [cache size documentation](https://www.sqlite.org/pragma.htm
 describes page-cache targets as suggestions; SQLite and system allocations,
 WAL bookkeeping, temporary files (which may use a separate temporary filesystem)
 and obsolete index paths still have resource costs. This is not a total memory
-or disk-space bound. Restore still uses the resident path and needs space for
-the complete new SQLite database and transient WAL. No startup authority or
-pruning policy changes.
+or disk-space bound. `restore-disk` uses the same indexed storage approach for
+replay and readback, rather than retaining the complete ledger and metadata in
+memory. Both restore variants need space for the complete new SQLite database
+and transient WAL; the disk variant also needs its private indexes. No startup
+authority or pruning policy changes.
 
 ## Measurements and failure tests
 

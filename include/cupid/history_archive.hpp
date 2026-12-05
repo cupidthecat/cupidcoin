@@ -131,4 +131,10 @@ HistoryArchiveReport restore_history_archive(const std::filesystem::path& archiv
                                              const std::filesystem::path& destination,
                                              const ConsensusParams& params,
                                              const Hash& expected);
+/** Restore into a fresh v3 authenticated disk-selected store with indexed
+ * metadata. Independently replay and reopen before publishing, streaming the
+ * derived-state comparison without retaining a complete resident ledger or
+ * history index. All bodies and undo remain available. No anchor is used. */
+HistoryArchiveReport restore_history_archive_disk(const std::filesystem::path& archive,
+    const std::filesystem::path& destination, const ConsensusParams& params, const Hash& expected);
 } // namespace cupid
