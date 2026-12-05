@@ -239,7 +239,7 @@ void usage() {
         "enable-undo-omissions             Enable checked undo markers in schema v6\n"
         "omit-undo BLOCK_ID [BLOCK_ID...]  Replace checked undo records on a stopped schema-v6 node\n"
         "restart-anchor                    Print a local validated-prefix commitment\n"
-        "collect-branch-garbage            Verify all branch roots and remove unreachable nodes\n"
+        "collect-branch-garbage [MAX-REMOVALS] Verify all branch roots and remove unreachable nodes\n"
         "--version                         Print the core and dependency versions\n\n"
         "Retain restart anchors independently from your own validated local history.\n"
         "Never use an anchor from a peer or untrusted database. An older anchor cannot\n"
@@ -1070,9 +1070,17 @@ int main(int argc, char** argv) {
         };
         // Reject malformed indexed opens before taking ownership of the store.
         // Network commands validate their endpoints and options at their own opens.
+        std::optional<std::uint64_t> branch_gc_limit;
+        if (command == "collect-branch-garbage") {
+            need(0,1);
+            if (index < argc) {
+                branch_gc_limit = integer(argv[index]);
+                if (*branch_gc_limit == 0 || *branch_gc_limit > MAX_BRANCH_GC_REMOVALS)
+                    throw Error("branch collection deletion limit must be in 1..100000");
+            }
+        }
         if (indexed_metadata) {
-            if (command == "info" || command == "verify" || command == "restart-anchor" ||
-                command == "collect-branch-garbage") need(0,0);
+            if (command == "info" || command == "verify" || command == "restart-anchor") need(0,0);
             else if (command == "mine") {
                 need(1,2);
                 const auto count = integer(argv[index]);
@@ -1829,7 +1837,7 @@ int main(int argc, char** argv) {
         }
         if (command == "reindex" || command == "enable-branch-state" || command == "enable-block-metadata" ||
             command == "separate-block-bodies" || command == "enable-undo-omissions" ||
-            command == "restart-anchor" || command == "collect-branch-garbage")
+            command == "restart-anchor")
             need(0,0);
         if (directory.empty()) directory = default_directory(params.network);
         if (command == "restart-anchor" && !std::filesystem::is_regular_file(directory / "chainstate.required"))
@@ -1983,12 +1991,13 @@ int main(int argc, char** argv) {
             if (command == "verify") node.verify();
             print_info(node);
         } else if (command == "collect-branch-garbage") {
-            const auto report = node.collect_branch_garbage(restart_anchor);
+            const auto report = node.collect_branch_garbage(restart_anchor, branch_gc_limit);
             std::cout << "{\"roots_verified\":" << report.roots_verified
                       << ",\"nodes_retained\":" << report.nodes_retained
                       << ",\"nodes_removed\":" << report.nodes_removed;
             if (restart_anchor) std::cout << ",\"roots_anchored\":" << report.roots_anchored;
             if (report.roots_omitted) std::cout << ",\"roots_omitted\":" << report.roots_omitted;
+            if (branch_gc_limit) std::cout << ",\"unreachable_remaining\":" << report.unreachable_remaining;
             std::cout << "}\n";
         } else if (command == "balance") {
             need(0,1);

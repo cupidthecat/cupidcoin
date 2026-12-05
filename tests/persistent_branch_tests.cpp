@@ -1374,6 +1374,38 @@ void branch_garbage_collection(const std::filesystem::path& base, const Forks& f
         operational_rejection("unexpected reachable mutation rolls back sweep", [&] { node.collect_branch_garbage(); });
         db.execute("DROP TRIGGER damage_gc");
         unchanged();
+        rejects("zero deletion limit is rejected", [&] { node.collect_branch_garbage(prefix, 0); }, "deletion limit");
+        rejects("excessive deletion limit is rejected", [&] {
+            node.collect_branch_garbage(prefix, MAX_BRANCH_GC_REMOVALS + 1);
+        }, "deletion limit");
+        unchanged();
+        db.execute("CREATE TRIGGER fail_bounded_gc AFTER DELETE ON branch_nodes BEGIN "
+                   "SELECT RAISE(ABORT,'injected bounded sweep failure'); END");
+        rejects("bounded sweep rolls back its batch", [&] { node.collect_branch_garbage(prefix, 1); },
+                "injected bounded sweep failure");
+        db.execute("DROP TRIGGER fail_bounded_gc");
+        unchanged();
+        std::size_t remaining = orphan.nodes.size();
+        while (remaining) {
+            const auto batch = node.collect_branch_garbage(prefix, 1);
+            --remaining;
+            require(batch.roots_verified == expected_roots.size() && batch.roots_anchored == prefix.blocks &&
+                        batch.nodes_retained == expected_nodes.size() && batch.nodes_removed == 1 &&
+                        batch.unreachable_remaining == remaining,
+                    "each sweep slice authenticates all roots and removes exactly one unreachable node");
+            const auto current_nodes = gc_rows(db, nodes);
+            require(current_nodes.size() == expected_nodes.size() + remaining &&
+                        std::ranges::all_of(expected_nodes, [&](const auto& row) {
+                            const auto found = current_nodes.find(row.first);
+                            return found != current_nodes.end() && found->second == row.second;
+                        }) && gc_rows(db, roots) == expected_roots,
+                    "bounded sweep preserves every reachable node and root");
+            before.unchanged(node.chain(), node.pending(), path, id(fixture.b5));
+        }
+        const auto done = node.collect_branch_garbage(prefix, 1);
+        require(done.nodes_removed == 0 && done.unreachable_remaining == 0,
+                "bounded collection finishes with an empty remaining count");
+        insert_orphans(db);
         const auto report = node.collect_branch_garbage(prefix);
         require(report.roots_verified == expected_roots.size() && report.nodes_retained == expected_nodes.size() &&
                 report.nodes_removed == orphan.nodes.size() && report.roots_anchored == prefix.blocks,

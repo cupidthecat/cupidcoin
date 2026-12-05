@@ -364,20 +364,37 @@ void check_history_directory(const std::filesystem::path& directory) {
         check_regular(directory / name, false);
 }
 
-/** Sweep exactly the complement of the authenticated temporary mark set. */
-std::pair<std::uint64_t, std::uint64_t> sweep_branch_nodes(sqlite3* database) {
+struct BranchSweep {
+    std::uint64_t retained, removed, remaining;
+};
+
+/** Sweep the complement of the authenticated temporary mark set, optionally
+ * stopping after a bounded batch. Never reuse marks across transactions. */
+BranchSweep sweep_branch_nodes(sqlite3* database,
+                              std::optional<std::uint64_t> max_removals = std::nullopt) {
     const auto retained = scalar(database, "SELECT count(*) FROM temp.gc_marks");
     const auto total = scalar(database, "SELECT count(*) FROM branch_nodes");
     if (retained < 0 || total < retained) throw CoinViewError("branch collection mark count is inconsistent");
-    const auto removed = total - retained;
-    execute(database, "DELETE FROM branch_nodes WHERE NOT EXISTS "
-        "(SELECT 1 FROM temp.gc_marks WHERE gc_marks.hash=branch_nodes.hash)");
+    const auto unreachable = total - retained;
+    const auto removed = max_removals
+        ? std::min(unreachable, static_cast<sqlite3_int64>(*max_removals)) : unreachable;
+    if (max_removals) {
+        Statement remove(database, "DELETE FROM branch_nodes WHERE hash IN ("
+            "SELECT n.hash FROM branch_nodes n WHERE NOT EXISTS "
+            "(SELECT 1 FROM temp.gc_marks WHERE gc_marks.hash=n.hash) ORDER BY n.hash LIMIT ?1)");
+        remove.number(1, removed);
+        remove.done();
+    } else {
+        execute(database, "DELETE FROM branch_nodes WHERE NOT EXISTS "
+            "(SELECT 1 FROM temp.gc_marks WHERE gc_marks.hash=branch_nodes.hash)");
+    }
     if (sqlite3_changes64(database) != removed ||
-        scalar(database, "SELECT count(*) FROM branch_nodes") != retained ||
+        scalar(database, "SELECT count(*) FROM branch_nodes") != total - removed ||
         scalar(database, "SELECT count(*) FROM temp.gc_marks WHERE NOT EXISTS "
             "(SELECT 1 FROM branch_nodes WHERE branch_nodes.hash=gc_marks.hash)") != 0)
         throw CoinViewError("branch collection sweep differs from authenticated marks");
-    return {static_cast<std::uint64_t>(retained), static_cast<std::uint64_t>(removed)};
+    return {static_cast<std::uint64_t>(retained), static_cast<std::uint64_t>(removed),
+            static_cast<std::uint64_t>(unreachable - removed)};
 }
 }
 
@@ -2768,7 +2785,8 @@ BranchPruneReport Chainstate::prune_branch_state(const std::filesystem::path& di
             ++report.omitted_roots;
         }
     }
-    const auto [retained, removed] = sweep_branch_nodes(state.database);
+    const auto [retained, removed, remaining] = sweep_branch_nodes(state.database);
+    if (remaining != 0) throw CoinViewError("branch pruning did not complete its sweep");
     report.nodes_retained = retained;
     report.nodes_removed = removed;
     state.require_changes(before, report.omitted_roots + report.nodes_removed);
@@ -2902,7 +2920,10 @@ void Chainstate::verify_branch_state(const Chain& verified) const {
         });
     });
 }
-BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain, std::optional<RestartAnchor> anchor) {
+BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain, std::optional<RestartAnchor> anchor,
+                                                  std::optional<std::uint64_t> max_removals) {
+    if (max_removals && (*max_removals == 0 || *max_removals > MAX_BRANCH_GC_REMOVALS))
+        throw Error("branch collection deletion limit must be in 1..100000");
     auto& state = *impl_;
     require_usable();
     if (state.operation_active || chain.undo_source_.lock() != state.undo_source)
@@ -3022,7 +3043,7 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain, std::optio
         }
         const auto before = sqlite3_total_changes64(state.database);
         transaction.begin_apply();
-        const auto [retained, removed] = sweep_branch_nodes(state.database);
+        const auto [retained, removed, remaining] = sweep_branch_nodes(state.database, max_removals);
         if (sqlite3_total_changes64(state.database) - before != static_cast<sqlite3_int64>(removed))
             throw CoinViewError("branch collection sweep differs from authenticated marks");
         state.require_tip(chain.tip());
@@ -3030,6 +3051,7 @@ BranchGcReport Chainstate::collect_branch_garbage(const Chain& chain, std::optio
         execute(state.database, "DROP TABLE temp.gc_roots; DROP TABLE temp.gc_marks");
         report.nodes_retained = retained;
         report.nodes_removed = removed;
+        report.unreachable_remaining = remaining;
         transaction.begin_selected();
         transaction.commit();
         return report;
