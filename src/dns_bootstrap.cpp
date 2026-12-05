@@ -3,6 +3,7 @@
 #include "network_endpoint.hpp"
 #include "peer_discovery.hpp"
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstring>
 #include <memory>
@@ -70,11 +71,16 @@ std::vector<PeerEndpoint> resolve_dns_seed(std::uint32_t network, std::string_vi
     const auto result = ::getaddrinfo(parsed.host.c_str(), service.c_str(), &hints, &raw);
     if (result != 0) throw Error(std::string("DNS seed lookup failed: ") + ::gai_strerror(result));
     const std::unique_ptr<addrinfo, decltype(&::freeaddrinfo)> records(raw, ::freeaddrinfo);
-    std::vector<PeerEndpoint> endpoints;
-    endpoints.reserve(MAX_DNS_SEED_RESULTS);
+    // Keep enough prefixes from each family to fill the entire output if the
+    // other family has few or no usable answers. An early flood of one family
+    // cannot consume the output before we examine the remaining bounded list.
+    std::array<std::vector<PeerEndpoint>, 2> candidates;
+    for (auto& family : candidates) family.reserve(MAX_DNS_SEED_RESULTS);
+    std::size_t first_family = 0;
     std::size_t scanned = 0;
     for (auto* entry = records.get(); entry && scanned < MAX_DNS_SEED_RECORDS &&
-         endpoints.size() < MAX_DNS_SEED_RESULTS; entry = entry->ai_next, ++scanned) {
+         (candidates[0].size() < MAX_DNS_SEED_RESULTS || candidates[1].size() < MAX_DNS_SEED_RESULTS);
+         entry = entry->ai_next, ++scanned) {
         if ((entry->ai_family != AF_INET && entry->ai_family != AF_INET6) ||
             !entry->ai_addr || entry->ai_addrlen > sizeof(sockaddr_storage) ||
             entry->ai_addrlen < sizeof(sa_family_t) || entry->ai_socktype != SOCK_STREAM ||
@@ -83,10 +89,24 @@ std::vector<PeerEndpoint> resolve_dns_seed(std::uint32_t network, std::string_vi
         std::memcpy(&native, entry->ai_addr, entry->ai_addrlen);
         if (native.ss_family != entry->ai_family) continue;
         const auto endpoint = accepted_endpoint(native, entry->ai_addrlen);
-        if (endpoint && discoverable(*endpoint, parsed.port) &&
-            std::ranges::find(endpoints, *endpoint) == endpoints.end())
-            endpoints.push_back(*endpoint);
+        if (!endpoint || !discoverable(*endpoint, parsed.port)) continue;
+        const std::size_t family = endpoint->family() == PeerEndpoint::Family::ipv4 ? 0 : 1;
+        auto& selected = candidates[family];
+        const auto group = address_group(*endpoint);
+        if (selected.size() == MAX_DNS_SEED_RESULTS || std::ranges::any_of(selected, [&](const auto& other) {
+                return address_group(other) == group;
+            })) continue;
+        if (candidates[0].empty() && candidates[1].empty()) first_family = family;
+        selected.push_back(*endpoint);
     }
+    std::vector<PeerEndpoint> endpoints;
+    endpoints.reserve(MAX_DNS_SEED_RESULTS);
+    // Preserve resolver order within each family and its first eligible family.
+    // Alternate while both have candidates; use any remaining capacity for the other.
+    for (std::size_t i = 0; i < MAX_DNS_SEED_RESULTS && endpoints.size() < MAX_DNS_SEED_RESULTS; ++i)
+        for (const auto family : {first_family, 1 - first_family})
+            if (i < candidates[family].size() && endpoints.size() < MAX_DNS_SEED_RESULTS)
+                endpoints.push_back(candidates[family][i]);
     if (endpoints.empty()) throw Error("DNS seed returned no eligible public peers");
     return endpoints;
 }

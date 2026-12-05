@@ -42,6 +42,23 @@ void add(std::string_view endpoint) {
     record.info.ai_socktype = SOCK_STREAM;
     record.info.ai_protocol = IPPROTO_TCP;
 }
+
+void add_mapped(std::string_view endpoint) {
+    add(endpoint);
+    auto& record = answers.back();
+    sockaddr_in original{};
+    std::memcpy(&original, &record.address.address, sizeof(original));
+    sockaddr_in6 mapped{};
+    mapped.sin6_family = AF_INET6;
+    mapped.sin6_port = original.sin_port;
+    mapped.sin6_addr.s6_addr[10] = mapped.sin6_addr.s6_addr[11] = 0xff;
+    std::memcpy(mapped.sin6_addr.s6_addr + 12, &original.sin_addr, sizeof(original.sin_addr));
+    record.address = {};
+    std::memcpy(&record.address.address, &mapped, sizeof(mapped));
+    record.address.size = sizeof(mapped);
+    record.info.ai_family = AF_INET6;
+    record.info.ai_addrlen = sizeof(mapped);
+}
 } // namespace
 
 extern "C" int __wrap_getaddrinfo(const char* node, const char* service,
@@ -117,26 +134,93 @@ int main() {
               "DNS candidates must be public, distinct, and match the selected port");
 
         answers.clear();
+        // One prefix must not consume the entire bootstrap list. Keep the first
+        // eligible endpoint in each group, including normalized IPv4 aliases.
         for (std::size_t i = 1; i <= MAX_DNS_SEED_RESULTS + 1; ++i)
             add("11.0.2." + std::to_string(i) + ":12345");
+        add_mapped("11.0.2.100:12345");
+        add("[2600:1234:1::1]:12345");
+        add("[2600:1234:1:abcd::2]:12345");
+        add("11.0.3.1:12345");
+        add("[2600:1234:2::1]:12345");
+        add_mapped("11.0.4.1:12345");
+        add("11.0.4.2:12345");
+        const auto diverse = resolve_dns_seed(network, "seed.example:12345");
+        check(diverse == std::vector{PeerEndpoint::parse("11.0.2.1:12345"),
+                                    PeerEndpoint::parse("[2600:1234:1::1]:12345"),
+                                    PeerEndpoint::parse("11.0.3.1:12345"),
+                                    PeerEndpoint::parse("[2600:1234:2::1]:12345"),
+                                    PeerEndpoint::parse("11.0.4.1:12345")},
+              "concentrated DNS answers excluded independent prefixes");
+
+        answers.clear();
+        // Even if the first family has enough distinct prefixes to fill every
+        // slot, subsequent eligible answers of the other family must get a turn.
+        for (std::size_t i = 1; i <= MAX_DNS_SEED_RESULTS; ++i)
+            add("11.0." + std::to_string(i) + ".1:12345");
+        for (std::size_t i = 1; i <= MAX_DNS_SEED_RESULTS; ++i)
+            add("[2600:1234:" + std::to_string(i) + "::1]:12345");
+        const auto balanced = resolve_dns_seed(network, "seed.example:12345");
+        check(balanced.size() == MAX_DNS_SEED_RESULTS, "mixed-family output exceeded limit");
+        for (std::size_t i = 0; i < balanced.size(); ++i) {
+            const auto group = std::to_string(i / 2 + 1);
+            check(balanced[i] == PeerEndpoint::parse(i % 2 == 0 ?
+                "11.0." + group + ".1:12345" : "[2600:1234:" + group + "::1]:12345"),
+                "DNS output lost family diversity or reordered prefixes within a family");
+        }
+
+        answers.clear();
+        add("[2600:1234:1::1]:12345");
+        for (std::size_t i = 1; i <= MAX_DNS_SEED_RESULTS; ++i)
+            add("11.0." + std::to_string(i) + ".1:12345");
+        const auto sparse = resolve_dns_seed(network, "seed.example:12345");
+        check(sparse.size() == MAX_DNS_SEED_RESULTS &&
+              sparse.front() == PeerEndpoint::parse("[2600:1234:1::1]:12345") &&
+              sparse.back() == PeerEndpoint::parse("11.0.15.1:12345"),
+              "sparse family lost its first place or left usable slots empty");
+
+        answers.clear();
+        for (std::size_t i = 1; i <= MAX_DNS_SEED_RESULTS + 1; ++i)
+            add("11.0." + std::to_string(i) + ".1:12345");
         const auto limited = resolve_dns_seed(network, "seed.example.:12345");
         check(limited.size() == MAX_DNS_SEED_RESULTS &&
-              limited.back() == PeerEndpoint::parse("11.0.2.16:12345"),
+              limited.back() == PeerEndpoint::parse("11.0.16.1:12345"),
               "DNS candidate output exceeded its bound");
+        answers.clear();
+        for (std::size_t i = 1; i <= MAX_DNS_SEED_RESULTS + 1; ++i)
+            add("[2600:1234:" + std::to_string(i) + "::1]:12345");
+        const auto limited6 = resolve_dns_seed(network, "seed.example:12345");
+        check(limited6.size() == MAX_DNS_SEED_RESULTS &&
+              limited6.back() == PeerEndpoint::parse("[2600:1234:16::1]:12345"),
+              "IPv6-only seed lost usable capacity");
+
+        answers.clear();
+        for (std::size_t i = 1; i <= MAX_DNS_SEED_RESULTS; ++i)
+            add("11.0." + std::to_string(i) + ".1:12345");
+        while (answers.size() < MAX_DNS_SEED_RECORDS - 1) add("127.0.0.1:12345");
+        add("[2600:1234:1::1]:12345");
+        add("[2600:1234:2::1]:12345");
+        const auto boundary = resolve_dns_seed(network, "seed.example:12345");
+        std::vector expected_boundary{PeerEndpoint::parse("11.0.1.1:12345"),
+                                      PeerEndpoint::parse("[2600:1234:1::1]:12345")};
+        for (std::size_t i = 2; i < MAX_DNS_SEED_RESULTS; ++i)
+            expected_boundary.push_back(PeerEndpoint::parse("11.0." + std::to_string(i) + ".1:12345"));
+        check(boundary == expected_boundary,
+              "DNS selection did not respect the inclusive scan boundary");
         answers.clear();
         for (std::size_t i = 0; i < MAX_DNS_SEED_RECORDS; ++i)
             add("127.0.0.1:12345");
         add("11.0.1.5:12345");
         rejects([&] { (void)resolve_dns_seed(network, "seed.example:12345"); },
                 "DNS scan crossed its record limit");
-        check(frees == 3, "rejected answer list was not freed");
+        check(frees == 8, "rejected answer list was not freed");
         answers.clear();
         rejects([&] { (void)resolve_dns_seed(network, "seed.example:12345"); },
                 "empty DNS answer accepted");
         lookup_status = EAI_AGAIN;
         rejects([&] { (void)resolve_dns_seed(network, "seed.example:12345"); },
                 "temporary DNS failure accepted");
-        check(calls == 5 && frees == 3, "unexpected lookup ownership");
+        check(calls == 10 && frees == 8, "unexpected lookup ownership");
         std::cout << checks << " DNS bootstrap checks passed\n";
         return 0;
     } catch (const std::exception& error) {

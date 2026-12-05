@@ -7,6 +7,7 @@ inline constexpr std::size_t MAX_DNS_SEED_RESULTS = 16;
 inline constexpr std::size_t MAX_DNS_SEED_RECORDS = 256;
 
 /** Resolve one explicitly selected testnet-v1 DNS seed to numeric public peers.
+ * Keep one endpoint per discovery prefix and alternate families when available.
  * This is a blocking system resolver call for a standalone command. Never call
  * it from the node owner loop. No socket connection or Node access occurs here.
  */
