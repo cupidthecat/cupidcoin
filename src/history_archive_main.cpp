@@ -16,6 +16,8 @@ void usage() {
         "  cupidcoin-history export-disk PROFILE SOURCE-DIRECTORY ARCHIVE SCRATCH-PARENT\n"
         "  cupidcoin-history verify PROFILE ARCHIVE [EXPECTED-COMMITMENT]\n"
         "  cupidcoin-history verify-disk PROFILE ARCHIVE SCRATCH-PARENT [EXPECTED-COMMITMENT]\n"
+        "  cupidcoin-history audit-supply PROFILE ARCHIVE EXPECTED-COMMITMENT\n"
+        "  cupidcoin-history audit-supply-disk PROFILE ARCHIVE SCRATCH-PARENT EXPECTED-COMMITMENT\n"
         "  cupidcoin-history restore PROFILE ARCHIVE NEW-DIRECTORY EXPECTED-COMMITMENT\n"
         "  cupidcoin-history restore-disk PROFILE ARCHIVE NEW-DIRECTORY EXPECTED-COMMITMENT\n"
         "  cupidcoin-history locate PROFILE ARCHIVE EXPECTED-COMMITMENT BLOCK-ID\n"
@@ -91,6 +93,17 @@ void print(const HistoryArchiveReport& report, bool source_bound) {
               << ",\"archive_bytes\":" << report.archive_bytes
               << ",\"source_bound\":" << (source_bound ? "true" : "false") << "}\n";
 }
+
+void print(const HistorySupplyAudit& report) {
+    std::cout << "{\"genesis\":\"" << hex(report.history.genesis)
+              << "\",\"tip\":\"" << hex(report.history.tip)
+              << "\",\"commitment\":\"" << hex(report.history.commitment)
+              << "\",\"selected_height\":" << report.selected_height
+              << ",\"utxos\":" << report.utxos
+              << ",\"scheduled_subsidy_atomic\":" << report.scheduled_subsidy
+              << ",\"unclaimed_reward_atomic\":" << report.unclaimed_reward
+              << ",\"utxo_value_atomic\":" << report.utxo_value << "}\n";
+}
 }
 
 int main(int argc, char** argv) {
@@ -112,6 +125,10 @@ int main(int argc, char** argv) {
         } else if (command == "verify" && (argc == 4 || argc == 5)) {
             const auto expected = argc == 5 ? std::optional<Hash>(hash_from_hex(argv[4])) : std::nullopt;
             print(verify_history_archive(argv[3], *profile, expected), expected.has_value());
+        } else if (command == "audit-supply" && argc == 5) {
+            print(audit_history_supply(argv[3], *profile, hash_from_hex(argv[4])));
+        } else if (command == "audit-supply-disk" && argc == 6) {
+            print(audit_history_supply(argv[3], *profile, hash_from_hex(argv[5]), argv[4]));
         } else if (command == "verify-disk" && (argc == 5 || argc == 6)) {
             const auto expected = argc == 6 ? std::optional<Hash>(hash_from_hex(argv[5])) : std::nullopt;
             print(verify_history_archive_disk(argv[3], *profile, argv[4], expected), expected.has_value());

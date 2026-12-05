@@ -577,6 +577,46 @@ HistoryArchiveReport replay_archive(int fd, Chain& replay, Accept&& accept,
     return report;
 }
 
+void add_audit_amount(Amount& total, Amount amount) {
+    if (amount > MAX_MONEY - total) throw Error("Supply audit total exceeds the money range");
+    total += amount;
+}
+
+template<class VisitCoins>
+void reconcile_selected_supply(const Chain& chain, VisitCoins&& visit_coins, HistorySupplyAudit& audit) {
+    audit.selected_height = chain.tip_header().height;
+    for (std::uint64_t height = 0; height < audit.selected_height;) {
+        ++height;
+        const auto delta = chain.delta(chain.active_id(height));
+        Amount spent = 0, regular_outputs = 0, reward = 0;
+        for (const auto& [point, coin] : delta->spent) {
+            (void)point;
+            add_audit_amount(spent, coin.output.amount);
+        }
+        for (const auto& [point, coin] : delta->created) {
+            (void)point;
+            add_audit_amount(coin.coinbase ? reward : regular_outputs, coin.output.amount);
+        }
+        // Output/input pairs within a block cancel from its net delta.
+        if (regular_outputs > spent) throw Error("Supply audit found more regular outputs than spent value");
+        const auto permitted_subsidy = subsidy(height, chain.params());
+        Amount permitted_reward = permitted_subsidy;
+        add_audit_amount(permitted_reward, spent - regular_outputs);
+        if (reward > permitted_reward) throw Error("Supply audit found a coinbase above the permitted reward");
+        add_audit_amount(audit.scheduled_subsidy, permitted_subsidy);
+        add_audit_amount(audit.unclaimed_reward, permitted_reward - reward);
+        if (audit.unclaimed_reward > audit.scheduled_subsidy)
+            throw Error("Supply audit found a negative selected supply");
+    }
+
+    visit_coins([&](const OutPoint&, const Coin& coin) {
+        add_audit_amount(audit.utxo_value, coin.output.amount);
+        ++audit.utxos;
+    });
+    if (audit.utxo_value != audit.scheduled_subsidy - audit.unclaimed_reward)
+        throw Error("Supply audit does not reconcile with the selected UTXO set");
+}
+
 HistoryArchiveReport verify_archive(const fs::path& archive, const ConsensusParams& params,
     std::optional<Hash> expected, const std::function<void(const HistoryArchiveLocation&)>& visit) {
     Descriptor file(open_archive(archive));
@@ -683,6 +723,29 @@ HistoryArchiveReport verify_history_archive(const fs::path& archive, const Conse
 HistoryArchiveReport verify_history_archive_disk(const fs::path& archive, const ConsensusParams& params,
     const fs::path& workspace_parent, std::optional<Hash> expected) {
     return verify_archive_disk(archive, params, workspace_parent, expected, {});
+}
+
+HistorySupplyAudit audit_history_supply(const fs::path& archive, const ConsensusParams& params,
+    const Hash& expected, const std::optional<fs::path>& workspace_parent) {
+    Descriptor file(open_archive(archive));
+    HistorySupplyAudit audit;
+    if (workspace_parent) {
+        audit.history = replay_disk_archive(file.get(), params, *workspace_parent, expected, {},
+            [&](const Chain& chain, const Chainstate& store) {
+                reconcile_selected_supply(chain, [&](const auto& coins) {
+                    store.visit_selected_state(chain, coins, {});
+                }, audit);
+            });
+    } else {
+        Chain chain(params);
+        audit.history = replay_archive(file.get(), chain, [&](const Block& block, std::uint64_t now) {
+            return chain.add(block, now);
+        }, expected, {});
+        reconcile_selected_supply(chain, [&](const auto& coins) {
+            for (const auto& [point, coin] : chain.ledger().coins) coins(point, coin);
+        }, audit);
+    }
+    return audit;
 }
 
 HistoryArchiveReport verify_history_archive_locations(const fs::path& archive,
