@@ -144,6 +144,26 @@ with tempfile.TemporaryDirectory(prefix="cupid-rpc-cli-") as temporary:
         check(json.loads(run(directory, "rpc-transaction-status", txid)) == confirmed,
               "local and RPC transaction observations agree")
 
+    original, bumped, bumped_again = (root / name for name in ("original.bin", "bumped.bin", "bumped-again.bin"))
+    original_id = run(directory, "--plaintext-regtest", "create-payment", bob, "1", "0.00001", original)
+    bumped_id = run(directory, "--plaintext-regtest", "create-payment", bob, "1", "0.0001", bumped)
+    final_id = run(directory, "--plaintext-regtest", "create-payment", bob, "1", "0.0002", bumped_again)
+    run(directory, "submit", original, original_id)
+    run(directory, "replace-pending", bumped, original_id, bumped_id, "0.00009", success=False)
+    check(run(directory, "replace-pending", bumped, original_id, bumped_id, "0.0001") == bumped_id,
+          "direct CLI acknowledges explicit reviewed replacement")
+    with service(directory):
+        run(directory, "rpc-submit", bumped_again, final_id, success=False)
+        run(directory, "rpc-replace-pending", bumped_again, bumped_id, final_id, "0.00019", success=False)
+        check(run(directory, "rpc-replace-pending", bumped_again, bumped_id, final_id, "0.0002") == final_id,
+              "RPC CLI acknowledges second explicit reviewed replacement")
+        check(json.loads(run(directory, "rpc-transaction-status", original_id))["status"] == "unknown" and
+              json.loads(run(directory, "rpc-transaction-status", bumped_id))["status"] == "unknown" and
+              json.loads(run(directory, "rpc-transaction-status", final_id))["status"] == "pending",
+              "RPC CLI reports old IDs removed and the reviewed replacement pending")
+    check((directory / "mempool.dat").read_bytes() == struct.pack("<II", 1, bumped_again.stat().st_size) +
+          bumped_again.read_bytes(), "replacement persists exactly the signed input file")
+
     for network, other in (("private-test", "testnet-v1"), ("testnet-v1", "private-test")):
         scoped = root / network
         with service(scoped, network):

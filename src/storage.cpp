@@ -109,7 +109,8 @@ void write_file_new(const std::filesystem::path& path, std::span<const Byte> dat
     sync_directory(path);
 }
 
-void write_file_atomic(const std::filesystem::path& path, std::span<const Byte> data) {
+void write_file_atomic(const std::filesystem::path& path, std::span<const Byte> data, bool* renamed) {
+    if (renamed) *renamed = false;
     // The data-directory lock serializes writers. A fresh mkstemp file avoids
     // following attacker-controlled or stale temporary-file symlinks.
     auto name = path.string() + ".tmp.XXXXXX";
@@ -126,6 +127,7 @@ void write_file_atomic(const std::filesystem::path& path, std::span<const Byte> 
         open = false;
         if (closed != 0) io_error("close temporary file");
         if (::rename(temporary.c_str(), path.c_str()) != 0) io_error("replace file");
+        if (renamed) *renamed = true;
         sync_directory(path);
     } catch (...) {
         if (open) ::close(fd);

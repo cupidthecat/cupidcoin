@@ -9,7 +9,9 @@ namespace cupid {
  */
 void create_directories_durable(const std::filesystem::path& directory);
 Bytes read_file(const std::filesystem::path& path, std::size_t limit);
-void write_file_atomic(const std::filesystem::path& path, std::span<const Byte> data);
+/** If supplied, renamed is set at the publication point, even if the
+ * following directory sync fails. */
+void write_file_atomic(const std::filesystem::path& path, std::span<const Byte> data, bool* renamed = nullptr);
 void write_file_new(const std::filesystem::path& path, std::span<const Byte> data);
 
 class BlockLog {
