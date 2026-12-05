@@ -10,6 +10,7 @@ on:
       - contrib/source-sbom.py
       - docs/source-sbom.cdx.json
       - include/**
+      - benchmarks/pow_hashrate_bench.cpp
       - src/**
       - tests/**
   pull_request:
@@ -20,6 +21,7 @@ on:
       - contrib/source-sbom.py
       - docs/source-sbom.cdx.json
       - include/**
+      - benchmarks/pow_hashrate_bench.cpp
       - src/**
       - tests/**
   workflow_dispatch:
@@ -97,7 +99,7 @@ jobs:
       - name: Build the offline wallet tests
         shell: pwsh
         run: |
-          cmake -S . -B build -G 'Visual Studio 17 2022' -A x64 -DCUPID_WALLET_STORAGE_TESTS_ONLY=ON `
+          cmake -S . -B build -G 'Visual Studio 17 2022' -A x64 -DCUPID_WALLET_STORAGE_TESTS_ONLY=ON -DCUPID_BENCHMARKS=ON `
             "-DOPENSSL_ROOT_DIR=$env:CUPID_OPENSSL_ROOT" -DOPENSSL_USE_STATIC_LIBS=ON `
             -DOPENSSL_MSVC_STATIC_RT=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

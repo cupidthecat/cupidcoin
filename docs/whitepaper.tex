@@ -33,7 +33,7 @@ transactions. Each full node checks the blocks it receives and selects the
 valid history with the greatest accumulated work. We describe the payment
 rules, commitments, mining incentives, and assumptions under which the
 ledger can settle payments. The implementation runs on three test profiles,
-including a public testnet. Mainnet is disabled and permanent monetary rules await approval.
+including a public testnet. Mainnet is disabled and awaits approval.
 \end{abstract}
 
 \section{Introduction}
@@ -238,18 +238,14 @@ Testnet-v1   & 21,000 & 12  & ASERT\\
 \end{tabular}
 \end{center}
 
-A capped proposal starts at 50 coins, halves every 210,000 blocks, and uses
-a 600-second target cadence. At full claims, integer rounding and the
-empty genesis yield at most 20,999,949.97690000 coins. A permanent subsidy
-is also under study. It would provide a recurring coin-denominated reward
-while increasing supply. Under a capped schedule the subsidy eventually
-reaches zero and fees fund the entire block reward. When fee revenue varies
-sharply between blocks, models identify conditions under which miners might
-try to replace a recently mined block~\cite{carlsten}. The research compares
-both policies using the same fee sequences. Neither those sequences nor a
-given subsidy tells us what hash rate the future revenue would buy. The
-mainnet issuance schedule, distribution, cadence, and initial difficulty
-require approval.
+The launch candidate starts at 50 coins, halves every 210,000 blocks, and
+targets a 600-second interval. Genesis issues no coins. Miners can claim the
+full subsidy and fees from block one, with a 100-block maturity period.
+At full claims, integer rounding yields at most 20,999,949.97690000 coins.
+Once the subsidy reaches zero, fees fund the entire reward. When those fees
+vary sharply between blocks, a miner may try to replace a recent block to
+collect its fees~\cite{carlsten}. The approved test baseline still needs
+separate approval as a permanent mainnet rule.
 
 \section{Verification and storage}
 

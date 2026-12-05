@@ -40,6 +40,34 @@ Keep coinbase maturity as a separate decision. At 600 seconds, a 60-block delay 
 
 The initial height-one target should be derived from observed launch hashrate and a target interval, then demonstrated on independent miners. For an ideal uniform 384-bit proof hash, a target `T` accepts `(T + 1)/2^384` of trials. Hardware measurements, stale blocks and timestamp behavior matter before converting the result into the exact compact target. The public testnet's 60-second cadence, initial difficulty and 12-block maturity are test settings. [Testnet rules](testnet-v1.md) · [ASERT](https://upgradespecs.bitcoincashnode.org/2020-11-15-asert/) · [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) · [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final)
 
+## Measuring the inaugural miner
+
+Build with `-DCUPID_BENCHMARKS=ON` in Release mode. The benchmark uses the
+same bounded SHA3-384 search as the worker. It times a fixed nonce range on
+a synthetic non-genesis header with no valid parent. It opens no wallet,
+block store, or network connection.
+
+```sh
+cmake --build build --target pow_hashrate_bench
+build/pow_hashrate_bench 4000000
+```
+
+For a native Windows measurement, configure the Windows wallet-storage
+build with `-DCUPID_WALLET_STORAGE_TESTS_ONLY=ON -DCUPID_BENCHMARKS=ON` and
+the pinned Windows OpenSSL library. Build the same target with
+`--config Release` and run `build/Release/pow_hashrate_bench.exe 4000000`.
+The integrated node and worker use the Linux/WSL build.
+
+Repeat the measurement at the intended worker count with the machine in
+its launch power mode. Keep the binary digest, compiler, dependency versions,
+hardware, per-run attempt counts and elapsed times. Use aggregate sustained
+hashrate `R` of the intended miners. The estimate
+`floor(2^384 / (600 * R)) - 1` gives the raw candidate. Convert it to the
+canonical compact encoding, decode it again, and compute the expected time
+from the rounded target. Report how the proposal behaves when the planned
+miner slows down or goes offline. Hashrate alone determines neither the ASERT
+half-life nor the allowed future timestamp skew.
+
 ## The approval sequence
 
 The owner can record the chosen schedule or floor, cadence, maturity, initial distribution, startup reward policy, proof of work and spend authorization as decisions in principle. State which parameters remain subject to measurement. Once the core, whitepaper and test-network qualification are complete, review the exact genesis plan and ask for explicit authorization to create and mine the block. Independently reproduce the genesis bytes and network identifier before building the first mainnet client against them.
