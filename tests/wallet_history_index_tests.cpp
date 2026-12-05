@@ -2,6 +2,7 @@
 #include "branch_support.hpp"
 #include "cupid/hd_wallet.hpp"
 #include "cupid/wallet_history_index.hpp"
+#include <exception>
 #include <iostream>
 #include <sys/wait.h>
 
@@ -104,7 +105,7 @@ void check_forks(const std::filesystem::path& directory, const KeyPair& alice, c
         const auto cursor = *index.history(owners, 1, 1).continuation();
         const auto unchanged = index.refresh();
         require(unchanged.source_blocks_read == 0 && unchanged.retained_blocks == 4 &&
-                unchanged.removed_blocks == 0, "unchanged refresh uses source-derived in-memory anchors");
+                unchanged.removed_blocks == 0, "unchanged refresh uses the verified history commitment");
 
         // The verified rollback-journal snapshot must prevent another
         // connection from committing a mutation until the snapshot is released.
@@ -167,6 +168,56 @@ Hash forged_digest(HistoryDatabase& cache, std::uint64_t height) {
         append_integer(transcript, static_cast<std::uint64_t>(query.integer(5)), 8);
     }
     return tagged_hash("CupidCoin/wallet-history-block/v1", transcript);
+}
+
+void check_refresh_transaction_gaps(const std::filesystem::path& directory,
+                                    const KeyPair& alice, const KeyPair& bob) {
+    const Forks fixture(alice, bob);
+    const WatchOwners owners(std::array{alice.owner(), bob.owner()});
+    for (const std::string_view begin : {"BEGIN IMMEDIATE", "BEGIN"}) {
+        const auto path = directory / (begin == "BEGIN" ? "before-pin" : "before-refresh");
+        Node node(path, params);
+        fixture.before_win(node);
+        {
+            ConnectionCapture capture;
+            WalletHistoryIndex index(node);
+            HistoryDatabase writer(path);
+            struct Mutation {
+                HistoryDatabase& writer;
+                std::string_view begin;
+                bool committed = false;
+                std::exception_ptr failure{};
+            } mutation{writer, begin};
+            const auto write_between_transactions = [](unsigned, void* cookie, void* statement, void*) noexcept {
+                auto& state = *static_cast<Mutation*>(cookie);
+                const auto* sql = sqlite3_sql(static_cast<sqlite3_stmt*>(statement));
+                if (!sql || sql != state.begin || state.committed || state.failure) return 0;
+                try {
+                    state.writer.execute("BEGIN IMMEDIATE");
+                    state.writer.execute("UPDATE events SET received=received+1 WHERE height=1");
+                    state.writer.execute("UPDATE history_blocks SET digest=" +
+                                         blob(forged_digest(state.writer, 1)) + " WHERE height=1");
+                    state.writer.execute("COMMIT");
+                    state.committed = true;
+                } catch (...) {
+                    state.failure = std::current_exception();
+                }
+                return 0;
+            };
+            auto* db = capture.get();
+            require(sqlite3_trace_v2(db, SQLITE_TRACE_STMT, write_between_transactions, &mutation) == SQLITE_OK,
+                    "install wallet history transaction-gap test");
+            rejects("forgery between wallet history transactions", [&] { index.refresh(); },
+                    "rows disagree with verified source");
+            sqlite3_trace_v2(db, 0, nullptr, nullptr);
+            if (mutation.failure) std::rethrow_exception(mutation.failure);
+            require(mutation.committed, "another connection committed matching false events and digest");
+            rejects("failed refresh cannot serve indexed history", [&] { index.history(owners, 1, 1); },
+                    "snapshot is unavailable");
+        }
+        WalletHistoryIndex rebuilt(node, HistoryIndexMode::rebuild);
+        check_queries(rebuilt, node, owners);
+    }
 }
 
 void check_corruption(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
@@ -490,6 +541,7 @@ int main() {
         const auto bob = KeyPair::generate();
         check_forks(temporary.path / "forks", alice, bob);
         check_corruption(temporary.path / "corruption", alice, bob);
+        check_refresh_transaction_gaps(temporary.path / "transaction-gaps", alice, bob);
         check_interruption(temporary.path / "interruption", alice, bob);
         check_large_recovery(temporary.path / "large", bob);
         check_network_binding(temporary.path / "profiles", bob);

@@ -3,11 +3,13 @@
 #include "cupid/node.hpp"
 #include "chainstate_codec.hpp"
 #include "wallet_history_scan.hpp"
+#include <openssl/evp.h>
 #include <sqlite3.h>
 #include <algorithm>
 #include <cerrno>
 #include <exception>
 #include <limits>
+#include <memory>
 #include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -177,6 +179,34 @@ struct Meta {
     std::uint64_t height;
 };
 
+// A process-local commitment to the ordered sequence of fixed-size anchors.
+// The seed binds the transcript to its purpose, genesis and consensus parameters.
+class HistoryCommitment {
+public:
+    explicit HistoryCommitment(const Hash& seed) {
+        if (!context_ || EVP_DigestInit_ex(context_.get(), EVP_sha3_384(), nullptr) != 1)
+            throw Error("cannot initialize wallet history commitment");
+        add(seed);
+    }
+    void append(const Anchor& anchor) {
+        add(anchor.id);
+        add(anchor.digest);
+    }
+    Hash finish() {
+        Hash result{};
+        unsigned size = 0;
+        if (EVP_DigestFinal_ex(context_.get(), result.data(), &size) != 1 || size != result.size())
+            throw Error("cannot finalize wallet history commitment");
+        return result;
+    }
+private:
+    void add(const Hash& value) {
+        if (EVP_DigestUpdate(context_.get(), value.data(), value.size()) != 1)
+            throw Error("cannot hash wallet history commitment");
+    }
+    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context_{EVP_MD_CTX_new(), EVP_MD_CTX_free};
+};
+
 void validate_event(const Event& event) {
     if (event.position >= MAX_BLOCK_TXS || is_zero(event.owner) || is_zero(event.txid) ||
         event.received > MAX_MONEY || event.spent > MAX_MONEY ||
@@ -280,9 +310,17 @@ void check_coverage(sqlite3* db, const Meta& meta, const Hash& genesis) {
         throw Error("wallet history metadata tip is inconsistent");
 }
 
-std::vector<Event> read_events(sqlite3* db, std::uint64_t height) {
-    Statement query(db, "SELECT position,owner,txid,coinbase,received,spent FROM events "
-                        "WHERE height=?1 ORDER BY position,owner");
+constexpr char events_at_height[] = "SELECT position,owner,txid,coinbase,received,spent FROM events "
+                                   "WHERE height=?1 ORDER BY position,owner";
+constexpr char ordered_anchors[] = "SELECT height,id,digest FROM history_blocks ORDER BY height";
+
+Anchor read_ordered_anchor(Statement& blocks, std::uint64_t height) {
+    if (!blocks.row() || blocks.number(0) != height)
+        throw Error("wallet history block coverage is incomplete");
+    return {blocks.hash(1), blocks.hash(2)};
+}
+
+std::vector<Event> read_events(Statement& query, std::uint64_t height) {
     query.number(1, height);
     std::vector<Event> events;
     while (query.row()) {
@@ -293,12 +331,26 @@ std::vector<Event> read_events(sqlite3* db, std::uint64_t height) {
         events.push_back({static_cast<std::uint32_t>(position), query.hash(1), query.hash(2),
                           coinbase == 1, query.number(4), query.number(5)});
     }
+    query.reset();
     return events;
 }
-void verify_anchor(sqlite3* db, std::uint64_t height, const Anchor& expected) {
-    if (read_anchor(db, height) != expected ||
-        event_digest(height, expected.id, read_events(db, height)) != expected.digest)
+void verify_events(Statement& query, std::uint64_t height, const Anchor& anchor) {
+    if (event_digest(height, anchor.id, read_events(query, height)) != anchor.digest)
         throw Error("wallet history rows disagree with verified source; rebuild required");
+}
+
+Hash cache_commitment(sqlite3* db, const Hash& seed, std::uint64_t last_height, bool check_events) {
+    HistoryCommitment commitment(seed);
+    Statement blocks(db, ordered_anchors);
+    std::optional<Statement> events;
+    if (check_events) events.emplace(db, events_at_height);
+    for (std::uint64_t height = 1; height <= last_height; ++height) {
+        const auto anchor = read_ordered_anchor(blocks, height);
+        if (events) verify_events(*events, height, anchor);
+        commitment.append(anchor);
+    }
+    if (blocks.row()) throw Error("wallet history block coverage is incomplete");
+    return commitment.finish();
 }
 
 void insert_block(sqlite3* db, std::uint64_t height, const Anchor& anchor,
@@ -328,8 +380,9 @@ struct WalletHistoryIndex::Impl {
     const Node& node;
     const Hash genesis;
     const Hash parameters;
+    const Hash commitment_seed;
     Database database;
-    std::vector<Anchor> anchors;
+    std::optional<Hash> verified_commitment;
     HistoryIndexRefresh report{};
     bool snapshot = false;
     bool failed = false;
@@ -338,6 +391,7 @@ struct WalletHistoryIndex::Impl {
         : node(source), genesis(source.chain().genesis_id()),
           parameters(tagged_hash("CupidCoin/wallet-history-parameters/v1",
                                  chainstate_codec::parameters(source.chain().params()))),
+          commitment_seed(tagged_hash_parts("CupidCoin/wallet-history/snapshot/v1", {genesis, parameters})),
           database(source.directory()) {
         auto* db = database.value;
         database.require_identity();
@@ -401,7 +455,7 @@ struct WalletHistoryIndex::Impl {
         }
     };
 
-    void pin(const HistoryIndexRefresh& next, const std::vector<Anchor>& checked) {
+    void pin(const HistoryIndexRefresh& next, const Hash& expected) {
         auto* db = database.value;
         execute(db, "BEGIN");
         const auto meta = read_meta(db, genesis, parameters); // Establish read snapshot.
@@ -410,8 +464,8 @@ struct WalletHistoryIndex::Impl {
         check_schema(db);
         check_integrity(db);
         check_coverage(db, meta, genesis);
-        for (std::size_t i = 0; i < checked.size(); ++i)
-            verify_anchor(db, static_cast<std::uint64_t>(i) + 1, checked[i]);
+        if (cache_commitment(db, commitment_seed, meta.height, true) != expected)
+            throw Error("wallet history rows disagree with verified source; rebuild required");
         if (node.chain().tip() != next.tip)
             throw Error("wallet history source tip changed before publication");
         if (sqlite3_txn_state(db, "main") != SQLITE_TXN_READ)
@@ -431,7 +485,7 @@ struct WalletHistoryIndex::Impl {
             const auto& chain = node.chain();
             HistoryIndexRefresh next{chain.tip(), chain.tip_header().height, 0, 0, 0};
             (void)sql_number(next.tip_height);
-            std::vector<Anchor> checked;
+            HistoryCommitment checked(commitment_seed);
             execute(db, "BEGIN IMMEDIATE");
             check_schema(db);
             const auto old = read_meta(db, genesis, parameters);
@@ -443,23 +497,32 @@ struct WalletHistoryIndex::Impl {
             } else {
                 check_integrity(db);
                 check_coverage(db, old, genesis);
-                const auto common_limit = std::min(old.height, next.tip_height);
-                for (std::uint64_t height = 1; height <= common_limit; ++height) {
-                    const auto id = chain.active_id(height);
-                    const auto cached = read_anchor(db, height);
-                    if (cached.id != id) break;
-                    Anchor expected;
-                    if (height <= anchors.size() && anchors[static_cast<std::size_t>(height - 1)].id == id) {
-                        expected = anchors[static_cast<std::size_t>(height - 1)];
-                    } else {
-                        expected = {id, event_digest(height, id, source_events(node, height, id))};
-                        ++next.source_blocks_read;
+                // Reuse anchors only when this writer sees the full sequence
+                // authenticated by the previous verified snapshot.
+                const bool reuse_anchors = verified_commitment && old.tip == report.tip &&
+                    old.height == report.tip_height &&
+                    cache_commitment(db, commitment_seed, old.height, false) == *verified_commitment;
+                {
+                    Statement blocks(db, ordered_anchors);
+                    Statement events(db, events_at_height);
+                    const auto common_limit = std::min(old.height, next.tip_height);
+                    for (std::uint64_t height = 1; height <= common_limit; ++height) {
+                        const auto id = chain.active_id(height);
+                        const auto cached = read_ordered_anchor(blocks, height);
+                        if (cached.id != id) break;
+                        if (!reuse_anchors) {
+                            const Anchor source{id, event_digest(height, id, source_events(node, height, id))};
+                            ++next.source_blocks_read;
+                            if (cached != source)
+                                throw Error("wallet history rows disagree with verified source; rebuild required");
+                        }
+                        verify_events(events, height, cached);
+                        checked.append(cached);
+                        ++next.retained_blocks;
+                        if (progress) progress({next.tip, next.tip_height, height});
+                        if (node.chain().tip() != next.tip)
+                            throw Error("wallet history source tip changed during refresh");
                     }
-                    verify_anchor(db, height, expected);
-                    checked.push_back(expected);
-                    ++next.retained_blocks;
-                    if (progress) progress({next.tip, next.tip_height, height});
-                    if (node.chain().tip() != next.tip) throw Error("wallet history source tip changed during refresh");
                 }
                 Statement remove(db, "DELETE FROM history_blocks WHERE height>?1");
                 remove.number(1, next.retained_blocks);
@@ -471,7 +534,7 @@ struct WalletHistoryIndex::Impl {
                 const auto events = source_events(node, height, id);
                 const Anchor anchor{id, event_digest(height, id, events)};
                 insert_block(db, height, anchor, events);
-                checked.push_back(anchor);
+                checked.append(anchor);
                 ++next.source_blocks_read;
                 if (progress) progress({next.tip, next.tip_height, height});
                 if (node.chain().tip() != next.tip) throw Error("wallet history source tip changed during refresh");
@@ -483,6 +546,7 @@ struct WalletHistoryIndex::Impl {
                 meta.done();
                 if (sqlite3_changes(db) != 1) throw Error("wallet history lost its metadata row");
             }
+            const auto expected = checked.finish();
             check_integrity(db);
             check_coverage(db, {next.tip, next.tip_height}, genesis);
             if (node.chain().tip() != next.tip) throw Error("wallet history source tip changed before commit");
@@ -490,8 +554,8 @@ struct WalletHistoryIndex::Impl {
             execute(db, "COMMIT");
             // Reacquire and verify the complete read snapshot, including any
             // changes made by another connection between commit and BEGIN.
-            pin(next, checked);
-            anchors = std::move(checked);
+            pin(next, expected);
+            verified_commitment = expected;
             report = next;
             return report;
         } catch (...) {
@@ -531,8 +595,9 @@ WatchHistoryPage WalletHistoryIndex::history(const WatchOwners& owners, std::uin
     Impl::ReadGuard guard{*impl_};
     std::map<std::pair<std::uint64_t, std::uint64_t>, HistoryEntry> entries;
     Statement query(impl_->database.value,
-        "SELECT height,position,txid,coinbase,received,spent FROM events INDEXED BY events_by_owner "
-        "WHERE owner=?1 AND height>=?2 AND height<=?3 ORDER BY height,position");
+        "SELECT e.height,e.position,e.txid,e.coinbase,e.received,e.spent,b.id "
+        "FROM events AS e INDEXED BY events_by_owner JOIN history_blocks AS b ON b.height=e.height "
+        "WHERE e.owner=?1 AND e.height>=?2 AND e.height<=?3 ORDER BY e.height,e.position");
     for (const auto& owner : owners.values()) {
         query.hash(1, owner);
         query.number(2, first_height);
@@ -547,7 +612,7 @@ WatchHistoryPage WalletHistoryIndex::history(const WatchOwners& owners, std::uin
                               query.number(4), query.number(5)};
             validate_event(event);
             auto [entry, inserted] = entries.try_emplace({height, position},
-                HistoryEntry{event.txid, impl_->anchors[static_cast<std::size_t>(height - 1)].id,
+                HistoryEntry{event.txid, query.hash(6),
                              height, state.tip_height - height + 1, event.coinbase, 0, 0});
             if (!inserted && (entry->second.txid != event.txid || entry->second.coinbase != event.coinbase))
                 throw Error("wallet history transaction identity is inconsistent");
