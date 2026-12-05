@@ -14,6 +14,7 @@
 #include <limits>
 #include <map>
 #include <poll.h>
+#include <span>
 #include <unistd.h>
 
 namespace cupid {
@@ -191,7 +192,8 @@ struct BranchRecovery {
     std::size_t first_peer;
     Clock::time_point due;
     Clock::duration retry;
-    std::optional<Hash> waiting_for_body;
+    std::vector<Hash> waiting_for_bodies;
+    bool body_failed = false;
 };
 struct ReadyPeer {
     InboundSession* inbound;
@@ -452,13 +454,13 @@ private:
             return;
         }
         if (branches_.size() == MAX_RECOVERY_QUEUE) return;
-        branches_.push_back({request, first_peer, Clock::now(), retry_initial_, std::nullopt});
+        branches_.push_back({request, first_peer, Clock::now(), retry_initial_, {}});
     }
     void restore_branch() {
         const auto now = Clock::now();
         if (now < next_branch_recovery_) return;
         const auto job = std::ranges::find_if(branches_, [&](const BranchRecovery& candidate) {
-            return !candidate.waiting_for_body && now >= candidate.due;
+            return candidate.waiting_for_bodies.empty() && now >= candidate.due;
         });
         if (job == branches_.end()) return;
         next_branch_recovery_ = deadline_after(now, RECOVERY_INTERVAL, "branch recovery");
@@ -471,7 +473,10 @@ private:
                 branches_.erase(job);
                 return;
             }
-            if (queue_recovery(missing.id, job->first_peer)) job->waiting_for_body = missing.id;
+            const auto required = missing.recovery.empty() ? std::span(&missing.id, 1) : std::span(missing.recovery);
+            for (const auto& id : required)
+                if (queue_recovery(id, job->first_peer)) job->waiting_for_bodies.push_back(id);
+            job->body_failed = false;
             job->due = deadline_after(now, std::max(job->retry, Clock::duration(RECOVERY_INTERVAL)),
                                       "branch recovery");
             job->retry = next_retry(job->retry);
@@ -487,9 +492,9 @@ private:
     }
     void release_branch_waiters(const Hash& body, Clock::time_point now, bool restored) {
         for (auto& branch : branches_) {
-            if (branch.waiting_for_body != body) continue;
-            branch.waiting_for_body.reset();
-            if (restored) {
+            if (std::erase(branch.waiting_for_bodies, body) == 0) continue;
+            branch.body_failed |= !restored;
+            if (branch.waiting_for_bodies.empty() && !branch.body_failed) {
                 branch.due = now;
                 branch.retry = retry_initial_;
             }
@@ -920,7 +925,7 @@ private:
     int timeout() const {
         auto nearest = Clock::time_point::max();
         for (const auto& job : branches_)
-            if (!job.waiting_for_body) nearest = std::min(nearest, std::max(job.due, next_branch_recovery_));
+            if (job.waiting_for_bodies.empty()) nearest = std::min(nearest, std::max(job.due, next_branch_recovery_));
         if (local_rpc_) nearest = std::min(nearest, local_rpc_->deadline());
         for (const auto& peer : inbound_) nearest = std::min(nearest, peer->deadline());
         for (const auto& peer : outbound_) nearest = std::min(nearest, peer.session->deadline());

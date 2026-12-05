@@ -1041,11 +1041,16 @@ struct Chainstate::Impl {
         return count;
     }
 
+    bool body_available(const Statement& query, bool has_body, int omitted, sqlite3_int64 arrival,
+                        const Hash& id, const Hash& checksum) const {
+        if (block_bodies::check_presence(query, has_body, omitted, arrival, id, checksum)) return true;
+        (void)block_metadata::omitted_header(database, arrival, id, checksum);
+        return false;
+    }
+
     void require_body(const Statement& query, bool has_body, int omitted, sqlite3_int64 arrival,
                       const Hash& id, const Hash& checksum) const {
-        if (block_bodies::check_presence(query, has_body, omitted, arrival, id, checksum)) return;
-        (void)block_metadata::omitted_header(database, arrival, id, checksum);
-        throw BlockBodyUnavailable(id);
+        if (!body_available(query, has_body, omitted, arrival, id, checksum)) throw BlockBodyUnavailable(id);
     }
 
     Block read_block(const Hash& id, const Hash& expected_body_hash) const {
@@ -2279,15 +2284,22 @@ void Chainstate::restore_omitted_branch(const Chain& chain, const Hash& target, 
 
         Statement body(state.database, "SELECT b.arrival,b.body_hash,p.body IS NOT NULL,p.omitted FROM blocks b "
                                        "LEFT JOIN block_bodies p ON p.arrival=b.arrival WHERE b.id=?1");
-        const auto require_local_body = [&](const Hash& id) {
+        const auto local_body_available = [&](const Hash& id) {
             const auto& checksum = chain.entry(id).body_hash;
             body.bytes(1, id);
             if (!body.row() || fixed<48>(body.bytes(1, 48)) != checksum)
                 throw CoinViewError("branch recovery body record differs from the loaded chain index");
-            state.require_body(body, body.number(2) == 1, 3, body.number(0), id, checksum);
+            const auto available = state.body_available(body, body.number(2) == 1, 3, body.number(0), id, checksum);
             body.reset();
+            return available;
         };
-        for (const auto& id : lineage) require_local_body(id);
+        std::vector<Hash> missing;
+        for (const auto& id : lineage)
+            if (!local_body_available(id)) missing.push_back(id);
+        if (!missing.empty()) {
+            const auto first = missing.front();
+            throw BlockBodyUnavailable(first, std::move(missing));
+        }
 
         if (!replay_through || !chain.contains(*replay_through)) return;
         const auto target_height = chain.header(target).height;
@@ -2302,13 +2314,7 @@ void Chainstate::restore_omitted_branch(const Chain& chain, const Hash& target, 
         if (id != target) return;
         for (auto next = following.rbegin(); next != following.rend(); ++next) {
             if (lineage.size() == MAX_BRANCH_REPLAY_BLOCKS ||
-                !state.branch_omitted(*next, state.require_root(*next))) break;
-            try {
-                require_local_body(*next);
-            } catch (const BlockBodyUnavailable&) {
-                // Extra trees must never delay the required recovery for another download.
-                break;
-            }
+                !state.branch_omitted(*next, state.require_root(*next)) || !local_body_available(*next)) break;
             lineage.push_back(*next);
         }
     });

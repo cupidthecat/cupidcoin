@@ -72,8 +72,8 @@ struct ChainChange {
     bool tip_changed = false;
 };
 
-/** An accepted block needs body recovery. A fork may report a bounded group
- * of required bodies, starting with id. */
+/** Accepted history needs body recovery. A fork or branch replay may report
+ * a bounded group of required bodies, starting with id. */
 class BlockBodyUnavailable : public Error {
 public:
     explicit BlockBodyUnavailable(const Hash& block, std::vector<Hash> recovery = {});
