@@ -15,6 +15,12 @@ cupidcoin --network testnet-v1 --datadir "$NODE_DIR" rpc-transaction-status "$TX
 cupidcoin --network testnet-v1 --datadir "$NODE_DIR" transaction-status "$TXID"
 ```
 
+For a stopped node with pruned history, pass its restart anchor and
+`--allow-omitted-bodies` before the command. Transaction status, pending
+activity, watch balances and watch UTXOs use the selected state and the
+local pool. They work when the body that confirmed a payment has been
+omitted. A historical scan of that block still needs its body.
+
 The result includes the exact transaction ID, selected tip and tip height. **Pending** reports a transaction in the node's current local pool. **Confirmed** reports inclusion in the complete selected chain at the returned tip. A reorganization can change the result. **Unknown** covers a transaction absent from both places, including an evicted or never-received payment. Absence cannot establish whether the node rejected the initial submission or whether another peer holds it. The wallet keeps the record and allows an exact signed export in that case.
 
 ## Restore an older vault
