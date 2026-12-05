@@ -534,6 +534,55 @@ payments. The two endpoints are under project control; they do not constitute
 independent operator qualification. The small current chain does not establish
 long-history scalability.
 
+## Comparing resident and indexed export
+
+The archive collector can compare both export paths on the same stopped,
+authenticated schema-v3 source. It copies a generated regtest database and
+migrates that copy before measuring either export. The collector times fresh
+processes, reverses the order of the two modes in successive pairs and checks
+each result against the ordinary export of the original source. It compares
+the archive bytes directly, verifies that the replay workspace is empty and
+checks the source ledger and retained records again after the comparison.
+
+To collect matched samples with the build above, run:
+
+```sh
+python3 contrib/measure-history-archive.py build-gcc --blocks 100 1000 3000 \
+  --disk-export --export-pairs 4
+```
+
+The December 5 samples used GCC 13.3 Release, OpenSSL 3.5.10 and SQLite
+3.54.1 in WSL2 on an Intel Core i7-13700H. The table gives medians of four
+matched pairs per size. [Raw samples](../benchmarks/history-archive-export-2026-12-05.json)
+[Core source revision](https://github.com/cupidthecat/cupidcoin/commit/502c16c3667698e4bd43786d84504e656e4bedc5)
+
+| Stored blocks | Signed payments | Resident wall time | Indexed wall time | Resident peak RSS | Indexed peak RSS |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 0 | 20.1 ms | 292.2 ms | 10,940 KiB | 12,662 KiB |
+| 1,000 | 225 | 321.2 ms | 3,567.4 ms | 21,298 KiB | 32,494 KiB |
+| 3,000 | 725 | 1,372.5 ms | 14,133.4 ms | 25,854 KiB | 33,514 KiB |
+
+Every pair produced byte-identical archives. Indexed export took longer and
+used more peak memory at all three sizes.
+
+A separate 10,000-block trial contained 2,475 signed self-payments. Both
+paths wrote the same 16,268,426-byte archive. Resident export took 4.40 seconds
+and peaked at 40,128 KiB. Indexed export took 54.31 seconds and peaked at
+34,788 KiB. This single pair shows a memory saving at that size on this host.
+Locating where the saving starts requires matched samples at intermediate
+sizes and both run orders.
+[10,000-block sample](../benchmarks/history-archive-export-10000-2026-12-05.json)
+
+```sh
+python3 contrib/measure-history-archive.py build-gcc --blocks 10000 --disk-export
+```
+
+These trials cover single-chain workloads with periodic self-payments and
+ordinary host caching. Peak temporary disk space and export costs on histories
+with many accepted side branches remain unmeasured here.
+
+## Retention and recovery
+
 Archive-backed retention checks an archive supplied by the operator.
 [`prune-branch-state`](branch-state-retention.md) applies an explicit policy
 for keeping recent trees and periodic ancestors. Unattended retention still

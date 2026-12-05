@@ -2,10 +2,12 @@
 """Measure fresh-process archive operations over disposable standard regtest histories."""
 import argparse
 from contextlib import closing
+import filecmp
 import hashlib
 import json
 from pathlib import Path
 import platform
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -101,6 +103,40 @@ def restore_pairs(root, core, history, archive, exported, samples, first_residen
     return pairs
 
 
+def export_pairs(root, core, history, source, archive, exported, samples):
+    indexed = root / "export-source"
+    scratch = root / "export-scratch"
+    shutil.copytree(source, indexed)
+    scratch.mkdir(mode=0o700)
+    migration = measure(root, "export-source-migration", core, "--network", "regtest",
+                        "--datadir", indexed, "enable-branch-state")
+    reference = logical_state(indexed)
+    if reference["schema"] != 3:
+        raise RuntimeError("export comparison requires an authenticated schema-v3 source")
+
+    pairs = []
+    for i in range(samples):
+        order = ("export", "export-disk") if i % 2 == 0 else ("export-disk", "export")
+        results = {}
+        for mode in order:
+            name = f"pair-{i}-{mode}"
+            destination = root / f"{name}.archive"
+            args = (history, mode, "regtest", indexed, destination)
+            if mode == "export-disk":
+                args += (scratch,)
+            observed = measure(root, name, *args)
+            if (observed["result"] != exported or not filecmp.cmp(archive, destination, shallow=False) or
+                    any(scratch.iterdir())):
+                raise RuntimeError(f"{mode} disagrees with the verified reference archive or left scratch data")
+            results[mode] = observed
+            destination.unlink()
+        pairs.append({"order": list(order), "results": results})
+    if logical_state(indexed) != reference:
+        raise RuntimeError("archive export changed the source ledger or retained records")
+    return {"source_migration": migration, "source_files_after_export": sizes(indexed),
+            "source_state": reference, "pairs": pairs}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="CMake build with CUPID_BENCHMARKS=ON")
@@ -108,9 +144,13 @@ def main():
     parser.add_argument("--disk-verify", action="store_true", help="also replay each archive in disposable indexed state")
     parser.add_argument("--disk-restore", action="store_true", help="compare resident and indexed restoration")
     parser.add_argument("--restore-pairs", type=int, default=1, help="matched restore pairs, alternating order (1..5)")
+    parser.add_argument("--disk-export", action="store_true", help="compare resident and indexed export")
+    parser.add_argument("--export-pairs", type=int, default=1, help="matched export pairs, alternating order (1..5)")
     args = parser.parse_args()
     if not 1 <= args.restore_pairs <= 5 or (not args.disk_restore and args.restore_pairs != 1):
         parser.error("--restore-pairs requires --disk-restore and a count in 1..5")
+    if not 1 <= args.export_pairs <= 5 or (not args.disk_export and args.export_pairs != 1):
+        parser.error("--export-pairs requires --disk-export and a count in 1..5")
     binaries = {name: (args.build / name).resolve()
                 for name in ("cupidcoin", "cupidcoin-history", "history_archive_fixture")}
     records = []
@@ -157,6 +197,9 @@ def main():
             if args.disk_restore:
                 record["restore_pairs"] = restore_pairs(root, core, history, archive, exported,
                     args.restore_pairs, phases["restore"], phases["restored_verify"], restored)
+            if args.disk_export:
+                record["export_comparison"] = export_pairs(root, core, history, source, archive,
+                    exported, args.export_pairs)
             records.append(record)
     source = Path(__file__).resolve().parents[1]
     print(json.dumps({
