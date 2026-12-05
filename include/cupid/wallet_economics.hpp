@@ -4,6 +4,19 @@
 #include "cupid/wallet_payment.hpp"
 
 namespace cupid {
+struct FeeBumpTerms {
+    Hash original_id;
+    Amount original_fee;
+    std::size_t framed_bytes;
+};
+
+/** Prepare a replacement from the original reviewed unsigned request. The
+ * extra fee comes from its distinct change output, which is removed if
+ * consumed in full. Failure leaves the request intact. The caller must still
+ * review, sign and submit the new ID through the normal payment paths. */
+FeeBumpTerms prepare_fee_bump(PaymentRequest& request, const Hash& expected_original_id,
+                             Amount fee, std::uint32_t network = REGTEST_NETWORK);
+
 /** Explicit wallet-only policy. All rates use atomic units per 1,000 signed
  * framed bytes; fee limits are absolute atomic units. A zero excess cap
  * requires exact fees even when no change is created. */

@@ -205,6 +205,7 @@ void usage() {
         "create-payment ADDRESS AMOUNT FEE FILE  Sign a transaction into a new file\n"
         "prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare an unsigned payment without a wallet\n"
         "inspect-payment REQUEST [RATE]    Check parent hashes and exact payment details, optionally verify rate\n"
+        "prepare-fee-bump REQUEST OLD_ID NEW_FEE FILE  Prepare a replacement using the original change\n"
         "inspect-payment-policy REQUEST POLICY  Verify an unsigned request against an independent fee policy\n"
         "sign-payment REQUEST TXID RECIPIENT AMOUNT FEE FILE  Sign a reviewed request without a node\n"
         "submit FILE [TXID]                Validate and queue a transaction file\n"
@@ -758,7 +759,8 @@ void print_payment_status(const Hash& id, const PaymentObservation& observation)
 void print_payment(const PaymentRequest& request, std::uint32_t network,
                    std::optional<Amount> rate_per_kb = std::nullopt,
                    std::optional<std::uint32_t> change_index = std::nullopt,
-                   const EconomicalPaymentPolicy* policy = nullptr) {
+                   const EconomicalPaymentPolicy* policy = nullptr,
+                   const FeeBumpTerms* bump = nullptr) {
     const auto checked = inspect_payment_request(request, network);
     std::optional<FeeQuote> quote;
     std::optional<EconomicalPaymentInspection> economical;
@@ -786,6 +788,11 @@ void print_payment(const PaymentRequest& request, std::uint32_t network,
     if (request.transaction.outputs.size() == 2) std::cout << '"' << display_address(request.transaction.outputs[1].owner) << '"';
     else std::cout << "null";
     if (quote) std::cout << ",\"rate_per_kb\":" << *rate_per_kb << ",\"framed_bytes\":" << quote->bytes;
+    if (bump) {
+        std::cout << ",\"original_txid\":\"" << hex(bump->original_id)
+                  << "\",\"original_fee\":\"" << format_amount(bump->original_fee)
+                  << "\",\"framed_bytes\":" << bump->framed_bytes;
+    }
     if (economical) {
         const auto& costs = economical->costs;
         std::cout << ",\"future_rate_per_kb\":" << policy->future_rate_per_kb
@@ -1151,6 +1158,7 @@ int main(int argc, char** argv) {
                        command != "hd-prepare-payment" && command != "hd-prepare-payment-rate" &&
                        command != "hd-prepare-payment-policy" && command != "inspect-payment-policy" &&
                        command != "wallet-fee-costs" && command != "inspect-payment" &&
+                       command != "prepare-fee-bump" &&
                        !deterministic_wallet && !is_watch_command(command) && !command.starts_with("rpc-")) {
                 throw Error("command is not supported on " + std::string(test_network_name(params.network)));
             }
@@ -1549,6 +1557,16 @@ int main(int argc, char** argv) {
             need(1,2);
             print_payment(decode_payment_request(read_file(argv[index], MAX_PAYMENT_REQUEST_BYTES), params.network),
                           params.network, argc-index == 2 ? std::optional<Amount>(integer(argv[index+1])) : std::nullopt);
+            return 0;
+        }
+        if (command == "prepare-fee-bump") {
+            need(4,4);
+            if (plaintext || passphrase_fd >= 0) throw Error("Fee bump preparation does not accept wallet options");
+            auto request = decode_payment_request(read_file(argv[index], MAX_PAYMENT_REQUEST_BYTES), params.network);
+            const auto bump = prepare_fee_bump(request, hash_from_hex(argv[index+1]),
+                                              parse_amount(argv[index+2]), params.network);
+            write_file_new(argv[index+3], encode_payment_request(request, params.network));
+            print_payment(request, params.network, std::nullopt, std::nullopt, nullptr, &bump);
             return 0;
         }
         if (command == "inspect-payment-policy") {

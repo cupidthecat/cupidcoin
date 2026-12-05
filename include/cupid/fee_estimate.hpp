@@ -8,6 +8,8 @@ class Node;
 inline constexpr std::uint64_t MAX_FEE_OBSERVATION_BLOCKS = 16;
 inline constexpr std::uint64_t MIN_FEE_OBSERVATION_TRANSACTIONS = 8;
 inline constexpr std::uint64_t MIN_FEE_OBSERVATION_SAMPLE_BLOCKS = 3;
+/** Explicit local replacements pay at least one more atomic unit per new framed byte. */
+inline constexpr Amount REPLACEMENT_INCREMENT_PER_BYTE = 1;
 
 enum class FeeObservationStatus { no_data, low_sample, observed };
 
