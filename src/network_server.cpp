@@ -199,7 +199,10 @@ void InboundSession::service(short events) {
         if (node_failure) {
             const auto* unavailable = dynamic_cast<const BlockBodyUnavailable*>(&error);
             if (unavailable) {
-                if (phase_ == Phase::offered_body) missing_body_ = unavailable->id;
+                if (phase_ == Phase::offered_body) {
+                    missing_bodies_ = unavailable->recovery;
+                    if (missing_bodies_.empty()) missing_bodies_.push_back(unavailable->id);
+                }
             } else if (const auto* branch = dynamic_cast<const BranchStateUnavailable*>(&error)) {
                 if (phase_ == Phase::offered_body)
                     missing_branch_ = BranchRecoveryRequest{branch->id, branch->replay_through};

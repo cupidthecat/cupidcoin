@@ -72,6 +72,15 @@ struct ChainChange {
     bool tip_changed = false;
 };
 
+/** An accepted block needs body recovery. A fork may report a bounded group
+ * of required bodies, starting with id. */
+class BlockBodyUnavailable : public Error {
+public:
+    explicit BlockBodyUnavailable(const Hash& block, std::vector<Hash> recovery = {});
+    const Hash id;
+    const std::vector<Hash> recovery;
+};
+
 struct BranchRecoveryRequest {
     Hash id;
     std::optional<Hash> replay_through;
@@ -221,6 +230,7 @@ private:
      * An optional authenticated parent is the primary validation view. The
      * selected-state reconstruction remains an independent check for winners.
      */
+    using MissingForkBodies = std::function<std::vector<Hash>(const BlockPath&, const BlockPath&)>;
     ChainChange add_from_selected(const Block& block, std::uint64_t now,
                                   const Hash& expected_tip, const CoinView& selected,
                                   const std::function<void(const ChainUpdate&)>& persist,
@@ -228,7 +238,8 @@ private:
                                   bool* disagreement = nullptr,
                                   const CoinView* immutable_selected = nullptr,
                                   const Hash* authenticated_parent_root = nullptr,
-                                  const std::function<detail::ReorgState&()>& prepare_reorg = {});
+                                  const std::function<detail::ReorgState&()>& prepare_reorg = {},
+                                  const MissingForkBodies& missing_fork_bodies = {});
     ChainChange add_impl(const Block& block, std::uint64_t now,
                          const std::function<void(const ChainUpdate&)>& persist,
                          const CoinView* selected_base,
@@ -236,7 +247,8 @@ private:
                          bool* disagreement = nullptr,
                          const CoinView* immutable_selected = nullptr,
                          const Hash* authenticated_parent_root = nullptr,
-                         const std::function<detail::ReorgState&()>& prepare_reorg = {});
+                         const std::function<detail::ReorgState&()>& prepare_reorg = {},
+                         const MissingForkBodies& missing_fork_bodies = {});
     struct StagedForkBody {
         Hash id;
         Bytes body;

@@ -159,6 +159,9 @@ std::size_t undo_items(const LedgerDelta& delta) noexcept {
 }
 } // namespace
 
+BlockBodyUnavailable::BlockBodyUnavailable(const Hash& block, std::vector<Hash> recovery)
+    : Error("block body is explicitly omitted: " + hex(block)), id(block), recovery(std::move(recovery)) {}
+
 BranchStateUnavailable::BranchStateUnavailable(const Hash& block)
     : CoinViewError("branch state is explicitly omitted: " + hex(block)), id(block) {}
 
@@ -483,7 +486,8 @@ ChainChange Chain::add_from_selected(const Block& b, std::uint64_t now,
                                      const CoinView* authenticated_parent, bool* disagreement,
                                      const CoinView* immutable_selected,
                                      const Hash* authenticated_parent_root,
-                                     const std::function<detail::ReorgState&()>& prepare_reorg) {
+                                     const std::function<detail::ReorgState&()>& prepare_reorg,
+                                     const MissingForkBodies& missing_fork_bodies) {
     if (expected_tip != tip_) throw CoinViewError("persistent parent does not match the selected tip");
     if (!persist) throw Error("persistent parent validation requires a persistence callback");
     if (authenticated_parent && !disagreement)
@@ -491,7 +495,7 @@ ChainChange Chain::add_from_selected(const Block& b, std::uint64_t now,
     if (disk_selected_ && (!authenticated_parent || !immutable_selected))
         throw Error("disk-selected acceptance requires authenticated parent and selected roots");
     return add_impl(b, now, persist, &selected, authenticated_parent, disagreement, immutable_selected,
-                    authenticated_parent_root, prepare_reorg);
+                    authenticated_parent_root, prepare_reorg, missing_fork_bodies);
 }
 
 void Chain::reserve_arrivals(std::size_t count) {
@@ -623,7 +627,8 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
                             const CoinView* selected_base, const CoinView* authenticated_parent,
                             bool* disagreement, const CoinView* immutable_selected,
                             const Hash* authenticated_parent_root,
-                            const std::function<detail::ReorgState&()>& prepare_reorg) {
+                            const std::function<detail::ReorgState&()>& prepare_reorg,
+                            const MissingForkBodies& missing_fork_bodies) {
     const auto id = block_id(b.header);
     require_current_metadata();
     std::optional<detail::ChainMetadataIndex::Preparation> metadata_preparation;
@@ -658,6 +663,18 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
         paths = branch_paths(tip_, b.header.previous, remaining).value();
     }
     const detail::SpanBlockPath resident_disconnect(paths.disconnect), resident_connect(paths.connect);
+    const auto require_fork_bodies = [&](const BlockPath& disconnect, const BlockPath& connect) {
+        if (!missing_fork_bodies) return;
+        auto missing = missing_fork_bodies(disconnect, connect);
+        if (missing.empty()) return;
+        // The indexed path checked the candidate before preparing its paths.
+        // On the resident path, validate it on the authenticated parent before
+        // allowing it to trigger a series of historical downloads.
+        if (!indexed_reorg)
+            (void)validate_block_delta(b, headers, *authenticated_parent, params_, now);
+        const auto first = missing.front();
+        throw BlockBodyUnavailable(first, std::move(missing));
+    };
     const auto connecting_delta = [&](const BlockPath& path, std::uint64_t i) {
         try {
             return delta(path.at(i));
@@ -674,6 +691,8 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     std::optional<ComparedParent> compared;
     const CoinView* parent_view = selected_base ? selected_base : &resident_parent;
     if (!extends_tip && reconstruct) {
+        if (change.tip_changed && authenticated_parent)
+            require_fork_bodies(resident_disconnect, resident_connect);
         if (disk_selected_) fork_state.emplace(*parent_view, disk_counts_.coins, disk_counts_.transaction_ids);
         else fork_state.emplace(ledger_, *parent_view);
         for (const auto& old : paths.disconnect) fork_state->disconnect(*delta(old));
@@ -710,6 +729,7 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
     detail::ReorgState* reorg = nullptr;
     if (change.tip_changed) {
         if (indexed_reorg) {
+            require_fork_bodies(disconnect, connect);
             reorg = &prepare_reorg();
             if (reorg->counts() != prospective_counts) {
                 *disagreement = true;

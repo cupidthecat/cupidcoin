@@ -388,9 +388,6 @@ struct Chainstate::BodyRepair {
     Bytes header;
 };
 
-BlockBodyUnavailable::BlockBodyUnavailable(const Hash& block)
-    : Error("block body is explicitly omitted: " + hex(block)), id(block) {}
-
 RestartAnchor parse_restart_anchor(std::string_view text) {
     const auto colon = text.find(':');
     if (colon == std::string_view::npos || colon == 0 || text.size() - colon - 1 != 96)
@@ -1065,6 +1062,47 @@ struct Chainstate::Impl {
         if (query.row()) throw Error("stored block body is duplicated");
         block_metadata::check_record(database, arrival, id, encode_header(block.header), stored_hash);
         return block;
+    }
+
+    std::vector<Hash> fork_body_omissions(const Chain& chain, const BlockPath& disconnect,
+                                         const BlockPath& connect, bool recover_disconnected) const {
+        if (!allow_anchored_omissions) return {};
+        constexpr std::size_t max_requests = 32;
+        std::vector<Hash> missing;
+        Statement row(database, "SELECT b.arrival,b.body_hash,p.body IS NOT NULL,p.omitted,"
+                                "CASE WHEN length(b.undo)=?2 THEN b.undo END,b.state_hash FROM blocks b "
+                                "LEFT JOIN block_bodies p ON p.arrival=b.arrival WHERE b.id=?1");
+        const auto check = [&](const BlockPath& path, bool needs_all_bodies) {
+            if (!needs_all_bodies && !undo_omission_prefix) return;
+            for (std::uint64_t i = 0; i < path.size() && missing.size() < max_requests; ++i) {
+                const auto id = path.at(i);
+                row.bytes(1, id);
+                row.number(2, undo_omission::SIZE);
+                if (!row.row()) throw CoinViewError("fork body record is missing");
+                if (row.number(2) == 0 && (needs_all_bodies || !row.null(4))) {
+                    const auto arrival = row.number(0);
+                    const auto entry = chain.entry(id);
+                    if (fixed<48>(row.bytes(1, 48)) != entry.body_hash)
+                        throw CoinViewError("fork body record differs from the loaded chain index");
+                    if (!needs_all_bodies) {
+                        const auto ordinal = static_cast<std::uint64_t>(arrival);
+                        const auto undo_hash = fixed<48>(row.bytes(5, 48));
+                        if (arrival <= 0 || ordinal > *undo_omission_prefix ||
+                            entry.undo_hash() != undo_hash ||
+                            undo_omission::check(row.bytes(4, undo_omission::SIZE), ordinal, id, undo_hash) !=
+                                entry.undo_items())
+                            throw CoinViewError("fork undo omission differs from the loaded chain index");
+                    }
+                    (void)block_bodies::check_presence(row, false, 3, arrival, id, entry.body_hash);
+                    (void)block_metadata::omitted_header(database, arrival, id, entry.body_hash);
+                    missing.push_back(id);
+                }
+                row.reset();
+            }
+        };
+        check(disconnect, recover_disconnected);
+        check(connect, false);
+        return missing;
     }
 
     LedgerDelta replay_undo(const Chain& chain, const Block& block, const CoinViewScope* scope) {
@@ -1879,6 +1917,9 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
                 reorg = state.reorg_workspace.get();
                 reorg->begin(*parent_nodes, old_selected_root, chain.selected_counts());
                 return *reorg;
+            }, [&](const BlockPath& disconnect, const BlockPath& connect) {
+                transaction.require_phase(WritePhase::parent);
+                return state.fork_body_omissions(chain, disconnect, connect, static_cast<bool>(prepare_policy));
             });
         // A defensive known-block return cannot leave an outer transaction open.
         if (!transaction.committed() && !transaction.close())

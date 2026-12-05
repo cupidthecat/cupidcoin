@@ -19,7 +19,7 @@ public:
     Clock::time_point deadline() const noexcept { return io_.deadline(); }
     bool stopped() const noexcept { return stopped_; }
     std::exception_ptr node_failure() const noexcept { return node_failure_; }
-    std::optional<Hash> take_missing_body() noexcept { return std::exchange(missing_body_, std::nullopt); }
+    std::vector<Hash> take_missing_bodies() noexcept { return std::exchange(missing_bodies_, {}); }
     std::optional<BranchRecoveryRequest> take_missing_branch() noexcept {
         return std::exchange(missing_branch_, std::nullopt);
     }
@@ -47,7 +47,7 @@ private:
     std::array<Hash, wire::PAGE_HEADERS> offered_{};
     std::array<bool, wire::PAGE_HEADERS> available_{};
     std::exception_ptr node_failure_;
-    std::optional<Hash> missing_body_;
+    std::vector<Hash> missing_bodies_;
     std::optional<BranchRecoveryRequest> missing_branch_;
     bool node_call_ = false;
     bool stopped_ = false;

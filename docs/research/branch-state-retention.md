@@ -55,6 +55,11 @@ The running peer service walks back to the nearest retained tree and
 replays up to 256 blocks. With available outbound peers, it uses the same
 by-ID requests and download allowances as body recovery. It verifies and
 saves each fetched body before replay, so a restart can reuse that body.
+A winning fork can report up to 32 required bodies at once. The node checks
+the bodies needed by omitted undo records and by pending-payment recovery
+on the disconnected branch. It retries the fork after the queued requests
+finish. Each request still uses its own by-ID download allowance. A longer
+fork can recover in successive groups.
 After the resulting roots and undo commitments match, the node commits
 the rebuilt nodes and clears the repaired tree markers in one transaction.
 When reconnecting a fork, the node can include later omitted parents from

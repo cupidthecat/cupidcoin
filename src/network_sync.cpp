@@ -160,7 +160,8 @@ void SyncSession::fail() {
     if (node_failure) {
         try { std::rethrow_exception(failure); }
         catch (const BlockBodyUnavailable& unavailable) {
-            missing_body_ = unavailable.id;
+            missing_bodies_ = unavailable.recovery;
+            if (missing_bodies_.empty()) missing_bodies_.push_back(unavailable.id);
         } catch (const BranchStateUnavailable& unavailable) {
             missing_branch_ = BranchRecoveryRequest{unavailable.id, unavailable.replay_through};
         } catch (const Error&) {
