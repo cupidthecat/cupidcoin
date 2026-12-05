@@ -16,6 +16,8 @@ Follow the [mainnet launch requirements](launch-readiness.md). Finish the core i
 
 The independent questions are economic policy, cadence and distribution. Changing one should not silently change the others. If the cadence changes, choose the halving interval deliberately to retain either the intended calendar schedule or the block-count schedule.
 
+The [owner decision brief](research/launch-rule-options.md) gives concrete options for approval. The [Zcash comparison](research/zcash-protocol-comparison.md) traces the design alternatives and the offline supply audit.
+
 ## Public testnet engineering
 
 1. Review the [testnet-v1 proof-of-work rules](research/testnet-v1.md), including ASERT, the initial difficulty and behavior under low or changing hashrate. Testnet-v1 has a fixed test-only genesis commitment. Permanent mainnet parameters remain unapproved.

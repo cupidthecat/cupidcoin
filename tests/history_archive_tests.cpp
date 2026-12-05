@@ -66,6 +66,11 @@ HistoryArchiveReport signed_forks(const fs::path& root, const KeyPair& alice, co
     require(verify_history_archive_disk(archive, params, scratch, report.commitment) == report &&
                 fs::is_empty(scratch),
             "disk-backed full replay reproduces the report and removes its scratch store");
+    const auto supply = audit_history_supply(archive, params, report.commitment, scratch);
+    require(supply.history == report && supply.selected_height == 5 && supply.utxos == 8 &&
+                supply.scheduled_subsidy == 250 * COIN && supply.unclaimed_reward == 0 &&
+                supply.utxo_value == 250 * COIN && fs::is_empty(scratch),
+            "supply follows the winning branch and cancels same-block spends");
     require(verify_history_archive_disk(archive, params, scratch) == report && fs::is_empty(scratch),
             "unbound disk verification still checks the complete archive");
     std::vector<HistoryArchiveLocation> locations;
@@ -211,6 +216,26 @@ HistoryArchiveReport signed_forks(const fs::path& root, const KeyPair& alice, co
     }, "expected export commitment");
     require(!fs::exists(root / "disk-subset-target"), "disk restore publishes nothing on a wrong commitment");
     return report;
+}
+
+void audit_underclaims(const fs::path& root, const KeyPair& alice) {
+    Node source(root / "underclaim-source", params);
+    const auto funding = candidate(source.chain().tip_header(), alice.owner(), 31, {}, 0,
+        std::vector<Amount>{50 * COIN - COIN / 4});
+    const auto& first_reward = funding.transactions.front();
+    const auto payment = spend(point(first_reward), coin(first_reward, 1), alice, alice.owner(), COIN);
+    const auto second = candidate(funding.header, alice.owner(), 32, {payment}, COIN,
+        std::vector<Amount>{50 * COIN + COIN / 2});
+    const auto next = spend(point(payment), coin(payment, 2), alice, alice.owner(), COIN / 4);
+    const auto third = candidate(second.header, alice.owner(), 33, {next}, COIN / 4, std::vector<Amount>{});
+    for (const auto* block : {&funding, &second, &third}) source.accept_block(*block, now);
+    const auto archive = root / "underclaim.archive";
+    const auto history = export_history_archive(source, archive);
+    const auto audit = audit_history_supply(archive, params, history.commitment);
+    require(audit.history == history && audit.selected_height == 3 && audit.utxos == 2 &&
+                audit.scheduled_subsidy == 150 * COIN && audit.unclaimed_reward == 51 * COIN &&
+                audit.utxo_value == 99 * COIN,
+            "supply reconciles partial claims and a block whose empty coinbase reduces live value");
 }
 
 void corruptions(const fs::path& root, const HistoryArchiveReport& report) {
@@ -770,6 +795,7 @@ int main() {
         const TemporaryDirectory temporary;
         const auto alice = KeyPair::generate(), bob = KeyPair::generate();
         const auto report = signed_forks(temporary.path, alice, bob);
+        audit_underclaims(temporary.path, alice);
         corruptions(temporary.path, report);
         forged_signature(temporary.path, alice, bob);
         deep_disk_replay(temporary.path, alice);

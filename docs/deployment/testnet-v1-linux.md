@@ -583,6 +583,15 @@ to check and restore it. Restore requires a new directory. This utility does
 not back up wallet keys, pending transactions or peer state, and does not prune
 history. See [archive design and limitations](../research/verified-history-archive.md).
 
+Use `cupidcoin-history audit-supply PROFILE ARCHIVE EXPECTED-COMMITMENT`
+to reconcile selected issuance against the independently replayed UTXO set.
+For a disk-backed replay, use
+`cupidcoin-history audit-supply-disk PROFILE ARCHIVE SCRATCH-PARENT EXPECTED-COMMITMENT`.
+Both require the complete archive and its independently retained commitment.
+The report gives amounts in atomic units. Unclaimed reward includes unused
+subsidy and fees together. Verified losing branches do not contribute to
+selected supply. [Supply accounting](../research/zcash-protocol-comparison.md#supply-reconciliation)
+
 ## Compare public peer views
 
 From a source checkout on Linux or WSL, use a trusted node executable and

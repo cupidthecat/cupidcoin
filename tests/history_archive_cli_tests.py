@@ -91,6 +91,14 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     source, target, output = root / "source", root / "restored", root / "chain.archive"
     run(archive, "export", "regtest", source, output, success=False)
     check(not source.exists() and not output.exists(), "export cannot initialize missing source")
+    genesis, genesis_archive = root / "genesis", root / "genesis.archive"
+    run(core, "--datadir", genesis, "verify")
+    genesis_report = json.loads(run(archive, "export", "regtest", genesis, genesis_archive))
+    genesis_supply = json.loads(run(archive, "audit-supply", "regtest", genesis_archive,
+                                   genesis_report["commitment"]))
+    check(all(genesis_supply[key] == 0 for key in ("selected_height", "utxos", "scheduled_subsidy_atomic",
+                                                  "unclaimed_reward_atomic", "utxo_value_atomic")),
+          "genesis alone has no selected subsidy or UTXO value")
     owner = run(core, "--network", "regtest", "owner-address", "ab" * 48)
     run(core, "--datadir", source, "mine", 1, owner)
     prefix = root / "prefix.archive"
@@ -116,6 +124,16 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
           "disk replay verifies the complete source-bound archive")
     check(json.loads(run(archive, "verify-disk", "regtest", output, scratch)) == unbound,
           "disk replay without commitment reports no source binding")
+    supply = json.loads(run(archive, "audit-supply", "regtest", output, commitment))
+    check(supply == {"genesis": exported["genesis"], "tip": info["tip"], "commitment": commitment,
+                     "selected_height": 3, "utxos": 3, "scheduled_subsidy_atomic": 15_000_000_000,
+                     "unclaimed_reward_atomic": 0, "utxo_value_atomic": 15_000_000_000},
+          "resident supply audit reports exact value of full coinbase claims")
+    check(json.loads(run(archive, "audit-supply-disk", "regtest", output, scratch, commitment)) == supply,
+          "disk and resident audits report the same selected supply")
+    run(archive, "audit-supply", "regtest", output, success=False)
+    run(archive, "audit-supply", "regtest", output, prefix_report["commitment"], success=False)
+    run(archive, "audit-supply-disk", "regtest", output, scratch, prefix_report["commitment"], success=False)
     run(archive, "verify-disk", "regtest", output, scratch, "00" * 48, success=False)
     run(archive, "verify-disk", "private-test", output, scratch, success=False)
     run(archive, "verify-disk", "regtest", output, root / "missing-scratch", success=False)

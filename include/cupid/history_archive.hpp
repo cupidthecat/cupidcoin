@@ -63,6 +63,23 @@ HistoryArchiveReport verify_history_archive(const std::filesystem::path& archive
 HistoryArchiveReport verify_history_archive_disk(const std::filesystem::path& archive,
     const ConsensusParams& params, const std::filesystem::path& workspace_parent,
     std::optional<Hash> expected = std::nullopt);
+
+struct HistorySupplyAudit {
+    HistoryArchiveReport history;
+    std::uint64_t selected_height = 0;
+    std::uint64_t utxos = 0;
+    Amount scheduled_subsidy = 0;
+    Amount unclaimed_reward = 0;
+    Amount utxo_value = 0;
+};
+
+/** Replay the bound archive, reconcile scheduled subsidy and unclaimed
+ * rewards from selected-block deltas, and compare the resulting supply with
+ * the selected UTXO set. A scratch parent selects disk-backed replay. */
+HistorySupplyAudit audit_history_supply(const std::filesystem::path& archive,
+    const ConsensusParams& params, const Hash& expected,
+    const std::optional<std::filesystem::path>& workspace_parent = std::nullopt);
+
 /** Location of a canonical body in a version 1 archive. The offset addresses
  * the record prefix, including its length and checksum, rather than the body.
  * A location is only a lookup hint and cannot establish block validity. */
