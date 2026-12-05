@@ -4,6 +4,9 @@
 
 namespace cupid::wallet_submission {
 std::filesystem::path path(const std::filesystem::path& vault, const Hash& anchor);
+Hash envelope_digest(std::span<const Byte> ciphertext);
+/** Caller holds the wallet directory lock. Compare with an authenticated snapshot. */
+void require_envelope(const std::filesystem::path& vault, const Hash& expected, std::uint32_t network);
 /** Caller holds the wallet directory lock. */
 std::optional<HdWalletSubmission> read(const std::filesystem::path& vault, const TestWalletRoot& root,
     HdWalletState current, std::uint32_t network);

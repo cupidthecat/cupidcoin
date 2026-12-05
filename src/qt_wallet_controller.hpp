@@ -157,9 +157,11 @@ private:
         const EconomicalPaymentPolicy* policy = nullptr);
     const Draft& checked_draft(const Hash& expected_txid) const;
     std::optional<Draft> read_submission(const std::filesystem::path& vault, const Hash& anchor,
-                                        std::span<const Byte> passphrase) const;
+                                        HdWalletState state, std::span<const Byte> passphrase) const;
+    /** Caller holds the wallet directory lock. */
     void persist_submission(Draft& draft);
     void clear_submission();
+    void clear_submission_locked();
     const ConsensusParams params_;
     std::unique_ptr<Node> node_;
     std::unique_ptr<LocalRpcClient> rpc_;
@@ -167,6 +169,7 @@ private:
     std::filesystem::path vault_;
     HdWalletState state_{};
     Hash vault_anchor_{};
+    Hash vault_envelope_{};
     std::vector<HdWalletAddress> owners_;
     std::optional<WatchOwners> watch_only_;
     std::optional<WatchOwners> view_page_;

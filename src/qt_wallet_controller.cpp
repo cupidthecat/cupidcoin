@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "qt_wallet_controller.hpp"
+#include "wallet_file.hpp"
 #include <algorithm>
 #include <utility>
 
@@ -14,16 +15,14 @@ std::filesystem::path explicit_file(const std::filesystem::path& path) {
 struct PublicVault {
     HdWalletState state;
     Hash anchor;
+    Hash envelope;
     std::vector<HdWalletAddress> owners;
 };
 
-Hash vault_anchor(const std::filesystem::path& file, std::span<const Byte> passphrase, std::uint32_t network) {
-    return TestHdWallet::recovery_owners(file, passphrase, WalletPurpose::receive, 0, 1, network).front().owner;
-}
-
 PublicVault read_public_vault(const std::filesystem::path& file, std::span<const Byte> passphrase,
                              std::uint32_t network) {
-    PublicVault result{TestHdWallet::load(file, passphrase, network), vault_anchor(file, passphrase, network), {}};
+    const auto snapshot = TestHdWallet::snapshot(file, passphrase, network);
+    PublicVault result{snapshot.state, snapshot.anchor, snapshot.envelope, {}};
     const auto count = result.state.receive_count + result.state.change_count;
     // Never materialize the entire owner set of a large vault. The user can
     // unlock a finite issued page for public inspection when needed.
@@ -40,8 +39,7 @@ PublicVault read_public_vault(const std::filesystem::path& file, std::span<const
         append(WalletPurpose::receive, result.state.receive_count);
         append(WalletPurpose::change, result.state.change_count);
     }
-    if (TestHdWallet::load(file, passphrase, network) != result.state ||
-        vault_anchor(file, passphrase, network) != result.anchor)
+    if (TestHdWallet::snapshot(file, passphrase, network) != snapshot)
         throw Error("Vault changed while opening; close other wallet tools and try again");
     if (!result.owners.empty()) {
         std::vector<Hash> hashes;
@@ -125,8 +123,7 @@ void Controller::require_public_view() const {
 
 void Controller::verify_vault(std::span<const Byte> passphrase) const {
     require_vault();
-    if (TestHdWallet::load(vault_, passphrase, network()) != state_ ||
-        vault_anchor(vault_, passphrase, network()) != vault_anchor_)
+    if (TestHdWallet::snapshot(vault_, passphrase, network()) != HdWalletSnapshot{state_, vault_anchor_, vault_envelope_})
         throw Error("Vault changed; close and reopen it");
 }
 
@@ -143,6 +140,7 @@ void Controller::refresh_vault(HdWalletState expected, std::span<const Byte> pas
         }
     }
     state_ = snapshot.state;
+    vault_envelope_ = snapshot.envelope;
     owners_ = std::move(snapshot.owners);
     view_page_.reset();
 }
@@ -158,10 +156,11 @@ void Controller::open_vault(const std::filesystem::path& file, std::span<const B
     if (has_subject()) throw Error("Close the current vault or watch-only set first");
     const auto path = explicit_file(file);
     auto snapshot = read_public_vault(path, passphrase, network());
-    auto submission = read_submission(path, snapshot.anchor, passphrase);
+    auto submission = read_submission(path, snapshot.anchor, snapshot.state, passphrase);
     vault_ = path;
     state_ = snapshot.state;
     vault_anchor_ = snapshot.anchor;
+    vault_envelope_ = snapshot.envelope;
     owners_ = std::move(snapshot.owners);
     draft_ = std::move(submission);
 }
@@ -171,6 +170,7 @@ void Controller::close_vault() {
     vault_.clear();
     state_ = {};
     vault_anchor_ = {};
+    vault_envelope_ = {};
     owners_.clear();
     view_page_.reset();
 }
@@ -560,6 +560,8 @@ Hash Controller::submit(const Hash& expected_txid) {
     const auto& draft = checked_draft(expected_txid);
     if (draft.review.offline) throw Error("Offline review can only be exported");
     if (info().tip != draft.review.tip) throw Error("Selected tip changed; discard and prepare again");
+    // Serialize publication, admission and cleanup with other wallet tools.
+    const wallet_file::Lock lock(vault_.parent_path());
     try {
         persist_submission(*draft_);
     } catch (const Error& error) {
@@ -574,7 +576,7 @@ Hash Controller::submit(const Hash& expected_txid) {
                      error.what());
     }
     try {
-        clear_submission();
+        clear_submission_locked();
     } catch (const std::exception& error) {
         throw Error("The node accepted " + hex(id) + ". Could not clear the saved record. " + error.what());
     }

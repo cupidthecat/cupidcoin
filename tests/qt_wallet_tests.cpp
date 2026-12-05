@@ -384,6 +384,70 @@ void check_rpc_controller(const std::filesystem::path& root) {
     }
 }
 
+void check_submission_binding(const std::filesystem::path& root) {
+    const auto vault = root / "binding.hd";
+    const auto directory = root / "binding-node";
+    Controller controller(params);
+    controller.create_vault(vault, bytes(pass));
+    const auto owner = controller.receive(bytes(pass)).owner;
+    const auto record = root / (".cupid-submission-" + hex(owner));
+    const auto recipient = KeyPair::generate().owner();
+    {
+        Node node(directory, params);
+        node.mine(owner, now);
+    }
+    require(::chmod(directory.c_str(), 0700) == 0, "private submission binding fixture directory");
+    Service server(directory);
+    controller.attach_rpc(directory);
+    const auto first = controller.prepare(recipient, COIN, 1000, bytes(pass));
+    // An independent wallet operation legitimately advances the encrypted
+    // counters after the review was signed. The cached review is now stale.
+    const auto issued = TestHdWallet::issue(vault, bytes(pass), WalletPurpose::receive);
+    require(issued.index == 1, "independent issuer advanced the authenticated envelope");
+    rejects("stale review cannot publish a submission", [&] { controller.submit(first.txid); }, "Vault changed");
+    require(!std::filesystem::exists(record) && controller.pending().entries.empty() &&
+            controller.has_review() && !controller.submission_uncertain() &&
+            TestHdWallet::load(vault, bytes(pass)) == HdWalletState{2, 1},
+            "stale submission leaves the node and newly issued counters intact");
+
+    controller.close_vault();
+    controller.open_vault(vault, bytes(pass));
+    const auto older_envelope = read_file(vault, 4096);
+    const auto second = controller.prepare(recipient, COIN, 1000, bytes(pass));
+    require(controller.state() == HdWalletState{2, 2}, "new review includes the newer counters");
+    drop_submit_ack = true;
+    rejects("lose acknowledgement for bound submission", [&] { controller.submit(second.txid); }, "unresolved");
+    const auto saved = read_file(record, MAX_TX_BYTES + 1024);
+    require(controller.submission_uncertain() && !drop_submit_ack, "signed recovery record survives lost acknowledgement");
+
+    // Simulate restoration of an older same-root encrypted backup while Qt
+    // remains open. Neither a positive status nor explicit abandonment may
+    // remove the only durable evidence of the missing change reservation.
+    write_file_atomic(vault, older_envelope);
+    rejects("positive status cannot clear a record using stale counters", [&] {
+        (void)controller.check_submission(second.txid);
+    }, "Vault changed");
+    rejects("abandonment cannot clear a record using stale counters", [&] {
+        controller.forget_uncertain();
+    }, "Vault changed");
+    require(controller.submission_uncertain() && read_file(record, saved.size()) == saved &&
+            TestHdWallet::load(vault, bytes(pass)) == HdWalletState{2, 1},
+            "stale cleanup preserves the exact signed record and restored vault");
+
+    controller.close_vault();
+    controller.open_vault(vault, bytes(pass));
+    require(controller.minimum_recovery_counts() == HdWalletState{2, 2} &&
+            controller.check_submission(second.txid).transaction.status == TransactionStatus::pending &&
+            controller.submission_uncertain(), "reopened backup shows pending status and missing issuance bounds");
+    controller.advance_recovery({2, 2}, bytes(pass));
+    require(controller.check_submission(second.txid).transaction.status == TransactionStatus::pending &&
+            !controller.has_review() && !std::filesystem::exists(record) &&
+            TestHdWallet::load(vault, bytes(pass)) == HdWalletState{2, 2},
+            "authenticated recovery refreshes the binding and permits exact record cleanup");
+    controller.detach_node();
+    server.stop();
+}
+
 void check_offline_controller(const std::filesystem::path& root) {
     const auto vault = root / "offline.hd";
     const auto directory = root / "offline-node";
@@ -1400,6 +1464,7 @@ constexpr TestGroup groups[] = {
         check_omitted_history_widgets(root);
     }},
     {"interrupted_submission", check_killed_submitter},
+    {"submission_binding", check_submission_binding},
     {"suspended_submission", check_suspended_submission_recovery},
     {"testnet", check_testnet_wallet},
     {"offline", check_offline_controller},
