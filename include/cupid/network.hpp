@@ -169,6 +169,7 @@ struct RunOptions {
      * remaining frame credit becomes available to inbound sessions. Sync,
      * historical recovery, discovery and relay share the outbound slots. With configured routes
      * and at least two slots, learned routes can occupy at most all but one.
+     * With at least two slots, historical recovery can occupy at most all but one.
      * Learned routes also share one active slot per reporting address group.
      */
     ServeLimits service;
