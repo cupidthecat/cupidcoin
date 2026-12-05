@@ -47,7 +47,11 @@ struct BranchGcReport {
     std::uint64_t nodes_removed = 0;
     std::uint64_t roots_anchored = 0;
     std::uint64_t roots_omitted = 0;
+    std::uint64_t unreachable_remaining = 0;
 };
+
+/** Explicit per-transaction deletion budget. Verification still covers every root. */
+inline constexpr std::uint64_t MAX_BRANCH_GC_REMOVALS = 100'000;
 
 struct BranchRestoreReport {
     std::size_t replayed_blocks = 0;
@@ -267,7 +271,8 @@ public:
      * history. Check every reachable node before atomically removing
      * unreachable nodes. No accepted root or block is removed. */
     BranchGcReport collect_branch_garbage(const Chain& chain,
-                                          std::optional<RestartAnchor> anchor = std::nullopt);
+        std::optional<RestartAnchor> anchor = std::nullopt,
+        std::optional<std::uint64_t> max_removals = std::nullopt);
     /** Reclaim obsolete nodes in the enabled private indexes while the owning
      * chainstate is idle. Copied metadata snapshots remain readable. Each
      * private file commits independently; the durable store is only read. */
