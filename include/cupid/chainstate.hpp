@@ -54,6 +54,12 @@ struct BranchGcReport {
     std::uint64_t roots_anchored = 0;
 };
 
+struct BranchRestoreReport {
+    std::size_t replayed_blocks = 0;
+    std::uint64_t body_bytes = 0;
+    std::size_t restored_nodes = 0;
+};
+
 /** Logical volume of the first cached startup scan, excluding genesis.
  * Counts include inactive branches. Byte totals cover canonical body and undo
  * BLOB payloads only; they are not disk I/O or allocated memory measurements.
@@ -122,6 +128,13 @@ public:
      * History and state commitments are preserved. */
     static HistoryPruneReport prune_history(const std::filesystem::path& directory, const ConsensusParams& params,
         const RestartAnchor& anchor, std::uint64_t keep_recent, const BodySource& read);
+    /** Repair missing nodes from an intact ancestor and a complete local
+     * restart anchor. The source supplies canonical bodies and authenticates
+     * its input before the chainstate write starts. Each replayed root and undo
+     * commitment must match accepted history. At most 256 blocks per call. */
+    static BranchRestoreReport restore_branch_nodes(const std::filesystem::path& directory,
+        const ConsensusParams& params, const RestartAnchor& anchor, const Hash& ancestor,
+        const Hash& target, const BodySource& read);
     /** Stream candidate bodies into a stopped v5 or v6 store. Only checked omissions
      * can be replaced. The source runs synchronously in the write transaction
      * and must finish checking its input before returning. It must use local

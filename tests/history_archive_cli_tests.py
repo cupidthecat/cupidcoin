@@ -510,6 +510,82 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     check(body_rows() == pruned_bodies and derived_rows() == pruned_state and
           run(core, *keeper, "restart-anchor") == fork_anchor,
           "collection preserves omission markers, derived state and the independent commitment")
+
+    # Keep every node reachable outside the repair lineage. Remove the nodes
+    # unique to the old branch to model missing historical state on disk.
+    with closing(sqlite3.connect(db_path)) as db, db:
+        by_id = dict(db.execute("SELECT id,header FROM block_metadata"))
+        roots = dict(db.execute("SELECT block_id,root FROM branch_roots"))
+        nodes = dict(original_nodes)
+        base_id = bytes.fromhex(first)
+        target_id = bytes.fromhex(extended["tip"])
+        lineage = set()
+        current = target_id
+        while current != base_id:
+            assert current not in lineage
+            lineage.add(current)
+            current = by_id[current][8:56]
+
+        def reachable(root_hashes):
+            seen = set()
+            stack = list(root_hashes)
+            while stack:
+                node = stack.pop()
+                if node in seen or not any(node):
+                    continue
+                seen.add(node)
+                encoded = nodes[node]
+                if encoded[0] == 1:
+                    stack.extend((encoded[56:104], encoded[104:152]))
+            return seen
+
+        missing_nodes = reachable(roots[key] for key in lineage) - reachable(
+            value for key, value in roots.items() if key not in lineage)
+        check(len(missing_nodes) >= len(lineage) >= 2, "fixture drops nodes shared only by the inactive lineage")
+        db.executemany("DELETE FROM branch_nodes WHERE hash=?", ((key,) for key in missing_nodes))
+    absent_nodes = [(key, value) for key, value in original_nodes if key not in missing_nodes]
+
+    def branch_nodes():
+        with closing(sqlite3.connect(db_path)) as db:
+            return db.execute("SELECT hash,node FROM branch_nodes ORDER BY hash").fetchall()
+
+    run(core, *keeper, "collect-branch-garbage", success=False, reason="authenticated branch node is missing")
+    branch = ("restore-branch", "regtest", fork_archive, target, fork_commitment, fork_anchor, first,
+              target_id.hex())
+    run(archive, *branch[:-2], after_recovery["tip"], branch[-1], success=False, reason="not on the target")
+    run(archive, *branch[:5], wrong_anchor, *branch[6:], success=False, reason="does not match the stored history")
+    run(archive, *branch[:2], output, target, commitment, *branch[5:],
+        success=False, reason="does not cover the requested branch")
+    run(archive, *branch[:2], bad_fork, *branch[3:], success=False, reason="final commitment failed")
+    check(branch_nodes() == absent_nodes, "rejected archives and ancestry leave the branch nodes untouched")
+
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("DELETE FROM branch_nodes WHERE hash=?", (roots[base_id],))
+    run(archive, *branch, success=False, reason="authenticated branch node is missing")
+    check(branch_nodes() == [(key, value) for key, value in absent_nodes if key != roots[base_id]],
+          "a missing ancestor node prevents replay from publishing replacements")
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("INSERT INTO branch_nodes VALUES(?,?)", (roots[base_id], nodes[roots[base_id]]))
+
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("CREATE TRIGGER fail_branch_insert AFTER INSERT ON branch_nodes WHEN NEW.hash=X'" +
+                   roots[target_id].hex() + "' BEGIN SELECT RAISE(ABORT,'branch insert interrupted'); END")
+    run(archive, *branch, success=False, reason="branch insert interrupted")
+    check(branch_nodes() == absent_nodes, "a failed late replay insert rolls back all recovered nodes")
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("DROP TRIGGER fail_branch_insert")
+    repaired = json.loads(run(archive, *branch))
+    check(repaired == {"replayed_blocks": len(lineage),
+                       "body_bytes": sum(len(body) for arrival, body, _ in retained_bodies
+                                         if undo_rows[arrival - 1][1] in lineage),
+                       "restored_nodes": len(missing_nodes), "archive_commitment": fork_commitment},
+          "archive replay restores the exact missing nodes of the inactive branch")
+    check(json.loads(run(archive, *branch)) == {**repaired, "restored_nodes": 0} and
+          branch_nodes() == original_nodes and body_rows() == pruned_bodies and derived_rows() == pruned_state,
+          "an exact repeat leaves all bodies, undo, roots and selected state byte for byte")
+    check(json.loads(run(core, *keeper, "collect-branch-garbage"))["nodes_removed"] == 0,
+          "collection can traverse every root again after branch recovery")
+
     report = json.loads(run(archive, "restore-omissions", "regtest", fork_archive, target,
                             fork_commitment, "--reindex"))
     check(report["restored_bodies"] == 5 and derived_rows() == retained_state and body_rows() == retained_bodies and

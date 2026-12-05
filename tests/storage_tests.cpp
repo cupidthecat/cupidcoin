@@ -2376,6 +2376,75 @@ void stopped_omission_faults(const std::filesystem::path& directory, const KeyPa
         { Node node(directory, params, ChainstateMode::reindex); node.verify(); }
     }
 }
+
+void branch_restore_faults(const std::filesystem::path& directory, const KeyPair& owner) {
+    const ConsensusParams params;
+    std::array<Block, 2> blocks;
+    RestartAnchor anchor;
+    Hash genesis;
+    {
+        Node node(directory, params, ChainstateMode::persistent_branches);
+        genesis = node.chain().genesis_id();
+        blocks[0] = node.mine(owner.owner(), params.genesis_timestamp + 1);
+        blocks[1] = node.mine(owner.owner(), params.genesis_timestamp + 2);
+        node.mine(owner.owner(), params.genesis_timestamp + 3);
+        anchor = node.restart_anchor();
+    }
+    constexpr auto historical =
+        " FROM branch_nodes WHERE hash IN (SELECT root FROM branch_roots WHERE block_id != "
+        "(SELECT value FROM metadata WHERE key='tip'))";
+    const auto recovered_rows = [&] {
+        Database db(directory);
+        const auto sql = std::string("SELECT count(*)") + historical;
+        return db.scalar(sql.c_str());
+    };
+    const auto repair = [&] {
+        return Chainstate::restore_branch_nodes(directory, params, anchor, genesis,
+            block_id(blocks[1].header), [&](const Chainstate::BodyConsumer& consume) {
+                // The provider can acquire the main writer before passing the
+                // staged bodies. Replay subsequently owns it to publish nodes.
+                Database probe(directory);
+                probe.execute("BEGIN IMMEDIATE");
+                probe.execute("ROLLBACK");
+                for (const auto& block : blocks) consume(block, block_body_checksum(encode_block(block)));
+            });
+    };
+    for (const auto kind : {Fault::disk_full, Fault::sync_error, Fault::crash_sync}) {
+        {
+            Database db(directory);
+            const auto sql = std::string("DELETE") + historical;
+            db.execute(sql.c_str());
+        }
+        if (kind == Fault::crash_sync) {
+            const auto child = ::fork();
+            if (child < 0) throw Error("cannot fork branch recovery test");
+            if (child == 0) {
+                try {
+                    FaultVfs vfs;
+                    injection = {kind, 1, 0, true, false};
+                    (void)repair();
+                } catch (...) { ::_exit(90); }
+                ::_exit(89);
+            }
+            int status = 0;
+            require(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 88,
+                    "branch recovery interruption reaches a WAL sync");
+        } else {
+            FaultVfs vfs;
+            injection = {kind, 1, 0, true, false};
+            rejects("branch recovery WAL failure", [&] { (void)repair(); });
+            require(injection.fired, "branch recovery reaches the injected WAL fault");
+        }
+        const auto actual = recovered_rows();
+        require(actual == 0 || (kind != Fault::disk_full && actual == 2),
+                "WAL recovery publishes both historical roots or neither");
+        require(repair().restored_nodes == static_cast<std::size_t>(2 - actual) &&
+                repair().restored_nodes == 0, "branch recovery retries either durable outcome");
+        Node node(directory, params);
+        require(node.restart_anchor() == anchor, "branch recovery preserves the complete restart anchor");
+        node.verify();
+    }
+}
 }
 
 int main() {
@@ -2418,6 +2487,7 @@ int main() {
         stopped_omission_faults(temporary.path / "undo-omission-faults", alice, OmissionFixture::undo);
         stopped_omission_faults(temporary.path / "body-omission-faults", alice, OmissionFixture::bodies);
         stopped_omission_faults(temporary.path / "history-prune-faults", alice, OmissionFixture::history);
+        branch_restore_faults(temporary.path / "branch-restore-faults", alice);
         std::cout << "storage: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

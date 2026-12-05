@@ -435,6 +435,18 @@ void deep_disk_replay(const fs::path& root, const KeyPair& owner) {
         compare_nodes(source, node);
         require(node.restart_anchor() == anchor, "bulk recovery retains arrival and root commitments");
     }
+    {
+        Database db(target);
+        const auto dormant = block_id(b.first);
+        require(!source.chain().is_active(dormant), "branch recovery fixture has a losing parent");
+        db.execute("DELETE FROM branch_nodes WHERE hash=(SELECT root FROM branch_roots WHERE block_id=" +
+                   blob(dormant) + ")");
+        require(sqlite3_changes(db.handle) == 1, "fixture removes the losing parent's exact root node");
+    }
+    const auto branch = restore_history_branch_nodes(archive, target, params, report.commitment, anchor,
+                                                     block_id(funding.header), block_id(b.first));
+    require(branch.replayed_blocks == depth + 1 && branch.restored_nodes == 1,
+            "archived replay restores the losing parent's root without rebuilding the whole store");
     Node node(target, params, ChainstateMode::indexed_metadata, {}, unix_time, std::nullopt, true);
     const auto next_winner = extend(node, b.first, b.second, 400, 2);
     require(node.chain().tip() == block_id(next_winner.first) && node.chain().is_active(omitted_inactive) &&
