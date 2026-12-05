@@ -2,7 +2,9 @@
 #include "cupid/hd_wallet.hpp"
 #ifndef CUPID_OFFLINE_WALLET
 #include "cupid/fee_estimate.hpp"
+#ifdef __linux__
 #include "cupid/local_rpc.hpp"
+#endif
 #include "cupid/node.hpp"
 #include "cupid/wallet_history_index.hpp"
 #endif
@@ -611,9 +613,14 @@ std::vector<HdWalletAddress> TestHdWallet::recovery_owners(const std::filesystem
 
 #ifndef CUPID_OFFLINE_WALLET
 namespace {
+struct RecoveryTip {
+    Hash tip;
+    std::uint64_t tip_height;
+};
+
 template <class Source, class ReadReceipts, class CurrentTip>
 HdRecoveryScan scan_recovery_impl(const std::filesystem::path& file,
-    std::span<const Byte> passphrase, const Source& source, const LocalRpcInfo& selected, HdWalletState bounds,
+    std::span<const Byte> passphrase, const Source& source, const RecoveryTip& selected, HdWalletState bounds,
     const std::function<void(const HdRecoveryPage&)>& visit, std::optional<Hash> expected_tip,
     std::uint32_t network, ReadReceipts read_receipts, CurrentTip current_tip) {
     validate(bounds);
@@ -681,7 +688,7 @@ HdRecoveryScan scan_node_recovery(const std::filesystem::path& file,
     std::uint32_t network, const WalletHistoryIndex* history) {
     const auto& chain = node.chain();
     if (chain.params().network != network) throw Error("deterministic wallet and node networks differ");
-    const LocalRpcInfo selected{chain.tip(), chain.tip_header().height, 0};
+    const RecoveryTip selected{chain.tip(), chain.tip_header().height};
     if (history && history->last_refresh().tip != selected.tip)
         throw Error("wallet history tip changed; refresh before recovery");
     const auto receipts = [&](const WatchOwners& watch) {
@@ -707,12 +714,14 @@ HdRecoveryScan TestHdWallet::scan_recovery_indexed(const std::filesystem::path& 
     return scan_node_recovery(file, passphrase, history.node(), bounds, visit, expected_tip, network, &history);
 }
 
+#ifdef __linux__
 HdRecoveryScan TestHdWallet::scan_recovery_rpc(const std::filesystem::path& file,
     std::span<const Byte> passphrase, const LocalRpcClient& rpc, HdWalletState bounds,
     const std::function<void(const HdRecoveryPage&)>& visit, std::optional<Hash> expected_tip,
     std::uint32_t network) {
     if (rpc.network() != network) throw Error("deterministic wallet and node networks differ");
-    const auto selected = rpc.info();
+    const auto observed = rpc.info();
+    const RecoveryTip selected{observed.tip, observed.tip_height};
     const auto receipts = [&](const WatchOwners& watch) {
         OwnerFirstReceipts result{selected.tip, selected.tip_height, {}};
         result.entries.reserve(watch.values().size());
@@ -731,6 +740,7 @@ HdRecoveryScan TestHdWallet::scan_recovery_rpc(const std::filesystem::path& file
     return scan_recovery_impl(file, passphrase, rpc, selected, bounds, visit, expected_tip, network,
                               receipts, [&] { return rpc.info().tip; });
 }
+#endif
 #endif
 
 void TestHdWallet::advance_recovery(const std::filesystem::path& file,

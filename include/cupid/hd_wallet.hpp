@@ -7,7 +7,9 @@
 namespace cupid {
 class Node;
 class WalletHistoryIndex;
+#ifdef __linux__
 class LocalRpcClient;
+#endif
 struct EconomicalPaymentPolicy;
 inline constexpr std::uint32_t MAX_HD_WALLET_COUNT = 1'000'000;
 inline constexpr std::uint32_t MAX_HD_EXPORT_PAGE = 128;
@@ -211,6 +213,7 @@ public:
         std::span<const Byte> passphrase, const WalletHistoryIndex& history, HdWalletState bounds,
         const std::function<void(const HdRecoveryPage&)>& visit = {},
         std::optional<Hash> expected_tip = std::nullopt, std::uint32_t network = REGTEST_NETWORK);
+#ifdef __linux__
     /** Recover through the authenticated local socket in bounded public
      * requests. The vault is opened by the client. Pages and completion
      * describe only the selected tip and explicit bounds. */
@@ -218,6 +221,7 @@ public:
         std::span<const Byte> passphrase, const LocalRpcClient& rpc, HdWalletState bounds,
         const std::function<void(const HdRecoveryPage&)>& visit = {},
         std::optional<Hash> expected_tip = std::nullopt, std::uint32_t network = REGTEST_NETWORK);
+#endif
     /** Advance both counters after recovering their safe upper bounds. No counter
      * may decrease or resume suspended issuance. A chain scan cannot discover
      * addresses that were never funded.
