@@ -473,7 +473,8 @@ PaymentInspection check_hd_payment(const PaymentRequest& request, const Hash& ex
 
 Transaction sign_hd_payment_locked(const std::filesystem::path& file, const Payload& payload,
     const PaymentRequest& request, const PaymentInspection& checked, std::uint32_t change_index,
-    const Hash& recipient, Amount amount, Amount fee, std::span<const HdWalletAddress> input_owners) {
+    const Hash& recipient, Amount amount, Amount fee, std::span<const HdWalletAddress> input_owners,
+    std::optional<Hash> expected_change_owner = std::nullopt) {
     const auto network = payload.network;
     const auto state = state_of(payload);
     require_active(state);
@@ -482,7 +483,8 @@ Transaction sign_hd_payment_locked(const std::filesystem::path& file, const Payl
     const TestWalletRoot root(payload.root(), network);
     auto change_key = derive(root, WalletPurpose::change, change_index);
     const auto change_owner = change_key.owner();
-    if (request.transaction.outputs.size() == 2 && request.transaction.outputs[1].owner != change_owner)
+    if ((expected_change_owner && *expected_change_owner != change_owner) ||
+        (request.transaction.outputs.size() == 2 && request.transaction.outputs[1].owner != change_owner))
         throw Error("payment change does not match the designated deterministic address");
     auto needed = selected_owners(checked);
     std::vector<HdWalletAddress> located;
@@ -524,24 +526,68 @@ Transaction TestHdWallet::sign_payment(const std::filesystem::path& file,
 }
 
 #ifndef CUPID_OFFLINE_WALLET
-void TestHdWallet::submit_payment(const std::filesystem::path& file, std::span<const Byte> passphrase,
-        Node& node, const Hash& recipient, Amount amount, Amount fee,
-        const std::function<void(const Transaction&, const HdWalletAddress&)>& acknowledge,
-        std::uint32_t network) {
-    if (!acknowledge || amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient))
-        throw Error("invalid payment intent or receipt handler");
+namespace {
+struct PublishedSubmission {
+    std::filesystem::path path;
+    Bytes bytes;
+};
+
+Hash submission_genesis(const Node& node, std::uint32_t network) {
     if (node.chain().params().network != network)
         throw Error("deterministic wallet and node networks differ");
     const auto params = test_network_params(test_network_name(network));
     const auto genesis = node.chain().genesis_id();
     if (!params || genesis != block_id(genesis_block(*params).header))
         throw Error("wallet submission requires the selected network's canonical genesis");
+    return genesis;
+}
+
+PublishedSubmission publish_submission_locked(const std::filesystem::path& file, const Payload& payload,
+        const Hash& genesis, const Hash& tip, const HdWalletAddress& change, Amount fee, const Transaction& tx,
+        std::optional<ReplacedPayment> replaced = std::nullopt) {
+    const TestWalletRoot root(payload.root(), payload.network);
+    const auto anchor = derive(root, WalletPurpose::receive, 0).owner();
+    PublishedSubmission record{wallet_submission::path(file, anchor),
+        wallet_submission::encode(anchor, genesis, tip, change, fee, state_of(payload), tx, replaced)};
+    try {
+        wallet_file::write_private(record.path, record.bytes);
+    } catch (const std::exception& error) {
+        throw Error(std::string("Submission stopped before sending the payment; inspect the saved record. ") +
+                    error.what());
+    }
+    return record;
+}
+
+template <class Admit, class Acknowledge>
+void finish_submission_locked(const PublishedSubmission& record, const Hash& id,
+        Admit admit, Acknowledge acknowledge) {
+    try {
+        if (admit() != id) throw Error("Submission returned an unexpected transaction ID");
+    } catch (const std::exception& error) {
+        throw Error(std::string("Submission outcome is unresolved for ") + hex(id) +
+                    "; inspect the saved transaction before another payment. " + error.what());
+    }
+    try {
+        acknowledge();
+        wallet_file::remove_private(record.path, record.bytes);
+    } catch (const std::exception& error) {
+        throw Error("The node accepted " + hex(id) + "; receipt or record cleanup failed. " + error.what());
+    }
+}
+} // namespace
+
+void TestHdWallet::submit_payment(const std::filesystem::path& file, std::span<const Byte> passphrase,
+        Node& node, const Hash& recipient, Amount amount, Amount fee,
+        const std::function<void(const Transaction&, const HdWalletAddress&)>& acknowledge,
+        std::uint32_t network) {
+    if (!acknowledge || amount == 0 || amount > MAX_MONEY || fee > MAX_MONEY - amount || is_zero(recipient))
+        throw Error("invalid payment intent or receipt handler");
+    const auto genesis = submission_genesis(node, network);
     const auto tip = node.chain().tip();
     wallet_file::Lock lock(directory(file));
     Transaction tx;
     HdWalletAddress change{};
-    std::filesystem::path record_path;
-    Bytes record;
+    PublishedSubmission record;
     {
         Payload payload(network);
         const auto original = unlock(file, passphrase, payload);
@@ -552,30 +598,43 @@ void TestHdWallet::submit_payment(const std::filesystem::path& file, std::span<c
                                               recipient, amount, fee, network);
         tx = sign_hd_payment_locked(file, payload, prepared.request, checked, change.index,
                                     recipient, amount, fee, prepared.input_owners);
-        const TestWalletRoot root(payload.root(), network);
-        const auto anchor = derive(root, WalletPurpose::receive, 0).owner();
-        record_path = wallet_submission::path(file, anchor);
-        record = wallet_submission::encode(anchor, genesis, tip, change, fee, state_of(payload), tx);
-        try {
-            wallet_file::write_private(record_path, record);
-        } catch (const std::exception& error) {
-            throw Error(std::string("Submission stopped before sending the payment; inspect the saved record. ") +
-                        error.what());
-        }
+        record = publish_submission_locked(file, payload, genesis, tip, change, fee, tx);
     }
-    const auto id = transaction_id(tx);
-    try {
-        if (node.submit(tx) != id) throw Error("Submission returned an unexpected transaction ID");
-    } catch (const std::exception& error) {
-        throw Error(std::string("Submission outcome is unresolved for ") + hex(id) +
-                    "; inspect the saved transaction before another payment. " + error.what());
+    finish_submission_locked(record, transaction_id(tx), [&] { return node.submit(tx); },
+                             [&] { acknowledge(tx, change); });
+}
+
+void TestHdWallet::submit_replacement(const std::filesystem::path& file, std::span<const Byte> passphrase,
+        Node& node, std::uint32_t change_index, const Hash& original_id, const Hash& expected_txid,
+        PaymentIntent intent,
+        const std::function<void(const Transaction&, const HdWalletAddress&, const ReplacedPayment&)>& acknowledge,
+        std::uint32_t network) {
+    if (!acknowledge || is_zero(expected_txid)) throw Error("Fee replacement requires a reviewed ID and a receipt handler");
+    const auto genesis = submission_genesis(node, network);
+    const auto tip = node.chain().tip();
+    auto request = node.pending_payment_request(original_id);
+    if (request.transaction.outputs.size() != 2) throw Error("Fee replacement requires an original change output");
+    const auto change_owner = request.transaction.outputs[1].owner;
+    const auto bump = prepare_fee_bump(request, original_id, intent.fee, network);
+    const auto checked = check_hd_payment(request, expected_txid, intent.recipient, intent.amount, intent.fee, network);
+
+    wallet_file::Lock lock(directory(file));
+    Transaction tx;
+    HdWalletAddress change{};
+    PublishedSubmission record;
+    {
+        Payload payload(network);
+        (void)unlock(file, passphrase, payload);
+        tx = sign_hd_payment_locked(file, payload, request, checked, change_index,
+            intent.recipient, intent.amount, intent.fee, {}, change_owner);
+        if (encode_transaction(tx).size() + 4 != bump.framed_bytes)
+            throw Error("Signed size differs from the reviewed fee replacement");
+        change = {WalletPurpose::change, change_index, change_owner};
+        record = publish_submission_locked(file, payload, genesis, tip, change, intent.fee, tx, bump.original);
     }
-    try {
-        acknowledge(tx, change);
-        wallet_file::remove_private(record_path, record);
-    } catch (const std::exception& error) {
-        throw Error("The node accepted " + hex(id) + "; receipt or record cleanup failed. " + error.what());
-    }
+    finish_submission_locked(record, expected_txid,
+        [&] { return node.replace_pending(original_id, tx, expected_txid, intent.fee); },
+        [&] { acknowledge(tx, change, bump.original); });
 }
 #endif
 

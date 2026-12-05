@@ -35,6 +35,14 @@ bool nonempty_pool(int fd) {
         S_ISREG(pool.st_mode) && pool.st_size > 4;
 }
 
+bool replaced_pool(int fd) {
+    const auto* original = std::getenv("CUPID_TEST_ORIGINAL_POOL_INODE");
+    struct stat pool{};
+    return original && matches_directory(fd, "CUPID_TEST_NODE_DIR") &&
+        ::fstatat(fd, "mempool.dat", &pool, AT_SYMLINK_NOFOLLOW) == 0 &&
+        S_ISREG(pool.st_mode) && pool.st_size > 4 && pool.st_ino != std::strtoull(original, nullptr, 10);
+}
+
 [[noreturn]] void interrupt() {
     ::raise(SIGKILL);
     ::_exit(127);
@@ -51,7 +59,8 @@ extern "C" int __wrap_fsync(int fd) {
     const auto result = __real_fsync(fd);
     if (result != 0) return result;
     if ((mode == "after-journal" && journal_present(fd)) ||
-        (mode == "after-pool" && nonempty_pool(fd))) interrupt();
+        (mode == "after-pool" && nonempty_pool(fd)) ||
+        (mode == "after-replacement-pool" && replaced_pool(fd))) interrupt();
     return result;
 }
 
