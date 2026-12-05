@@ -141,6 +141,7 @@ struct PeerState {
     PeerEndpoint endpoint;
     std::optional<Hash> cursor;
     std::optional<Hash> waiting_for_body;
+    std::optional<Hash> waiting_for_branch;
     Clock::time_point due;
     Clock::duration retry;
     bool active = false;
@@ -180,6 +181,13 @@ struct HistoryRecovery {
     Clock::time_point due;
     Clock::duration retry;
     std::size_t attempts = 0;
+};
+struct BranchRecovery {
+    Hash id;
+    std::size_t first_peer;
+    Clock::time_point due;
+    Clock::duration retry;
+    std::optional<Hash> waiting_for_body;
 };
 struct ReadyPeer {
     InboundSession* inbound;
@@ -249,6 +257,8 @@ private:
             if (stopping()) return;
             maintain();
             cleanup();
+            if (stopping()) return;
+            restore_branch();
             if (stopping()) return;
             if (accept_limit_reached() && inbound_.empty() && outbound_.empty() && exchanges_.empty()) return;
             admit_outbound();
@@ -423,10 +433,57 @@ private:
         if (!after || *after == chain.tip_header().height) return std::nullopt;
         return chain.active_id(*after + 1);
     }
-    void queue_recovery(const Hash& id, std::size_t first_peer) {
-        if (slots_ == 0 || recoveries_.size() == MAX_RECOVERY_QUEUE ||
-            std::ranges::find(recoveries_, id, &HistoryRecovery::id) != recoveries_.end()) return;
+    bool queue_recovery(const Hash& id, std::size_t first_peer) {
+        if (std::ranges::find(recoveries_, id, &HistoryRecovery::id) != recoveries_.end()) return true;
+        if (slots_ == 0 || recoveries_.size() == MAX_RECOVERY_QUEUE) return false;
         recoveries_.push_back({id, first_peer, Clock::now(), retry_initial_});
+        return true;
+    }
+    void queue_branch(const Hash& id, std::size_t first_peer) {
+        if (branches_.size() == MAX_RECOVERY_QUEUE ||
+            std::ranges::find(branches_, id, &BranchRecovery::id) != branches_.end()) return;
+        branches_.push_back({id, first_peer, Clock::now(), retry_initial_, std::nullopt});
+    }
+    void restore_branch() {
+        const auto now = Clock::now();
+        if (now < next_branch_recovery_) return;
+        const auto job = std::ranges::find_if(branches_, [&](const BranchRecovery& candidate) {
+            return !candidate.waiting_for_body && now >= candidate.due;
+        });
+        if (job == branches_.end()) return;
+        next_branch_recovery_ = deadline_after(now, RECOVERY_INTERVAL, "branch recovery");
+        try {
+            node_.restore_omitted_branch(job->id);
+        } catch (const BlockBodyUnavailable& missing) {
+            if (slots_ == 0 || std::ranges::none_of(peers_, [&](const PeerState& peer) {
+                return now < peer.expires;
+            })) {
+                branches_.erase(job);
+                return;
+            }
+            if (queue_recovery(missing.id, job->first_peer)) job->waiting_for_body = missing.id;
+            job->due = deadline_after(now, std::max(job->retry, Clock::duration(RECOVERY_INTERVAL)),
+                                      "branch recovery");
+            job->retry = next_retry(job->retry);
+            std::rotate(job, std::next(job), branches_.end());
+            return;
+        }
+        for (auto& peer : peers_) {
+            if (peer.waiting_for_branch != job->id) continue;
+            peer.waiting_for_branch.reset();
+            peer.due = now;
+        }
+        branches_.erase(job);
+    }
+    void release_branch_waiters(const Hash& body, Clock::time_point now, bool restored) {
+        for (auto& branch : branches_) {
+            if (branch.waiting_for_body != body) continue;
+            branch.waiting_for_body.reset();
+            if (restored) {
+                branch.due = now;
+                branch.retry = retry_initial_;
+            }
+        }
     }
     void finish_recovery(PeerExchange& exchange, const Hash& id, bool reschedule) {
         recovery_active_ = false;
@@ -441,6 +498,7 @@ private:
             // current job has had a chance to try the available routes.
             if (job->attempts >= 2 * peers_.size()) {
                 recoveries_.erase(job);
+                release_branch_waiters(id, now, false);
                 return;
             }
             job->due = deadline_after(now, job->retry, "block recovery");
@@ -452,6 +510,7 @@ private:
         // frame and download lease stay held through the storage write.
         node_.restore_omitted_body(decode_block(bytes));
         recoveries_.erase(job);
+        release_branch_waiters(id, now, true);
         for (auto& peer : peers_) {
             if (peer.waiting_for_body != id) continue;
             peer.waiting_for_body.reset();
@@ -511,6 +570,7 @@ private:
     void cleanup(bool reschedule = true) {
         if (reschedule) for (auto& session : inbound_) {
             if (const auto id = session->take_missing_body()) queue_recovery(*id, first_candidate_);
+            if (const auto id = session->take_missing_branch()) queue_branch(*id, first_candidate_);
         }
         std::erase_if(inbound_, [](const auto& peer) { return peer->stopped(); });
         for (std::size_t i = 0; i < exchanges_.size();) {
@@ -533,9 +593,15 @@ private:
             }
             if (reschedule) {
                 const auto now = Clock::now();
+                peer.waiting_for_body.reset();
+                peer.waiting_for_branch.reset();
                 if (const auto& missing = slot.session->missing_body()) {
                     queue_recovery(*missing, slot.peer);
                     peer.waiting_for_body = missing;
+                    peer.due = deadline_after(now, std::max(refresh_, Clock::duration(RECOVERY_INTERVAL)), "run");
+                } else if (const auto& branch = slot.session->missing_branch()) {
+                    queue_branch(*branch, slot.peer);
+                    peer.waiting_for_branch = branch;
                     peer.due = deadline_after(now, std::max(refresh_, Clock::duration(RECOVERY_INTERVAL)), "run");
                 } else if (failure) {
                     peer.due = deadline_after(now, peer.retry, "run");
@@ -546,7 +612,6 @@ private:
                     peer.block_acknowledged.reset();
                     peer.verified_until = {};
                 } else {
-                    peer.waiting_for_body.reset();
                     peer.retry = retry_initial_;
                     peer.due = deadline_after(now, result.stop == SyncStop::complete ? refresh_ : limited_, "run");
                     if (!peer.sync_only && options_.discovery_port && result.stop == SyncStop::complete) {
@@ -782,6 +847,8 @@ private:
     }
     int timeout() const {
         auto nearest = Clock::time_point::max();
+        for (const auto& job : branches_)
+            if (!job.waiting_for_body) nearest = std::min(nearest, std::max(job.due, next_branch_recovery_));
         if (local_rpc_) nearest = std::min(nearest, local_rpc_->deadline());
         for (const auto& peer : inbound_) nearest = std::min(nearest, peer->deadline());
         for (const auto& peer : outbound_) nearest = std::min(nearest, peer.session->deadline());
@@ -851,6 +918,8 @@ private:
     std::vector<HistoryRecovery> recoveries_;
     Clock::time_point next_recovery_{};
     bool recovery_active_ = false;
+    std::vector<BranchRecovery> branches_;
+    Clock::time_point next_branch_recovery_{};
     std::vector<Hash> pending_ids_;
     Hash relay_tip_{};
     std::vector<pollfd> events_;

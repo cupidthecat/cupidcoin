@@ -5,6 +5,7 @@ import json
 from hashlib import sha3_384
 from pathlib import Path
 import select
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -72,7 +73,7 @@ def serving(directory, ipv6=False, startup=(), connect=(), sync_error=None):
         if sync_error:
             readable, _, _ = select.select([process.stderr], [], [], 10)
             check(readable and sync_error in process.stderr.readline(),
-                  "the outbound pass reports the missing local body without stopping the service")
+                  "the outbound pass reports the local omission without stopping the service")
         yield endpoint
     finally:
         process.terminate()
@@ -709,11 +710,29 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
     with serving(target, startup=keeper[2:]) as receiver:
         offer_regtest_block(receiver, bytes.fromhex(genesis), bytes.fromhex(late_tip), late_file.read_bytes())
         run(core, "--datadir", full_branch_peer, "sync", receiver)
-    with serving(late_peer) as sender, serving(target, startup=keeper[2:], connect=(sender,),
+    check(run(core, *keeper, "restart-anchor") == fork_anchor,
+          "an inbound offer with no source for missing bodies leaves accepted history intact")
+
+    live_target = root / "live-branch-recovery"
+    shutil.copytree(target, live_target)
+    with serving(late_peer) as sender, serving(live_target, startup=keeper[2:], connect=(sender,),
             sync_error=f"branch state is explicitly omitted: {base_id.hex()}") as receiver:
         run(core, "--datadir", full_branch_peer, "sync", receiver)
-    check(run(core, *keeper, "restart-anchor") == fork_anchor,
-          "blocked inbound and outbound passes leave the accepted history intact")
+        deadline = time.monotonic() + 10
+        with closing(sqlite3.connect(live_target / "chainstate.sqlite")) as db:
+            while True:
+                accepted = db.execute("SELECT count(*) FROM blocks WHERE id=?", (bytes.fromhex(late_tip),))
+                if accepted.fetchone() == (1,) or time.monotonic() >= deadline:
+                    break
+                time.sleep(0.03)
+            check(db.execute("SELECT count(*) FROM blocks WHERE id=?", (bytes.fromhex(late_tip),)).fetchone() == (1,)
+                  and dict(db.execute("SELECT block_id,marker FROM branch_omissions")) ==
+                  {key: marker for key, marker in marks.items() if key != base_id},
+                  "the running node fetches the old body, rebuilds its tree and accepts the blocked fork")
+    received = root / "live-recovered.blk"
+    run(core, "--datadir", live_target, *keeper[2:], "export-block", late_tip, received)
+    check(received.read_bytes() == late_file.read_bytes(),
+          "the original anchor still opens the store and the accepted body survives restart")
 
     with closing(sqlite3.connect(db_path)) as db, db:
         db.execute("UPDATE branch_omissions SET marker=zeroblob(48) WHERE block_id=?", (base_id,))

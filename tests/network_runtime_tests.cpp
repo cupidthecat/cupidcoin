@@ -1112,9 +1112,43 @@ void omitted_branch_during_stop(const std::filesystem::path& directory, const Ke
         require(trace.hits == 1 && node.restart_anchor() == anchor && !node.chain().contains(id(late)),
                 "a checked omission racing with stop leaves the store usable and the candidate unaccepted");
     }
+
+    Node node(directory, params, ChainstateMode::normal, {}, unix_time, anchor);
+    const auto local = free_endpoint("127.0.0.1");
+    auto configuration = options();
+    configuration.listen = {local};
+    RunControl control;
+    Event ready;
+    Threads threads([&] { ready.set(); control.request_stop(); });
+    threads.add([&] {
+        require(ready.wait(), "the pruned node is listening again");
+        bool blocked = false;
+        require(until([&] {
+            auto socket = connect(local);
+            client_hello(socket.get(), params);
+            send_all(socket.get(), frame(11, encode_header(late.header)));
+            require(get_hash(expect(socket.get(), GETBLOCK)) == id(late), "the offer requests the late body");
+            send_all(socket.get(), frame(BLOCK, encode_block(late)));
+            const auto response = receive(socket.get());
+            if (response.type == FAILURE) {
+                blocked = true;
+                return false;
+            }
+            require(response.type == ACK && get_hash(response.payload) == id(late), "the retry accepts the fork");
+            return true;
+        }), "the listener repairs the omitted parent using only local bodies");
+        require(blocked, "the original offer encountered the omission");
+        control.request_stop();
+    });
+    Probe probe;
+    drive(node, configuration, control, {[&] { ready.set(); }, {}}, threads, probe);
+    require(node.chain().tip() == id(third) && node.chain().contains(id(late)) && probe.connect_calls == 0,
+            "repair accepts the inactive branch without an outbound connection or selected-tip change");
+    node.verify();
 }
 
-void automatic_history_recovery(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+void automatic_history_recovery(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob,
+                                bool prune_branches = false) {
     constexpr Byte by_id = 13, unavailable_reply = 14;
     const auto& rules = branch_test::params;
     const branch_test::Forks fixture(alice, bob);
@@ -1129,14 +1163,20 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
         Node node(directory, rules, ChainstateMode::undo_omissions);
         anchor = node.restart_anchor();
     }
-    const auto pruned = Chainstate::prune_history(directory, rules, anchor, 1, [&](const auto& consume) {
+    const auto archive = [&](const auto& consume) {
         for (const auto* block : {&fixture.funding, &fixture.a2, &fixture.a3, &fixture.a4,
                                   &fixture.b2, &fixture.b3, &fixture.b4})
             consume(*block, block_body_checksum(encode_block(*block)));
-    });
+    };
+    const auto pruned = Chainstate::prune_history(directory, rules, anchor, 1, archive);
     require(pruned.through_height == 3 && pruned.omitted_bodies == 5 && pruned.omitted_undo == 5,
             "prune removes bodies and undo below the recent window on both branches");
-    const std::array omitted{&fixture.a2, &fixture.a3, &fixture.b2, &fixture.b3};
+    std::vector omitted{&fixture.a2, &fixture.a3, &fixture.b2, &fixture.b3};
+    if (prune_branches) {
+        const auto trees = Chainstate::prune_branch_state(directory, rules, anchor, 1, 4, archive);
+        require(trees.omitted_roots == 5, "branch pruning leaves a replay range with multiple omitted trees");
+        omitted.push_back(&fixture.funding);
+    }
     persistent_test::ConnectionCapture capture;
     Node node(directory, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
               OmittedBodyPolicy::allow_anchored);
@@ -1163,6 +1203,7 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
         }
     };
     std::size_t unavailable = 0, recovery_requests = 0, winner_downloads = 0;
+    std::set<Hash> requested_bodies;
     const std::array fork{fixture.b2, fixture.b3, fixture.b4, fixture.b5};
     threads.add([&] {
         serve_requests(winning_peer, [&](int fd, const Message& message) {
@@ -1191,6 +1232,7 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
             }
             require(message.type == by_id, "fallback peer receives an independent historical request");
             const auto requested = get_hash(message.payload);
+            requested_bodies.insert(requested);
             const auto block = std::ranges::find_if(omitted, [&](const auto* value) { return id(*value) == requested; });
             require(block != omitted.end(), "the request names an exact omitted block");
             auto body = encode_block(**block);
@@ -1228,7 +1270,7 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
         inbound_served.set();
         require(finished.wait(Clock::now() + 10s), "runtime restores both omissions and retries the winner");
     });
-    std::set<Hash> needed;
+    std::set<Hash> needed, missing_branches;
     bool won = false;
     Probe probe;
     probe.database = capture.get();
@@ -1240,6 +1282,10 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
                 needed.insert(missing.id);
                 require(node.chain().tip() == id(fixture.a4) && !node.chain().contains(id(fixture.b5)),
                         "missing history defers the winning candidate without publishing it");
+            } catch (const BranchStateUnavailable& missing) {
+                missing_branches.insert(missing.id);
+                require(node.restart_anchor() == anchor && !node.chain().contains(id(fixture.b5)),
+                        "missing parent trees leave accepted history unchanged");
             }
         } else if (node.chain().tip() == id(fixture.b5)) {
             won = true;
@@ -1247,13 +1293,30 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
             control.request_stop();
         }
     }}, threads, probe);
-    require(won && needed == std::set<Hash>{id(fixture.a2), id(fixture.a3), id(fixture.b2), id(fixture.b3)} &&
+    std::set<Hash> expected_bodies;
+    for (const auto* body : omitted) expected_bodies.insert(id(*body));
+    require(won && requested_bodies == expected_bodies &&
                 unavailable >= omitted.size() && recovery_requests == omitted.size() + 2 &&
-                winner_downloads >= omitted.size() + 1,
+                winner_downloads >= needed.size() + missing_branches.size() + 1,
             "the runtime fetches bodies from both branches before retrying the winner");
     require(probe.max_active_sockets <= 3, "one outbound slot covers both sync and by-ID recovery");
     branch_test::pending_is(node.pending(), {transaction_id(fixture.t), transaction_id(fixture.s)});
-    require(node.restore_omitted_body(fixture.funding), "the common-ancestor body remained omitted during the fork");
+    if (prune_branches) {
+        require(missing_branches.contains(id(fixture.a2)) && missing_branches.contains(id(fixture.b2)),
+                "the winning fork required repair on both accepted branches");
+        require(!node.restore_omitted_body(fixture.funding), "the common ancestor was restored for branch replay");
+        persistent_test::Database db(directory);
+        require(db.scalar("SELECT count(*) FROM branch_omissions") == 2,
+                "live recovery fills both required lineages and leaves unrelated omissions");
+        // Height-three trees are still omitted. Verify the resulting store
+        // after completing both lineages from the now-resident body data.
+        node.restore_omitted_branch(id(fixture.a3));
+        node.restore_omitted_branch(id(fixture.b3));
+    } else {
+        require(missing_branches.empty() && needed == expected_bodies,
+                "body-only pruning continues to report each blocked block");
+        require(node.restore_omitted_body(fixture.funding), "the common-ancestor body remained omitted during the fork");
+    }
     verify(node, fixture.states.at(id(fixture.b5)), id(fixture.b5));
 }
 
@@ -1867,6 +1930,9 @@ int main(int argc, char** argv) {
             run_case("oversized", [&] { oversized_body_header(temporary.path / "oversized", alice); });
             run_case("catchup", [&] { continuous_catchup(temporary.path / "catchup", alice, bob); });
             run_case("history-recovery", [&] { automatic_history_recovery(temporary.path / "history-recovery", alice, bob); });
+            run_case("branch-recovery", [&] {
+                automatic_history_recovery(temporary.path / "branch-recovery", alice, bob, true);
+            });
             run_case("omitted-branch-stop", [&] { omitted_branch_during_stop(temporary.path / "omitted-branch-stop", alice); });
             run_case("cursors", [&] { per_peer_cursor_and_remote_reorg(temporary.path / "cursors", alice, bob); });
             run_case("read-retry", [&] { recoverable_sql_failure(temporary.path / "read-retry", alice, bob, SqlFailure::read_once); });

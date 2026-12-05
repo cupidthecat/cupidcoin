@@ -177,6 +177,9 @@ public:
     /** Fill a checked omission using the authenticated entry of this open chain.
      * Return true when a body was written, or false for an exact retry. */
     bool restore_omitted_body(const Chain& chain, const Block& block);
+    /** Replay from the nearest retained ancestor using locally stored bodies.
+     * A checked missing body is reported before opening the write transaction. */
+    void restore_omitted_branch(const Chain& chain, const Hash& target);
     /** Read checked omission records from a stopped v5 or v6 store. A later repair
      * must match these identities against its own write snapshot and validate
      * the complete history. The directory lock and snapshot end on return. */
