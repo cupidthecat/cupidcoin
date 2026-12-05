@@ -60,6 +60,33 @@ automatically retry, or mine another block. After an uncertain acknowledgement,
 inspect the chain before retrying. A successful acknowledgement records the
 exact solved block; it does not guarantee that it remains selected after a reorg.
 
+## Independent proof creation and block submission
+
+An external hashing program can return a decimal nonce instead of implementing
+the proof file format. Use the job and parent identities established during
+template review:
+
+```sh
+cupidcoin --network regtest mining-work prove work.bin JOB PARENT NONCE proof.bin
+cupidcoin --network regtest mining-work seal-template template.bin proof.bin JOB PARENT block.bin
+cupidcoin --network regtest --datadir ./independent-node import-block block.bin
+```
+
+`prove` checks the work profile, job, parent, unsigned 64-bit nonce and proof
+target before publishing a proof. `seal-template` checks the complete template,
+the reviewed identities and the proof before writing a canonical solved block.
+Both commands run offline, leave existing files untouched and report the job,
+block ID, height and decimal nonce. The solved block uses the existing canonical
+block encoding, without a mining file prefix. Neither command validates ancestry,
+transaction authorization or the consensus reward against a chain state.
+
+An independent full node can import the block and validate it against its own
+chain, even after the issuing service stops or replaces its retained template.
+The independent node must already have the parent. Acceptance and selection
+remain subject to the ordinary consensus rules. The exported block preserves
+the reviewed template's transactions and reward address; exporting it does not
+change the payout or grant authority to spend it.
+
 ## File format, version 1
 
 All hashes are 48 bytes in the same byte order as their displayed hex. Integers

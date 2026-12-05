@@ -156,6 +156,11 @@ void print_work(std::ostream& out, const MiningWork& work) {
     out << "}\n";
 }
 
+void print_solution(std::ostream& out, const MiningWork& work, const BlockHeader& solved) {
+    out << "{\"job\":\"" << hex(block_id(work.header)) << "\",\"block\":\"" << hex(block_id(solved))
+        << "\",\"height\":" << solved.height << ",\"nonce\":\"" << solved.nonce << "\"}\n";
+}
+
 void print_template(std::ostream& out, const Block& block, const Hash& genesis) {
     print_work_fields(out, {genesis, block.header});
     const auto& outputs = block.transactions.front().outputs;
@@ -238,6 +243,21 @@ void run_mining_work(const std::filesystem::path& directory, const ConsensusPara
                << ",\"found\":" << (found ? "true" : "false");
         if (found) output << ",\"nonce\":\"" << header.nonce << "\",\"block\":\"" << hex(block_id(header)) << '"';
         output << "}\n";
+    } else if (args[0] == "prove" && args.size() == 6) {
+        const auto work = read_work(args[1], params, genesis);
+        check_review(work, args[2], args[3]);
+        auto solved = work.header;
+        solved.nonce = integer(args[4]);
+        if (!valid_proof(solved, params)) throw Error("external mining nonce does not meet target");
+        write_file_new(args[5], encode_proof(work, solved.nonce));
+        print_solution(output, work, solved);
+    } else if (args[0] == "seal-template" && args.size() == 6) {
+        auto block = read_template(args[1], params, genesis);
+        const MiningWork work{genesis, block.header};
+        check_review(work, args[3], args[4]);
+        block.header = read_proof(args[2], work, params);
+        write_file_new(args[5], encode_block(block));
+        print_solution(output, work, block.header);
     } else if (args[0] == "submit" && args.size() == 5) {
         const auto work = read_work(args[1], params, genesis);
         check_review(work, args[3], args[4]);

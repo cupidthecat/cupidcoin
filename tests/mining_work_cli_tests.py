@@ -165,6 +165,7 @@ with tempfile.TemporaryDirectory(prefix="cupid-work-") as temporary:
         proof = root / f"{profile}.proof"
         miss = root / f"{profile}.miss"
         external = root / f"{profile}.external"
+        sealed = root / f"{profile}.block"
         corrupt = root / f"{profile}.corrupt"
         genesis = data(profile, directory, "info")["tip"]
         reward = invoke(profile, directory, "owner-address", "ad" * 48)
@@ -286,19 +287,108 @@ with tempfile.TemporaryDirectory(prefix="cupid-work-") as temporary:
                 corrupt.write_bytes(malformed)
                 invoke(profile, directory, "mining-work", "submit", work, corrupt,
                        job, parent, success=False)
-            # Submit a file made by the independent Python implementation.
-            external.write_bytes(proof_bytes(raw, hit))
-            accepted = data(profile, directory, "mining-work", "submit", work, external, job, parent)
+            # An independent hashing program needs only return the decimal nonce;
+            # Core verifies it and writes the same canonical portable proof.
+            for candidate, expected_job, expected_parent in (
+                    (bad, job, parent), (hit, "00" * 48, parent),
+                    (hit, job, "00" * 48), ("-1", job, parent),
+                    (2**64, job, parent)):
+                invoke(profile, offline, "mining-work", "prove", work, expected_job,
+                       expected_parent, candidate, external, success=False)
+                check(not external.exists(), "invalid external nonce published a proof")
+            imported = data(profile, offline, "mining-work", "prove", work, job, parent, hit, external)
+            check(imported["nonce"] == str(hit) and imported["block"] == result["block"] and
+                  external.read_bytes() == proof_bytes(raw, hit), "external nonce proof differs")
+            invoke(profile, offline, "mining-work", "prove", work, job, parent, hit, external, success=False)
+            check(external.read_bytes() == proof_bytes(raw, hit), "external nonce overwrote proof")
+            if last["found"]:
+                final_external = root / f"{profile}.last-external"
+                data(profile, offline, "mining-work", "prove", work, job, parent, 2**64 - 1, final_external)
+                check(final_external.read_bytes() == final.read_bytes(), "maximum external nonce mishandled")
+            else:
+                invoke(profile, offline, "mining-work", "prove", work, job, parent,
+                       2**64 - 1, miss, success=False)
+                check(not miss.exists(), "invalid maximum nonce wrote proof")
+            # Keep the independently encoded submission path as a separate check.
+            external_python = root / f"{profile}.python-proof"
+            external_python.write_bytes(proof_bytes(raw, hit))
+            accepted = data(profile, directory, "mining-work", "submit", work, external_python, job, parent)
             check(accepted["status"] == "accepted" and accepted["block"] == result["block"],
                   "valid external proof was not acknowledged")
             stale = data(profile, directory, "mining-work", "submit", work, proof, job, parent)
             check(stale["status"] == "stale", "old proof accepted twice")
+            if profile == "regtest":
+                # Retain the next job, but never submit its proof to this service.
+                next_template = root / "unsubmitted.template"
+                next_work = root / "unsubmitted.work"
+                next_proof = root / "unsubmitted.proof"
+                next_block = root / "unsubmitted.block"
+                next_report = data(profile, directory, "mining-work", "fetch-template", next_template)
+                check(next_report["parent"] == result["block"] and next_report["height"] == 2,
+                      "provider did not refresh the job after mining")
+                data(profile, offline, "mining-work", "review-template", next_template,
+                     next_report["job"], next_report["parent"], reward, 5_000_000_000, next_work)
         selected = data(profile, directory, "info")
         check(selected["tip"] == result["block"] and selected["height"] == 1,
               "proof did not persist exact selected block")
         invoke(profile, directory, "verify")
 
+        # The original service is stopped. A worker can recover the complete
+        # block from the reviewed template and proof, then independently import
+        # it into another node without consulting the original provider.
+        for bad_job, bad_parent in (("00" * 48, parent), (job, "00" * 48)):
+            invoke(profile, offline, "mining-work", "seal-template", template, external,
+                   bad_job, bad_parent, sealed, success=False)
+            check(not sealed.exists(), "unreviewed template produced a block")
+        for malformed in (proof_bytes(raw, bad), external.read_bytes()[:-1],
+                          external.read_bytes() + b"x", external.read_bytes()[:56] + bytes(48) +
+                          external.read_bytes()[-8:]):
+            corrupt.write_bytes(malformed)
+            invoke(profile, offline, "mining-work", "seal-template", template, corrupt,
+                   job, parent, sealed, success=False)
+            check(not sealed.exists(), "bad proof produced a block")
+        corrupt.write_bytes(template_bytes[:-1] + bytes([template_bytes[-1] ^ 1]))
+        invoke(profile, offline, "mining-work", "seal-template", corrupt, external,
+               job, parent, sealed, success=False)
+        invoke(wrong_profile, offline, "mining-work", "seal-template", template, external,
+               job, parent, sealed, success=False)
+        check(not sealed.exists(), "uncommitted body or wrong profile produced a block")
+        exported = data(profile, offline, "mining-work", "seal-template", template, external,
+                        job, parent, sealed)
+        expected_block = header[:-8] + struct.pack("<Q", hit) + template_bytes[188:]
+        check(exported["block"] == result["block"] and exported["nonce"] == str(hit) and
+              sealed.read_bytes() == expected_block, "solved block differs from independent encoding")
+        invoke(profile, offline, "mining-work", "seal-template", template, external,
+               job, parent, sealed, success=False)
+        check(sealed.read_bytes() == expected_block, "seal-template overwrote a block")
+        independent = root / f"{profile}.independent"
+        independent.mkdir(mode=0o700)
+        check(data(profile, independent, "import-block", sealed)["tip"] == result["block"],
+              "independent node did not accept solved block")
+        invoke(profile, independent, "verify")
+        copied = root / f"{profile}.exported"
+        invoke(profile, independent, "export-block", result["block"], copied)
+        check(copied.read_bytes() == expected_block, "independent block export differs")
+
         if profile == "regtest":
+            # Solve the second job entirely after the provider has shut down.
+            next_header = next_work.read_bytes()[56:]
+            next_hit = next(n for n in range(1000) if valid(next_header, n))
+            next_solution = data(profile, offline, "mining-work", "prove", next_work,
+                                 next_report["job"], next_report["parent"], next_hit, next_proof)
+            data(profile, offline, "mining-work", "seal-template", next_template, next_proof,
+                 next_report["job"], next_report["parent"], next_block)
+            missing_parent = root / "missing-parent"
+            missing_parent.mkdir(mode=0o700)
+            invoke(profile, missing_parent, "import-block", next_block, success=False)
+            check(data(profile, missing_parent, "info")["tip"] == genesis,
+                  "missing-parent import mutated the selected chain")
+            invoke(profile, missing_parent, "verify")
+            check(data(profile, independent, "import-block", next_block)["tip"] == next_solution["block"] ==
+                  solved_hash(next_header, next_hit).hex(), "independent miner could not extend the ledger")
+            invoke(profile, independent, "verify")
+            check(data(profile, directory, "info")["tip"] == result["block"],
+                  "offline proof creation changed the provider's ledger")
             changed_body = template_bytes[56:-1] + bytes([template_bytes[-1] ^ 1])
             changed_reply = b"\x01\x10\x00" + changed_body
             forged_template_reply(profile, root / "false-template", root / "forged.template", genesis,
