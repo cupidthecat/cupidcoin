@@ -304,6 +304,19 @@ HdWalletSnapshot TestHdWallet::snapshot(const std::filesystem::path& file,
             wallet_submission::envelope_digest(ciphertext)};
 }
 
+HdWalletState TestHdWallet::rotate_passphrase(const std::filesystem::path& file,
+        std::span<const Byte> old_passphrase, std::span<const Byte> new_passphrase, std::uint32_t network,
+        std::optional<Hash> expected_envelope) {
+    Payload payload(network);
+    wallet_file::Lock lock(directory(file));
+    const auto original = unlock(file, old_passphrase, payload);
+    if (expected_envelope && wallet_submission::envelope_digest(original) != *expected_envelope)
+        throw Error("Vault changed; close and reopen it");
+    (void)saved_submission(file, payload);
+    replace(file, new_passphrase, payload, original);
+    return state_of(payload);
+}
+
 std::optional<HdWalletSubmission> TestHdWallet::submission_recovery(const std::filesystem::path& file,
         std::span<const Byte> passphrase, std::uint32_t network) {
     Payload payload(network);

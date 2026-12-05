@@ -208,6 +208,18 @@ HdWalletAddress Controller::issue(WalletPurpose purpose, std::span<const Byte> p
     }
 }
 
+void Controller::rotate_passphrase(std::span<const Byte> old_passphrase, std::span<const Byte> new_passphrase) {
+    if (has_review() && !submission_uncertain()) throw Error("Finish or discard the current payment review first");
+    verify_vault(old_passphrase);
+    try {
+        TestHdWallet::rotate_passphrase(vault_, old_passphrase, new_passphrase, network(), vault_envelope_);
+        refresh_vault(state_, new_passphrase);
+    } catch (...) {
+        close_vault();
+        throw;
+    }
+}
+
 void Controller::backup(const std::filesystem::path& destination, std::span<const Byte> passphrase,
                         std::span<const Byte> destination_passphrase) const {
     require_vault();

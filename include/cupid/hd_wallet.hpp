@@ -130,6 +130,11 @@ public:
                               std::uint32_t network = REGTEST_NETWORK);
     static HdWalletSnapshot snapshot(const std::filesystem::path& file, std::span<const Byte> passphrase,
                                      std::uint32_t network = REGTEST_NETWORK);
+    /** Re-encrypt the same vault under one directory lock. The optional envelope
+     * digest binds an already open session to the reviewed ciphertext. */
+    static HdWalletState rotate_passphrase(const std::filesystem::path& file,
+        std::span<const Byte> old_passphrase, std::span<const Byte> new_passphrase,
+        std::uint32_t network = REGTEST_NETWORK, std::optional<Hash> expected_envelope = std::nullopt);
     /** Read the saved submission under the wallet lock, without node access. */
     static std::optional<HdWalletSubmission> submission_recovery(const std::filesystem::path& file,
         std::span<const Byte> passphrase, std::uint32_t network = REGTEST_NETWORK);

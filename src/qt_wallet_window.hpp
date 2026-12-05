@@ -34,6 +34,7 @@ private:
     void finish_payment(bool export_file);
     void restore_vault();
     void backup_vault();
+    void rotate_passphrase();
     void open_watch_only();
     void preview_recovery();
     void scan_recovery();
@@ -53,7 +54,7 @@ private:
     QLabel *status_{}, *node_state_{}, *vault_state_{}, *balance_{}, *history_range_{}, *fee_state_{};
     QLabel* utxo_fee_state_{};
     QPushButton *node_browse_{}, *node_open_{}, *node_close_{}, *vault_browse_{}, *vault_open_{},
-        *vault_create_{}, *vault_close_{}, *backup_{}, *restore_{}, *receive_{}, *refresh_{},
+        *vault_create_{}, *vault_close_{}, *backup_{}, *restore_{}, *rotate_{}, *receive_{}, *refresh_{},
         *history_older_{}, *history_latest_{}, *utxo_next_{}, *utxo_first_{}, *utxo_assess_{}, *fee_observe_{}, *fee_estimate_{},
         *prepare_{}, *prepare_rate_{}, *prepare_economical_{}, *export_{}, *submit_{}, *discard_{}, *rpc_open_{}, *watch_open_{},
         *watch_close_{}, *recovery_preview_{}, *recovery_advance_{}, *check_submission_{},

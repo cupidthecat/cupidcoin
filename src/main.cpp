@@ -143,6 +143,7 @@ void usage() {
         "wallet-passphrase-change          Re-encrypt the wallet with a confirmed new passphrase\n"
         "hd-init FILE                      Create a separate encrypted deterministic wallet\n"
         "hd-state FILE                     Show authenticated receiving and change counts\n"
+        "hd-rotate-passphrase FILE         Change the passphrase of an existing encrypted vault\n"
         "hd-submission FILE                Inspect unresolved signed submission and issuance bounds\n"
         "hd-export-submission FILE TXID TXFILE  Export the exact saved signed transaction\n"
         "hd-abandon-submission FILE TXID   Explicitly remove tracking after recording issuance bounds\n"
@@ -1133,6 +1134,7 @@ int main(int argc, char** argv) {
         // The legacy single-key wallet stays confined to regtest.
         if (params.network != REGTEST_NETWORK) {
             const bool deterministic_wallet = command == "hd-init" || command == "hd-state" ||
+                command == "hd-rotate-passphrase" ||
                 command == "hd-submission" || command == "hd-export-submission" || command == "hd-abandon-submission" ||
                 command == "hd-address" || command == "hd-owners" || command == "hd-recovery-owners" ||
                 command == "hd-recovery-scan" || command == "hd-recovery-scan-indexed" ||
@@ -1800,6 +1802,14 @@ int main(int argc, char** argv) {
                     TestHdWallet::resume_issuance(file, passphrase.value(), state, params.network);
                 else TestHdWallet::advance_recovery(file, passphrase.value(), state, params.network);
                 print_hd_state(TestHdWallet::load(file, passphrase.value(), params.network), params.network);
+            } else if (command == "hd-rotate-passphrase") {
+                need(1,1);
+                const auto file = hd_path(argv[index]);
+                Passphrase old_passphrase, new_passphrase;
+                read_passphrase(passphrase_fd, old_passphrase, false);
+                read_passphrase(passphrase_fd, new_passphrase, true);
+                print_hd_state(TestHdWallet::rotate_passphrase(file, old_passphrase.value(),
+                    new_passphrase.value(), params.network), params.network);
             } else if (command == "hd-backup" || command == "hd-restore") {
                 need(2,2);
                 const auto source = hd_path(argv[index]);

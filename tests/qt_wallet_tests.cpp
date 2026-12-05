@@ -703,7 +703,7 @@ Widget& widget(WalletWindow& window, const char* name) {
     return *result;
 }
 
-void password_click(WalletWindow& window, QPushButton& button) {
+void password_click(WalletWindow& window, QPushButton& button, std::string_view value = pass) {
     bool answered = false;
     QTimer::singleShot(0, &window, [&] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -713,7 +713,7 @@ void password_click(WalletWindow& window, QPushButton& button) {
             dialog->reject();
             return;
         }
-        input->setText(QString::fromLatin1(pass.data(), static_cast<qsizetype>(pass.size())));
+        input->setText(QString::fromLatin1(value.data(), static_cast<qsizetype>(value.size())));
         answered = true;
         dialog->accept();
     });
@@ -765,6 +765,54 @@ void check_widgets(const std::filesystem::path& root) {
             "disconnect releases the node and disables online payment preparation");
     Node reopened(root / "node");
     require(reopened.pending().size() == 2, "GUI disconnect releases exclusive lock without changing pending state");
+
+    auto& rotate = widget<QPushButton>(window, "vaultRotate");
+    require(rotate.isEnabled(), "an unlocked vault supports offline passphrase rotation");
+    const auto vault = root / "original.hd";
+    const auto prior_rotation = RegtestHdWallet::snapshot(vault, bytes(pass));
+    int steps = 0;
+    QTimer rotation;
+    QObject::connect(&rotation, &QTimer::timeout, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        if (auto* message = qobject_cast<QMessageBox*>(dialog)) {
+            const bool accept = steps == 0 && message->defaultButton() == message->button(QMessageBox::No);
+            if (accept) ++steps;
+            message->done(accept ? QMessageBox::Yes : QMessageBox::No);
+            return;
+        }
+        auto* secret = dialog->findChild<QLineEdit*>("passphrase");
+        auto* verification = dialog->findChild<QLineEdit*>("passphraseConfirm");
+        if (!secret || !verification || secret->echoMode() != QLineEdit::Password ||
+            (steps != 1 && steps != 2) || verification->isVisible() != (steps == 2)) {
+            dialog->reject();
+            return;
+        }
+        const auto value = steps == 1 ? pass : replacement;
+        const auto input = QString::fromLatin1(value.data(), static_cast<qsizetype>(value.size()));
+        secret->setText(input);
+        if (steps == 2) verification->setText(input);
+        ++steps;
+        dialog->accept();
+    });
+    rotation.start(10);
+    rotate.click();
+    rotation.stop();
+    const auto after_rotation = RegtestHdWallet::snapshot(vault, bytes(replacement));
+    require(steps == 3 && prior_rotation.anchor == after_rotation.anchor &&
+            prior_rotation.state == after_rotation.state && prior_rotation.envelope != after_rotation.envelope,
+            "Qt rotation changes the encrypted envelope and preserves the open vault identity and counters");
+    rejects("old passphrase cannot unlock the rotated vault",
+            [&] { RegtestHdWallet::snapshot(vault, bytes(pass)); });
+    rejects("stale open Qt envelope refuses an in-place change", [&] {
+        RegtestHdWallet::rotate_passphrase(vault, bytes(replacement), bytes(pass), REGTEST_NETWORK,
+                                           prior_rotation.envelope);
+    }, "changed");
+    require(RegtestHdWallet::snapshot(vault, bytes(replacement)) == after_rotation,
+            "failed stale rotation leaves the current envelope intact");
+    password_click(window, receive, replacement);
+    require(RegtestHdWallet::load(vault, bytes(replacement)).receive_count == prior_rotation.state.receive_count + 1,
+            "the same wallet window can still issue addresses after rotating its passphrase");
 }
 
 void check_rpc_widgets(const std::filesystem::path& root) {
