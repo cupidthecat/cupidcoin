@@ -191,6 +191,7 @@ void usage() {
         "mine COUNT [ADDRESS]              Mine local blocks (1..10000)\n"
         "mine-worker COUNT                 Mine on a running node (0 until stopped)\n"
         "mining-work fetch FILE            Export the retained mining header\n"
+        "mining-work allocate FILE         Export a disjoint range of the retained job\n"
         "mining-work inspect FILE          Inspect exported work for this profile\n"
         "mining-work fetch-template FILE   Export the complete retained block template\n"
         "mining-work inspect-template FILE Inspect the committed transactions and payout\n"
@@ -199,6 +200,7 @@ void usage() {
         "mining-work prove FILE JOB PARENT NONCE PROOF\n"
         "mining-work seal-template TEMPLATE PROOF JOB PARENT BLOCK\n"
         "mining-work submit FILE PROOF JOB PARENT\n"
+        "mining-work submit-range FILE PROOF JOB PARENT EPOCH FIRST\n"
         "send ADDRESS AMOUNT FEE           Sign and queue a payment; decimal coin units\n"
         "create-payment ADDRESS AMOUNT FEE FILE  Sign a transaction into a new file\n"
         "prepare-payment OWNER RECIPIENT AMOUNT FEE FILE  Prepare an unsigned payment without a wallet\n"
@@ -1091,8 +1093,9 @@ int main(int argc, char** argv) {
         if (command == "mining-work") {
             need(2,7);
             if (plaintext || passphrase_fd >= 0) throw Error("Mining work does not accept wallet secrets");
-            if (directory.empty() && (std::string_view(argv[index]) == "fetch" ||
-                                      std::string_view(argv[index]) == "submit"))
+            const std::string_view operation = argv[index];
+            if (directory.empty() && (operation == "fetch" || operation == "fetch-template" ||
+                                      operation == "allocate" || operation == "submit" || operation == "submit-range"))
                 directory = default_directory(params.network);
             std::vector<std::string_view> args;
             for (int i = index; i < argc; ++i) args.emplace_back(argv[i]);

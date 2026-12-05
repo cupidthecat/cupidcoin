@@ -5,8 +5,8 @@
 #include <ostream>
 
 namespace cupid {
-/** Execute a bounded mining-work operation. Only fetch and submit use the local
- * mining socket. Search and inspection do not open a node or wallet. */
+/** Execute a bounded mining-work operation. Fetch, allocation and submission
+ * use the local mining socket. Offline operations do not open a node or wallet. */
 void run_mining_work(const std::filesystem::path& directory, const ConsensusParams& params,
                      std::span<const std::string_view> args, std::ostream& output);
 }
