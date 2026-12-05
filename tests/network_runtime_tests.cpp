@@ -775,6 +775,94 @@ void distinct_reporter_progress(const std::filesystem::path& directory, const Ke
     verify(node, expected, id(next));
 }
 
+void alternate_learned_route(const std::filesystem::path& directory, const KeyPair& key, bool ipv6) {
+    using namespace cupid::transport;
+    constexpr Byte get_peers = 9, peers_reply = 10;
+    Node node(directory, params);
+    Listener stalled(ipv6 ? "2600:1234:5678::2" : "11.0.17.2");
+    const auto port = stalled.port();
+    Listener alternate(ipv6 ? "2600:1234:5678::3" : "11.0.17.3", port);
+    Listener reporter("127.0.0.1");
+    const auto reporter_address = reporter.named();
+    const auto cache_path = directory / "learned-peers.dat";
+    const auto original_reporter = address_group(endpoint("192.0.2.1", port));
+    {
+        const auto now = unix_time();
+        LearnedPeerCache cache(cache_path, params.network, id(genesis), port, now);
+        cache.remember(stalled.named(), original_reporter, now);
+    }
+    auto configuration = options();
+    configuration.connect = {reporter_address};
+    configuration.discovery_port = port;
+    configuration.remember_discovered = true;
+    configuration.max_outbound = 3;
+    configuration.refresh_interval = 30s;
+    configuration.retry_initial = configuration.retry_max = 30s;
+    configuration.sync.max_duration = 15s;
+    configuration.service.idle_timeout = 15s;
+    configuration.service.max_lifetime = 20s;
+    const auto next = block(genesis.header, key.owner(), params, 73);
+    Probe probe;
+    std::atomic<std::size_t> discovery_poll{0};
+    probe.after_receive = [&] {
+        const auto records = std::span(probe.records).first(probe.used);
+        if (std::ranges::any_of(records, [&](const auto& record) {
+                return record.destination == reporter_address && record.header[8] == peers_reply &&
+                    record.header_bytes == 0 && record.turn_frames != 0;
+            })) discovery_poll.store(probe.polls);
+    };
+
+    RunControl control;
+    Threads threads([&] { control.request_stop(); });
+    threads.add([&] {
+        auto first = reporter.accept();
+        require(serve_chain_page(first.get(), params, {}).done, "the reporter completes synchronization");
+        first.reset();
+        auto request = reporter.accept();
+        server_hello(request.get(), params);
+        require(expect(request.get(), get_peers).empty(), "the reporter receives a solicited address request");
+        const std::array peers{stalled.named(), alternate.named()};
+        send_all(request.get(), frame(peers_reply, encode_peers(peers)));
+    });
+    threads.add([&] {
+        auto silent = stalled.accept();
+        require(until([&] {
+            const auto turn = discovery_poll.load();
+            return turn != 0 && probe.published_polls.load() > turn;
+        }), "the owner schedules after consuming the alternate address");
+        require(probe.published_connects.load() == 3,
+                "a free outbound slot does not allow a second active route to the prefix");
+        silent.reset();
+        auto socket = alternate.accept();
+        require(serve_chain_page(socket.get(), params, {next}).done, "the alternate route supplies its block");
+    });
+
+    bool original_failed = false, alternate_completed = false;
+    drive(node, configuration, control, {{}, [&](PeerSyncOutcome outcome) {
+        if (!outcome.learned) return;
+        if (outcome.endpoint == stalled.named()) {
+            require(std::holds_alternative<std::exception_ptr>(outcome.outcome), "the silent route fails");
+            original_failed = true;
+            return;
+        }
+        require(outcome.endpoint == alternate.named() && original_failed,
+                "the alternate route takes over after the first route fails");
+        const auto& pass = result(outcome);
+        require(pass.stop == SyncStop::complete && pass.new_blocks == 1, "the alternate route advances the chain");
+        alternate_completed = true;
+        control.request_stop();
+    }}, threads, probe);
+    require(alternate_completed && probe.connect_calls == 4 && probe.polls < 500,
+            "the scheduler uses the alternate without redialing or spinning on the first route");
+    const LearnedPeerCache cache(cache_path, params.network, id(genesis), port, unix_time());
+    require(cache.records().size() == 1 && cache.records().front().endpoint == alternate.named() &&
+            cache.records().front().reported_by == address_group(reporter_address),
+            "the restart cache retains the most recently verified route and its actual reporter");
+    Ledger expected;
+    expected_apply(expected, next);
+    verify(node, expected, id(next));
+}
+
 void outstanding_identity(const std::filesystem::path& directory, const KeyPair& key, bool altered) {
     persistent_test::ConnectionCapture capture;
     Node node(directory, params);
@@ -2221,6 +2309,12 @@ int main(int argc, char** argv) {
             });
             run_case("cached-reporting-groups-ipv6-stall", [&] {
                 distinct_reporter_progress(temporary.path / "reporters-ipv6-stall", alice, true);
+            });
+            run_case("alternate-ipv4-route", [&] {
+                alternate_learned_route(temporary.path / "alternate-ipv4-route", alice, false);
+            });
+            run_case("alternate-ipv6-route", [&] {
+                alternate_learned_route(temporary.path / "alternate-ipv6-route", alice, true);
             });
         } else {
             run_case("discovery-encoding", discovery_encoding);

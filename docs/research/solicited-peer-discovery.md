@@ -14,18 +14,16 @@ Bitcoin's [BIP 155](https://github.com/bitcoin/bips/blob/master/bip-0155.mediawi
 
 The runtime automatically dials only addresses on the operator's selected port, which must be at least 1024. It excludes the IPv4 special-purpose registry, IPv4 multicast and reserved addresses, and IPv6 outside the global unicast range. It also excludes the IPv6 special-purpose blocks within that range, including the documentation and transition prefixes. These rules leave existing manually entered addresses available for private networks. Local routing, NAT and address ownership remain the operator's responsibility. An address that passes the filter has no guaranteed Internet route. [IANA IPv4 registry](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml) [IANA IPv6 registry](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml)
 
-A new candidate can occupy a target prefix only if that prefix has no live configured or learned endpoint. A reporting prefix can introduce up to four live candidates. Groups are IPv4 /24 and IPv6 /48. Candidates use the ordinary outbound synchronization scheduler and share its slot budget. The table has up to 32 learned entries in addition to the configured peers. An inactive candidate expires after 30 minutes without a completed synchronization pass. A completed pass renews the deadline. An expired inactive slot can be reused, and a new candidate cannot replace an active or configured endpoint.
+A destination prefix with a configured endpoint is reserved for its configured routes. Other prefixes can hold up to two learned endpoints, each from a different reporting prefix. This gives the node a fallback when the first advertised endpoint is unreachable or stops responding. An exact repeat keeps its original reporting prefix. A reporting prefix can introduce up to four live candidates. Groups are IPv4 /24 and IPv6 /48. Candidates use the ordinary outbound synchronization scheduler and share its slot budget. The table has up to 32 learned entries in addition to the configured peers. An inactive candidate expires after 30 minutes without a completed synchronization pass. A completed pass renews the deadline. An expired inactive slot can be reused.
 
 Each node runs at most one discovery exchange at a time, with a five-second absolute deadline, at least five seconds between starts, and five minutes between starts to one endpoint. The scheduler first requires a completed synchronization pass with that endpoint. Failures in the optional exchange leave the peer's ordinary synchronization state intact. The response includes explicitly advertised local endpoints and may include addresses whose outbound synchronization was completed within the last 30 minutes. It rotates the starting point for that selection and offers at most one endpoint per prefix.
 
-Learned routes from the same reporting prefix share one active outbound
-slot, including after a cache-only restart. Synchronization, discovery,
-relay and historical recovery all charge that slot. Other routes from the
-same source can take a turn when its active connection ends. The limit lets
-a second source make progress while connections learned from the first
-source are stalled. Unused slots can remain idle when only one reporting
-prefix is available. A reporting prefix describes how the address was
-learned. It does not identify the operator.
+Only one learned route per reporting or destination prefix can hold an active
+outbound slot. Synchronization, discovery, relay and historical recovery all
+charge that slot. Other routes from either prefix can take a turn when the
+active connection ends. Slots can remain idle when few prefixes are available.
+The reporting prefix records where the address was learned. Operator identity
+and route independence require separate evidence.
 
 When configured routes exist and at least two outbound slots are available,
 learned routes can occupy at most one fewer than the slot limit. The
@@ -62,3 +60,11 @@ connection times out. The tests repeat with IPv4 and IPv6 in each role
 and verify the accepted ledger through a separate database connection.
 Linking the same fixture against the previous runtime at `0ad3005` fails
 the IPv4-stall case at the fixture's five-second I/O deadline.
+
+The destination-prefix fixtures start with one cached route that accepts TCP
+and stays silent. A second reporting prefix returns two addresses in its reply,
+including a repeat of the silent route and a working alternate in the same
+destination prefix. The tests leave a slot free during the stall, then close
+the silent socket and verify that the alternate supplies a block. The cache
+keeps the alternate with its actual reporting prefix. Both address families
+use the same fixture in an isolated namespace.
