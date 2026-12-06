@@ -193,6 +193,8 @@ int main(int argc, char** argv) {
             std::cout << "{\"replayed_blocks\":" << report.replayed_blocks << ",\"body_bytes\":" << report.body_bytes
                       << ",\"restored_nodes\":" << report.restored_nodes;
             if (report.restored_roots) std::cout << ",\"restored_roots\":" << report.restored_roots;
+            if (report.restored_undos) std::cout << ",\"restored_undos\":" << report.restored_undos
+                                               << ",\"restored_undo_bytes\":" << report.restored_undo_bytes;
             std::cout << ",\"archive_commitment\":\""
                       << hex(expected) << "\"}\n";
         } else if (command == "restore-branch-peer" && argc >= 8) {
@@ -206,6 +208,8 @@ int main(int argc, char** argv) {
                       << ",\"body_bytes\":" << report.branch.body_bytes
                       << ",\"restored_nodes\":" << report.branch.restored_nodes;
             if (report.branch.restored_roots) std::cout << ",\"restored_roots\":" << report.branch.restored_roots;
+            if (report.branch.restored_undos) std::cout << ",\"restored_undos\":" << report.branch.restored_undos
+                                                      << ",\"restored_undo_bytes\":" << report.branch.restored_undo_bytes;
             std::cout << ",\"charged_bytes\":" << report.charged_bytes << "}\n";
         } else if (command == "prune-branch-state" && argc == 9) {
             const auto expected = hash_from_hex(argv[5]);

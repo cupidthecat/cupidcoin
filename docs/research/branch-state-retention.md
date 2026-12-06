@@ -29,6 +29,8 @@ while their parent trees are readable. Repeating history pruning after tree
 pruning checks the existing undo markers and bound archive without requiring
 the already omitted parent trees. Restore the parent of any newly eligible
 retained undo before extending the history cutoff.
+Tree recovery can retain validated undo again. Prune that history while its
+recovered parent trees are still readable, before applying tree pruning again.
 
 ## Publication and recovery
 
@@ -79,6 +81,12 @@ archive tools also use the single-request protocol.
 
 After the resulting roots and undo commitments match, the node commits
 the rebuilt nodes and clears the repaired tree markers in one transaction.
+That transaction can also retain up to 256 KiB of the canonical undo bytes it
+has just validated. It checks each current row and omission marker before
+replacement; records outside that byte allowance keep their existing replay
+path. Retention uses no cache across operations. A live request for an already
+materialized target remains a no-op. The stopped repair commands can explicitly
+replay an intact range and retain its omitted undo.
 When reconnecting a fork, the node can include later omitted parents from
 the same accepted lineage in that transaction. This look-ahead uses bodies
 already on disk and stops at a retained tree, a missing body, or the replay

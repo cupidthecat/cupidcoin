@@ -634,18 +634,43 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
         db.execute("CREATE TRIGGER fail_branch_insert AFTER INSERT ON branch_nodes WHEN NEW.hash=X'" +
                    roots[target_id].hex() + "' BEGIN SELECT RAISE(ABORT,'branch insert interrupted'); END")
     run(archive, *branch, success=False, reason="branch insert interrupted")
-    check(branch_nodes() == absent_nodes, "a failed late replay insert rolls back all recovered nodes")
+    check(branch_nodes() == absent_nodes and derived_rows() == pruned_state,
+          "a failed late replay insert rolls back earlier recovered nodes and undo together")
     with closing(sqlite3.connect(db_path)) as db, db:
         db.execute("DROP TRIGGER fail_branch_insert")
+    restored_undo_ids = {block_id for arrival, block_id, _, _ in undo_rows
+                         if block_id in lineage and len(pruned_state[1][arrival - 1][1]) == 60}
+    restored_undo_bytes = sum(len(undo) for _, block_id, _, undo in undo_rows if block_id in restored_undo_ids)
+    repaired_undo_rows = list(pruned_state[1])
+    for arrival, block_id, _, _ in undo_rows:
+        if block_id in restored_undo_ids:
+            repaired_undo_rows[arrival - 1] = retained_state[1][arrival - 1]
+    repaired_state = (pruned_state[0], repaired_undo_rows, *pruned_state[2:])
     repaired = json.loads(run(archive, *branch))
     check(repaired == {"replayed_blocks": len(lineage),
                        "body_bytes": sum(len(body) for arrival, body, _ in retained_bodies
                                          if undo_rows[arrival - 1][1] in lineage),
-                       "restored_nodes": len(missing_nodes), "archive_commitment": fork_commitment},
-          "archive replay restores the exact missing nodes of the inactive branch")
-    check(json.loads(run(archive, *branch)) == {**repaired, "restored_nodes": 0} and
-          branch_nodes() == original_nodes and body_rows() == pruned_bodies and derived_rows() == pruned_state,
-          "an exact repeat leaves all bodies, undo, roots and selected state byte for byte")
+                       "restored_nodes": len(missing_nodes), "restored_undos": len(restored_undo_ids),
+                       "restored_undo_bytes": restored_undo_bytes, "archive_commitment": fork_commitment},
+          "archive replay reports exact recovered nodes and canonical undo bytes")
+    repeated = {key: value for key, value in repaired.items()
+                if key not in ("restored_undos", "restored_undo_bytes")}
+    repeated["restored_nodes"] = 0
+    check(json.loads(run(archive, *branch)) == repeated and
+          branch_nodes() == original_nodes and body_rows() == pruned_bodies and derived_rows() == repaired_state and
+          run(core, *keeper, "restart-anchor") == fork_anchor,
+          "an exact repeat omits zero undo telemetry and preserves repaired bytes, selected state and anchor")
+    repruned = {**zero, "through_height": 3, "omitted_undo": len(restored_undo_ids)}
+    check(json.loads(run(archive, *prune, 2)) == repruned and derived_rows() == pruned_state,
+          "history pruning can omit newly materialized undo again while its parents remain readable")
+    undo_only = json.loads(run(archive, *branch))
+    check(undo_only == {**repaired, "restored_nodes": 0} and
+          branch_nodes() == original_nodes and derived_rows() == repaired_state,
+          "offline replay commits bounded undo recovery even when every tree node already exists")
+    check(json.loads(run(archive, *branch)) == repeated,
+          "undo-only recovery is idempotent and emits no nonzero retention fields on retry")
+    check(json.loads(run(archive, *prune, 2)) == repruned and derived_rows() == pruned_state,
+          "a second prune restores the exact original omission records")
     check(json.loads(run(core, *keeper, "collect-branch-garbage"))["nodes_removed"] == 0,
           "collection can traverse every root again after branch recovery")
 
@@ -685,12 +710,17 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
             peer_result = json.loads(run(archive, *peer_branch, probe_endpoint, incomplete, complete))
             checked_writer.result(timeout=6)
         check(peer_result["charged_bytes"] > peer_result["body_bytes"] and
-              {key: peer_result[key] for key in ("replayed_blocks", "body_bytes", "restored_nodes")} ==
-              {key: repaired[key] for key in ("replayed_blocks", "body_bytes", "restored_nodes")},
-              "bounded IPv6 fallback reproduces the verified archive repair")
-        check(json.loads(run(archive, *peer_branch, complete))["restored_nodes"] == 0 and
-              branch_nodes() == original_nodes and body_rows() == pruned_bodies and derived_rows() == pruned_state,
-              "peer repair is idempotent and preserves the accepted commitments and omissions")
+              {key: peer_result[key] for key in ("replayed_blocks", "body_bytes", "restored_nodes",
+                                                "restored_undos", "restored_undo_bytes")} ==
+              {key: repaired[key] for key in ("replayed_blocks", "body_bytes", "restored_nodes",
+                                             "restored_undos", "restored_undo_bytes")},
+              "bounded IPv6 fallback reproduces archive node and undo recovery")
+        retry = json.loads(run(archive, *peer_branch, complete))
+        check(retry["restored_nodes"] == 0 and "restored_undos" not in retry and "restored_undo_bytes" not in retry and
+              branch_nodes() == original_nodes and body_rows() == pruned_bodies and derived_rows() == repaired_state,
+              "peer repair is idempotent and retains the exact authenticated undo bytes")
+    check(json.loads(run(archive, *prune, 2)) == repruned and derived_rows() == pruned_state,
+          "recovered undo is pruned before its parent trees are omitted again")
     prune_branches = ("prune-branch-state", "regtest", fork_archive, target, fork_commitment, fork_anchor)
     marked = {key for key, header in by_id.items()
               if (height := int.from_bytes(header[116:124], "little")) <= 3 and height % 2}
@@ -812,11 +842,14 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
         restore_base = (*peer_branch[:-2], genesis, base_id.hex(), complete)
         ready = json.loads(run(archive, *restore_base))
         check(ready["restored_roots"] == 1 and ready["replayed_blocks"] == 1 and
+              ready["restored_undos"] == 1 and
+              ready["restored_undo_bytes"] == len(next(undo for _, key, _, undo in undo_rows if key == base_id)) and
               ready["charged_bytes"] > ready["body_bytes"],
-              "peer recovery from a retained ancestor clears the completed marker")
+              "peer recovery clears the tree marker and reports its exact retained canonical undo")
         retried = json.loads(run(archive, *restore_base))
-        check("restored_roots" not in retried and retried["restored_nodes"] == 0,
-              "peer recovery retry leaves the repaired root intact")
+        check("restored_roots" not in retried and retried["restored_nodes"] == 0 and
+              "restored_undos" not in retried and "restored_undo_bytes" not in retried,
+              "peer recovery retry leaves repaired root and undo intact without nonzero telemetry")
     check(json.loads(run(archive, *branch))["restored_roots"] >= 1
           and run(core, *keeper, "restart-anchor") == fork_anchor,
           "recovering the inactive lineage leaves accepted history and the selected tip unchanged")
