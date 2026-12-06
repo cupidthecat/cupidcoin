@@ -1,0 +1,18 @@
+{
+  "attempt": 1,
+  "configuration": "corrected-attested-release-funded-a-to-b",
+  "started_utc": "2026-12-06T05:19:59.111709+00:00",
+  "limit_seconds": 2700,
+  "harness_sha256": "5d4c348220886cae2d22238ac1f0be920c8096d9db69b3ab06b2a6d6ed9adb41",
+  "plan_sha256": "83b60293e7423a5706084fb8ebc162719d7e7b94345246d3fc84072e56bef5de",
+  "timed_out": false,
+  "leftover_process_group": false,
+  "candidate": "3e321eb98998db10019da058881cd97ea0348ef8",
+  "execution_spec_sha256": "79ab5c176bb7d86ca091594e4d33dd624f9b9fbf2d768ea42c0098d2c2bbc798",
+  "package_sha256": "bb2847f6c52f5c239ebf5aed0f964429060cdf1e6b5d320b370946c3b4b8165b",
+  "pid": 133414,
+  "returncode": 0,
+  "elapsed_seconds": 1282.3348814250003,
+  "finished_utc": "2026-12-06T05:43:28.841831+00:00",
+  "passed": true
+}

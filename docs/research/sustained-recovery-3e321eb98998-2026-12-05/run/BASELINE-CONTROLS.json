@@ -1,0 +1,15 @@
+{
+  "candidate": "4d3ed9ecc194ddd6a1c82a69c311ee5115038c70",
+  "configuration": "attested-release-funded-a-to-b",
+  "controls_sha256": {
+    "qualify_extended_recovery.py": "e8929338745afbaf1963b0f85a3e9ddfd5a3370b06886ec5c23a31896dd4f667",
+    "supervise_extended_recovery.py": "91ef59a0920bc21d661c011f96d4081818f76f0496fbd8f775feade0449aa555",
+    "PLAN.md": "96acddda4cd16b60002016b0a17b5c5eb88d5338004a1c67de9df39757c3a9c4",
+    "release-package-identity.json": "8c3d60e1db0fac72b08122c54ac203386edeee78b3fc22367939a250cb4dabf8"
+  },
+  "result_sha256": "26cbb5b6efeae79711f0d67c9eadab6a0392bc0f5e080b1e411d74fddc8cb0b0",
+  "supervision_sha256": "358857afa0a2d1a85113fff1efe7e1cec7fcc1cd68cfa5283ac610dcfed8dd6c",
+  "evidence_catalog_sha256": "f508416f8d487cef8dd7d13864b4b978d7df3d931ab267e9885f2329afd7743c",
+  "historical_evidence_unchanged": true,
+  "input_policy": "Fresh fixture generation remains unchanged. No focused snapshot or historical wallet is an input."
+}

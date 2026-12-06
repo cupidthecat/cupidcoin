@@ -1,0 +1,16 @@
+{
+  "source_revision": "3e321eb98998db10019da058881cd97ea0348ef8",
+  "probe_started_at_utc": "2026-12-06T05:15:49.574930+00:00",
+  "probe_ended_at_utc": "2026-12-06T05:15:56.554688+00:00",
+  "probe_exit_code": 0,
+  "binary_sha256": {
+    "bin/cupidcoin": "5e2301ed88fbae38aa581539de2398bf53c68ad1578f38bdef148dcf76cd7135",
+    "bin/cupidcoin-history": "e98c36ddd9ae7b667537c0562499ce993f5756c68fd56e645dc1630545734303"
+  },
+  "independent_operators": false,
+  "actions": [
+    "inspect internal identities",
+    "exercise test-profile verification and disk history recovery",
+    "bounded pull-only sync and ancestry comparison against two IPv4 public seeds"
+  ]
+}

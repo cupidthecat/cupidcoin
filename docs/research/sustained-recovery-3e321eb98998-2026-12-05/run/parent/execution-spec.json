@@ -1,0 +1,284 @@
+{
+  "schema_version": 1,
+  "state": "frozen-for-reviewed-execution",
+  "configuration": "corrected-attested-release-funded-a-to-b",
+  "purpose": "Frozen inputs for independent review and separate root launch authorization; freezing does not start the trial.",
+  "candidate": {
+    "source_revision": "3e321eb98998db10019da058881cd97ea0348ef8",
+    "source_tree": "81e6b08b5eceb6ff1939cbd2c691c710f8669598",
+    "source_date_epoch": 1796533493,
+    "source_ref": "refs/heads/main",
+    "target": "linux-x86_64",
+    "profile": "testnet-v1",
+    "build_configuration": "Release"
+  },
+  "binary_directory": "/home/LOCAL_USER/cupid-attested-corrected-binaries-b75usz7w",
+  "scratch_parent": "/home/LOCAL_USER",
+  "binaries": {
+    "cupidcoin": {
+      "sha256": "5e2301ed88fbae38aa581539de2398bf53c68ad1578f38bdef148dcf76cd7135",
+      "bytes": 9752632
+    },
+    "cupidcoin-history": {
+      "sha256": "e98c36ddd9ae7b667537c0562499ce993f5756c68fd56e645dc1630545734303",
+      "bytes": 9156712
+    }
+  },
+  "artifacts": {
+    "package_archive": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/node/linux-x86_64/cupidcoin-testnet-v1-linux-x86_64-3e321eb98998.tar.gz",
+      "bytes": 7131745,
+      "sha256": "bb2847f6c52f5c239ebf5aed0f964429060cdf1e6b5d320b370946c3b4b8165b"
+    },
+    "package_identity": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/release-package-identity.json",
+      "bytes": 3424,
+      "sha256": "86da5d9084130e84064f7c85af2d62eebd3a4cffef31332e874a47793fce6076"
+    },
+    "attestation_bundle": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/attestations/sha256-bb2847f6c52f5c239ebf5aed0f964429060cdf1e6b5d320b370946c3b4b8165b.jsonl",
+      "bytes": 11401,
+      "sha256": "a184f3d6267c3aef482ac7d0063361449ad1490585927e3e5e4f588426393305"
+    },
+    "attestation_verification": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/retained-bundle-verification.json",
+      "bytes": 2161,
+      "sha256": "7447f05a8b8a4d264f61597f401a98f4ada8a11e9870f9f804ce3acaa9fcdd4b"
+    }
+  },
+  "controls": {
+    "PLAN.md": "83b60293e7423a5706084fb8ebc162719d7e7b94345246d3fc84072e56bef5de",
+    "qualify_extended_recovery.py": "5d4c348220886cae2d22238ac1f0be920c8096d9db69b3ab06b2a6d6ed9adb41",
+    "supervise_extended_recovery.py": "59789f4bf3df04c5c7cfa0afa88bd00629f57f15beb6686c696a2fe228726de1",
+    "qualification_inputs.py": "283a42b951e1777a4758b647f1832ca3f341147e666608039ea4eaadc7aed692",
+    "BASELINE-CONTROLS.json": "303aac7c1125631ccd182dc064841b6e2c6b7f33ee2a18e6c2cb0d05eb76ec9c"
+  },
+  "provenance": {
+    "candidate_source": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/candidate-source.json",
+      "bytes": 627,
+      "sha256": "ffc2f4760f561ccb45a0b5fb67f01d118534af9e64c27ed3ff8cd2a0a9b110a8"
+    },
+    "hosted_checks": {
+      "receipt": {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/exact-source-checks.json",
+        "bytes": 2577,
+        "sha256": "1530ed01f723c256a8cee70649646706a71f09d799115d924353348e7dc46b6e"
+      },
+      "records": {
+        "core": {
+          "record": {
+            "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/hosted-checks/core.json",
+            "bytes": 10038,
+            "sha256": "9c0ba1dfa4e0d59bdcff1788a74dcd179f4284b5fb2441de28be897039ad9a98"
+          },
+          "run_id": "47611299687",
+          "workflow_name": "Core validation",
+          "event": "push",
+          "jobs": [
+            "GCC",
+            "Clang sanitizers",
+            "GCC ARM64"
+          ],
+          "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611299687"
+        },
+        "windows": {
+          "record": {
+            "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/hosted-checks/windows.json",
+            "bytes": 2647,
+            "sha256": "84314c02242756ced230032f7165d5035e846afbc643437093df009e568370cf"
+          },
+          "run_id": "47611299667",
+          "workflow_name": "Windows wallet storage",
+          "event": "push",
+          "jobs": [
+            "Wallet storage on Windows x64"
+          ],
+          "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611299667"
+        },
+        "macos": {
+          "record": {
+            "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/hosted-checks/macos.json",
+            "bytes": 4703,
+            "sha256": "74706971aec6f8d705f7293510c0a7340c07b5f1eeb7b969d4898208bc12e48d"
+          },
+          "run_id": "47611299727",
+          "workflow_name": "macOS wallet storage",
+          "event": "push",
+          "jobs": [
+            "Wallet storage on macOS arm64",
+            "Wallet storage on macOS x86_64"
+          ],
+          "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611299727"
+        },
+        "node": {
+          "record": {
+            "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/hosted-checks/node.json",
+            "bytes": 4626,
+            "sha256": "3b6db120b0add36cb2baa59f2330945b9bae3e7739c2de31d75fe3bb9befb9e0"
+          },
+          "run_id": "47611337325",
+          "workflow_name": "Linux testnet packages",
+          "event": "workflow_dispatch",
+          "jobs": [
+            "Package Linux x86_64",
+            "Package Linux aarch64",
+            "Attest the default-branch packages"
+          ],
+          "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611337325"
+        },
+        "wallet": {
+          "record": {
+            "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/hosted-checks/wallet.json",
+            "bytes": 7700,
+            "sha256": "3477ea5bdf5709b51500ff9bf880b928eaa8de95a000e27fbdec51f7cf35b3c4"
+          },
+          "run_id": "47611340253",
+          "workflow_name": "Ubuntu testnet wallet packages",
+          "event": "workflow_dispatch",
+          "jobs": [
+            "Build Ubuntu wallet amd64",
+            "Build Ubuntu wallet arm64",
+            "Install Ubuntu wallet amd64",
+            "Install Ubuntu wallet arm64",
+            "Attest the default-branch wallet packages"
+          ],
+          "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611340253"
+        }
+      },
+      "capture_control": {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/capture_checks_3e321eb98998.py",
+        "bytes": 3101,
+        "sha256": "5391bfa400a731665cd0cf7a6c8e7b82c1142395a6f06b3e07330e8aeb4b879f"
+      },
+      "scope": "Unsigned retained GitHub workflow records, checked separately from signed package attestations."
+    },
+    "package": {
+      "verified_packages": {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/verified-packages.json",
+        "bytes": 1269,
+        "sha256": "01094312bf0bd8e8ae0f91859f11eeac2c4e7ae4caff1fa42eb1d790d1b67297"
+      },
+      "local_package_qualification": {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/local-x86-package-qualification.json",
+        "bytes": 2351,
+        "sha256": "7e304b0b73ab3b594b79883b76e6e3524f76b1faf2cfbc2316c40004d22584d8"
+      },
+      "extraction_control": {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extract_candidate_3e321eb98998.py",
+        "bytes": 5722,
+        "sha256": "2709f5dacd507b20479ca6f58b72b80be4b483ebff71806f62a9e9c5fb2935d0"
+      },
+      "member_identities": {
+        "BUILD-INFO.json": {
+          "bytes": 1914,
+          "sha256": "f3b18e73a31b8ee502b54eb92a8c9cb0c4528ae5a3434562c5c2058eb395ac22"
+        },
+        "bin/cupidcoin": {
+          "bytes": 9752632,
+          "sha256": "5e2301ed88fbae38aa581539de2398bf53c68ad1578f38bdef148dcf76cd7135"
+        },
+        "bin/cupidcoin-history": {
+          "bytes": 9156712,
+          "sha256": "e98c36ddd9ae7b667537c0562499ce993f5756c68fd56e645dc1630545734303"
+        }
+      },
+      "saved_bundles": {
+        "cupidcoin-testnet-v1-linux-x86_64-3e321eb98998.tar.gz": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/attestations/sha256-bb2847f6c52f5c239ebf5aed0f964429060cdf1e6b5d320b370946c3b4b8165b.jsonl",
+          "bytes": 11401,
+          "sha256": "a184f3d6267c3aef482ac7d0063361449ad1490585927e3e5e4f588426393305"
+        },
+        "cupidcoin-testnet-v1-linux-aarch64-3e321eb98998.tar.gz": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/attestations/sha256-a32f476afea1d8d46121758171cdcf425548ddcd5e24f706b479b98a86d2b315.jsonl",
+          "bytes": 11401,
+          "sha256": "a184f3d6267c3aef482ac7d0063361449ad1490585927e3e5e4f588426393305"
+        },
+        "cupidcoin-testnet-wallet_0.1.0~testnet.1796533493+git3e321eb98998_amd64.deb": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/attestations/sha256-aa2959ed3550a48d1bf72ef3ecd606b2b48b56678a1b5bb6550f0c2a04317653.jsonl",
+          "bytes": 11448,
+          "sha256": "05ce8cca5a13de0dbac1eac240c1caf8683a8ce5a6a44f724c2ca0b69fe5fe33"
+        },
+        "cupidcoin-testnet-wallet_0.1.0~testnet.1796533493+git3e321eb98998_arm64.deb": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/attestations/sha256-3a30670e0ceaab14a701f8661c56e5a1328cdc491abae3a3d7e272213e591759.jsonl",
+          "bytes": 11448,
+          "sha256": "05ce8cca5a13de0dbac1eac240c1caf8683a8ce5a6a44f724c2ca0b69fe5fe33"
+        }
+      },
+      "attestation_scope": "Binds the retained result of completed gh signature verification and its actual saved bundles. This freezer performs hash/policy consistency checks, not cryptographic verification; unsigned local receipts are not signatures."
+    },
+    "prior_accepted_evidence": {
+      "artifacts": {
+        "regression_build": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/build-record.json",
+          "bytes": 40444,
+          "sha256": "69ddbf4d330a71de38b0318ba6493601250959b1286a7d6859c1452d77b8cb1d"
+        },
+        "regression_junit": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/ctest-junit.xml",
+          "bytes": 27441,
+          "sha256": "da88eef6a2d8be4dddaea952252962d3394890f6b6cb4678a646db16eb85b0c9"
+        },
+        "regression_reconciliation": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/independent-reconciliation.json",
+          "bytes": 4095,
+          "sha256": "e705db063a8616a63292a2f67b6d839deb593b95638eb0bb9e36abc8843d815d"
+        },
+        "regression_cleanup_resolution": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/post-run-cleanup-resolution.json",
+          "bytes": 4107,
+          "sha256": "a3479980a65870f978b03610f1046e1166b6a1ddecff51917cc1ec8d54419f3d"
+        },
+        "committed_source_binding": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/committed-source-binding.json",
+          "bytes": 556,
+          "sha256": "eed43a1958f36b34f8e7efaf13545027d73017d7d28bb6fd4224e6def9fcad0b"
+        },
+        "focused_spec": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/execution-spec.json",
+          "bytes": 37310,
+          "sha256": "96f05e1d422fc6e1aba78664b6cb230427d140c6f7b0d3e37cba027ad7b33674"
+        },
+        "focused_build": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/build-record.json",
+          "bytes": 17316,
+          "sha256": "7b104513b7bda2e0b647c8f871b7da0fcd7690caf58acadef637ca2a34260db8"
+        },
+        "focused_result": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/cupid-corrected-recovery-profile-i0wzypr_/result.json",
+          "bytes": 297690,
+          "sha256": "4e885b50f06c6c4ad9a280e8bd0e863d5d75892fba01188ec8525aca74e1e5c3"
+        },
+        "focused_supervision": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/supervision-result.json",
+          "bytes": 638,
+          "sha256": "b643c14a79a9ad8f3362f85d86488061325cf9ba36642afeea107d6761d9a439"
+        },
+        "focused_summary": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/evidence-summary.json",
+          "bytes": 49176,
+          "sha256": "9e79c08a8c9012c90175fdabdbb3aaf4b22cfc291669022a9128785260982127"
+        },
+        "focused_catalog": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/evidence-digests.json",
+          "bytes": 143180,
+          "sha256": "78de86d57a5f0d06e95fc21205365e16a4fe229fc60cec6b5c412ceac3c17a3f"
+        },
+        "failed_baseline_summary": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/focused-profile/evidence-summary.json",
+          "bytes": 39560,
+          "sha256": "a6f996b5870d526a7e6383c4a381dccfd1e78b9a1411ce1a93e4c2c0ed8da3bd"
+        }
+      },
+      "tested_commit": "c7028f4114b79f53c7c928833fd28e002ffa65d8",
+      "identical_candidate_tree": "81e6b08b5eceb6ff1939cbd2c691c710f8669598",
+      "scope": "Pins previously independently reconciled regression/focused evidence; it does not rerun tests or supply external security review."
+    },
+    "freezer_control": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-release/freeze_execution_spec.py",
+      "bytes": 20456,
+      "sha256": "ff908428edfb6e8aedfe8054f5510495c6105a6eedd06ec3a98a80c1ef23ffbf"
+    },
+    "measurement_scope": "Fresh signed regtest history with the accepted unchanged sustained workload. Prior focused timing is not a shipping result and neither supplies external security review."
+  }
+}

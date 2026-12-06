@@ -1,0 +1,35 @@
+Running regtest peer service with 1 listener(s) and 1 configured peer(s)
+{"peer":"127.0.0.1:47306","new_blocks":256,"stop":"block_limit","charged_bytes":216640}
+{"peer":"127.0.0.1:47306","new_blocks":1,"stop":"complete","charged_bytes":1799}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+{"peer":"127.0.0.1:47306","new_blocks":0,"stop":"complete","charged_bytes":1322}
+Stopped regtest peer service
+{"network":"regtest","height":3001,"tip":"081508ffcda9c645c086b6bc7553a114b9e49587fbeb2ddd1d78a01def18cc94a198aeda522f43fce9df47653d7f6697","chainwork":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bba0","utxos":3184,"stored_blocks":3511,"mempool":0,"indexed_chain_metadata":true,"recovered_tail":false}

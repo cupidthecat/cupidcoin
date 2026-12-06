@@ -1,0 +1,528 @@
+{
+  "node": {
+    "run_id": "47611337325",
+    "conclusion": "success",
+    "event": "workflow_dispatch",
+    "headBranch": "main",
+    "headSha": "3e321eb98998db10019da058881cd97ea0348ef8",
+    "jobs": [
+      {
+        "completedAt": "2026-12-06T05:10:51Z",
+        "conclusion": "success",
+        "databaseId": 145961473244,
+        "name": "Package Linux x86_64",
+        "startedAt": "2026-12-06T05:05:23Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-12-06T05:05:25Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-12-06T05:05:24Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:05:28Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "number": 2,
+            "startedAt": "2026-12-06T05:05:25Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:47Z",
+            "conclusion": "success",
+            "name": "Rebuild the release package at two paths",
+            "number": 3,
+            "startedAt": "2026-12-06T05:05:28Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:48Z",
+            "conclusion": "success",
+            "name": "Verify native executables, genesis identities and history recovery",
+            "number": 4,
+            "startedAt": "2026-12-06T05:10:47Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:49Z",
+            "conclusion": "success",
+            "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "number": 5,
+            "startedAt": "2026-12-06T05:10:48Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:49Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "number": 10,
+            "startedAt": "2026-12-06T05:10:49Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:49Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 11,
+            "startedAt": "2026-12-06T05:10:49Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611337325/job/145961473244"
+      },
+      {
+        "completedAt": "2026-12-06T05:09:19Z",
+        "conclusion": "success",
+        "databaseId": 145961473363,
+        "name": "Package Linux aarch64",
+        "startedAt": "2026-12-06T05:05:26Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-12-06T05:05:28Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-12-06T05:05:27Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:05:31Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "number": 2,
+            "startedAt": "2026-12-06T05:05:28Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:09:13Z",
+            "conclusion": "success",
+            "name": "Rebuild the release package at two paths",
+            "number": 3,
+            "startedAt": "2026-12-06T05:05:31Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:09:14Z",
+            "conclusion": "success",
+            "name": "Verify native executables, genesis identities and history recovery",
+            "number": 4,
+            "startedAt": "2026-12-06T05:09:13Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:09:16Z",
+            "conclusion": "success",
+            "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "number": 5,
+            "startedAt": "2026-12-06T05:09:14Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:09:16Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "number": 10,
+            "startedAt": "2026-12-06T05:09:16Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:09:16Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 11,
+            "startedAt": "2026-12-06T05:09:16Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611337325/job/145961473363"
+      },
+      {
+        "completedAt": "2026-12-06T05:11:03Z",
+        "conclusion": "success",
+        "databaseId": 145962900017,
+        "name": "Attest the default-branch packages",
+        "startedAt": "2026-12-06T05:10:53Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-12-06T05:10:55Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-12-06T05:10:54Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:58Z",
+            "conclusion": "success",
+            "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+            "number": 2,
+            "startedAt": "2026-12-06T05:10:55Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:58Z",
+            "conclusion": "success",
+            "name": "Check artifacts received from both native runners",
+            "number": 3,
+            "startedAt": "2026-12-06T05:10:58Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:11:01Z",
+            "conclusion": "success",
+            "name": "Run actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6",
+            "number": 4,
+            "startedAt": "2026-12-06T05:10:58Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:11:01Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 5,
+            "startedAt": "2026-12-06T05:11:01Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611337325/job/145962900017"
+      }
+    ],
+    "status": "completed",
+    "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611337325"
+  },
+  "wallet": {
+    "run_id": "47611340253",
+    "conclusion": "success",
+    "event": "workflow_dispatch",
+    "headBranch": "main",
+    "headSha": "3e321eb98998db10019da058881cd97ea0348ef8",
+    "jobs": [
+      {
+        "completedAt": "2026-12-06T05:10:43Z",
+        "conclusion": "success",
+        "databaseId": 145961482771,
+        "name": "Build Ubuntu wallet amd64",
+        "startedAt": "2026-12-06T05:05:26Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-12-06T05:05:29Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-12-06T05:05:27Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:05:36Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "number": 2,
+            "startedAt": "2026-12-06T05:05:29Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:06:10Z",
+            "conclusion": "success",
+            "name": "Install build dependencies",
+            "number": 3,
+            "startedAt": "2026-12-06T05:05:36Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:38Z",
+            "conclusion": "success",
+            "name": "Rebuild at two paths",
+            "number": 4,
+            "startedAt": "2026-12-06T05:06:10Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:41Z",
+            "conclusion": "success",
+            "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "number": 5,
+            "startedAt": "2026-12-06T05:10:38Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:41Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "number": 10,
+            "startedAt": "2026-12-06T05:10:41Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:41Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 11,
+            "startedAt": "2026-12-06T05:10:41Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611340253/job/145961482771"
+      },
+      {
+        "completedAt": "2026-12-06T05:10:32Z",
+        "conclusion": "success",
+        "databaseId": 145961482914,
+        "name": "Build Ubuntu wallet arm64",
+        "startedAt": "2026-12-06T05:05:28Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-12-06T05:05:29Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-12-06T05:05:29Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:05:34Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "number": 2,
+            "startedAt": "2026-12-06T05:05:29Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:05:59Z",
+            "conclusion": "success",
+            "name": "Install build dependencies",
+            "number": 3,
+            "startedAt": "2026-12-06T05:05:34Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:29Z",
+            "conclusion": "success",
+            "name": "Rebuild at two paths",
+            "number": 4,
+            "startedAt": "2026-12-06T05:05:59Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:31Z",
+            "conclusion": "success",
+            "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "number": 5,
+            "startedAt": "2026-12-06T05:10:29Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:31Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "number": 10,
+            "startedAt": "2026-12-06T05:10:31Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:31Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 11,
+            "startedAt": "2026-12-06T05:10:31Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611340253/job/145961482914"
+      },
+      {
+        "completedAt": "2026-12-06T05:11:08Z",
+        "conclusion": "success",
+        "databaseId": 145962816837,
+        "name": "Install Ubuntu wallet arm64",
+        "startedAt": "2026-12-06T05:10:36Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-12-06T05:10:38Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-12-06T05:10:37Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:43Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "number": 2,
+            "startedAt": "2026-12-06T05:10:38Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:44Z",
+            "conclusion": "success",
+            "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+            "number": 3,
+            "startedAt": "2026-12-06T05:10:43Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:11:05Z",
+            "conclusion": "success",
+            "name": "Validate, install and launch the package",
+            "number": 4,
+            "startedAt": "2026-12-06T05:10:44Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:11:06Z",
+            "conclusion": "success",
+            "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "number": 5,
+            "startedAt": "2026-12-06T05:11:05Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:11:06Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "number": 10,
+            "startedAt": "2026-12-06T05:11:06Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:11:06Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 11,
+            "startedAt": "2026-12-06T05:11:06Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611340253/job/145962816837"
+      },
+      {
+        "completedAt": "2026-12-06T05:11:43Z",
+        "conclusion": "success",
+        "databaseId": 145962866835,
+        "name": "Install Ubuntu wallet amd64",
+        "startedAt": "2026-12-06T05:10:46Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-12-06T05:10:48Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-12-06T05:10:46Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:57Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "number": 2,
+            "startedAt": "2026-12-06T05:10:48Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:10:58Z",
+            "conclusion": "success",
+            "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+            "number": 3,
+            "startedAt": "2026-12-06T05:10:57Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:11:41Z",
+            "conclusion": "success",
+            "name": "Validate, install and launch the package",
+            "number": 4,
+            "startedAt": "2026-12-06T05:10:58Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:11:41Z",
+            "conclusion": "success",
+            "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "number": 5,
+            "startedAt": "2026-12-06T05:11:41Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:11:42Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "number": 10,
+            "startedAt": "2026-12-06T05:11:41Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:11:42Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 11,
+            "startedAt": "2026-12-06T05:11:42Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611340253/job/145962866835"
+      },
+      {
+        "completedAt": "2026-12-06T05:11:58Z",
+        "conclusion": "success",
+        "databaseId": 145963129573,
+        "name": "Attest the default-branch wallet packages",
+        "startedAt": "2026-12-06T05:11:47Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-12-06T05:11:50Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-12-06T05:11:48Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:11:53Z",
+            "conclusion": "success",
+            "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+            "number": 2,
+            "startedAt": "2026-12-06T05:11:50Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:11:53Z",
+            "conclusion": "success",
+            "name": "Select the packages verified on both native runners",
+            "number": 3,
+            "startedAt": "2026-12-06T05:11:53Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:11:56Z",
+            "conclusion": "success",
+            "name": "Run actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6",
+            "number": 4,
+            "startedAt": "2026-12-06T05:11:53Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-12-06T05:11:56Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 5,
+            "startedAt": "2026-12-06T05:11:56Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611340253/job/145963129573"
+      }
+    ],
+    "status": "completed",
+    "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611340253"
+  }
+}

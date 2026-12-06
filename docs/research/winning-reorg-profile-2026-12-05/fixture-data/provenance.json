@@ -1,0 +1,232 @@
+{
+  "scope": "Closed clone-only export and two existing public regtest archives; no node or export was invoked by this publication copy.",
+  "original_export_files_verified": 14,
+  "normalization": "Only listed local-path byte replacements in text. Archive contents are unchanged; gzip mtime is zero.",
+  "artifacts": [
+    {
+      "source": "winning-reorg-fixture-export/PLAN.md",
+      "original_bytes": 4230,
+      "original_sha256": "de609203c89e940b0525bdb06dc5037179f79439bd6d049aa17b0c8059f354c0",
+      "public_path": "evidence/PLAN.md",
+      "public_bytes": 4240,
+      "public_sha256": "7229c9035e6b3323c4ef0140c6b8c3ff2a8ef30b15b7991b65d5ab058ae525c3",
+      "decoded_public_bytes": 4240,
+      "decoded_public_sha256": "7229c9035e6b3323c4ef0140c6b8c3ff2a8ef30b15b7991b65d5ab058ae525c3",
+      "binary_unchanged": false,
+      "replacements": {
+        "local_home_prefix": 2
+      }
+    },
+    {
+      "source": "winning-reorg-fixture-export/analyze_fixture_export.py",
+      "original_bytes": 2947,
+      "original_sha256": "cbad2ff7e241a1ed44823cfa08821092986d6460181c92cbe6fa5207220de380",
+      "public_path": "evidence/analyze_fixture_export.py",
+      "public_bytes": 2947,
+      "public_sha256": "cbad2ff7e241a1ed44823cfa08821092986d6460181c92cbe6fa5207220de380",
+      "decoded_public_bytes": 2947,
+      "decoded_public_sha256": "cbad2ff7e241a1ed44823cfa08821092986d6460181c92cbe6fa5207220de380",
+      "binary_unchanged": false,
+      "replacements": {}
+    },
+    {
+      "source": "winning-reorg-fixture-export/events.jsonl",
+      "original_bytes": 3686,
+      "original_sha256": "0786a8805f55d5c16e7eb1044bf5465746219e4d5dae043aded1e94986c80083",
+      "public_path": "evidence/events.jsonl",
+      "public_bytes": 3746,
+      "public_sha256": "e36f17bc7304a6c61998df95cdd775e394e90e8655265f9db902d1af37dd5e6f",
+      "decoded_public_bytes": 3746,
+      "decoded_public_sha256": "e36f17bc7304a6c61998df95cdd775e394e90e8655265f9db902d1af37dd5e6f",
+      "binary_unchanged": false,
+      "replacements": {
+        "local_home_prefix": 11,
+        "mounted_home_prefix": 1
+      }
+    },
+    {
+      "source": "winning-reorg-fixture-export/export-result.json",
+      "original_bytes": 10958,
+      "original_sha256": "c21983bd1768e4fc7c8f91b99815d7c15fff26003ff4bfb3286f2ff967e49492",
+      "public_path": "evidence/export-result.json",
+      "public_bytes": 11123,
+      "public_sha256": "c03b51a1e7c8f96fa9d5fd0e4703c203c81648f3f9aae0e963999f91e9295bad",
+      "decoded_public_bytes": 11123,
+      "decoded_public_sha256": "c03b51a1e7c8f96fa9d5fd0e4703c203c81648f3f9aae0e963999f91e9295bad",
+      "binary_unchanged": false,
+      "replacements": {
+        "local_home_prefix": 29,
+        "mounted_home_prefix": 4
+      }
+    },
+    {
+      "source": "winning-reorg-fixture-export/export.stderr",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_path": "evidence/export.stderr",
+      "public_bytes": 0,
+      "public_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "decoded_public_bytes": 0,
+      "decoded_public_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_unchanged": false,
+      "replacements": {}
+    },
+    {
+      "source": "winning-reorg-fixture-export/export.stdout",
+      "original_bytes": 690,
+      "original_sha256": "b0a8ab849dd0346a0b95a946f9db6e2f7300c9a09e80246c667c756c13ca7226",
+      "public_path": "evidence/export.stdout",
+      "public_bytes": 690,
+      "public_sha256": "b0a8ab849dd0346a0b95a946f9db6e2f7300c9a09e80246c667c756c13ca7226",
+      "decoded_public_bytes": 690,
+      "decoded_public_sha256": "b0a8ab849dd0346a0b95a946f9db6e2f7300c9a09e80246c667c756c13ca7226",
+      "binary_unchanged": false,
+      "replacements": {}
+    },
+    {
+      "source": "winning-reorg-fixture-export/export_public_fixture.py",
+      "original_bytes": 12745,
+      "original_sha256": "3a778436517a29c3a1389441be98d2f95fbea4793c07106a266ad09b74b33f30",
+      "public_path": "evidence/export_public_fixture.py",
+      "public_bytes": 12755,
+      "public_sha256": "1c92e70c2a0729c30d95a8ba092dc7f7be5603c57825373eacf788f49677045f",
+      "decoded_public_bytes": 12755,
+      "decoded_public_sha256": "1c92e70c2a0729c30d95a8ba092dc7f7be5603c57825373eacf788f49677045f",
+      "binary_unchanged": false,
+      "replacements": {
+        "local_home_prefix": 2
+      }
+    },
+    {
+      "source": "winning-reorg-fixture-export/supervise_public_fixture.py",
+      "original_bytes": 2825,
+      "original_sha256": "de372e1311e70fc0d64ba9176cf071a5b07368a893b4f00d589fcd8a85c15ad4",
+      "public_path": "evidence/supervise_public_fixture.py",
+      "public_bytes": 2825,
+      "public_sha256": "de372e1311e70fc0d64ba9176cf071a5b07368a893b4f00d589fcd8a85c15ad4",
+      "decoded_public_bytes": 2825,
+      "decoded_public_sha256": "de372e1311e70fc0d64ba9176cf071a5b07368a893b4f00d589fcd8a85c15ad4",
+      "binary_unchanged": false,
+      "replacements": {}
+    },
+    {
+      "source": "winning-reorg-fixture-export/supervised.stderr",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_path": "evidence/supervised.stderr",
+      "public_bytes": 0,
+      "public_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "decoded_public_bytes": 0,
+      "decoded_public_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_unchanged": false,
+      "replacements": {}
+    },
+    {
+      "source": "winning-reorg-fixture-export/supervised.stdout",
+      "original_bytes": 308,
+      "original_sha256": "61a79ca2a8eca8e4798a3b69833dd61185a57bfc90769c453ed2aee9c4a607c5",
+      "public_path": "evidence/supervised.stdout",
+      "public_bytes": 323,
+      "public_sha256": "a2bbae8a9ac77aeb6f85b4e5683d71d4e6f3a4edfac51eb546f7faa3712e3504",
+      "decoded_public_bytes": 323,
+      "decoded_public_sha256": "a2bbae8a9ac77aeb6f85b4e5683d71d4e6f3a4edfac51eb546f7faa3712e3504",
+      "binary_unchanged": false,
+      "replacements": {
+        "local_home_prefix": 2,
+        "mounted_home_prefix": 1
+      }
+    },
+    {
+      "source": "winning-reorg-fixture-export/supervision-result.json",
+      "original_bytes": 523,
+      "original_sha256": "45f19a7dde74fdc1709cfd944ae65ad465057ff31585c54fa609dde14c5f768c",
+      "public_path": "evidence/supervision-result.json",
+      "public_bytes": 523,
+      "public_sha256": "45f19a7dde74fdc1709cfd944ae65ad465057ff31585c54fa609dde14c5f768c",
+      "decoded_public_bytes": 523,
+      "decoded_public_sha256": "45f19a7dde74fdc1709cfd944ae65ad465057ff31585c54fa609dde14c5f768c",
+      "binary_unchanged": false,
+      "replacements": {}
+    },
+    {
+      "source": "winning-reorg-fixture-export/verify.stderr",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "public_path": "evidence/verify.stderr",
+      "public_bytes": 0,
+      "public_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "decoded_public_bytes": 0,
+      "decoded_public_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_unchanged": false,
+      "replacements": {}
+    },
+    {
+      "source": "winning-reorg-fixture-export/verify.stdout",
+      "original_bytes": 690,
+      "original_sha256": "b0a8ab849dd0346a0b95a946f9db6e2f7300c9a09e80246c667c756c13ca7226",
+      "public_path": "evidence/verify.stdout",
+      "public_bytes": 690,
+      "public_sha256": "b0a8ab849dd0346a0b95a946f9db6e2f7300c9a09e80246c667c756c13ca7226",
+      "decoded_public_bytes": 690,
+      "decoded_public_sha256": "b0a8ab849dd0346a0b95a946f9db6e2f7300c9a09e80246c667c756c13ca7226",
+      "binary_unchanged": false,
+      "replacements": {}
+    },
+    {
+      "source": "winning-reorg-fixture-export/evidence-digests.json",
+      "original_bytes": 2239,
+      "original_sha256": "7e391f6f8226eb900359bd7950258b0bb9a1d8fc87c69592d181107309b2bec4",
+      "public_path": "evidence/evidence-digests.json",
+      "public_bytes": 2239,
+      "public_sha256": "7e391f6f8226eb900359bd7950258b0bb9a1d8fc87c69592d181107309b2bec4",
+      "decoded_public_bytes": 2239,
+      "decoded_public_sha256": "7e391f6f8226eb900359bd7950258b0bb9a1d8fc87c69592d181107309b2bec4",
+      "binary_unchanged": false,
+      "replacements": {}
+    },
+    {
+      "source": "winning-reorg-fixture-export/evidence-summary.json",
+      "original_bytes": 1682,
+      "original_sha256": "c7a744e3f380f356f42f099251c6524aaf7d2e2f3c33de39bd8155566c2e848b",
+      "public_path": "evidence/evidence-summary.json",
+      "public_bytes": 1687,
+      "public_sha256": "7ac952771f74b7460d33a1fdc3f0f335ab069df754fe5b0c85491d588db3ed3f",
+      "decoded_public_bytes": 1687,
+      "decoded_public_sha256": "7ac952771f74b7460d33a1fdc3f0f335ab069df754fe5b0c85491d588db3ed3f",
+      "binary_unchanged": false,
+      "replacements": {
+        "mounted_home_prefix": 1
+      }
+    },
+    {
+      "source": "winning-reorg-fixture-export/old-selected-3000.archive",
+      "original_bytes": 1871732,
+      "original_sha256": "2f8105884a2ddce5a4774a9e5065d3a36962f38f55a6e79400628351d5ddccca",
+      "public_path": "old-selected-3000.archive.gz",
+      "public_bytes": 1100671,
+      "public_sha256": "30a5cf63e6f5be97e33931e5d9b249ff4ebc8de7b5c5778964dd7e6324ab8144",
+      "decoded_public_bytes": 1871732,
+      "decoded_public_sha256": "2f8105884a2ddce5a4774a9e5065d3a36962f38f55a6e79400628351d5ddccca",
+      "binary_unchanged": true,
+      "replacements": {}
+    },
+    {
+      "source": "public-regtest-inputs/before-cycle-1.archive",
+      "original_bytes": 2201471,
+      "original_sha256": "218419304c427897f415049639f9afce76d43709736684260495beacd0a8ba3e",
+      "public_path": "before-cycle-1.archive.gz",
+      "public_bytes": 1294520,
+      "public_sha256": "77f009a24c979dd3f3ee165a269f72ee8edcf07436eb9cefef91588910b1eb12",
+      "decoded_public_bytes": 2201471,
+      "decoded_public_sha256": "218419304c427897f415049639f9afce76d43709736684260495beacd0a8ba3e",
+      "binary_unchanged": true,
+      "replacements": {}
+    }
+  ],
+  "excluded": [
+    "wallets and private credentials",
+    "six-file stopped database snapshot",
+    "export clone",
+    "executables"
+  ]
+}

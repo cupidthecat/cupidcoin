@@ -1,0 +1,2 @@
+{"workdir": "/home/LOCAL_USER/cupid-focused-recovery-profile-hsi6qwei", "driver_sha256": "898f48b49cb0429b54c8c40ef64d48f0da13cafb242096b9c3d3ebe6f9f2f7c3"}
+{"passed": false, "completed": true, "failures": ["focused-profile: 2 probe diagnostic failures"], "evidence": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/focused-profile/cupid-focused-recovery-profile-hsi6qwei"}

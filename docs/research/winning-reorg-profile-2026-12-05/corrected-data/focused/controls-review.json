@@ -1,0 +1,70 @@
+{
+  "scope": "Syntax/AST/source inspection only; no driver import, build or node execution.",
+  "changed_driver_functions": [
+    "recover",
+    "main"
+  ],
+  "unchanged_driver_functions": [
+    "sha",
+    "require",
+    "verify_file",
+    "load_helper",
+    "profiled_receiver",
+    "check_initial_prefix",
+    "reconstruct",
+    "verify_profile_records"
+  ],
+  "supervisor_change": "configuration label only",
+  "frozen_helper": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/release-comparison/qualify_extended_recovery.py",
+    "bytes": 58079,
+    "sha256": "e8929338745afbaf1963b0f85a3e9ddfd5a3370b06886ec5c23a31896dd4f667"
+  },
+  "files": {
+    "profile_winning_recovery.py": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/profile_winning_recovery.py",
+      "bytes": 25276,
+      "sha256": "dca8842b83d81788e8e93779bee1981f6a0e366fb92100b8bafd8153f04121d3"
+    },
+    "supervise_focused_profile.py": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/supervise_focused_profile.py",
+      "bytes": 3145,
+      "sha256": "60510de9f92162bf059cdcf4ac7983fbe308353d56a170aba414da57cafdaa22"
+    },
+    "prepare_corrected_profile_inputs.py": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/prepare_corrected_profile_inputs.py",
+      "bytes": 8374,
+      "sha256": "7cfba0c81ba567107034d986f69356dbdd7163f17ed257db10ab801ed693473b"
+    },
+    "prepare_profile_inputs.py": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/prepare_profile_inputs.py",
+      "bytes": 6148,
+      "sha256": "084d3df4e0f9473aa46fbec8c0fc892ffa7dc6f814bfc3ec4fe637899ac2247a"
+    },
+    "PLAN.md": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/PLAN.md",
+      "bytes": 9957,
+      "sha256": "3a4f6540f916e176782997bffb95a6cdf04c71b15494b6aef58dd51d687db7f9"
+    },
+    "input-manifest.json": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/input-manifest.json",
+      "bytes": 131882,
+      "sha256": "fd3d303c98fa35b69201bf544d9b0ab54be38740aae840ec89f05d0b34b914b1"
+    },
+    "storage-expectations.json": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/storage-expectations.json",
+      "bytes": 114206,
+      "sha256": "e439b3aabdf8fe90319b942402b263243e5a3b639db9614ca140fed1728b6423"
+    },
+    "driver-vs-baseline.diff": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/driver-vs-baseline.diff",
+      "bytes": 7648,
+      "sha256": "f43b7fc0ee989babe92963149a3a9d62e60734a050b7ecdeb05171bc8330cbfc"
+    },
+    "supervisor-vs-baseline.diff": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/supervisor-vs-baseline.diff",
+      "bytes": 619,
+      "sha256": "82aa94c2f5daac7f170e8be9900e8f9c63dc88fef25eb19b33400824247e70a1"
+    }
+  }
+}

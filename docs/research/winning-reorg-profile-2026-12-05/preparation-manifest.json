@@ -1,0 +1,108 @@
+{
+  "status": "draft publication complete for failed baseline, accepted corrected focused diagnostic and verified public fixtures; signed shipping sustained trial remains separate",
+  "files": [
+    {
+      "path": "REPORT.md",
+      "bytes": 15539,
+      "sha256": "6b4739e264a0972a3ecc2f83d706b290b220a959be97e92da6225393fd91a214"
+    },
+    {
+      "path": "REPRODUCTION.md",
+      "bytes": 8938,
+      "sha256": "021b0ce109132b4ba4418c3398fea847bda9bb78c48c31a59b44980f26a0aba4"
+    },
+    {
+      "path": "prepare_publication.py",
+      "bytes": 12318,
+      "sha256": "fa8bb1dd89e48028fcd515010ffbc5b8c2187606615219a81bc7c9be9ec61f1d"
+    },
+    {
+      "path": "verify_publication.py",
+      "bytes": 6883,
+      "sha256": "8562fe0bf4e78bc7cab97b5d2e09f1ac6189e996ef88425f8dd7a73f3a0dbe73"
+    },
+    {
+      "path": "prepare_corrected_publication.py",
+      "bytes": 13568,
+      "sha256": "12b9f153b406f242f752d41bd3d8512b82823ca568d031ea72073232ebc1a2a4"
+    },
+    {
+      "path": "verify_corrected_publication.py",
+      "bytes": 13981,
+      "sha256": "d69ae63feb9e87d9165df6a017ad64b3c1c0ed796a9272aebb3d72b9fcbe3e5a"
+    },
+    {
+      "path": "prepare_fixture_publication.py",
+      "bytes": 6393,
+      "sha256": "1b0d16355f9d21184d0e64c0405b780209ef7f317fc3bec1394c09bcf021cc62"
+    },
+    {
+      "path": "verify_fixture_publication.py",
+      "bytes": 4661,
+      "sha256": "12bf5bd1447da42d606f06f8f7b680f048914b4f2ca994b539cf0c0ba9e486b0"
+    },
+    {
+      "path": "check_publication.py",
+      "bytes": 1963,
+      "sha256": "efe7b2bf7309923c54dec35fcbc62b4e3921cf50de2990a37a4bc7f7a1e48a4e"
+    },
+    {
+      "path": "normalization-correction.json",
+      "bytes": 808,
+      "sha256": "5bb69007a3daf01e768f30e3233e0011c50c762891a34c82d675b6e85cf25def"
+    },
+    {
+      "path": "PUBLICATION-CHECK.json",
+      "bytes": 1977,
+      "sha256": "8c1b76197cc851f4f55bb32b33b2146148af56faf9b18fa3253aafb0f70d9652"
+    },
+    {
+      "path": "data/manifest.json",
+      "bytes": 5894,
+      "sha256": "994adfb4fe67650ded8003fb6af59a42f434495ddfb25ab21edfad0a937cb96b"
+    },
+    {
+      "path": "corrected-data/manifest.json",
+      "bytes": 8431,
+      "sha256": "a0c6bf0d432cdf814199647d9251172fa45fa0e3a5202a72167832448d0660ee"
+    },
+    {
+      "path": "fixture-data/manifest.json",
+      "bytes": 2913,
+      "sha256": "278623147626faa74d0e5d0846bb0d58bd4c1527c739fb1c712e7dbc6bf77ea7"
+    }
+  ],
+  "datasets": {
+    "data": {
+      "files": 36,
+      "bytes_including_manifest": 1587674,
+      "provenance": {
+        "path": "provenance.json",
+        "bytes": 304549,
+        "sha256": "0877dc9e0eb64e04cabbdb1a32b0f01ad095369b2e1ef803d04724c9d724967b"
+      }
+    },
+    "corrected-data": {
+      "files": 51,
+      "bytes_including_manifest": 1431370,
+      "provenance": {
+        "path": "provenance.json",
+        "bytes": 317237,
+        "sha256": "bfcc75bf1058c0a821443d8bc21229cbd3cc8fcea8fa2c2d7c48f516e1270aab"
+      }
+    },
+    "fixture-data": {
+      "files": 18,
+      "bytes_including_manifest": 2452304,
+      "provenance": {
+        "path": "provenance.json",
+        "bytes": 10412,
+        "sha256": "706ae25e109a1c4f5d4d88c6dbc352e748f922af8b5a0ba9720f1f2053617ce8"
+      }
+    }
+  },
+  "validation_receipt": "PUBLICATION-CHECK.json",
+  "validation_passed": true,
+  "publication_review": "The trial author accepted the profile report/checker against raw evidence; independent raw reconciliation accepted both profile outcomes and the closed fixture export.",
+  "execution_scope": "Closed-file preparation and offline evidence checks only; no source/Git/GitHub change and no node/build/export execution by this publication work."
+}

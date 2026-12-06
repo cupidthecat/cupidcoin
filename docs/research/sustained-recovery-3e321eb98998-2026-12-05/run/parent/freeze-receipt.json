@@ -1,0 +1,18 @@
+{
+  "created_utc": "2026-12-06T05:18:20.848571+00:00",
+  "source_revision": "3e321eb98998db10019da058881cd97ea0348ef8",
+  "execution_spec": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-release/execution-spec.json",
+    "bytes": 14683,
+    "sha256": "79ab5c176bb7d86ca091594e4d33dd624f9b9fbf2d768ea42c0098d2c2bbc798"
+  },
+  "freezer_control": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-release/freeze_execution_spec.py",
+    "bytes": 20456,
+    "sha256": "ff908428edfb6e8aedfe8054f5510495c6105a6eedd06ec3a98a80c1ef23ffbf"
+  },
+  "accepted_loader_validation_passed": true,
+  "package_or_node_executed": false,
+  "network_tool_invoked": false,
+  "trial_authorized_by_this_receipt": false
+}

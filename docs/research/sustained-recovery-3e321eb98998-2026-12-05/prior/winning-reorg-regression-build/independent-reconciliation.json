@@ -1,0 +1,91 @@
+{
+  "observed_utc": "2026-12-06T04:51:24.640296+00:00",
+  "passed": true,
+  "scope": "Independent closed-record, JUnit selection/result, frozen changed-file, ordinary binary/copy and cleanup-identity reconciliation. No build, test or node rerun.",
+  "configured_tests": 101,
+  "selected_tests": 99,
+  "excluded": [
+    "endpoint_namespace",
+    "runtime_namespace"
+  ],
+  "automatic_retries": 0,
+  "all_command_exit_codes_zero": true,
+  "all_selected_cases_unique_and_passed": true,
+  "reviewed_changed_files_unchanged": true,
+  "node_and_history_binaries_and_retained_copies_match": true,
+  "original_cleanup_check_passed": false,
+  "cleanup_read_denials_resolved_outside_regression": true,
+  "build_warnings": [],
+  "identities": [
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/build-record.json",
+      "bytes": 40444,
+      "sha256": "69ddbf4d330a71de38b0318ba6493601250959b1286a7d6859c1452d77b8cb1d"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/ctest-junit.xml",
+      "bytes": 27441,
+      "sha256": "da88eef6a2d8be4dddaea952252962d3394890f6b6cb4678a646db16eb85b0c9"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/ctest.log",
+      "bytes": 11507,
+      "sha256": "461783626db259e2f09e317ca3b50762ed8f0b7466e92e9f7220c6379c083b2b"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/build.log",
+      "bytes": 26298,
+      "sha256": "335d8403d14a8aee7dfe8831bef7bae4aed37546f8e3e99805286ea81ffdc7cc"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/configure.log",
+      "bytes": 948,
+      "sha256": "956a7531ea8879acc92d890049d1bc2d482ce7a8f5bba298cf68ba3f55fdc9ea"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/working-tree.patch",
+      "bytes": 50161,
+      "sha256": "8761864566308b1916484972b38f895edeb7713c54a3646a71ba183548a06051"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/production.patch",
+      "bytes": 8840,
+      "sha256": "3d73892fba6834a9ed5008cb22b9fe59d4f4d84d146f2f1344cf82d5a0b949b3"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/source-manifest.json",
+      "bytes": 340177,
+      "sha256": "4f5cce57cd3c35143c3a57000280c6a2fe86c331f4eae94e0474de31ab9995b6"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/post-run-process-check.json",
+      "bytes": 1049,
+      "sha256": "7a3ad755d77d7571be16b0926e91989f20c2322bf2f9513e948c8bed2d5a2f26"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/post-run-cleanup-resolution.json",
+      "bytes": 4107,
+      "sha256": "a3479980a65870f978b03610f1046e1166b6a1ddecff51917cc1ec8d54419f3d"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-winning-reorg-regression-ny3pxalt/build/cupidcoin",
+      "bytes": 9927344,
+      "sha256": "98f26fcf332fc4e6df32353e79f1ba5be8e60ce3c7abff839267707fe6707a11"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/cupidcoin",
+      "bytes": 9927344,
+      "sha256": "98f26fcf332fc4e6df32353e79f1ba5be8e60ce3c7abff839267707fe6707a11"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-winning-reorg-regression-ny3pxalt/build/cupidcoin-history",
+      "bytes": 9281808,
+      "sha256": "5aa968b589ef5bf3f38c928346f5eb25b0aad5bb937e0ef10bc409eb451f3a80"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/cupidcoin-history",
+      "bytes": 9281808,
+      "sha256": "5aa968b589ef5bf3f38c928346f5eb25b0aad5bb937e0ef10bc409eb451f3a80"
+    }
+  ]
+}

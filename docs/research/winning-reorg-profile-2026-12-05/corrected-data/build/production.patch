@@ -1,0 +1,778 @@
+diff --git a/docs/research/archived-branch-recovery.md b/docs/research/archived-branch-recovery.md
+index 6c602b19430693230865198db98cd692e0d09776..196c203b5bfea9856e5c79244b3adb49458ab6be 100644
+--- a/docs/research/archived-branch-recovery.md
++++ b/docs/research/archived-branch-recovery.md
+@@ -19,9 +19,10 @@ supply the range if it contains those exact blocks. Each call accepts up to
+ 256 blocks. To recover a longer lineage, advance through consecutive ranges.
+ 
+ The archive command reports the replayed block count, canonical body bytes
+-read for the range, inserted node count and archive commitment. Repeating
+-the command against an intact range verifies the same commitments and
+-reports zero inserted nodes.
++read for the range, inserted node count and archive commitment. On v6 and v7,
++it also reports `restored_undos` and `restored_undo_bytes` when it retains
++validated undo records. Repeating an intact range inserts no nodes, but can
++retain undo left omitted by an earlier byte allowance.
+ 
+ ## Use explicit peers
+ 
+@@ -48,8 +49,9 @@ body bytes. An exact retry fetches and verifies the range again.
+ Peer I/O finishes in a file-backed staging phase before the primary write
+ transaction. A failed download leaves branch nodes untouched. The time
+ allowance covers network work, while local index loading and consensus
+-replay have separate costs. The command restores tree nodes and leaves body
+-and undo omission markers available for their existing recovery paths.
++replay have separate costs. The command restores tree nodes and can retain
++validated undo within the allowance below. Body omission markers remain
++available for their existing recovery paths.
+ 
+ ## Checks and publication
+ 
+@@ -68,20 +70,35 @@ Then it validates each recovered block against that branch's authenticated
+ state. The canonical body checksum, computed undo digest and item count,
+ and resulting tree root must match the committed local record. A different
+ branch at the same height will fail the lineage check. Existing node rows
+-must have the exact computed bytes. SQLite commits all new node rows
+-together after checking the root mappings, tip and total row changes.
++must have the exact computed bytes. SQLite commits the rebuilt nodes and any
++retained undo together after checking the root mappings, tip and total row
++changes.
+ [SQLite transaction semantics](https://www.sqlite.org/lang_transaction.html)
+ · [SQLite change counts](https://www.sqlite.org/c3ref/total_changes.html)
+ 
+ The command fills missing content-addressed node rows. On v7 it clears
+ the markers of the replayed trees in the same commit. Both commands report
+-`restored_roots` when they clear markers. The commit writes only rebuilt
+-nodes and deletes the repaired branch omission markers. Full reindex from
+-complete canonical bodies remains the
+-recovery path for a damaged selected tree, a corrupted node row, or a
+-database missing its authenticated root mappings. Reopening after an
+-interruption establishes which durable outcome occurred. The command can
+-then retry the same range.
++`restored_roots` when they clear markers. On v6 and v7, the same transaction
++can replace valid undo omission markers with the exact canonical bytes
++already checked during replay. It authenticates the current row's arrival,
++work, commitment and marker against the loaded history before replacement.
++A damaged marker or differing retained undo fails; recovery does not overwrite
++it. Accepted commitments, the selected ledger and the restart anchor do not
++change.
++
++Each repair retains at most 256 KiB of new canonical undo bytes. A record that
++does not fit remains omitted while tree recovery continues; a later smaller
++record can still fit. A retry starts with a fresh allowance and does not charge
++already retained records. The allowance bounds added encoded payload for that
++transaction, not total database growth, SQLite overhead or replay memory. The
++implementation holds only the current block's encoding, whose existing format
++limit is 16 MiB. Later undo reads still check the stored commitment and decode
++fresh values. Ordinary demand replay does not write undo records.
++
++Full reindex from complete canonical bodies remains the recovery path for a
++damaged selected tree, corrupted node or retained undo, or missing authenticated
++root mappings. Reopening after an interruption establishes which durable outcome
++occurred. The command can then retry the same range.
+ 
+ The replay limit bounds the block count of one offline repair operation;
+ the full ancestor tree walk has a separate cost.
+@@ -91,7 +108,9 @@ repair. Sustained service responsiveness and resource qualification remain
+ tracked in
+ [issue #164](https://github.com/cupidthecat/cupidcoin/issues/164).
+ 
+-## Regtest rehearsal
++## Earlier regtest rehearsal
++
++This rehearsal predates retaining validated undo during tree recovery.
+ 
+ A disposable schema-v6 copy contained 3,200 accepted blocks, including a
+ 200-block inactive fork. Its 2,900 omitted bodies and undo records stayed
+diff --git a/docs/research/branch-state-retention.md b/docs/research/branch-state-retention.md
+index 062a8d734bc47e898ee443c56ef185c0dd77441f..36c496419cbdfa3050bafccd16226bd3f0c06136 100644
+--- a/docs/research/branch-state-retention.md
++++ b/docs/research/branch-state-retention.md
+@@ -29,6 +29,8 @@ while their parent trees are readable. Repeating history pruning after tree
+ pruning checks the existing undo markers and bound archive without requiring
+ the already omitted parent trees. Restore the parent of any newly eligible
+ retained undo before extending the history cutoff.
++Tree recovery can retain validated undo again. Prune that history while its
++recovered parent trees are still readable, before applying tree pruning again.
+ 
+ ## Publication and recovery
+ 
+@@ -79,6 +81,12 @@ archive tools also use the single-request protocol.
+ 
+ After the resulting roots and undo commitments match, the node commits
+ the rebuilt nodes and clears the repaired tree markers in one transaction.
++That transaction can also retain up to 256 KiB of the canonical undo bytes it
++has just validated. It checks each current row and omission marker before
++replacement; records outside that byte allowance keep their existing replay
++path. Retention uses no cache across operations. A live request for an already
++materialized target remains a no-op. The stopped repair commands can explicitly
++replay an intact range and retain its omitted undo.
+ When reconnecting a fork, the node can include later omitted parents from
+ the same accepted lineage in that transaction. This look-ahead uses bodies
+ already on disk and stops at a retained tree, a missing body, or the replay
+diff --git a/include/cupid/chainstate.hpp b/include/cupid/chainstate.hpp
+index ef8a978d666b10b41fddac9e56592561d9e67042..3bd0f47599c4b0e001a7a73b1e19d6e11754a983 100644
+--- a/include/cupid/chainstate.hpp
++++ b/include/cupid/chainstate.hpp
+@@ -66,11 +66,16 @@ struct BranchGcReport {
+ /** Explicit per-transaction deletion budget. Verification still covers every root. */
+ inline constexpr std::uint64_t MAX_BRANCH_GC_REMOVALS = 100'000;
+ 
++/** Limit newly retained canonical undo bytes in one historical branch repair. */
++inline constexpr std::size_t MAX_BRANCH_RESTORED_UNDO_BYTES = 256 * 1024;
++
+ struct BranchRestoreReport {
+     std::size_t replayed_blocks = 0;
+     std::uint64_t body_bytes = 0;
+     std::size_t restored_nodes = 0;
+     std::size_t restored_roots = 0;
++    std::size_t restored_undos = 0;
++    std::size_t restored_undo_bytes = 0;
+ };
+ 
+ struct BranchPruneReport {
+diff --git a/src/chainstate.cpp b/src/chainstate.cpp
+index 9a320cc093eaa181ccd45443e1ce3e5624aae521..10778cfa578028c08eadf90ae4eeafd1e2c94357 100644
+--- a/src/chainstate.cpp
++++ b/src/chainstate.cpp
+@@ -1154,6 +1154,56 @@ struct Chainstate::Impl {
+         return result;
+     }
+ 
++    bool retain_replayed_undo(const Chain& chain, const Hash& id, const ChainEntry& entry,
++                              std::span<const Byte> canonical, const CoinViewScope& scope,
++                              Statement& lookup, Statement& update, std::size_t remaining) {
++        scope.require_pinned();
++        lookup.bytes(1, id);
++        if (!lookup.row()) throw CoinViewError("persistent undo record is missing");
++        const auto arrival = lookup.number(0);
++        if (arrival <= 0 || static_cast<std::uint64_t>(arrival) > chain.arrival_count() ||
++            chain.arrival_id(static_cast<std::size_t>(arrival - 1)) != id)
++            throw CoinViewError("undo arrival differs from the loaded chain index");
++        const auto state_hash = fixed<48>(lookup.bytes(2, 48));
++        if (fixed<64>(lookup.bytes(1, 64)) != entry.work || entry.undo_hash() != state_hash)
++            throw CoinViewError("persistent undo commitment differs from the loaded chain index");
++        const auto retained = lookup.bytes(3, codec::MAX_DELTA_BYTES);
++        if (lookup.row()) throw CoinViewError("persistent undo record is duplicated");
++        lookup.reset();
++        scope.require_pinned();
++
++        if (retained.size() != undo_omission::SIZE) {
++            if (!std::ranges::equal(retained, canonical))
++                throw CoinViewError("stored undo differs from replayed bytes");
++            return false;
++        }
++        if (!supports_undo_omissions || !undo_omission_prefix ||
++            static_cast<std::uint64_t>(arrival) > *undo_omission_prefix)
++            throw CoinViewError("undo omission is outside the restart anchor");
++        if (undo_omission::check(retained, static_cast<std::uint64_t>(arrival), id, state_hash) !=
++            entry.undo_items())
++            throw CoinViewError("undo omission count differs from the loaded chain index");
++        // Retention is opportunistic. A large delta keeps its checked marker;
++        // ordinary reads can still reconstruct it through the existing path.
++        if (canonical.size() > remaining) return false;
++
++        const auto before = sqlite3_total_changes64(database);
++        update.bytes(1, canonical);
++        update.bytes(2, id);
++        update.number(3, arrival);
++        update.bytes(4, entry.work);
++        update.bytes(5, state_hash);
++        update.bytes(6, retained);
++        scope.require_pinned();
++        update.done();
++        if (sqlite3_changes64(database) != 1)
++            throw CoinViewError("failed to retain replayed undo");
++        update.reset();
++        scope.require_pinned();
++        require_changes(before, 1);
++        return true;
++    }
++
+     bool omit_undo_record(const Chain& chain, const Hash& id, Statement& lookup, Statement& update,
+                           const Block* archived = nullptr) {
+         lookup.bytes(1, id);
+@@ -2692,6 +2742,12 @@ BranchRestoreReport Chainstate::Impl::replay_branch(const Chain& chain, const Ha
+     {
+         const WriteViewScope scope(transaction, WritePhase::applying);
+         SqliteBranchNodes nodes(database, true, &scope);
++        std::optional<Statement> undo_lookup, undo_update;
++        if (supports_undo_omissions) {
++            undo_lookup.emplace(database, "SELECT arrival,work,state_hash,undo FROM blocks WHERE id=?1");
++            undo_update.emplace(database, "UPDATE blocks SET undo=?1 WHERE id=?2 AND arrival=?3 "
++                                          "AND work=?4 AND state_hash=?5 AND undo=?6");
++        }
+         for (const auto& id : lineage) {
+             const auto entry = chain.entry(id);
+             const auto block = read(id, entry.body_hash);
+@@ -2700,11 +2756,19 @@ BranchRestoreReport Chainstate::Impl::replay_branch(const Chain& chain, const Ha
+             const auto delta = validate_block_delta(block, headers, detail::PersistentBranchView(nodes, root),
+                 params, std::max(unix_time(), block.header.timestamp));
+             const auto items = delta.spent.size() + delta.created.size() + delta.transaction_ids.size();
+-            if (items != entry.undo_items() || entry.undo_hash() != detail::undo_commitment(id, entry.work, delta))
++            const auto canonical = codec::delta(delta);
++            if (items != entry.undo_items() || entry.undo_hash() != codec::state_hash(id, entry.work, canonical))
+                 throw CoinViewError("replayed branch undo differs from accepted history");
+             root = detail::apply_branch_delta(nodes, root, delta);
+             if (root != require_root(id))
+                 throw CoinViewError("replayed branch root differs from accepted history");
++            // Preserve this already validated delta in the same transaction as
++            // its repaired tree. Later undo reads still authenticate every row.
++            if (undo_lookup && retain_replayed_undo(chain, id, entry, canonical, scope,
++                    *undo_lookup, *undo_update, MAX_BRANCH_RESTORED_UNDO_BYTES - report.restored_undo_bytes)) {
++                ++report.restored_undos;
++                report.restored_undo_bytes += canonical.size();
++            }
+         }
+         report.replayed_blocks = lineage.size();
+         report.restored_nodes = nodes.inserted();
+@@ -2721,9 +2785,9 @@ BranchRestoreReport Chainstate::Impl::replay_branch(const Chain& chain, const Ha
+             ++report.restored_roots;
+         }
+     }
+-    require_changes(before, report.restored_nodes + report.restored_roots);
++    require_changes(before, report.restored_nodes + report.restored_roots + report.restored_undos);
+     require_tip(chain.tip());
+-    if (report.restored_nodes == 0 && report.restored_roots == 0) {
++    if (report.restored_nodes == 0 && report.restored_roots == 0 && report.restored_undos == 0) {
+         if (!transaction.close()) throw CoinViewError("branch recovery transaction cleanup failed");
+         return report;
+     }
+diff --git a/src/history_archive_main.cpp b/src/history_archive_main.cpp
+index d289f4f79a0767ea53e503ffc05b86efcc867b24..6617cd03b1aa49050d1526bac1d89238e6262971 100644
+--- a/src/history_archive_main.cpp
++++ b/src/history_archive_main.cpp
+@@ -193,6 +193,8 @@ int main(int argc, char** argv) {
+             std::cout << "{\"replayed_blocks\":" << report.replayed_blocks << ",\"body_bytes\":" << report.body_bytes
+                       << ",\"restored_nodes\":" << report.restored_nodes;
+             if (report.restored_roots) std::cout << ",\"restored_roots\":" << report.restored_roots;
++            if (report.restored_undos) std::cout << ",\"restored_undos\":" << report.restored_undos
++                                               << ",\"restored_undo_bytes\":" << report.restored_undo_bytes;
+             std::cout << ",\"archive_commitment\":\""
+                       << hex(expected) << "\"}\n";
+         } else if (command == "restore-branch-peer" && argc >= 8) {
+@@ -206,6 +208,8 @@ int main(int argc, char** argv) {
+                       << ",\"body_bytes\":" << report.branch.body_bytes
+                       << ",\"restored_nodes\":" << report.branch.restored_nodes;
+             if (report.branch.restored_roots) std::cout << ",\"restored_roots\":" << report.branch.restored_roots;
++            if (report.branch.restored_undos) std::cout << ",\"restored_undos\":" << report.branch.restored_undos
++                                                      << ",\"restored_undo_bytes\":" << report.branch.restored_undo_bytes;
+             std::cout << ",\"charged_bytes\":" << report.charged_bytes << "}\n";
+         } else if (command == "prune-branch-state" && argc == 9) {
+             const auto expected = hash_from_hex(argv[5]);
+diff --git a/tests/history_archive_cli_tests.py b/tests/history_archive_cli_tests.py
+index 641b89ee963c0a4495b507e83c81dc71e7c516c4..cda791be299df40fd4eea5777b9acf7f76148614 100644
+--- a/tests/history_archive_cli_tests.py
++++ b/tests/history_archive_cli_tests.py
+@@ -634,18 +634,43 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
+         db.execute("CREATE TRIGGER fail_branch_insert AFTER INSERT ON branch_nodes WHEN NEW.hash=X'" +
+                    roots[target_id].hex() + "' BEGIN SELECT RAISE(ABORT,'branch insert interrupted'); END")
+     run(archive, *branch, success=False, reason="branch insert interrupted")
+-    check(branch_nodes() == absent_nodes, "a failed late replay insert rolls back all recovered nodes")
++    check(branch_nodes() == absent_nodes and derived_rows() == pruned_state,
++          "a failed late replay insert rolls back earlier recovered nodes and undo together")
+     with closing(sqlite3.connect(db_path)) as db, db:
+         db.execute("DROP TRIGGER fail_branch_insert")
++    restored_undo_ids = {block_id for arrival, block_id, _, _ in undo_rows
++                         if block_id in lineage and len(pruned_state[1][arrival - 1][1]) == 60}
++    restored_undo_bytes = sum(len(undo) for _, block_id, _, undo in undo_rows if block_id in restored_undo_ids)
++    repaired_undo_rows = list(pruned_state[1])
++    for arrival, block_id, _, _ in undo_rows:
++        if block_id in restored_undo_ids:
++            repaired_undo_rows[arrival - 1] = retained_state[1][arrival - 1]
++    repaired_state = (pruned_state[0], repaired_undo_rows, *pruned_state[2:])
+     repaired = json.loads(run(archive, *branch))
+     check(repaired == {"replayed_blocks": len(lineage),
+                        "body_bytes": sum(len(body) for arrival, body, _ in retained_bodies
+                                          if undo_rows[arrival - 1][1] in lineage),
+-                       "restored_nodes": len(missing_nodes), "archive_commitment": fork_commitment},
+-          "archive replay restores the exact missing nodes of the inactive branch")
+-    check(json.loads(run(archive, *branch)) == {**repaired, "restored_nodes": 0} and
+-          branch_nodes() == original_nodes and body_rows() == pruned_bodies and derived_rows() == pruned_state,
+-          "an exact repeat leaves all bodies, undo, roots and selected state byte for byte")
++                       "restored_nodes": len(missing_nodes), "restored_undos": len(restored_undo_ids),
++                       "restored_undo_bytes": restored_undo_bytes, "archive_commitment": fork_commitment},
++          "archive replay reports exact recovered nodes and canonical undo bytes")
++    repeated = {key: value for key, value in repaired.items()
++                if key not in ("restored_undos", "restored_undo_bytes")}
++    repeated["restored_nodes"] = 0
++    check(json.loads(run(archive, *branch)) == repeated and
++          branch_nodes() == original_nodes and body_rows() == pruned_bodies and derived_rows() == repaired_state and
++          run(core, *keeper, "restart-anchor") == fork_anchor,
++          "an exact repeat omits zero undo telemetry and preserves repaired bytes, selected state and anchor")
++    repruned = {**zero, "through_height": 3, "omitted_undo": len(restored_undo_ids)}
++    check(json.loads(run(archive, *prune, 2)) == repruned and derived_rows() == pruned_state,
++          "history pruning can omit newly materialized undo again while its parents remain readable")
++    undo_only = json.loads(run(archive, *branch))
++    check(undo_only == {**repaired, "restored_nodes": 0} and
++          branch_nodes() == original_nodes and derived_rows() == repaired_state,
++          "offline replay commits bounded undo recovery even when every tree node already exists")
++    check(json.loads(run(archive, *branch)) == repeated,
++          "undo-only recovery is idempotent and emits no nonzero retention fields on retry")
++    check(json.loads(run(archive, *prune, 2)) == repruned and derived_rows() == pruned_state,
++          "a second prune restores the exact original omission records")
+     check(json.loads(run(core, *keeper, "collect-branch-garbage"))["nodes_removed"] == 0,
+           "collection can traverse every root again after branch recovery")
+ 
+@@ -685,12 +710,17 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
+             peer_result = json.loads(run(archive, *peer_branch, probe_endpoint, incomplete, complete))
+             checked_writer.result(timeout=6)
+         check(peer_result["charged_bytes"] > peer_result["body_bytes"] and
+-              {key: peer_result[key] for key in ("replayed_blocks", "body_bytes", "restored_nodes")} ==
+-              {key: repaired[key] for key in ("replayed_blocks", "body_bytes", "restored_nodes")},
+-              "bounded IPv6 fallback reproduces the verified archive repair")
+-        check(json.loads(run(archive, *peer_branch, complete))["restored_nodes"] == 0 and
+-              branch_nodes() == original_nodes and body_rows() == pruned_bodies and derived_rows() == pruned_state,
+-              "peer repair is idempotent and preserves the accepted commitments and omissions")
++              {key: peer_result[key] for key in ("replayed_blocks", "body_bytes", "restored_nodes",
++                                                "restored_undos", "restored_undo_bytes")} ==
++              {key: repaired[key] for key in ("replayed_blocks", "body_bytes", "restored_nodes",
++                                             "restored_undos", "restored_undo_bytes")},
++              "bounded IPv6 fallback reproduces archive node and undo recovery")
++        retry = json.loads(run(archive, *peer_branch, complete))
++        check(retry["restored_nodes"] == 0 and "restored_undos" not in retry and "restored_undo_bytes" not in retry and
++              branch_nodes() == original_nodes and body_rows() == pruned_bodies and derived_rows() == repaired_state,
++              "peer repair is idempotent and retains the exact authenticated undo bytes")
++    check(json.loads(run(archive, *prune, 2)) == repruned and derived_rows() == pruned_state,
++          "recovered undo is pruned before its parent trees are omitted again")
+     prune_branches = ("prune-branch-state", "regtest", fork_archive, target, fork_commitment, fork_anchor)
+     marked = {key for key, header in by_id.items()
+               if (height := int.from_bytes(header[116:124], "little")) <= 3 and height % 2}
+@@ -812,11 +842,14 @@ with tempfile.TemporaryDirectory(prefix="cupid-history-cli-") as name:
+         restore_base = (*peer_branch[:-2], genesis, base_id.hex(), complete)
+         ready = json.loads(run(archive, *restore_base))
+         check(ready["restored_roots"] == 1 and ready["replayed_blocks"] == 1 and
++              ready["restored_undos"] == 1 and
++              ready["restored_undo_bytes"] == len(next(undo for _, key, _, undo in undo_rows if key == base_id)) and
+               ready["charged_bytes"] > ready["body_bytes"],
+-              "peer recovery from a retained ancestor clears the completed marker")
++              "peer recovery clears the tree marker and reports its exact retained canonical undo")
+         retried = json.loads(run(archive, *restore_base))
+-        check("restored_roots" not in retried and retried["restored_nodes"] == 0,
+-              "peer recovery retry leaves the repaired root intact")
++        check("restored_roots" not in retried and retried["restored_nodes"] == 0 and
++              "restored_undos" not in retried and "restored_undo_bytes" not in retried,
++              "peer recovery retry leaves repaired root and undo intact without nonzero telemetry")
+     check(json.loads(run(archive, *branch))["restored_roots"] >= 1
+           and run(core, *keeper, "restart-anchor") == fork_anchor,
+           "recovering the inactive lineage leaves accepted history and the selected tip unchanged")
+diff --git a/tests/network_runtime_tests.cpp b/tests/network_runtime_tests.cpp
+index c36962309e3bd1baffe52e9a58ee8b4af35cb961..9f80e1e7fcc59362ac4a5cdf65019cb78a472837 100644
+--- a/tests/network_runtime_tests.cpp
++++ b/tests/network_runtime_tests.cpp
+@@ -1361,6 +1361,98 @@ RestartAnchor stage_recovery_fork(const std::filesystem::path& directory, const
+     return anchor;
+ }
+ 
++void live_branch_undo_corruption(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
++    const auto& rules = branch_test::params;
++    const branch_test::Forks fixture(alice, bob);
++    const auto source = directory / "source";
++    const auto anchor = stage_recovery_fork(source, fixture);
++    Chainstate::prune_branch_state(source, rules, anchor, 1, 4, recovery_archive(fixture));
++    {
++        Node ready(source, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
++                   OmittedBodyPolicy::allow_anchored);
++        for (const auto* block : {&fixture.funding, &fixture.a2, &fixture.a3})
++            ready.restore_omitted_body(*block);
++    }
++    const auto target = id(fixture.a3);
++    const auto condition = " WHERE id=" + persistent_test::blob(target);
++    for (unsigned kind = 0; kind < 8; ++kind) {
++        const auto path = directory / std::to_string(kind);
++        std::filesystem::copy(source, path, std::filesystem::copy_options::recursive);
++        {
++            persistent_test::ConnectionCapture capture;
++            Node node(path, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
++                      OmittedBodyPolicy::allow_anchored);
++            const auto& selected = node.chain();
++            persistent_test::Database db(path);
++            const auto original = db.bytes("SELECT undo FROM blocks" + condition);
++            const auto work = db.bytes("SELECT work FROM blocks" + condition);
++            const auto state_hash = db.bytes("SELECT state_hash FROM blocks" + condition);
++            const auto arrival = db.scalar("SELECT arrival FROM blocks" + condition);
++            if (kind < 2) {
++                auto damaged = kind == 0 ? original : persistent_test::stored_delta(fixture.deltas.at(target));
++                damaged.back() ^= 1;
++                db.execute("UPDATE blocks SET undo=" + persistent_test::blob(damaged) + condition);
++            } else if (kind == 2) {
++                db.execute("UPDATE blocks SET work=zeroblob(64)" + condition);
++            } else if (kind == 3) {
++                db.execute("UPDATE blocks SET state_hash=zeroblob(48)" + condition);
++            } else if (kind == 4) {
++                db.execute("UPDATE blocks SET arrival=arrival+1000" + condition);
++            } else {
++                const auto action = kind == 5 ? "SELECT RAISE(ABORT,'undo retention interrupted');"
++                    : kind == 6 ? "SELECT RAISE(IGNORE);"
++                                : "UPDATE metadata SET value=value WHERE key='tip';";
++                db.execute(std::string("CREATE TRIGGER undo_retention_fault ") + (kind == 7 ? "AFTER" : "BEFORE") +
++                    " UPDATE OF undo ON blocks WHEN NEW.id=" + persistent_test::blob(target) +
++                    " BEGIN " + action + " END");
++            }
++            const auto rows = [&](const char* sql) {
++                persistent_test::Query query(db.handle, sql);
++                std::vector<std::pair<Bytes, Bytes>> values;
++                while (query.row()) values.emplace_back(query.bytes(0), query.bytes(1));
++                return values;
++            };
++            const auto undos = rows("SELECT id,undo FROM blocks ORDER BY id");
++            const auto nodes = rows("SELECT hash,node FROM branch_nodes ORDER BY hash");
++            const auto markers = rows("SELECT block_id,marker FROM branch_omissions ORDER BY block_id");
++            const auto roots = rows("SELECT block_id,root FROM branch_roots ORDER BY block_id");
++            const auto recover = [&] { node.restore_omitted_branch(target); };
++            if (kind == 4 || kind == 5)
++                persistent_test::rejects("live recovery rejects broken body joins and interrupted SQL", recover,
++                                         kind == 5 ? "undo retention interrupted" : "");
++            else
++                persistent_test::operational_rejection("live recovery authenticates rows changed after load", recover);
++            require(rows("SELECT id,undo FROM blocks ORDER BY id") == undos &&
++                        rows("SELECT hash,node FROM branch_nodes ORDER BY hash") == nodes &&
++                        rows("SELECT block_id,marker FROM branch_omissions ORDER BY block_id") == markers &&
++                        rows("SELECT block_id,root FROM branch_roots ORDER BY block_id") == roots,
++                    "a later row or SQL failure rolls back earlier undo, node and marker writes");
++            require(db.tip() == id(fixture.a4) && selected.tip() == id(fixture.a4) &&
++                        !selected.contains(id(fixture.b5)),
++                    "failed maintenance cannot publish a candidate or change the selected tip");
++            db.ledger(fixture.states.at(id(fixture.a4)));
++            persistent_test::require_closed(capture.get());
++            if (kind >= 5) db.execute("DROP TRIGGER undo_retention_fault");
++            db.execute("UPDATE blocks SET undo=" + persistent_test::blob(original) +
++                       ",work=" + persistent_test::blob(work) + ",state_hash=" + persistent_test::blob(state_hash) +
++                       ",arrival=" + std::to_string(arrival) + condition);
++        }
++        {
++            Node node(path, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
++                      OmittedBodyPolicy::allow_anchored);
++            node.restore_omitted_branch(target);
++            persistent_test::Database db(path);
++            for (const auto* block : {&fixture.funding, &fixture.a2, &fixture.a3})
++                require(db.bytes("SELECT undo FROM blocks WHERE id=" + persistent_test::blob(id(*block))) ==
++                            persistent_test::stored_delta(fixture.deltas.at(id(*block))),
++                        "reopening and retrying materializes only exact fully validated undo");
++            require(node.chain().tip() == id(fixture.a4) && node.restart_anchor() == anchor &&
++                        db.scalar("SELECT count(*) FROM branch_omissions") == 2,
++                    "successful maintenance preserves the anchor and unrelated omitted branches");
++        }
++    }
++}
++
+ void automatic_history_recovery(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob,
+                                 bool prune_branches = false) {
+     constexpr Byte by_id = 13, unavailable_reply = 14, body_session = 15;
+@@ -1387,8 +1479,10 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
+                     missing.recovery == std::vector<Hash>{id(fixture.funding), id(fixture.a2)},
+                     "branch replay reports each required omission in ancestor order");
+         }
+-        require(db.scalar("SELECT count(*) FROM branch_omissions") == 5 && waiting.restart_anchor() == anchor,
+-                "preflight leaves branch omissions and accepted history intact");
++        require(db.scalar("SELECT count(*) FROM branch_omissions") == 5 &&
++                    db.scalar("SELECT count(*) FROM blocks WHERE length(undo)=60") == 5 &&
++                    waiting.restart_anchor() == anchor,
++                "missing-body preflight leaves undo, trees and accepted history intact");
+         waiting.restore_omitted_body(fixture.funding);
+         waiting.restore_omitted_body(fixture.a2);
+         waiting.restore_omitted_branch(id(fixture.a2), id(fixture.a3));
+@@ -1396,6 +1490,18 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
+                 db.scalar("SELECT count(*) FROM branch_omissions WHERE block_id=" +
+                           persistent_test::blob(id(fixture.a3))) == 1,
+                 "a missing look-ahead body leaves its tree omitted and the required prefix repaired");
++        for (const auto* block : {&fixture.funding, &fixture.a2})
++            require(db.bytes("SELECT undo FROM blocks WHERE id=" + persistent_test::blob(id(*block))) ==
++                        persistent_test::stored_delta(fixture.deltas.at(id(*block))),
++                    "live tree replay retains the exact independently specified undo bytes");
++        const auto& delta = fixture.deltas.at(id(fixture.a2));
++        const auto marker = branch_test::mark_undo_omitted(db, id(fixture.a2),
++            delta.spent.size() + delta.created.size() + delta.transaction_ids.size());
++        waiting.restore_omitted_branch(id(fixture.a2), id(fixture.a3));
++        require(db.bytes("SELECT undo FROM blocks WHERE id=" + persistent_test::blob(id(fixture.a2))) == marker &&
++                    db.scalar("SELECT count(*) FROM branch_omissions") == 3 &&
++                    waiting.chain().tip() == id(fixture.a4) && waiting.restart_anchor() == anchor,
++                "an already materialized target does not schedule undo-only work or expand look-ahead");
+         waiting.restore_omitted_body(fixture.b2);
+         waiting.restore_omitted_branch(id(fixture.b2), id(fixture.a3));
+         require(db.scalar("SELECT count(*) FROM branch_omissions") == 2 && waiting.restart_anchor() == anchor,
+@@ -1587,11 +1693,23 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
+                 db.scalar("SELECT count(*) FROM branch_omissions WHERE block_id=" +
+                           persistent_test::blob(id(fixture.a3))) == 1,
+                 "one replay fills both consecutive parents on the candidate branch");
++        for (const auto* block : {&fixture.funding, &fixture.a2, &fixture.b2, &fixture.b3})
++            require(db.bytes("SELECT undo FROM blocks WHERE id=" + persistent_test::blob(id(*block))) ==
++                        persistent_test::stored_delta(fixture.deltas.at(id(*block))),
++                    "automatic recovery retains validated undo on both repaired lineages");
++        require(db.bytes("SELECT undo FROM blocks WHERE id=" + persistent_test::blob(id(fixture.a3))).size() == 60,
++                "an unreplayed tree keeps its undo omission");
+         node.restore_omitted_branch(id(fixture.a3));
++        require(db.bytes("SELECT undo FROM blocks WHERE id=" + persistent_test::blob(id(fixture.a3))) ==
++                    persistent_test::stored_delta(fixture.deltas.at(id(fixture.a3))),
++                "later recovery materializes the remaining lineage's original undo");
+     } else {
+         require(missing_branches.empty() && winner_downloads == 2,
+                 "body-only pruning retries the winning candidate once after the whole group completes");
+         require(node.restore_omitted_body(fixture.funding), "the common-ancestor body remained omitted during the fork");
++        persistent_test::Database db(directory);
++        require(db.scalar("SELECT count(*) FROM blocks WHERE length(undo)=60") == 5,
++                "body-only recovery and demand undo replay do not materialize unrelated records");
+     }
+     verify(node, fixture.states.at(id(fixture.b5)), id(fixture.b5));
+ }
+@@ -2370,6 +2488,9 @@ int main(int argc, char** argv) {
+             run_case("branch-recovery", [&] {
+                 automatic_history_recovery(temporary.path / "branch-recovery", alice, bob, true);
+             });
++            run_case("branch-undo-corruption", [&] {
++                live_branch_undo_corruption(temporary.path / "branch-undo-corruption", alice, bob);
++            });
+             run_case("parallel-branch-recovery", [&] {
+                 parallel_history_recovery(temporary.path / "parallel-branch-recovery", alice, bob, true);
+             });
+diff --git a/tests/storage_tests.cpp b/tests/storage_tests.cpp
+index 49d11e2a57def1c5b4fe1dbffcff0c92970efc53..495c1302c01494c194d4be6bbe54171900f8f81d 100644
+--- a/tests/storage_tests.cpp
++++ b/tests/storage_tests.cpp
+@@ -95,6 +95,20 @@ public:
+         if (status != SQLITE_ROW) throw Error("missing test query value");
+         return value;
+     }
++    Bytes bytes(const std::string& sql) {
++        sqlite3_stmt* statement = nullptr;
++        if (sqlite3_prepare_v2(handle, sql.c_str(), -1, &statement, nullptr) != SQLITE_OK)
++            throw Error("cannot prepare test byte query");
++        const auto cleanup = [](sqlite3_stmt* value) { sqlite3_finalize(value); };
++        const std::unique_ptr<sqlite3_stmt, decltype(cleanup)> owned(statement, cleanup);
++        if (sqlite3_step(statement) != SQLITE_ROW || sqlite3_column_type(statement, 0) != SQLITE_BLOB)
++            throw Error("missing test byte value");
++        const auto size = sqlite3_column_bytes(statement, 0);
++        const auto* value = static_cast<const Byte*>(sqlite3_column_blob(statement, 0));
++        if (size == 0) return {};
++        if (!value) throw Error("cannot read test byte value");
++        return Bytes(value, value + size);
++    }
+     void replace_block(const Block& block) {
+         const auto bytes = encode_block(block);
+         const auto id = block_id(block.header);
+@@ -2390,6 +2404,16 @@ void branch_restore_faults(const std::filesystem::path& directory, const KeyPair
+         node.mine(owner.owner(), params.genesis_timestamp + 3);
+         anchor = node.restart_anchor();
+     }
++    { Node node(directory, params, ChainstateMode::block_metadata); }
++    { Node node(directory, params, ChainstateMode::separate_bodies); }
++    { Node node(directory, params, ChainstateMode::undo_omissions); }
++    const std::array ids{block_id(blocks[0].header), block_id(blocks[1].header)};
++    std::array<Bytes, 2> canonical;
++    {
++        Database db(directory);
++        for (std::size_t index = 0; index < ids.size(); ++index)
++            canonical[index] = db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'");
++    }
+     constexpr auto historical =
+         " FROM branch_nodes WHERE hash IN (SELECT root FROM branch_roots WHERE block_id != "
+         "(SELECT value FROM metadata WHERE key='tip'))";
+@@ -2410,8 +2434,13 @@ void branch_restore_faults(const std::filesystem::path& directory, const KeyPair
+             });
+     };
+     for (const auto kind : {Fault::disk_full, Fault::sync_error, Fault::crash_sync}) {
++        require(Chainstate::omit_undo(directory, params, anchor, ids) == ids.size(),
++                "each recovery fault starts with genuine undo omissions");
++        std::array<Bytes, 2> markers;
+         {
+             Database db(directory);
++            for (std::size_t index = 0; index < ids.size(); ++index)
++                markers[index] = db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'");
+             const auto sql = std::string("DELETE") + historical;
+             db.execute(sql.c_str());
+         }
+@@ -2438,14 +2467,184 @@ void branch_restore_faults(const std::filesystem::path& directory, const KeyPair
+         const auto actual = recovered_rows();
+         require(actual == 0 || (kind != Fault::disk_full && actual == 2),
+                 "WAL recovery publishes both historical roots or neither");
+-        require(repair().restored_nodes == static_cast<std::size_t>(2 - actual) &&
+-                repair().restored_nodes == 0, "branch recovery retries either durable outcome");
++        {
++            Database db(directory);
++            for (std::size_t index = 0; index < ids.size(); ++index)
++                require(db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'") ==
++                            (actual == 2 ? canonical[index] : markers[index]),
++                        "undo and tree recovery share the same exact durable outcome");
++        }
++        const auto recovered = repair();
++        const auto retried = repair();
++        require(recovered.restored_nodes == static_cast<std::size_t>(2 - actual) &&
++                    recovered.restored_undos == static_cast<std::size_t>(2 - actual) &&
++                    recovered.restored_undo_bytes == (actual == 0 ? canonical[0].size() + canonical[1].size() : 0) &&
++                    retried.restored_nodes == 0 && retried.restored_undos == 0 && retried.restored_undo_bytes == 0,
++                "branch recovery retries either durable outcome with exact undo accounting");
++        {
++            Database db(directory);
++            for (std::size_t index = 0; index < ids.size(); ++index)
++                require(db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'") == canonical[index],
++                        "retry restores the original canonical undo bytes");
++        }
+         Node node(directory, params);
+         require(node.restart_anchor() == anchor, "branch recovery preserves the complete restart anchor");
+         node.verify();
+     }
+ }
+ 
++void branch_restore_undo_budget(const std::filesystem::path& directory, const KeyPair& owner) {
++    ConsensusParams params;
++    params.coinbase_maturity = 1;
++    const auto now = params.genesis_timestamp + 100'000;
++    std::array<Block, 4> blocks;
++    std::array<LedgerDelta, 4> deltas;
++    RestartAnchor anchor;
++    Hash genesis, tip;
++    {
++        Node node(directory, params, ChainstateMode::persistent_branches);
++        genesis = node.chain().genesis_id();
++        blocks[0] = candidate(node.chain(), node.chain().tip(), owner.owner(), 1, 18);
++        node.accept_block(blocks[0], now);
++        const auto& funding = blocks[0].transactions.front();
++        for (std::size_t batch = 0; batch < 2; ++batch) {
++            auto block = candidate(node.chain(), node.chain().tip(), owner.owner(), batch + 2);
++            constexpr Amount fee = 1000;
++            for (std::size_t index = 0; index < 9; ++index) {
++                const auto output = static_cast<std::uint32_t>(batch * 9 + index);
++                Transaction payment;
++                payment.network = params.network;
++                payment.inputs.push_back({{transaction_id(funding), output}, 0xffffffffU, owner.public_key(), {}});
++                const auto amount = funding.outputs.at(output).amount - fee;
++                const auto portion = amount / MAX_OUTPUTS;
++                for (std::size_t part = 0; part < MAX_OUTPUTS; ++part)
++                    payment.outputs.push_back({part + 1 == MAX_OUTPUTS ? amount - portion * (MAX_OUTPUTS - 1) : portion,
++                                               ML_DSA_65, owner.owner()});
++                payment.inputs.front().signature = owner.sign(signing_message(payment, 0, {funding.outputs.at(output)}));
++                block.transactions.push_back(std::move(payment));
++            }
++            block.transactions.front().outputs.front().amount += 9 * fee;
++            remine(block, params);
++            node.accept_block(block, now);
++            blocks[batch + 1] = std::move(block);
++        }
++        blocks[3] = candidate(node.chain(), node.chain().tip(), owner.owner(), 4);
++        node.accept_block(blocks[3], now);
++        node.accept_block(candidate(node.chain(), node.chain().tip(), owner.owner(), 5), now);
++        tip = node.chain().tip();
++        anchor = node.restart_anchor();
++        for (std::size_t index = 0; index < blocks.size(); ++index)
++            deltas[index] = *node.chain().delta(block_id(blocks[index].header));
++    }
++    { Node node(directory, params, ChainstateMode::block_metadata); }
++    { Node node(directory, params, ChainstateMode::separate_bodies); }
++    { Node node(directory, params, ChainstateMode::undo_omissions); }
++    std::array<Hash, 4> ids;
++    std::array<Bytes, 4> canonical, markers;
++    {
++        Database db(directory);
++        for (std::size_t index = 0; index < blocks.size(); ++index) {
++            ids[index] = block_id(blocks[index].header);
++            canonical[index] = db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'");
++        }
++    }
++    require(canonical[1].size() > MAX_BRANCH_RESTORED_UNDO_BYTES / 2 &&
++                canonical[1].size() < MAX_BRANCH_RESTORED_UNDO_BYTES &&
++                canonical[2].size() > MAX_BRANCH_RESTORED_UNDO_BYTES / 2,
++            "two valid signed multi-output blocks exceed one transaction's undo budget");
++    require(Chainstate::omit_undo(directory, params, anchor, ids) == ids.size(),
++            "budget fixture omits exact independently replayed undo");
++    {
++        Database db(directory);
++        for (std::size_t index = 0; index < ids.size(); ++index)
++            markers[index] = db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'");
++    }
++    const auto repair = [&](const std::function<void()>& before_write = {}) {
++        return Chainstate::restore_branch_nodes(directory, params, anchor, genesis, ids.back(),
++            [&](const Chainstate::BodyConsumer& consume) {
++                for (const auto& block : blocks) consume(block, block_body_checksum(encode_block(block)));
++                if (before_write) before_write();
++            });
++    };
++    const auto restored_bytes = canonical[0].size() + canonical[1].size() + canonical[3].size();
++    require(restored_bytes <= MAX_BRANCH_RESTORED_UNDO_BYTES &&
++                restored_bytes + canonical[2].size() > MAX_BRANCH_RESTORED_UNDO_BYTES,
++            "the small tail still fits after the second large undo is skipped");
++    auto damaged = markers[2];
++    damaged.back() ^= 1;
++    operational_rejection("an over-budget omission is still authenticated after load", [&] {
++        (void)repair([&] {
++            Database db(directory);
++            db.execute(("UPDATE blocks SET undo=X'" + hex(damaged) + "' WHERE id=X'" + hex(ids[2]) + "'").c_str());
++        });
++    });
++    {
++        Database db(directory);
++        for (std::size_t index = 0; index < ids.size(); ++index)
++            require(db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'") ==
++                        (index == 2 ? damaged : markers[index]),
++                    "a bad over-budget marker rolls back earlier undo replacements");
++        db.execute(("UPDATE blocks SET undo=X'" + hex(markers[2]) + "' WHERE id=X'" + hex(ids[2]) + "'").c_str());
++    }
++    Bytes tail_root;
++    {
++        Database db(directory);
++        tail_root = db.bytes("SELECT root FROM branch_roots WHERE block_id=X'" + hex(ids.back()) + "'");
++    }
++    operational_rejection("a later root mismatch rolls back earlier undo retention", [&] {
++        (void)repair([&] {
++            Database db(directory);
++            db.execute(("UPDATE branch_roots SET root=zeroblob(48) WHERE block_id=X'" + hex(ids.back()) + "'").c_str());
++        });
++    });
++    {
++        Database db(directory);
++        for (std::size_t index = 0; index < ids.size(); ++index)
++            require(db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'") == markers[index],
++                    "root authentication failure retains every original omission");
++        require(db.bytes("SELECT root FROM branch_roots WHERE block_id=X'" + hex(ids.back()) + "'") == Bytes(48),
++                "recovery does not replace a corrupted root with a computed value");
++        db.execute(("UPDATE branch_roots SET root=X'" + hex(tail_root) + "' WHERE block_id=X'" +
++                    hex(ids.back()) + "'").c_str());
++    }
++    const auto first = repair();
++    require(first.replayed_blocks == blocks.size() && first.restored_nodes == 0 && first.restored_roots == 0 &&
++                first.restored_undos == 3 && first.restored_undo_bytes == restored_bytes,
++            "undo-only recovery commits exactly the records that fit its byte budget");
++    {
++        Node node(directory, params, ChainstateMode::indexed_metadata, {}, unix_time, anchor);
++        Database db(directory);
++        for (std::size_t index = 0; index < ids.size(); ++index) {
++            require(db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'") ==
++                        (index == 2 ? markers[index] : canonical[index]),
++                    "retention preserves exact canonical bytes or the unchanged over-budget marker");
++            require(*node.chain().delta(ids[index]) == deltas[index],
++                    "retained and skipped undo reproduce the same validated delta");
++        }
++        require(node.chain().tip() == tip && node.restart_anchor() == anchor &&
++                    db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[2]) + "'") == markers[2],
++                "fallback replay changes neither the marker nor the selected history");
++    }
++    const auto second = repair();
++    require(second.restored_nodes == 0 && second.restored_roots == 0 && second.restored_undos == 1 &&
++                second.restored_undo_bytes == canonical[2].size(),
++            "a new repair transaction can retain the previously skipped undo");
++    const auto retried = repair();
++    require(retried.restored_undos == 0 && retried.restored_undo_bytes == 0,
++            "an exact retry neither rewrites nor charges retained undo");
++    {
++        Database db(directory);
++        for (std::size_t index = 0; index < ids.size(); ++index)
++            require(db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'") == canonical[index],
++                    "successive bounded repairs recover all original undo bytes");
++    }
++    require(Chainstate::omit_undo(directory, params, anchor, ids) == ids.size(),
++            "materialized undo can be independently pruned again");
++    const auto repruned = repair();
++    require(repruned.restored_undos == first.restored_undos && repruned.restored_undo_bytes == restored_bytes,
++            "repeat pruning and recovery use a fresh bounded retention budget");
++}
++
+ void branch_pruning_faults(const std::filesystem::path& base, const KeyPair& owner) {
+     const ConsensusParams params;
+     for (const auto kind : {Fault::disk_full, Fault::sync_error, Fault::crash_sync}) {
+@@ -2571,6 +2770,7 @@ int main() {
+         stopped_omission_faults(temporary.path / "body-omission-faults", alice, OmissionFixture::bodies);
+         stopped_omission_faults(temporary.path / "history-prune-faults", alice, OmissionFixture::history);
+         branch_restore_faults(temporary.path / "branch-restore-faults", alice);
++        branch_restore_undo_budget(temporary.path / "branch-restore-undo-budget", alice);
+         branch_pruning_faults(temporary.path / "branch-pruning-faults", alice);
+         std::cout << "storage: " << checks << " checks passed\n";
+         return 0;

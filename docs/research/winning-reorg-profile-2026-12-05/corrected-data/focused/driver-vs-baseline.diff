@@ -1,0 +1,124 @@
+--- baseline
++++ corrected
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""Focused recovery profile from closed canonical fixtures; no mining or wallet use."""
++"""Corrected-source focused recovery profile; immutable inputs, no mining or wallet use."""
+ from contextlib import contextmanager
+ import argparse
+ import hashlib
+@@ -21,7 +21,9 @@
+ HELPER = OUT.parent/'release-comparison'/'qualify_extended_recovery.py'
+ HELPER_SHA = 'e8929338745afbaf1963b0f85a3e9ddfd5a3370b06886ec5c23a31896dd4f667'
+ HISTORY_SHA = 'c0c6c9e86b2ded965686d69e7d4a676a52da32f2e6cce89a4258d5aa152f0e69'
+-BASE = '4d3ed9ecc194ddd6a1c82a69c311ee5115038c70'
++BASE = 'f1a4983f96113b57d0b82e8432c7c398ff03e9cf'
++BASELINE_SPEC_SHA = 'c4f168374bc328533fced2125f2a5fd19bd5406ee3023babf2f03c7e69cb8f03'
++STORAGE_SHA = 'e439b3aabdf8fe90319b942402b263243e5a3b639db9614ca140fed1728b6423'
+ h = None
+ 
+ def sha(path):
+@@ -144,7 +146,7 @@
+             reconstruction=h.RESULT['reconstruction'])
+     return receiver,reference,anchor,genesis,page
+ 
+-def recover(receiver,reference,anchor,genesis,page,manifest):
++def recover(receiver,reference,anchor,genesis,page,manifest,storage):
+     startup = ('--indexed-chain-metadata','--disk-selected-state',
+                '--restart-anchor',anchor,'--allow-omitted-bodies')
+     source_peer = h.endpoint()
+@@ -173,8 +175,29 @@
+                         sorted(expected['records'],key=lambda r:r['id']),
+                         'initial restored body identities differ from retained Release recovery')
+                 live = h.compare_live(receiver,reference,'initial-winning-recovery')
+-                require(live == manifest['expected_live_state'],
+-                        'live state proofs differ from original recovery')
++                expected_live = dict(manifest['expected_live_state'])
++                require(storage['changed_live_proof_keys']==['retained_undo']
++                        and storage['original_retained_undo']==expected_live['retained_undo'],
++                        'storage expectation changes more than retained canonical undo')
++                expected_live['retained_undo'] = storage['expected_retained_undo']
++                require(live == expected_live,
++                        'live state proofs differ from frozen corrected storage expectation')
++                # compare_live remains unchanged: every retained undo byte must
++                # first equal the complete reference, including all added rows.
++                h.RESULT['storage_comparison'] = {
++                    'original_retained_undo':storage['original_retained_undo'],
++                    'expected_retained_undo':storage['expected_retained_undo'],
++                    'actual_retained_undo':live['retained_undo'],
++                    'added_records':live['retained_undo']['rows']-
++                                    storage['original_retained_undo']['rows'],
++                    'expected_added_records':storage['expected_added_records'],
++                    'expected_added_canonical_payload_bytes':
++                        storage['expected_added_canonical_payload_bytes'],
++                    'all_other_original_live_proofs_unchanged':True,
++                    'all_retained_undo_bytes_equal_complete_reference':True}
++                require(h.RESULT['storage_comparison']['added_records']==463,
++                        'additional canonical undo inventory differs')
++                h.event('corrected_storage_verified',**h.RESULT['storage_comparison'])
+                 after = h.counts(receiver)
+                 require(after['blocks']==3511 and converged['tip_height']==3001,
+                         'winning selected height or accepted count differs')
+@@ -306,6 +329,19 @@
+     require(spec['history']['sha256']==HISTORY_SHA, 'archive helper identity differs')
+     core, archive = verify_file(spec['core']),verify_file(spec['history'])
+     verify_file(spec['instrumentation_patch'])
++    verify_file(spec['production_patch'])
++    require(spec['baseline_execution_spec']['sha256']==BASELINE_SPEC_SHA,
++            'failed focused baseline identity differs')
++    verify_file(spec['baseline_execution_spec'])
++    storage_path = OUT/'storage-expectations.json'
++    require(spec['storage_expectations']['sha256']==STORAGE_SHA
++            and sha(storage_path)==STORAGE_SHA, 'frozen storage expectation differs')
++    verify_file(spec['storage_expectations'],storage_path)
++    storage = json.loads(storage_path.read_text())
++    require(storage['baseline_failed'] and storage['expected_added_records']==463
++            and storage['expected_retained_undo']['rows']==1074
++            and storage['per_repair_new_undo_budget_bytes']==262144,
++            'reviewed canonical undo storage expectation differs')
+     manifest_path = OUT/'input-manifest.json'
+     require(sha(manifest_path)==spec['input_manifest_sha256'], 'input manifest hash differs')
+     manifest = json.loads(manifest_path.read_text())
+@@ -314,19 +350,20 @@
+     h.MAX_TOTAL, h.MAX_SETUP = 900,300
+     h.START = time.monotonic()
+     h.DEADLINE = h.START+h.MAX_TOTAL
+-    h.ROOT = Path(tempfile.mkdtemp(prefix='cupid-focused-recovery-profile-',dir='/home/LOCAL_USER'))
++    h.ROOT = Path(tempfile.mkdtemp(prefix='cupid-corrected-recovery-profile-',dir='/home/LOCAL_USER'))
+     h.LOGS = h.ROOT/'evidence'
+     h.LOGS.mkdir()
+     (h.ROOT/'temp').mkdir(mode=0o700)
+     h.ENV = {**os.environ,'TMPDIR':str(h.ROOT/'temp'),'SQLITE_TMPDIR':str(h.ROOT/'temp')}
+     h.ENV.pop('CUPID_REORG_PROFILE_HEIGHT',None)
+     h.EVENTS = (h.LOGS/'events.jsonl').open('x',buffering=1)
+-    h.RESULT = {'configuration':'focused-instrumented-winning-recovery','completed':False,
++    h.RESULT = {'configuration':'corrected-source-instrumented-winning-recovery','completed':False,
+         'started_utc':h.utc(),'workdir':str(h.ROOT),'source_revision':BASE,
+         'monotonic_origin_seconds':h.START,
+         'monotonic_clock':time.get_clock_info('monotonic').implementation,
+         'execution_spec':spec,'execution_spec_sha256':args.spec_sha256,
+         'input_manifest_sha256':sha(manifest_path),'helper_sha256':HELPER_SHA,
++        'storage_expectations_sha256':STORAGE_SHA,'baseline_execution_spec_sha256':BASELINE_SPEC_SHA,
+         'driver_sha256':sha(Path(__file__)),'plan_sha256':sha(OUT/'PLAN.md'),
+         'platform':platform.uname()._asdict(),'loadavg_start':os.getloadavg(),
+         'criteria':{'whole_seconds':900,'preparation_seconds':300,
+@@ -334,15 +371,17 @@
+                     'max_process_rss_bytes':h.MAX_RSS,'max_disposable_bytes':h.MAX_DISK},
+         'preparation_complete':False,'failures':[]}
+     for path in (Path(__file__),OUT/'supervise_focused_profile.py',OUT/'PLAN.md',
+-                 OUT/'prepare_profile_inputs.py',manifest_path,args.execution_spec,HELPER):
++                 OUT/'prepare_profile_inputs.py',OUT/'prepare_corrected_profile_inputs.py',
++                 storage_path,manifest_path,args.execution_spec,HELPER):
+         shutil.copy2(path,h.LOGS/path.name)
+     shutil.copy2(Path(spec['instrumentation_patch']['path']),h.LOGS/'instrumentation.patch')
++    shutil.copy2(Path(spec['production_patch']['path']),h.LOGS/'production.patch')
+     h.WATCHDOG_THREAD = threading.Thread(target=h.watchdog,daemon=True)
+     h.WATCHDOG_THREAD.start()
+     h.event('profile_start',criteria=h.RESULT['criteria'])
+     print(json.dumps({'workdir':str(h.ROOT),'driver_sha256':h.RESULT['driver_sha256']}),flush=True)
+     fixture = reconstruct(manifest)
+-    recover(*fixture,manifest)
++    recover(*fixture,manifest,storage)
+     h.RESULT['profile_records'] = verify_profile_records()
+     h.RESULT['completed'] = True
+ 

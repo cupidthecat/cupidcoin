@@ -1,0 +1,12 @@
+{
+  "source_revision": "3e321eb98998db10019da058881cd97ea0348ef8",
+  "source_tree": "81e6b08b5eceb6ff1939cbd2c691c710f8669598",
+  "source_ref": "refs/heads/main",
+  "source_date_epoch": 1796551493,
+  "selected_at_utc": "2026-12-06T05:05:16.0520794Z",
+  "tested_commit": "c7028f4114b79f53c7c928833fd28e002ffa65d8",
+  "complete_tree_matches_tested_commit": true,
+  "pull_request": "https://github.com/cupidthecat/cupidcoin/pull/234",
+  "node_workflow": "testnet-packages.yml",
+  "wallet_workflow": "testnet-wallet-packages.yml"
+}

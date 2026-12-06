@@ -1,0 +1,75 @@
+{
+  "files": [
+    {
+      "path": "PLAN.md",
+      "bytes": 4230,
+      "sha256": "de609203c89e940b0525bdb06dc5037179f79439bd6d049aa17b0c8059f354c0"
+    },
+    {
+      "path": "analyze_fixture_export.py",
+      "bytes": 2947,
+      "sha256": "cbad2ff7e241a1ed44823cfa08821092986d6460181c92cbe6fa5207220de380"
+    },
+    {
+      "path": "events.jsonl",
+      "bytes": 3686,
+      "sha256": "0786a8805f55d5c16e7eb1044bf5465746219e4d5dae043aded1e94986c80083"
+    },
+    {
+      "path": "export-result.json",
+      "bytes": 10958,
+      "sha256": "c21983bd1768e4fc7c8f91b99815d7c15fff26003ff4bfb3286f2ff967e49492"
+    },
+    {
+      "path": "export.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "export.stdout",
+      "bytes": 690,
+      "sha256": "b0a8ab849dd0346a0b95a946f9db6e2f7300c9a09e80246c667c756c13ca7226"
+    },
+    {
+      "path": "export_public_fixture.py",
+      "bytes": 12745,
+      "sha256": "3a778436517a29c3a1389441be98d2f95fbea4793c07106a266ad09b74b33f30"
+    },
+    {
+      "path": "old-selected-3000.archive",
+      "bytes": 1871732,
+      "sha256": "2f8105884a2ddce5a4774a9e5065d3a36962f38f55a6e79400628351d5ddccca"
+    },
+    {
+      "path": "supervise_public_fixture.py",
+      "bytes": 2825,
+      "sha256": "de372e1311e70fc0d64ba9176cf071a5b07368a893b4f00d589fcd8a85c15ad4"
+    },
+    {
+      "path": "supervised.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "supervised.stdout",
+      "bytes": 308,
+      "sha256": "61a79ca2a8eca8e4798a3b69833dd61185a57bfc90769c453ed2aee9c4a607c5"
+    },
+    {
+      "path": "supervision-result.json",
+      "bytes": 523,
+      "sha256": "45f19a7dde74fdc1709cfd944ae65ad465057ff31585c54fa609dde14c5f768c"
+    },
+    {
+      "path": "verify.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "verify.stdout",
+      "bytes": 690,
+      "sha256": "b0a8ab849dd0346a0b95a946f9db6e2f7300c9a09e80246c667c756c13ca7226"
+    }
+  ],
+  "scope": "Closed controls, raw command streams, results and public archive candidate."
+}

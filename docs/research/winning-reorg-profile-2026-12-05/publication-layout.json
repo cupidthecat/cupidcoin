@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "preparation_manifest_sha256": "80af3caae80c785bb4d4e89810e41858832f52a3c39f0c9f9896172ab67e1c12",
+  "report": {
+    "name": "winning-reorg-profile-2026-12-05.md",
+    "original_sha256": "6b4739e264a0972a3ecc2f83d706b290b220a959be97e92da6225393fd91a214",
+    "public_sha256": "6d889359b948ad1f001b19b9aa70bccf063984f7cb138d21775eea85cd39ec6e"
+  },
+  "reproduction": {
+    "original_sha256": "021b0ce109132b4ba4418c3398fea847bda9bb78c48c31a59b44980f26a0aba4",
+    "public_sha256": "9df195d2302858487d45a7c899f0e8672f79ac0c4a4eaefd38fcfc1d4d277744"
+  },
+  "changes": [
+    "Relocate report links into the adjacent data directory.",
+    "Replace pending shipping wording with the separately accepted shipping-report link.",
+    "Retain the historical preparation manifest and all three data trees unchanged."
+  ],
+  "scope": "Publication layout only; no historical outcome, raw dataset or control changes."
+}

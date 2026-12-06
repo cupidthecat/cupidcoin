@@ -1,0 +1,14 @@
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE  
+-- Found OpenSSL: /home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/lib/libcrypto.a (found suitable version "3.5.10", minimum required is "3.5") found components: Crypto 
+-- Found SQLite3: /home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/include (found suitable version "3.54.1", minimum required is "3.51.3") 
+-- Configuring done (1.6s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/LOCAL_USER/cupid-winning-reorg-profile-0kt4ts2j/build

@@ -1,0 +1,352 @@
+{
+  "method": "Read-only immutable SQLite comparison and deterministic lineage derivation; no node or workload.",
+  "evidence_scope": [
+    "Recorder directly captured target, optional replay hint, replayed block/root/validation counts and commit acknowledgement.",
+    "Pre-recovery omission IDs and per-block replay IDs were not recorded. Initial IDs are derived from frozen cutoff 2700, interval 128 and exact first 3200 accepted records.",
+    "Each ordered lineage is derived from canonical parent headers and recorded target/count/hint. Lookahead length uses the recorded successful replay count; transient body availability is not inferred.",
+    "The union of derived removals exactly reconciles every actual post-recovery branch-omission ID. Source validates each replayed block, checks accepted undo commitment/root and commits atomically.",
+    "Undo-byte quantities are BLOB payload measurements, not SQLite page growth, process memory, or a performance forecast.",
+    "Baseline qualification remains failed; this analysis does not change either recorded outcome."
+  ],
+  "source_locations": {
+    "lineage": "src/chainstate.cpp:2412-2483",
+    "validation_and_commit": "src/chainstate.cpp:2740-2823",
+    "pruning_predicate": "src/chainstate.cpp:2854-2862"
+  },
+  "common_ancestor": {
+    "id": "05801a268915b20dda599e76bb3abcc56bb23dbd07ed329fa147f7b6b146f83716ab3e5da2c7ab57f5ec82f8f1dcc1dd",
+    "height": 2490,
+    "arrival": 2490,
+    "branch": "common"
+  },
+  "old_path_blocks": 510,
+  "new_existing_path_blocks": 510,
+  "initial_derived_tree_omissions": 2877,
+  "actual_post_tree_omissions": 2414,
+  "all_post_omission_ids_match_derived": true,
+  "repair_count": 6,
+  "derived_unique_repaired_blocks": 463,
+  "final_fork_actual_omitted_undo": 410,
+  "derived_previously_validated_omitted_fork_undo": 405,
+  "omitted_fork_undo_outside_derived_repair_lineages": [
+    {
+      "id": "00e88d74cff69e3f864a445e5135f5326efebcbae4f294ab9f7d585452255c164aa38bdd5207120942e65a649ec51732",
+      "height": 2560,
+      "arrival": 3070,
+      "branch": "competing_B"
+    },
+    {
+      "id": "0df0a2ae7a942ece032f712d2e0b8a672ac4e8af82bbe57572914c165cdfcf033824cb60f4e0cb27cb408ea8c0768ce8",
+      "height": 2688,
+      "arrival": 3198,
+      "branch": "competing_B"
+    },
+    {
+      "id": "08fc0ba8184fe8e25a524e49e63b4485daa1cdf23ef36e9103005e763b050968763ab66af2ad20abc23e7e4accbf2272",
+      "height": 2560,
+      "arrival": 2560,
+      "branch": "old_selected_A"
+    },
+    {
+      "id": "0ea8be44e81f0e43136eac8ed027b66883a56a222ca44b649b290685be132ce0cdc3f7ffa6e912173234d0c043f27911",
+      "height": 2688,
+      "arrival": 2688,
+      "branch": "old_selected_A"
+    },
+    {
+      "id": "029d62d78d36673d6144abb97262b122a3f731b56d5f8f386a1f7457202be8b220c70fee538f142640cd1849ebb9be0f",
+      "height": 2700,
+      "arrival": 2700,
+      "branch": "old_selected_A"
+    }
+  ],
+  "payloads": {
+    "all_repaired": {
+      "records": 463,
+      "canonical_bytes": 96879,
+      "baseline_marker_bytes": 27780,
+      "difference_bytes": 69099
+    },
+    "repaired_final_fork_omissions": {
+      "records": 405,
+      "canonical_bytes": 85050,
+      "baseline_marker_bytes": 24300,
+      "difference_bytes": 60750
+    },
+    "all_final_fork_omissions": {
+      "records": 410,
+      "canonical_bytes": 85965,
+      "baseline_marker_bytes": 24600,
+      "difference_bytes": 61365
+    }
+  },
+  "full_artifact": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/focused-profile/repair-lineage-analysis.json",
+    "bytes": 833121,
+    "sha256": "b1831b4ce05d7a917ef7c63795a27d9dd06fddefcf676b6dc6f4c8ab4239d0df"
+  },
+  "lineages": [
+    {
+      "sequence": 2,
+      "recorded_target": {
+        "id": "04916f28708d9755b924662ee09b007da7547b9eba445e29d9c9e957f5fe0a253b43631a5ea01992890ce735c6f61b33",
+        "height": 2690,
+        "arrival": 3200,
+        "branch": "competing_B"
+      },
+      "recorded_replay_through": null,
+      "derived_retained_ancestor": {
+        "id": "0df0a2ae7a942ece032f712d2e0b8a672ac4e8af82bbe57572914c165cdfcf033824cb60f4e0cb27cb408ea8c0768ce8",
+        "height": 2688,
+        "arrival": 3198,
+        "branch": "competing_B"
+      },
+      "derived_final_block": {
+        "id": "04916f28708d9755b924662ee09b007da7547b9eba445e29d9c9e957f5fe0a253b43631a5ea01992890ce735c6f61b33",
+        "height": 2690,
+        "arrival": 3200,
+        "branch": "competing_B"
+      },
+      "base_blocks": 2,
+      "lookahead_blocks": 0,
+      "recorded_replayed_blocks": 2,
+      "recorded_restored_roots": 2,
+      "recorded_validation_attempts": 2,
+      "recorded_commit_acknowledged": true,
+      "recorded_nodes": 54,
+      "monotonic_seconds": 0.028773577,
+      "derived_ranges": [
+        {
+          "branch": "competing_B",
+          "first_height": 2689,
+          "last_height": 2690,
+          "blocks": 2
+        }
+      ],
+      "canonical_undo_payload_bytes": 366,
+      "remaining_marker_payload_bytes": 120,
+      "payload_difference_bytes": 246
+    },
+    {
+      "sequence": 17,
+      "recorded_target": {
+        "id": "0792459ab35937ef5760d00f317ba72fc4237ffccca34be93905d918637a4b13312b10eb248733ff2bfda80b8c0d0c4d",
+        "height": 2699,
+        "arrival": 2699,
+        "branch": "old_selected_A"
+      },
+      "recorded_replay_through": null,
+      "derived_retained_ancestor": {
+        "id": "0ea8be44e81f0e43136eac8ed027b66883a56a222ca44b649b290685be132ce0cdc3f7ffa6e912173234d0c043f27911",
+        "height": 2688,
+        "arrival": 2688,
+        "branch": "old_selected_A"
+      },
+      "derived_final_block": {
+        "id": "0792459ab35937ef5760d00f317ba72fc4237ffccca34be93905d918637a4b13312b10eb248733ff2bfda80b8c0d0c4d",
+        "height": 2699,
+        "arrival": 2699,
+        "branch": "old_selected_A"
+      },
+      "base_blocks": 11,
+      "lookahead_blocks": 0,
+      "recorded_replayed_blocks": 11,
+      "recorded_restored_roots": 11,
+      "recorded_validation_attempts": 11,
+      "recorded_commit_acknowledged": true,
+      "recorded_nodes": 118,
+      "monotonic_seconds": 0.03639382,
+      "derived_ranges": [
+        {
+          "branch": "old_selected_A",
+          "first_height": 2689,
+          "last_height": 2699,
+          "blocks": 11
+        }
+      ],
+      "canonical_undo_payload_bytes": 2418,
+      "remaining_marker_payload_bytes": 660,
+      "payload_difference_bytes": 1758
+    },
+    {
+      "sequence": 19,
+      "recorded_target": {
+        "id": "0592a91f2600e4660fe1b06e4d1c61cbed6a061c652ef59e3bcdfc7e7de5ee6e77c86b09bb8e9e6de0f4069ee5a2d99a",
+        "height": 2687,
+        "arrival": 2687,
+        "branch": "old_selected_A"
+      },
+      "recorded_replay_through": null,
+      "derived_retained_ancestor": {
+        "id": "08fc0ba8184fe8e25a524e49e63b4485daa1cdf23ef36e9103005e763b050968763ab66af2ad20abc23e7e4accbf2272",
+        "height": 2560,
+        "arrival": 2560,
+        "branch": "old_selected_A"
+      },
+      "derived_final_block": {
+        "id": "0592a91f2600e4660fe1b06e4d1c61cbed6a061c652ef59e3bcdfc7e7de5ee6e77c86b09bb8e9e6de0f4069ee5a2d99a",
+        "height": 2687,
+        "arrival": 2687,
+        "branch": "old_selected_A"
+      },
+      "base_blocks": 127,
+      "lookahead_blocks": 0,
+      "recorded_replayed_blocks": 127,
+      "recorded_restored_roots": 127,
+      "recorded_validation_attempts": 127,
+      "recorded_commit_acknowledged": true,
+      "recorded_nodes": 2045,
+      "monotonic_seconds": 0.144940343,
+      "derived_ranges": [
+        {
+          "branch": "old_selected_A",
+          "first_height": 2561,
+          "last_height": 2687,
+          "blocks": 127
+        }
+      ],
+      "canonical_undo_payload_bytes": 26481,
+      "remaining_marker_payload_bytes": 7620,
+      "payload_difference_bytes": 18861
+    },
+    {
+      "sequence": 25,
+      "recorded_target": {
+        "id": "0af1e2c7215135ec316d647baed00fb8a6f00ef9c7372403772464d79337b6eaf88b1ac2f8309ff5c4648f637b8e80ee",
+        "height": 2559,
+        "arrival": 2559,
+        "branch": "old_selected_A"
+      },
+      "recorded_replay_through": null,
+      "derived_retained_ancestor": {
+        "id": "04f721721dd48be8436084c4d44e25f91fcfba342be7208989558a9992f28327fbafdcb80a4745efdfb16f89dd3d3658",
+        "height": 2432,
+        "arrival": 2432,
+        "branch": "common"
+      },
+      "derived_final_block": {
+        "id": "0af1e2c7215135ec316d647baed00fb8a6f00ef9c7372403772464d79337b6eaf88b1ac2f8309ff5c4648f637b8e80ee",
+        "height": 2559,
+        "arrival": 2559,
+        "branch": "old_selected_A"
+      },
+      "base_blocks": 127,
+      "lookahead_blocks": 0,
+      "recorded_replayed_blocks": 127,
+      "recorded_restored_roots": 127,
+      "recorded_validation_attempts": 127,
+      "recorded_commit_acknowledged": true,
+      "recorded_nodes": 1879,
+      "monotonic_seconds": 0.139708033,
+      "derived_ranges": [
+        {
+          "branch": "common",
+          "first_height": 2433,
+          "last_height": 2490,
+          "blocks": 58
+        },
+        {
+          "branch": "old_selected_A",
+          "first_height": 2491,
+          "last_height": 2559,
+          "blocks": 69
+        }
+      ],
+      "canonical_undo_payload_bytes": 26481,
+      "remaining_marker_payload_bytes": 7620,
+      "payload_difference_bytes": 18861
+    },
+    {
+      "sequence": 27,
+      "recorded_target": {
+        "id": "0cde7c93ba752f3461b544f78bbdade00b621d717005d9b165607d83d6f7edbb905fc5e854767b04f2652a369df74db3",
+        "height": 2491,
+        "arrival": 3001,
+        "branch": "competing_B"
+      },
+      "recorded_replay_through": {
+        "id": "04039b12bb89abccba99c2dea5d1a495492b3cb860bcebb2dc672fde8a14c4ce4e04608d99cd4253187b7e8f41623a53",
+        "height": 2746,
+        "arrival": 3256,
+        "branch": "competing_B"
+      },
+      "derived_retained_ancestor": {
+        "id": "05801a268915b20dda599e76bb3abcc56bb23dbd07ed329fa147f7b6b146f83716ab3e5da2c7ab57f5ec82f8f1dcc1dd",
+        "height": 2490,
+        "arrival": 2490,
+        "branch": "common"
+      },
+      "derived_final_block": {
+        "id": "00ff6df8bfd656199a9f02c19625666c20fc4f967cb07397277d1772fa33d4ff279718067e408e3bd6c399329713e790",
+        "height": 2559,
+        "arrival": 3069,
+        "branch": "competing_B"
+      },
+      "base_blocks": 1,
+      "lookahead_blocks": 68,
+      "recorded_replayed_blocks": 69,
+      "recorded_restored_roots": 69,
+      "recorded_validation_attempts": 69,
+      "recorded_commit_acknowledged": true,
+      "recorded_nodes": 947,
+      "monotonic_seconds": 0.098503223,
+      "derived_ranges": [
+        {
+          "branch": "competing_B",
+          "first_height": 2491,
+          "last_height": 2559,
+          "blocks": 69
+        }
+      ],
+      "canonical_undo_payload_bytes": 14652,
+      "remaining_marker_payload_bytes": 4140,
+      "payload_difference_bytes": 10512
+    },
+    {
+      "sequence": 29,
+      "recorded_target": {
+        "id": "0d954cfd720df73ae9593c4a9ee9f1a87c684b227e6979449caec125966f54ed4c1a02b47356482c42134d76aff398e7",
+        "height": 2561,
+        "arrival": 3071,
+        "branch": "competing_B"
+      },
+      "recorded_replay_through": {
+        "id": "0c2e92af7262424e445e6acea0ac3dfb9f82d5f4ab7e1c80c2ea36004e55c0e4e45081f8a38b111a2535dc8865f4290c",
+        "height": 2816,
+        "arrival": 3326,
+        "branch": "competing_B"
+      },
+      "derived_retained_ancestor": {
+        "id": "00e88d74cff69e3f864a445e5135f5326efebcbae4f294ab9f7d585452255c164aa38bdd5207120942e65a649ec51732",
+        "height": 2560,
+        "arrival": 3070,
+        "branch": "competing_B"
+      },
+      "derived_final_block": {
+        "id": "03889162a58862a9cebcfb5e1210de995ed5bc63c6e6b2ab9830ea12f14480dc2fde0182eae2c672cf6ad47d916fe928",
+        "height": 2687,
+        "arrival": 3197,
+        "branch": "competing_B"
+      },
+      "base_blocks": 1,
+      "lookahead_blocks": 126,
+      "recorded_replayed_blocks": 127,
+      "recorded_restored_roots": 127,
+      "recorded_validation_attempts": 127,
+      "recorded_commit_acknowledged": true,
+      "recorded_nodes": 2051,
+      "monotonic_seconds": 0.159981576,
+      "derived_ranges": [
+        {
+          "branch": "competing_B",
+          "first_height": 2561,
+          "last_height": 2687,
+          "blocks": 127
+        }
+      ],
+      "canonical_undo_payload_bytes": 26481,
+      "remaining_marker_payload_bytes": 7620,
+      "payload_difference_bytes": 18861
+    }
+  ]
+}

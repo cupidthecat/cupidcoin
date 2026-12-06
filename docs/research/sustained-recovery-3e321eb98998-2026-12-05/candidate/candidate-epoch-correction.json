@@ -1,0 +1,12 @@
+{
+  "initial_file": "candidate-source.initial.json",
+  "initial_sha256": "6bc41aa50b6e9c60d1a4a6bdf0b0c55888e2778b0cd9f7b2cc9bd41a876b7fd5",
+  "initial_epoch": 1796551493,
+  "corrected_epoch": 1796533493,
+  "raw_github_committer_date": "2026-12-06T05:04:53Z",
+  "source": "Authoritative Git commit timestamp",
+  "reason": "PowerShell parsed the API date as DateTime; converting it through Parse(string) discarded its UTC kind and applied the local offset. The retained candidate metadata is corrected before package binding.",
+  "source_revision_unchanged": true,
+  "package_workflows_use_git_epoch_independently": true,
+  "corrected_file_sha256": "ffc2f4760f561ccb45a0b5fb67f01d118534af9e64c27ed3ff8cd2a0a9b110a8"
+}
