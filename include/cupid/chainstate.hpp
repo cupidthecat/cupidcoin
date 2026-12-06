@@ -66,11 +66,16 @@ struct BranchGcReport {
 /** Explicit per-transaction deletion budget. Verification still covers every root. */
 inline constexpr std::uint64_t MAX_BRANCH_GC_REMOVALS = 100'000;
 
+/** Limit newly retained canonical undo bytes in one historical branch repair. */
+inline constexpr std::size_t MAX_BRANCH_RESTORED_UNDO_BYTES = 256 * 1024;
+
 struct BranchRestoreReport {
     std::size_t replayed_blocks = 0;
     std::uint64_t body_bytes = 0;
     std::size_t restored_nodes = 0;
     std::size_t restored_roots = 0;
+    std::size_t restored_undos = 0;
+    std::size_t restored_undo_bytes = 0;
 };
 
 struct BranchPruneReport {

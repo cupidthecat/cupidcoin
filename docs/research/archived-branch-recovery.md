@@ -19,9 +19,10 @@ supply the range if it contains those exact blocks. Each call accepts up to
 256 blocks. To recover a longer lineage, advance through consecutive ranges.
 
 The archive command reports the replayed block count, canonical body bytes
-read for the range, inserted node count and archive commitment. Repeating
-the command against an intact range verifies the same commitments and
-reports zero inserted nodes.
+read for the range, inserted node count and archive commitment. On v6 and v7,
+it also reports `restored_undos` and `restored_undo_bytes` when it retains
+validated undo records. Repeating an intact range inserts no nodes, but can
+retain undo left omitted by an earlier byte allowance.
 
 ## Use explicit peers
 
@@ -48,8 +49,9 @@ body bytes. An exact retry fetches and verifies the range again.
 Peer I/O finishes in a file-backed staging phase before the primary write
 transaction. A failed download leaves branch nodes untouched. The time
 allowance covers network work, while local index loading and consensus
-replay have separate costs. The command restores tree nodes and leaves body
-and undo omission markers available for their existing recovery paths.
+replay have separate costs. The command restores tree nodes and can retain
+validated undo within the allowance below. Body omission markers remain
+available for their existing recovery paths.
 
 ## Checks and publication
 
@@ -68,20 +70,35 @@ Then it validates each recovered block against that branch's authenticated
 state. The canonical body checksum, computed undo digest and item count,
 and resulting tree root must match the committed local record. A different
 branch at the same height will fail the lineage check. Existing node rows
-must have the exact computed bytes. SQLite commits all new node rows
-together after checking the root mappings, tip and total row changes.
+must have the exact computed bytes. SQLite commits the rebuilt nodes and any
+retained undo together after checking the root mappings, tip and total row
+changes.
 [SQLite transaction semantics](https://www.sqlite.org/lang_transaction.html)
 · [SQLite change counts](https://www.sqlite.org/c3ref/total_changes.html)
 
 The command fills missing content-addressed node rows. On v7 it clears
 the markers of the replayed trees in the same commit. Both commands report
-`restored_roots` when they clear markers. The commit writes only rebuilt
-nodes and deletes the repaired branch omission markers. Full reindex from
-complete canonical bodies remains the
-recovery path for a damaged selected tree, a corrupted node row, or a
-database missing its authenticated root mappings. Reopening after an
-interruption establishes which durable outcome occurred. The command can
-then retry the same range.
+`restored_roots` when they clear markers. On v6 and v7, the same transaction
+can replace valid undo omission markers with the exact canonical bytes
+already checked during replay. It authenticates the current row's arrival,
+work, commitment and marker against the loaded history before replacement.
+A damaged marker or differing retained undo fails; recovery does not overwrite
+it. Accepted commitments, the selected ledger and the restart anchor do not
+change.
+
+Each repair retains at most 256 KiB of new canonical undo bytes. A record that
+does not fit remains omitted while tree recovery continues; a later smaller
+record can still fit. A retry starts with a fresh allowance and does not charge
+already retained records. The allowance bounds added encoded payload for that
+transaction, not total database growth, SQLite overhead or replay memory. The
+implementation holds only the current block's encoding, whose existing format
+limit is 16 MiB. Later undo reads still check the stored commitment and decode
+fresh values. Ordinary demand replay does not write undo records.
+
+Full reindex from complete canonical bodies remains the recovery path for a
+damaged selected tree, corrupted node or retained undo, or missing authenticated
+root mappings. Reopening after an interruption establishes which durable outcome
+occurred. The command can then retry the same range.
 
 The replay limit bounds the block count of one offline repair operation;
 the full ancestor tree walk has a separate cost.
@@ -91,7 +108,9 @@ repair. Sustained service responsiveness and resource qualification remain
 tracked in
 [issue #164](https://github.com/cupidthecat/cupidcoin/issues/164).
 
-## Regtest rehearsal
+## Earlier regtest rehearsal
+
+This rehearsal predates retaining validated undo during tree recovery.
 
 A disposable schema-v6 copy contained 3,200 accepted blocks, including a
 200-block inactive fork. Its 2,900 omitted bodies and undo records stayed

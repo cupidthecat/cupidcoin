@@ -95,6 +95,20 @@ public:
         if (status != SQLITE_ROW) throw Error("missing test query value");
         return value;
     }
+    Bytes bytes(const std::string& sql) {
+        sqlite3_stmt* statement = nullptr;
+        if (sqlite3_prepare_v2(handle, sql.c_str(), -1, &statement, nullptr) != SQLITE_OK)
+            throw Error("cannot prepare test byte query");
+        const auto cleanup = [](sqlite3_stmt* value) { sqlite3_finalize(value); };
+        const std::unique_ptr<sqlite3_stmt, decltype(cleanup)> owned(statement, cleanup);
+        if (sqlite3_step(statement) != SQLITE_ROW || sqlite3_column_type(statement, 0) != SQLITE_BLOB)
+            throw Error("missing test byte value");
+        const auto size = sqlite3_column_bytes(statement, 0);
+        const auto* value = static_cast<const Byte*>(sqlite3_column_blob(statement, 0));
+        if (size == 0) return {};
+        if (!value) throw Error("cannot read test byte value");
+        return Bytes(value, value + size);
+    }
     void replace_block(const Block& block) {
         const auto bytes = encode_block(block);
         const auto id = block_id(block.header);
@@ -2390,6 +2404,16 @@ void branch_restore_faults(const std::filesystem::path& directory, const KeyPair
         node.mine(owner.owner(), params.genesis_timestamp + 3);
         anchor = node.restart_anchor();
     }
+    { Node node(directory, params, ChainstateMode::block_metadata); }
+    { Node node(directory, params, ChainstateMode::separate_bodies); }
+    { Node node(directory, params, ChainstateMode::undo_omissions); }
+    const std::array ids{block_id(blocks[0].header), block_id(blocks[1].header)};
+    std::array<Bytes, 2> canonical;
+    {
+        Database db(directory);
+        for (std::size_t index = 0; index < ids.size(); ++index)
+            canonical[index] = db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'");
+    }
     constexpr auto historical =
         " FROM branch_nodes WHERE hash IN (SELECT root FROM branch_roots WHERE block_id != "
         "(SELECT value FROM metadata WHERE key='tip'))";
@@ -2410,8 +2434,13 @@ void branch_restore_faults(const std::filesystem::path& directory, const KeyPair
             });
     };
     for (const auto kind : {Fault::disk_full, Fault::sync_error, Fault::crash_sync}) {
+        require(Chainstate::omit_undo(directory, params, anchor, ids) == ids.size(),
+                "each recovery fault starts with genuine undo omissions");
+        std::array<Bytes, 2> markers;
         {
             Database db(directory);
+            for (std::size_t index = 0; index < ids.size(); ++index)
+                markers[index] = db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'");
             const auto sql = std::string("DELETE") + historical;
             db.execute(sql.c_str());
         }
@@ -2438,12 +2467,182 @@ void branch_restore_faults(const std::filesystem::path& directory, const KeyPair
         const auto actual = recovered_rows();
         require(actual == 0 || (kind != Fault::disk_full && actual == 2),
                 "WAL recovery publishes both historical roots or neither");
-        require(repair().restored_nodes == static_cast<std::size_t>(2 - actual) &&
-                repair().restored_nodes == 0, "branch recovery retries either durable outcome");
+        {
+            Database db(directory);
+            for (std::size_t index = 0; index < ids.size(); ++index)
+                require(db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'") ==
+                            (actual == 2 ? canonical[index] : markers[index]),
+                        "undo and tree recovery share the same exact durable outcome");
+        }
+        const auto recovered = repair();
+        const auto retried = repair();
+        require(recovered.restored_nodes == static_cast<std::size_t>(2 - actual) &&
+                    recovered.restored_undos == static_cast<std::size_t>(2 - actual) &&
+                    recovered.restored_undo_bytes == (actual == 0 ? canonical[0].size() + canonical[1].size() : 0) &&
+                    retried.restored_nodes == 0 && retried.restored_undos == 0 && retried.restored_undo_bytes == 0,
+                "branch recovery retries either durable outcome with exact undo accounting");
+        {
+            Database db(directory);
+            for (std::size_t index = 0; index < ids.size(); ++index)
+                require(db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'") == canonical[index],
+                        "retry restores the original canonical undo bytes");
+        }
         Node node(directory, params);
         require(node.restart_anchor() == anchor, "branch recovery preserves the complete restart anchor");
         node.verify();
     }
+}
+
+void branch_restore_undo_budget(const std::filesystem::path& directory, const KeyPair& owner) {
+    ConsensusParams params;
+    params.coinbase_maturity = 1;
+    const auto now = params.genesis_timestamp + 100'000;
+    std::array<Block, 4> blocks;
+    std::array<LedgerDelta, 4> deltas;
+    RestartAnchor anchor;
+    Hash genesis, tip;
+    {
+        Node node(directory, params, ChainstateMode::persistent_branches);
+        genesis = node.chain().genesis_id();
+        blocks[0] = candidate(node.chain(), node.chain().tip(), owner.owner(), 1, 18);
+        node.accept_block(blocks[0], now);
+        const auto& funding = blocks[0].transactions.front();
+        for (std::size_t batch = 0; batch < 2; ++batch) {
+            auto block = candidate(node.chain(), node.chain().tip(), owner.owner(), batch + 2);
+            constexpr Amount fee = 1000;
+            for (std::size_t index = 0; index < 9; ++index) {
+                const auto output = static_cast<std::uint32_t>(batch * 9 + index);
+                Transaction payment;
+                payment.network = params.network;
+                payment.inputs.push_back({{transaction_id(funding), output}, 0xffffffffU, owner.public_key(), {}});
+                const auto amount = funding.outputs.at(output).amount - fee;
+                const auto portion = amount / MAX_OUTPUTS;
+                for (std::size_t part = 0; part < MAX_OUTPUTS; ++part)
+                    payment.outputs.push_back({part + 1 == MAX_OUTPUTS ? amount - portion * (MAX_OUTPUTS - 1) : portion,
+                                               ML_DSA_65, owner.owner()});
+                payment.inputs.front().signature = owner.sign(signing_message(payment, 0, {funding.outputs.at(output)}));
+                block.transactions.push_back(std::move(payment));
+            }
+            block.transactions.front().outputs.front().amount += 9 * fee;
+            remine(block, params);
+            node.accept_block(block, now);
+            blocks[batch + 1] = std::move(block);
+        }
+        blocks[3] = candidate(node.chain(), node.chain().tip(), owner.owner(), 4);
+        node.accept_block(blocks[3], now);
+        node.accept_block(candidate(node.chain(), node.chain().tip(), owner.owner(), 5), now);
+        tip = node.chain().tip();
+        anchor = node.restart_anchor();
+        for (std::size_t index = 0; index < blocks.size(); ++index)
+            deltas[index] = *node.chain().delta(block_id(blocks[index].header));
+    }
+    { Node node(directory, params, ChainstateMode::block_metadata); }
+    { Node node(directory, params, ChainstateMode::separate_bodies); }
+    { Node node(directory, params, ChainstateMode::undo_omissions); }
+    std::array<Hash, 4> ids;
+    std::array<Bytes, 4> canonical, markers;
+    {
+        Database db(directory);
+        for (std::size_t index = 0; index < blocks.size(); ++index) {
+            ids[index] = block_id(blocks[index].header);
+            canonical[index] = db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'");
+        }
+    }
+    require(canonical[1].size() > MAX_BRANCH_RESTORED_UNDO_BYTES / 2 &&
+                canonical[1].size() < MAX_BRANCH_RESTORED_UNDO_BYTES &&
+                canonical[2].size() > MAX_BRANCH_RESTORED_UNDO_BYTES / 2,
+            "two valid signed multi-output blocks exceed one transaction's undo budget");
+    require(Chainstate::omit_undo(directory, params, anchor, ids) == ids.size(),
+            "budget fixture omits exact independently replayed undo");
+    {
+        Database db(directory);
+        for (std::size_t index = 0; index < ids.size(); ++index)
+            markers[index] = db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'");
+    }
+    const auto repair = [&](const std::function<void()>& before_write = {}) {
+        return Chainstate::restore_branch_nodes(directory, params, anchor, genesis, ids.back(),
+            [&](const Chainstate::BodyConsumer& consume) {
+                for (const auto& block : blocks) consume(block, block_body_checksum(encode_block(block)));
+                if (before_write) before_write();
+            });
+    };
+    const auto restored_bytes = canonical[0].size() + canonical[1].size() + canonical[3].size();
+    require(restored_bytes <= MAX_BRANCH_RESTORED_UNDO_BYTES &&
+                restored_bytes + canonical[2].size() > MAX_BRANCH_RESTORED_UNDO_BYTES,
+            "the small tail still fits after the second large undo is skipped");
+    auto damaged = markers[2];
+    damaged.back() ^= 1;
+    operational_rejection("an over-budget omission is still authenticated after load", [&] {
+        (void)repair([&] {
+            Database db(directory);
+            db.execute(("UPDATE blocks SET undo=X'" + hex(damaged) + "' WHERE id=X'" + hex(ids[2]) + "'").c_str());
+        });
+    });
+    {
+        Database db(directory);
+        for (std::size_t index = 0; index < ids.size(); ++index)
+            require(db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'") ==
+                        (index == 2 ? damaged : markers[index]),
+                    "a bad over-budget marker rolls back earlier undo replacements");
+        db.execute(("UPDATE blocks SET undo=X'" + hex(markers[2]) + "' WHERE id=X'" + hex(ids[2]) + "'").c_str());
+    }
+    Bytes tail_root;
+    {
+        Database db(directory);
+        tail_root = db.bytes("SELECT root FROM branch_roots WHERE block_id=X'" + hex(ids.back()) + "'");
+    }
+    operational_rejection("a later root mismatch rolls back earlier undo retention", [&] {
+        (void)repair([&] {
+            Database db(directory);
+            db.execute(("UPDATE branch_roots SET root=zeroblob(48) WHERE block_id=X'" + hex(ids.back()) + "'").c_str());
+        });
+    });
+    {
+        Database db(directory);
+        for (std::size_t index = 0; index < ids.size(); ++index)
+            require(db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'") == markers[index],
+                    "root authentication failure retains every original omission");
+        require(db.bytes("SELECT root FROM branch_roots WHERE block_id=X'" + hex(ids.back()) + "'") == Bytes(48),
+                "recovery does not replace a corrupted root with a computed value");
+        db.execute(("UPDATE branch_roots SET root=X'" + hex(tail_root) + "' WHERE block_id=X'" +
+                    hex(ids.back()) + "'").c_str());
+    }
+    const auto first = repair();
+    require(first.replayed_blocks == blocks.size() && first.restored_nodes == 0 && first.restored_roots == 0 &&
+                first.restored_undos == 3 && first.restored_undo_bytes == restored_bytes,
+            "undo-only recovery commits exactly the records that fit its byte budget");
+    {
+        Node node(directory, params, ChainstateMode::indexed_metadata, {}, unix_time, anchor);
+        Database db(directory);
+        for (std::size_t index = 0; index < ids.size(); ++index) {
+            require(db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'") ==
+                        (index == 2 ? markers[index] : canonical[index]),
+                    "retention preserves exact canonical bytes or the unchanged over-budget marker");
+            require(*node.chain().delta(ids[index]) == deltas[index],
+                    "retained and skipped undo reproduce the same validated delta");
+        }
+        require(node.chain().tip() == tip && node.restart_anchor() == anchor &&
+                    db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[2]) + "'") == markers[2],
+                "fallback replay changes neither the marker nor the selected history");
+    }
+    const auto second = repair();
+    require(second.restored_nodes == 0 && second.restored_roots == 0 && second.restored_undos == 1 &&
+                second.restored_undo_bytes == canonical[2].size(),
+            "a new repair transaction can retain the previously skipped undo");
+    const auto retried = repair();
+    require(retried.restored_undos == 0 && retried.restored_undo_bytes == 0,
+            "an exact retry neither rewrites nor charges retained undo");
+    {
+        Database db(directory);
+        for (std::size_t index = 0; index < ids.size(); ++index)
+            require(db.bytes("SELECT undo FROM blocks WHERE id=X'" + hex(ids[index]) + "'") == canonical[index],
+                    "successive bounded repairs recover all original undo bytes");
+    }
+    require(Chainstate::omit_undo(directory, params, anchor, ids) == ids.size(),
+            "materialized undo can be independently pruned again");
+    const auto repruned = repair();
+    require(repruned.restored_undos == first.restored_undos && repruned.restored_undo_bytes == restored_bytes,
+            "repeat pruning and recovery use a fresh bounded retention budget");
 }
 
 void branch_pruning_faults(const std::filesystem::path& base, const KeyPair& owner) {
@@ -2571,6 +2770,7 @@ int main() {
         stopped_omission_faults(temporary.path / "body-omission-faults", alice, OmissionFixture::bodies);
         stopped_omission_faults(temporary.path / "history-prune-faults", alice, OmissionFixture::history);
         branch_restore_faults(temporary.path / "branch-restore-faults", alice);
+        branch_restore_undo_budget(temporary.path / "branch-restore-undo-budget", alice);
         branch_pruning_faults(temporary.path / "branch-pruning-faults", alice);
         std::cout << "storage: " << checks << " checks passed\n";
         return 0;

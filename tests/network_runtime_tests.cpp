@@ -1361,6 +1361,98 @@ RestartAnchor stage_recovery_fork(const std::filesystem::path& directory, const 
     return anchor;
 }
 
+void live_branch_undo_corruption(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob) {
+    const auto& rules = branch_test::params;
+    const branch_test::Forks fixture(alice, bob);
+    const auto source = directory / "source";
+    const auto anchor = stage_recovery_fork(source, fixture);
+    Chainstate::prune_branch_state(source, rules, anchor, 1, 4, recovery_archive(fixture));
+    {
+        Node ready(source, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
+                   OmittedBodyPolicy::allow_anchored);
+        for (const auto* block : {&fixture.funding, &fixture.a2, &fixture.a3})
+            ready.restore_omitted_body(*block);
+    }
+    const auto target = id(fixture.a3);
+    const auto condition = " WHERE id=" + persistent_test::blob(target);
+    for (unsigned kind = 0; kind < 8; ++kind) {
+        const auto path = directory / std::to_string(kind);
+        std::filesystem::copy(source, path, std::filesystem::copy_options::recursive);
+        {
+            persistent_test::ConnectionCapture capture;
+            Node node(path, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
+                      OmittedBodyPolicy::allow_anchored);
+            const auto& selected = node.chain();
+            persistent_test::Database db(path);
+            const auto original = db.bytes("SELECT undo FROM blocks" + condition);
+            const auto work = db.bytes("SELECT work FROM blocks" + condition);
+            const auto state_hash = db.bytes("SELECT state_hash FROM blocks" + condition);
+            const auto arrival = db.scalar("SELECT arrival FROM blocks" + condition);
+            if (kind < 2) {
+                auto damaged = kind == 0 ? original : persistent_test::stored_delta(fixture.deltas.at(target));
+                damaged.back() ^= 1;
+                db.execute("UPDATE blocks SET undo=" + persistent_test::blob(damaged) + condition);
+            } else if (kind == 2) {
+                db.execute("UPDATE blocks SET work=zeroblob(64)" + condition);
+            } else if (kind == 3) {
+                db.execute("UPDATE blocks SET state_hash=zeroblob(48)" + condition);
+            } else if (kind == 4) {
+                db.execute("UPDATE blocks SET arrival=arrival+1000" + condition);
+            } else {
+                const auto action = kind == 5 ? "SELECT RAISE(ABORT,'undo retention interrupted');"
+                    : kind == 6 ? "SELECT RAISE(IGNORE);"
+                                : "UPDATE metadata SET value=value WHERE key='tip';";
+                db.execute(std::string("CREATE TRIGGER undo_retention_fault ") + (kind == 7 ? "AFTER" : "BEFORE") +
+                    " UPDATE OF undo ON blocks WHEN NEW.id=" + persistent_test::blob(target) +
+                    " BEGIN " + action + " END");
+            }
+            const auto rows = [&](const char* sql) {
+                persistent_test::Query query(db.handle, sql);
+                std::vector<std::pair<Bytes, Bytes>> values;
+                while (query.row()) values.emplace_back(query.bytes(0), query.bytes(1));
+                return values;
+            };
+            const auto undos = rows("SELECT id,undo FROM blocks ORDER BY id");
+            const auto nodes = rows("SELECT hash,node FROM branch_nodes ORDER BY hash");
+            const auto markers = rows("SELECT block_id,marker FROM branch_omissions ORDER BY block_id");
+            const auto roots = rows("SELECT block_id,root FROM branch_roots ORDER BY block_id");
+            const auto recover = [&] { node.restore_omitted_branch(target); };
+            if (kind == 4 || kind == 5)
+                persistent_test::rejects("live recovery rejects broken body joins and interrupted SQL", recover,
+                                         kind == 5 ? "undo retention interrupted" : "");
+            else
+                persistent_test::operational_rejection("live recovery authenticates rows changed after load", recover);
+            require(rows("SELECT id,undo FROM blocks ORDER BY id") == undos &&
+                        rows("SELECT hash,node FROM branch_nodes ORDER BY hash") == nodes &&
+                        rows("SELECT block_id,marker FROM branch_omissions ORDER BY block_id") == markers &&
+                        rows("SELECT block_id,root FROM branch_roots ORDER BY block_id") == roots,
+                    "a later row or SQL failure rolls back earlier undo, node and marker writes");
+            require(db.tip() == id(fixture.a4) && selected.tip() == id(fixture.a4) &&
+                        !selected.contains(id(fixture.b5)),
+                    "failed maintenance cannot publish a candidate or change the selected tip");
+            db.ledger(fixture.states.at(id(fixture.a4)));
+            persistent_test::require_closed(capture.get());
+            if (kind >= 5) db.execute("DROP TRIGGER undo_retention_fault");
+            db.execute("UPDATE blocks SET undo=" + persistent_test::blob(original) +
+                       ",work=" + persistent_test::blob(work) + ",state_hash=" + persistent_test::blob(state_hash) +
+                       ",arrival=" + std::to_string(arrival) + condition);
+        }
+        {
+            Node node(path, rules, ChainstateMode::normal, {}, unix_time, anchor, false,
+                      OmittedBodyPolicy::allow_anchored);
+            node.restore_omitted_branch(target);
+            persistent_test::Database db(path);
+            for (const auto* block : {&fixture.funding, &fixture.a2, &fixture.a3})
+                require(db.bytes("SELECT undo FROM blocks WHERE id=" + persistent_test::blob(id(*block))) ==
+                            persistent_test::stored_delta(fixture.deltas.at(id(*block))),
+                        "reopening and retrying materializes only exact fully validated undo");
+            require(node.chain().tip() == id(fixture.a4) && node.restart_anchor() == anchor &&
+                        db.scalar("SELECT count(*) FROM branch_omissions") == 2,
+                    "successful maintenance preserves the anchor and unrelated omitted branches");
+        }
+    }
+}
+
 void automatic_history_recovery(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob,
                                 bool prune_branches = false) {
     constexpr Byte by_id = 13, unavailable_reply = 14, body_session = 15;
@@ -1387,8 +1479,10 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
                     missing.recovery == std::vector<Hash>{id(fixture.funding), id(fixture.a2)},
                     "branch replay reports each required omission in ancestor order");
         }
-        require(db.scalar("SELECT count(*) FROM branch_omissions") == 5 && waiting.restart_anchor() == anchor,
-                "preflight leaves branch omissions and accepted history intact");
+        require(db.scalar("SELECT count(*) FROM branch_omissions") == 5 &&
+                    db.scalar("SELECT count(*) FROM blocks WHERE length(undo)=60") == 5 &&
+                    waiting.restart_anchor() == anchor,
+                "missing-body preflight leaves undo, trees and accepted history intact");
         waiting.restore_omitted_body(fixture.funding);
         waiting.restore_omitted_body(fixture.a2);
         waiting.restore_omitted_branch(id(fixture.a2), id(fixture.a3));
@@ -1396,6 +1490,18 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
                 db.scalar("SELECT count(*) FROM branch_omissions WHERE block_id=" +
                           persistent_test::blob(id(fixture.a3))) == 1,
                 "a missing look-ahead body leaves its tree omitted and the required prefix repaired");
+        for (const auto* block : {&fixture.funding, &fixture.a2})
+            require(db.bytes("SELECT undo FROM blocks WHERE id=" + persistent_test::blob(id(*block))) ==
+                        persistent_test::stored_delta(fixture.deltas.at(id(*block))),
+                    "live tree replay retains the exact independently specified undo bytes");
+        const auto& delta = fixture.deltas.at(id(fixture.a2));
+        const auto marker = branch_test::mark_undo_omitted(db, id(fixture.a2),
+            delta.spent.size() + delta.created.size() + delta.transaction_ids.size());
+        waiting.restore_omitted_branch(id(fixture.a2), id(fixture.a3));
+        require(db.bytes("SELECT undo FROM blocks WHERE id=" + persistent_test::blob(id(fixture.a2))) == marker &&
+                    db.scalar("SELECT count(*) FROM branch_omissions") == 3 &&
+                    waiting.chain().tip() == id(fixture.a4) && waiting.restart_anchor() == anchor,
+                "an already materialized target does not schedule undo-only work or expand look-ahead");
         waiting.restore_omitted_body(fixture.b2);
         waiting.restore_omitted_branch(id(fixture.b2), id(fixture.a3));
         require(db.scalar("SELECT count(*) FROM branch_omissions") == 2 && waiting.restart_anchor() == anchor,
@@ -1587,11 +1693,23 @@ void automatic_history_recovery(const std::filesystem::path& directory, const Ke
                 db.scalar("SELECT count(*) FROM branch_omissions WHERE block_id=" +
                           persistent_test::blob(id(fixture.a3))) == 1,
                 "one replay fills both consecutive parents on the candidate branch");
+        for (const auto* block : {&fixture.funding, &fixture.a2, &fixture.b2, &fixture.b3})
+            require(db.bytes("SELECT undo FROM blocks WHERE id=" + persistent_test::blob(id(*block))) ==
+                        persistent_test::stored_delta(fixture.deltas.at(id(*block))),
+                    "automatic recovery retains validated undo on both repaired lineages");
+        require(db.bytes("SELECT undo FROM blocks WHERE id=" + persistent_test::blob(id(fixture.a3))).size() == 60,
+                "an unreplayed tree keeps its undo omission");
         node.restore_omitted_branch(id(fixture.a3));
+        require(db.bytes("SELECT undo FROM blocks WHERE id=" + persistent_test::blob(id(fixture.a3))) ==
+                    persistent_test::stored_delta(fixture.deltas.at(id(fixture.a3))),
+                "later recovery materializes the remaining lineage's original undo");
     } else {
         require(missing_branches.empty() && winner_downloads == 2,
                 "body-only pruning retries the winning candidate once after the whole group completes");
         require(node.restore_omitted_body(fixture.funding), "the common-ancestor body remained omitted during the fork");
+        persistent_test::Database db(directory);
+        require(db.scalar("SELECT count(*) FROM blocks WHERE length(undo)=60") == 5,
+                "body-only recovery and demand undo replay do not materialize unrelated records");
     }
     verify(node, fixture.states.at(id(fixture.b5)), id(fixture.b5));
 }
@@ -2369,6 +2487,9 @@ int main(int argc, char** argv) {
             });
             run_case("branch-recovery", [&] {
                 automatic_history_recovery(temporary.path / "branch-recovery", alice, bob, true);
+            });
+            run_case("branch-undo-corruption", [&] {
+                live_branch_undo_corruption(temporary.path / "branch-undo-corruption", alice, bob);
             });
             run_case("parallel-branch-recovery", [&] {
                 parallel_history_recovery(temporary.path / "parallel-branch-recovery", alice, bob, true);
