@@ -25,13 +25,13 @@ Record the following evidence against the release candidate:
 | Releases | Pinned sources, dependency inventory, signed provenance, repeatable builds, and installation and recovery tests. |
 | Whitepaper | LaTeX source and compiled PDF describing the actual implementation, approved economic choices when available, reproducible measurements, references and unresolved assumptions. |
 
-Known issues that threaten funds or consensus block launch. On December 5,
-2026, the owner authorized preparing for a public launch after the local
-qualification above, with sustained independent testnet operation, external
-security review, and independently operated rebuilds to follow. Initial
+Known issues that threaten funds or consensus block launch. The owner has
+deferred sustained testnet trials with independently operated nodes and
+miners. Complete independent security reviews and verify signed,
+reproducible release builds as part of release qualification. Initial
 availability and chainwork depend on the initial miner until other miners
-join. Keep each deferred qualification item open and publish its evidence
-as it becomes available. [Independent review scope](production-review.md)
+join. Keep the deferred trials open and publish their evidence as it becomes
+available. [Independent review scope](production-review.md)
 
 A hosted build attestation identifies the build's origin. A second operator
 can establish reproducibility by building the same source and comparing

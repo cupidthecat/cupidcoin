@@ -76,6 +76,25 @@ origin. The build inventory includes the runner's compiler and ELF runtime
 requirements. Operators can independently rebuild the exact revision with a
 matching toolchain. [GitHub artifact attestation verification](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/verify-attestations)
 
+To verify both node packages and both Ubuntu wallet packages together,
+download the successful default-branch workflow artifacts into separate
+directories, preserving their artifact names. Set `NODE_RUN` and
+`WALLET_RUN` to the workflow run IDs for the same `REVISION`:
+
+```sh
+gh run download "$NODE_RUN" --dir build/release-check/node
+gh run download "$WALLET_RUN" --dir build/release-check/wallet
+python3 contrib/verify-testnet-release.py --revision "$REVISION" \
+  --node-dir build/release-check/node --wallet-dir build/release-check/wallet
+```
+
+Use a private download directory that other processes cannot modify during
+verification. The command checks the manifests and verifies each package
+against the exact commit, main branch and expected hosted signing workflow.
+It emits a digest receipt only when all four checks succeed. It does not
+install packages, authenticate the separate qualification JSON reports or
+perform an independent rebuild or security audit.
+
 ## Install a seed node
 
 Compare the archive SHA-256 against the digest from your trusted source or

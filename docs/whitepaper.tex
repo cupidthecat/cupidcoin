@@ -357,18 +357,20 @@ directories. After a connection through an SSH tunnel, the observer
 downloaded one block per pass. It kept its tip until the downloaded branch
 had more work, switched to the verified competing tip at height 17,
 and verified it again after reindex. The experiment repeated the result
-in two storage modes. One operator administered both hosts, and the forks
-contained only coinbase transactions. Sustained public operation,
-independent operators, and recovery under longer partitions remain
-qualification requirements.
+in two storage modes. A subsequent experiment confirmed a signed payment,
+reorganized it back into the pending pool, and confirmed the same signed
+bytes on the new branch. An older encrypted backup found the receipt after
+reconfirmation. Both experiments used isolated forks under one operator.
+Longer partitions and sustained operation by independent miners and nodes
+remain unverified.
 
 \section{Conclusion}
 
 CupidCoin combines post-quantum transaction authorization with local
 validation of proof-of-work history. Its test networks exercise payments,
 mining, competing histories, and recovery. The remaining work includes
-independent review, long-running network and storage qualification,
-reproducible releases, and permanent launch decisions. Protocol changes
+independent security review, signed and reproducible releases, long-running
+network and storage qualification, and permanent launch decisions. Protocol changes
 need explicit validity and compatibility rules, public review, and a
 deployment procedure that ordinary operators can verify independently.
 
@@ -384,7 +386,7 @@ and \href{https://github.com/cupidthecat/cupidcoin/blob/main/docs/validation.md}
 track subsequent work. Reproduce the experiments using the
 \href{https://github.com/cupidthecat/cupidcoin/blob/9ba1ecaf7f7ea8c8080ff649057aeee0e38d64f9/docs/research/signing-transcript.md}{signing-transcript study}
 and the
-\href{https://github.com/cupidthecat/cupidcoin/blob/9ba1ecaf7f7ea8c8080ff649057aeee0e38d64f9/docs/research/testnet-wan-fork-recovery-2026-12-04.md}{two-host fork record}.
+\href{https://github.com/cupidthecat/cupidcoin/blob/aeb52c9e649b05b57abd0df0037a0242fe176247/docs/research/testnet-wan-fork-recovery-2026-12-04.md}{two-host fork record}.
 See the
 \href{https://github.com/cupidthecat/cupidcoin/blob/main/docs/protocol-changes.md}{protocol change process}
 and \href{https://github.com/cupidthecat/cupidcoin/blob/main/docs/launch-readiness.md}{launch requirements}
