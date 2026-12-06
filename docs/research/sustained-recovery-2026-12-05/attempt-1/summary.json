@@ -1,0 +1,51 @@
+{
+  "active_windows": 0,
+  "all_commands_exit_zero": true,
+  "all_services_exit_zero": true,
+  "attempt": 1,
+  "clock_difference_cause": "unknown",
+  "command_end_minus_watchdog_seconds": 0.0003272419999120757,
+  "commands_completed": 1225,
+  "event_counts": {
+    "command_end": 1225,
+    "command_start": 1225,
+    "disposable_bytes": 5,
+    "service_ready": 5,
+    "service_start": 5,
+    "service_stop": 5,
+    "signed_batch": 173,
+    "trial_failure": 1,
+    "trial_start": 1,
+    "watchdog_failure": 1
+  },
+  "inner": {
+    "elapsed_monotonic_seconds": 72.95121661200028,
+    "finished_utc": "2026-12-06T03:04:25.354338+00:00",
+    "started_utc": "2026-12-06T03:03:04.090237+00:00",
+    "utc_span_seconds": 81.264101
+  },
+  "inner_completed": false,
+  "inner_passed": false,
+  "last_command_end_t": 58.1593686010001,
+  "last_mining_command": {
+    "first_height": 2859,
+    "label": "command-01225",
+    "last_height": 2874,
+    "records": 16,
+    "stderr_bytes": 0
+  },
+  "original_failing_process_status_captured": false,
+  "recorded_signed_batches": 173,
+  "services_stopped": 5,
+  "supervisor": {
+    "elapsed_monotonic_seconds": 73.03485680699941,
+    "finished_utc": "2026-12-06T03:04:25.376139+00:00",
+    "leftover_process_group": false,
+    "returncode": 1,
+    "started_utc": "2026-12-06T03:03:04.028136+00:00",
+    "timed_out": false,
+    "utc_span_seconds": 81.348003
+  },
+  "supervisor_passed": false,
+  "watchdog_event_t": 58.159041359000184
+}

@@ -1,0 +1,1768 @@
+{
+  "observed_through_t": 396.3999592629998,
+  "interval_start_t": 208.09353873999953,
+  "interval_end_t": 211.37920197399944,
+  "failed_probes": [
+    {
+      "cycle": "cycle-1",
+      "error": null,
+      "kind": "probe",
+      "observed": null,
+      "phase": "initial-winning-recovery",
+      "probe": "headers",
+      "request_seconds": 3.2847667030000594,
+      "seconds": 3.284767782000017,
+      "started": 208.09353873999953,
+      "t": 211.37830990199927,
+      "utc": "2026-12-06T03:15:21.762237+00:00",
+      "validation_seconds": 1.3700000636163168e-06
+    },
+    {
+      "cycle": "cycle-1",
+      "error": null,
+      "kind": "probe",
+      "observed": {
+        "pending_count": 0,
+        "tip": "0c38246d6bd0f6815d34daf07e6b229fc00421816637df8257881a7570bafa55b89717b3d7c4c147c7895847d1f2a614",
+        "tip_height": 3001
+      },
+      "phase": "initial-winning-recovery",
+      "probe": "rpc",
+      "request_seconds": 3.280907076999938,
+      "seconds": 3.2815771929999755,
+      "started": 208.09762093599966,
+      "t": 211.37920197399944,
+      "utc": "2026-12-06T03:15:21.763129+00:00",
+      "validation_seconds": 0.0006706900003337068
+    }
+  ],
+  "overlapping_commands": [
+    {
+      "start": {
+        "argv": [
+          "${BUILD_DIR}/cupidcoin",
+          "--network",
+          "regtest",
+          "--datadir",
+          "${ATTEMPT_2_WORKDIR}/receiver",
+          "rpc-info"
+        ],
+        "kind": "command_start",
+        "label": "command-01957",
+        "t": 208.0923609679994,
+        "utc": "2026-12-06T03:15:18.476289+00:00"
+      },
+      "end": {
+        "kind": "command_end",
+        "label": "command-01957",
+        "pid": 50575,
+        "returncode": 0,
+        "seconds": 3.2844162410001445,
+        "t": 211.37677646299926,
+        "utc": "2026-12-06T03:15:21.760704+00:00"
+      },
+      "stdout": "{\"tip\":\"079edd36c86c5d6786aa5b513ca40a5a7f049565776e10f2e0e789060e3f27a88f29c38fba4199e02d92b0ed164004c3\",\"tip_height\":3000,\"pending_count\":0}\n"
+    }
+  ],
+  "rpc_before": {
+    "cycle": "cycle-1",
+    "error": null,
+    "kind": "probe",
+    "observed": {
+      "pending_count": 0,
+      "tip": "079edd36c86c5d6786aa5b513ca40a5a7f049565776e10f2e0e789060e3f27a88f29c38fba4199e02d92b0ed164004c3",
+      "tip_height": 3000
+    },
+    "phase": "initial-winning-recovery",
+    "probe": "rpc",
+    "request_seconds": 0.0028726050004479475,
+    "seconds": 0.0028868509998574154,
+    "started": 208.04461755899956,
+    "t": 208.04750642999988,
+    "utc": "2026-12-06T03:15:18.431433+00:00",
+    "validation_seconds": 1.4384999303729273e-05
+  },
+  "rpc_after": {
+    "cycle": "cycle-1",
+    "error": null,
+    "kind": "probe",
+    "observed": {
+      "pending_count": 0,
+      "tip": "0c38246d6bd0f6815d34daf07e6b229fc00421816637df8257881a7570bafa55b89717b3d7c4c147c7895847d1f2a614",
+      "tip_height": 3001
+    },
+    "phase": "initial-winning-recovery",
+    "probe": "rpc",
+    "request_seconds": 0.0032256619997497182,
+    "seconds": 0.00362890900032653,
+    "started": 211.42935351799952,
+    "t": 211.43298591599978,
+    "utc": "2026-12-06T03:15:21.816913+00:00",
+    "validation_seconds": 0.00040355100009037415
+  },
+  "initial_recovery_complete": {
+    "after": {
+      "blocks": 3511,
+      "branch_nodes": 54582,
+      "coins": 3184,
+      "omitted_bodies": 2432,
+      "omitted_trees": 2414,
+      "tip": "0c38246d6bd0f6815d34daf07e6b229fc00421816637df8257881a7570bafa55b89717b3d7c4c147c7895847d1f2a614",
+      "transaction_ids": 3184
+    },
+    "body_retrieval": {
+      "bytes": 276432,
+      "count": 468,
+      "signed_blocks": 30
+    },
+    "kind": "initial_recovery_complete",
+    "live_state": {
+      "accepted_records": {
+        "rows": 3511,
+        "sha256": "99a04afb07b91f86c3a153699239c6f3238925b69a16ad23bbccc37246fcbd3e"
+      },
+      "branch_roots": {
+        "rows": 3511,
+        "sha256": "9e01f97ac6dfea55c260dfa4fdcb24bd5e7a830b7984a766705f49dfabc5213f"
+      },
+      "metadata": {
+        "rows": 3511,
+        "sha256": "ca43107b628032ba9a3a1ab90694013c8ef46a0af8dc71ebac42af8af4b5a1e2"
+      },
+      "retained_bodies": {
+        "rows": 1079,
+        "sha256": "ec40cc30d8673e72637c36acd7bdff4f101b83ef0abf984362b65c214e2af140"
+      },
+      "retained_undo": {
+        "rows": 611,
+        "sha256": "36fe1615277039706a837ba24f4a77035cc77275cd8e308e428c9c19acb2f0cc"
+      },
+      "selected_coins": {
+        "rows": 3184,
+        "sha256": "3c7d6ffc9cd4bfb15dd2e01f091587fdac8a58f9b0b07d2933997c4115d65f05"
+      },
+      "selected_history": {
+        "rows": 3184,
+        "sha256": "0320218f087fb62864c186f645e5a675e64a08008f1aa86f8640e073fb24c969"
+      },
+      "selected_tip": {
+        "rows": 1,
+        "sha256": "6f107bf2b2648c0e26f6d4b630561aa66a0e6da9a93e0ec014861739d1179bbc"
+      }
+    },
+    "seconds": 54.52515336400029,
+    "t": 211.56293904299946,
+    "tip": {
+      "pending_count": 0,
+      "tip": "0c38246d6bd0f6815d34daf07e6b229fc00421816637df8257881a7570bafa55b89717b3d7c4c147c7895847d1f2a614",
+      "tip_height": 3001
+    },
+    "utc": "2026-12-06T03:15:21.946865+00:00"
+  },
+  "resource_summary": {
+    "samples": 39,
+    "first": {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 24748032,
+      "VmSize": 28975104,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152551424,
+        "rchar": 5034261553,
+        "read_bytes": 0,
+        "syscr": 1312423,
+        "syscw": 302109,
+        "wchar": 871301049,
+        "write_bytes": 329949184
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 9601024,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128699,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 207.8229503119992,
+      "utc": "2026-12-06T03:15:18.206877+00:00"
+    },
+    "last": {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 154652672,
+        "rchar": 6057809861,
+        "read_bytes": 0,
+        "syscr": 1563051,
+        "syscw": 360974,
+        "wchar": 1088925811,
+        "write_bytes": 363798528
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 20037632,
+      "phase": "growth-01",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455560873,
+          "read_bytes": 0,
+          "syscr": 128908,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 211.670950533,
+      "utc": "2026-12-06T03:15:22.054878+00:00"
+    },
+    "peak_receiver_rss": 25743360,
+    "peak_reference_rss": 23453696
+  },
+  "resource_records": [
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 24748032,
+      "VmSize": 28975104,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152551424,
+        "rchar": 5034261553,
+        "read_bytes": 0,
+        "syscr": 1312423,
+        "syscw": 302109,
+        "wchar": 871301049,
+        "write_bytes": 329949184
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 9601024,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128699,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 207.8229503119992,
+      "utc": "2026-12-06T03:15:18.206877+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 24748032,
+      "VmSize": 28975104,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152551424,
+        "rchar": 5058820033,
+        "read_bytes": 0,
+        "syscr": 1318528,
+        "syscw": 310844,
+        "wchar": 889419345,
+        "write_bytes": 347811840
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 9601024,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128742,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 207.92358587499984,
+      "utc": "2026-12-06T03:15:18.307513+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 24748032,
+      "VmSize": 28975104,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152551424,
+        "rchar": 5060061121,
+        "read_bytes": 0,
+        "syscr": 1318995,
+        "syscw": 310844,
+        "wchar": 889419345,
+        "write_bytes": 347811840
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 9601024,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128764,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 208.02418682199914,
+      "utc": "2026-12-06T03:15:18.408113+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 24748032,
+      "VmSize": 28975104,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152551424,
+        "rchar": 5082462145,
+        "read_bytes": 0,
+        "syscr": 1324555,
+        "syscw": 310844,
+        "wchar": 889419345,
+        "write_bytes": 347811840
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 9601024,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 208.12486487799924,
+      "utc": "2026-12-06T03:15:18.508792+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 24748032,
+      "VmSize": 28975104,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152551424,
+        "rchar": 5158737857,
+        "read_bytes": 0,
+        "syscr": 1343177,
+        "syscw": 310844,
+        "wchar": 889419345,
+        "write_bytes": 347811840
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 9601024,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 208.22554597899943,
+      "utc": "2026-12-06T03:15:18.609473+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25554944,
+      "VmSize": 29925376,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152551424,
+        "rchar": 5202978753,
+        "read_bytes": 0,
+        "syscr": 1353978,
+        "syscw": 311125,
+        "wchar": 890570321,
+        "write_bytes": 348676096
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 10788864,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 208.32620760899954,
+      "utc": "2026-12-06T03:15:18.710134+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152551424,
+        "rchar": 5235214273,
+        "read_bytes": 0,
+        "syscr": 1361848,
+        "syscw": 314443,
+        "wchar": 904160849,
+        "write_bytes": 349876224
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 11796480,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 208.42684350199943,
+      "utc": "2026-12-06T03:15:18.810770+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152551424,
+        "rchar": 5260363713,
+        "read_bytes": 0,
+        "syscr": 1367988,
+        "syscw": 316940,
+        "wchar": 914388561,
+        "write_bytes": 350412800
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 12333056,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 208.52756133499952,
+      "utc": "2026-12-06T03:15:18.911488+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152551424,
+        "rchar": 5286635457,
+        "read_bytes": 0,
+        "syscr": 1374402,
+        "syscw": 319861,
+        "wchar": 926352977,
+        "write_bytes": 351014912
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 12902400,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 208.62828155399984,
+      "utc": "2026-12-06T03:15:19.012208+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152551424,
+        "rchar": 5311920065,
+        "read_bytes": 0,
+        "syscr": 1380575,
+        "syscw": 322931,
+        "wchar": 938927697,
+        "write_bytes": 351629312
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 13451264,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 208.7289554709996,
+      "utc": "2026-12-06T03:15:19.112882+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152551424,
+        "rchar": 5348370369,
+        "read_bytes": 0,
+        "syscr": 1389474,
+        "syscw": 327442,
+        "wchar": 957404753,
+        "write_bytes": 352407552
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 14225408,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 208.8296443679992,
+      "utc": "2026-12-06T03:15:19.213571+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152551424,
+        "rchar": 5434935233,
+        "read_bytes": 0,
+        "syscr": 1410608,
+        "syscw": 339008,
+        "wchar": 1004779089,
+        "write_bytes": 354201600
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16011264,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 208.93032592099917,
+      "utc": "2026-12-06T03:15:19.314253+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5468788673,
+        "read_bytes": 0,
+        "syscr": 1418873,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 209.0308919379995,
+      "utc": "2026-12-06T03:15:19.414819+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5484517313,
+        "read_bytes": 0,
+        "syscr": 1422713,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 209.13187555699915,
+      "utc": "2026-12-06T03:15:19.515802+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5497563073,
+        "read_bytes": 0,
+        "syscr": 1425898,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 209.23270493999917,
+      "utc": "2026-12-06T03:15:19.616632+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5510518721,
+        "read_bytes": 0,
+        "syscr": 1429061,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 209.3333931069992,
+      "utc": "2026-12-06T03:15:19.717320+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5530429377,
+        "read_bytes": 0,
+        "syscr": 1433922,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 209.43402993199925,
+      "utc": "2026-12-06T03:15:19.817957+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5577770945,
+        "read_bytes": 0,
+        "syscr": 1445480,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 209.5347261249999,
+      "utc": "2026-12-06T03:15:19.918653+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5611030465,
+        "read_bytes": 0,
+        "syscr": 1453600,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 209.63544769700002,
+      "utc": "2026-12-06T03:15:20.019375+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5624510401,
+        "read_bytes": 0,
+        "syscr": 1456891,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 209.73630341699936,
+      "utc": "2026-12-06T03:15:20.120231+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5637777345,
+        "read_bytes": 0,
+        "syscr": 1460130,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 209.83703113299998,
+      "utc": "2026-12-06T03:15:20.220958+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5650794433,
+        "read_bytes": 0,
+        "syscr": 1463308,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 209.9377823499999,
+      "utc": "2026-12-06T03:15:20.321709+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5692512193,
+        "read_bytes": 0,
+        "syscr": 1473493,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 210.03851548999955,
+      "utc": "2026-12-06T03:15:20.422442+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5718951873,
+        "read_bytes": 0,
+        "syscr": 1479948,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 210.13925429099982,
+      "utc": "2026-12-06T03:15:20.523183+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5738387393,
+        "read_bytes": 0,
+        "syscr": 1484693,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 210.23994091199984,
+      "utc": "2026-12-06T03:15:20.623868+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5756286913,
+        "read_bytes": 0,
+        "syscr": 1489063,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 210.34066696299942,
+      "utc": "2026-12-06T03:15:20.724594+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5775964097,
+        "read_bytes": 0,
+        "syscr": 1493867,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 210.44132318799984,
+      "utc": "2026-12-06T03:15:20.825250+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5795395521,
+        "read_bytes": 0,
+        "syscr": 1498611,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 210.5421711199997,
+      "utc": "2026-12-06T03:15:20.926098+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5834377153,
+        "read_bytes": 0,
+        "syscr": 1508128,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 210.64283879699997,
+      "utc": "2026-12-06T03:15:21.026766+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5866538945,
+        "read_bytes": 0,
+        "syscr": 1515980,
+        "syscw": 340283,
+        "wchar": 1009408657,
+        "write_bytes": 354664448
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 16154624,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 210.76438833799966,
+      "utc": "2026-12-06T03:15:21.148315+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5918549953,
+        "read_bytes": 0,
+        "syscr": 1528678,
+        "syscw": 346685,
+        "wchar": 1032034889,
+        "write_bytes": 359444480
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 19222456,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 210.8652182699998,
+      "utc": "2026-12-06T03:15:21.249145+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5939873729,
+        "read_bytes": 0,
+        "syscr": 1533884,
+        "syscw": 348399,
+        "wchar": 1039055433,
+        "write_bytes": 359845888
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 19623864,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 210.9659112949994,
+      "utc": "2026-12-06T03:15:21.349839+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5959735233,
+        "read_bytes": 0,
+        "syscr": 1538733,
+        "syscw": 349949,
+        "wchar": 1045404233,
+        "write_bytes": 360181760
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 19939256,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 211.06653038699915,
+      "utc": "2026-12-06T03:15:21.450457+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5979269057,
+        "read_bytes": 0,
+        "syscr": 1543502,
+        "syscw": 351477,
+        "wchar": 1051662921,
+        "write_bytes": 360480768
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 20230072,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 211.16729308499998,
+      "utc": "2026-12-06T03:15:21.551221+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 152850432,
+        "rchar": 5997438913,
+        "read_bytes": 0,
+        "syscr": 1547938,
+        "syscw": 353011,
+        "wchar": 1057946185,
+        "write_bytes": 360767488
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 20516792,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 211.26810301499972,
+      "utc": "2026-12-06T03:15:21.652030+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 154652672,
+        "rchar": 6054508481,
+        "read_bytes": 0,
+        "syscr": 1561871,
+        "syscw": 360174,
+        "wchar": 1087281769,
+        "write_bytes": 362151936
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 20037632,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128776,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 211.36896597799932,
+      "utc": "2026-12-06T03:15:21.752895+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 154652672,
+        "rchar": 6055430085,
+        "read_bytes": 0,
+        "syscr": 1562180,
+        "syscw": 360973,
+        "wchar": 1088925730,
+        "write_bytes": 363798528
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 20037632,
+      "phase": "initial-winning-recovery",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128788,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 211.46965526199983,
+      "utc": "2026-12-06T03:15:21.853582+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 154652672,
+        "rchar": 6056699845,
+        "read_bytes": 0,
+        "syscr": 1562665,
+        "syscw": 360973,
+        "wchar": 1088925730,
+        "write_bytes": 363798528
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 20037632,
+      "phase": "growth-01",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455548585,
+          "read_bytes": 0,
+          "syscr": 128873,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 211.57020967699918,
+      "utc": "2026-12-06T03:15:21.954135+00:00"
+    },
+    {
+      "Threads": 1,
+      "VmHWM": 25743360,
+      "VmRSS": 25735168,
+      "VmSize": 30027776,
+      "cycle": "cycle-1",
+      "io": {
+        "cancelled_write_bytes": 154652672,
+        "rchar": 6057809861,
+        "read_bytes": 0,
+        "syscr": 1563051,
+        "syscw": 360974,
+        "wchar": 1088925811,
+        "write_bytes": 363798528
+      },
+      "kind": "resource",
+      "named_directory_bytes": 38028641,
+      "open_unlinked_regular_bytes": 20037632,
+      "phase": "growth-01",
+      "source": {
+        "Threads": 1,
+        "VmHWM": 23453696,
+        "VmRSS": 23453696,
+        "VmSize": 29151232,
+        "io": {
+          "cancelled_write_bytes": 0,
+          "rchar": 455560873,
+          "read_bytes": 0,
+          "syscr": 128908,
+          "syscw": 9,
+          "wchar": 81,
+          "write_bytes": 36864
+        },
+        "named_directory_bytes": 30184777,
+        "open_unlinked_regular_bytes": 0
+      },
+      "t": 211.670950533,
+      "utc": "2026-12-06T03:15:22.054878+00:00"
+    }
+  ]
+}

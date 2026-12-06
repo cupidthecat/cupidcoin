@@ -1,0 +1,23 @@
+{
+  "utc": "2026-12-06T03:05:59.448110+00:00",
+  "python": "3.12.3",
+  "source": "/usr/lib/python3.12/subprocess.py",
+  "internal_poll_sha256": "16193e372b7d358776e85af35d58ca17045ea87e04e93638e60927978ae7080e",
+  "purpose": "controlled child-exit case, not reconstruction of uncaptured first-run /proc status",
+  "pid": 43932,
+  "waitpid_lock_held": true,
+  "observed_fields": {
+    "Name": "true",
+    "State": "Z (zombie)",
+    "Pid": "43932",
+    "PPid": "43930",
+    "VmRSS": null,
+    "VmHWM": null
+  },
+  "first_poll": null,
+  "second_poll": null,
+  "memory_missing": true,
+  "original_sampler_would_raise": true,
+  "reaped_exit_code": 0,
+  "reproduced": true
+}

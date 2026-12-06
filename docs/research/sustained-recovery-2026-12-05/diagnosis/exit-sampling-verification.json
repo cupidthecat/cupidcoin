@@ -1,0 +1,76 @@
+{
+  "scope": "sampler-only regression checks; no CupidCoin command or workload",
+  "passed": true,
+  "cases": [
+    {
+      "case": "normal exited child while another waiter owns lock",
+      "passed": true,
+      "exit_code": 0,
+      "events": [
+        {
+          "kind": "process_memory_missing",
+          "memory": {},
+          "pid": 45812,
+          "returncode": null,
+          "status": "Name:\ttrue\nState:\tZ (zombie)\nTgid:\t45812\nNgid:\t0\nPid:\t45812\nPPid:\t45811\nTracerPid:\t0\nUid:\t1000\t1000\t1000\t1000\nGid:\t1000\t1000\t1000\t1000\nFDSize:\t0\nGroups:\t27 1000 \nNStgid:\t45812\nNSpid:\t45812\nNSpgid:\t45811\nNSsid:\t45811\nThreads:\t1\nSigQ:\t4/63230\nSigPnd:\t0000000000000000\nShdPnd:\t0000000000000000\nSigBlk:\t0000000000000000\nSigIgn:\t0000000000000000\nSigCgt:\t0000000000000000\nCapInh:\t0000000000000000\nCapPrm:\t0000000000000000\nCapEff:\t0000000000000000\nCapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\nNoNewPrivs:\t0\nSeccomp:\t2\nSeccomp_filters:\t1\nSpeculation_Store_Bypass:\tthread force mitigated\nSpeculationIndirectBranch:\tconditional force disabled\nCpus_allowed:\tfffff\nCpus_allowed_list:\t0-19\nMems_allowed:\t1\nMems_allowed_list:\t0\nvoluntary_ctxt_switches:\t1\nnonvoluntary_ctxt_switches:\t0\n",
+          "t": 0.0024622660002933117,
+          "utc": "2026-12-06T03:08:57.508728+00:00"
+        },
+        {
+          "kind": "process_memory_exit_resolved",
+          "pid": 45812,
+          "returncode": 0,
+          "seconds": 0.03171560299961129,
+          "t": 0.03417995800009521,
+          "utc": "2026-12-06T03:08:57.540430+00:00"
+        }
+      ]
+    },
+    {
+      "case": "live child still missing metrics",
+      "passed": true,
+      "seconds": 0.10050212999976793,
+      "error": "watchdog: process 45814 lacks memory statistics and did not exit within 0.1 seconds",
+      "status_source": "controlled snapshot for an actual running child",
+      "events": [
+        {
+          "kind": "process_memory_missing",
+          "memory": {},
+          "pid": 45814,
+          "returncode": null,
+          "status": "Name:\tsleep\nState:\tS (sleeping)\nPid:\t45814\n",
+          "t": 0.035449388999950315,
+          "utc": "2026-12-06T03:08:57.541695+00:00"
+        },
+        {
+          "kind": "process_memory_unresolved",
+          "pid": 45814,
+          "returncode": null,
+          "seconds": 0.10025419999965379,
+          "status": "Name:\tsleep\nState:\tS (sleeping)\nPid:\t45814\n",
+          "t": 0.13570340200021747,
+          "utc": "2026-12-06T03:08:57.641947+00:00"
+        }
+      ]
+    },
+    {
+      "case": "partial snapshot over high-water limit",
+      "passed": true,
+      "seconds": 0.0001361679996989551,
+      "error": "watchdog: process 45815 exceeds 512 MiB RSS/high-water",
+      "status_source": "controlled snapshot for an actual running child",
+      "events": [
+        {
+          "kind": "process_memory_limit",
+          "memory": {
+            "VmHWM": 536871936
+          },
+          "pid": 45815,
+          "status": "Name:\tsleep\nState:\tS (sleeping)\nVmHWM:\t524289 kB\nPid:\t45815\n",
+          "t": 0.13749909499983914,
+          "utc": "2026-12-06T03:08:57.643742+00:00"
+        }
+      ]
+    }
+  ]
+}

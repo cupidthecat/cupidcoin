@@ -1,0 +1,14 @@
+{
+  "attempt": 2,
+  "started_utc": "2026-12-06T03:11:34.867380+00:00",
+  "limit_seconds": 2700,
+  "harness_sha256": "f1edbb33ac41c8f5c7fae9e9ac7abd16b3654676c71513e76c694a84728f6eaf",
+  "plan_sha256": "17d7d8ee381fdcde1c50554c68a150a1561d673f56293e0c0fa176af35898f85",
+  "timed_out": false,
+  "leftover_process_group": false,
+  "pid": 46036,
+  "returncode": 1,
+  "elapsed_seconds": 814.6655164809999,
+  "finished_utc": "2026-12-06T03:26:12.806013+00:00",
+  "passed": false
+}
