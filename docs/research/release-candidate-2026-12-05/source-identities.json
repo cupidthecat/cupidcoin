@@ -1,0 +1,89 @@
+{
+  "comparisons": [
+    {
+      "all_changes_under_docs": true,
+      "all_other_tracked_paths_identical": true,
+      "candidate_revision": "4d3ed9ecc194ddd6a1c82a69c311ee5115038c70",
+      "changed_paths": [
+        "docs/deployment/testnet-v1-linux.md",
+        "docs/launch-readiness.md",
+        "docs/production-review.md",
+        "docs/research/archived-branch-recovery.md",
+        "docs/roadmap.md",
+        "docs/whitepaper.pdf",
+        "docs/whitepaper.tex"
+      ],
+      "earlier_revision": "3cf29bc06e1158c141eae8ae3cc827ce6578c298"
+    },
+    {
+      "all_changes_under_docs": true,
+      "all_other_tracked_paths_identical": true,
+      "candidate_revision": "4d3ed9ecc194ddd6a1c82a69c311ee5115038c70",
+      "changed_paths": [
+        "docs/deployment/testnet-v1-linux.md",
+        "docs/launch-readiness.md",
+        "docs/production-review.md",
+        "docs/research/archived-branch-recovery.md",
+        "docs/roadmap.md",
+        "docs/whitepaper.pdf",
+        "docs/whitepaper.tex"
+      ],
+      "earlier_revision": "3c3df9dfc4aee1f981278a643dd8a3fcf9360441"
+    }
+  ],
+  "files": [
+    {
+      "git_blob": "cc0fa074d03a33b040839536d934b4b9f9c0199a",
+      "path": ".github/workflows/ci.yml",
+      "sha256": "a4b3f02f690a241f5adafe9acd3c94ea8effe9a0ecf4103c7ced66c85b53747c"
+    },
+    {
+      "git_blob": "7ef9e6f66820c63e415c053470f0f45907d51f8d",
+      "path": ".github/workflows/macos-wallet-storage.yml",
+      "sha256": "4efdf28850124b0ab044bbb39f418897f0f4fcaa3ca9f55444a90761ae8de865"
+    },
+    {
+      "git_blob": "4f49ce1c4cc4bcd64818aee744eea2143b68b79c",
+      "path": ".github/workflows/testnet-packages.yml",
+      "sha256": "4cf6a72bbdee6654c7a4dd33895b907e4522b585b4eff3666876bb89fa75a7aa"
+    },
+    {
+      "git_blob": "8f37a9b250173e4881b7fae984eb590c8576b569",
+      "path": ".github/workflows/testnet-wallet-packages.yml",
+      "sha256": "19651bc49ea33b8a0470bd2406417846343333a34621d83cc504df9ed91192e9"
+    },
+    {
+      "git_blob": "cfcc938505aeb85dec937dab0feae7fdb8ada031",
+      "path": ".github/workflows/windows-wallet-storage.yml",
+      "sha256": "f54c6d68122d11e1724a548c21e274f8c3ed6029e68ca301f21ecfc84c1c263c"
+    },
+    {
+      "git_blob": "39b9e9f3274caeab7d5c1637958ebe6bc0dcb1ec",
+      "path": "contrib/check-node-rebuild.py",
+      "sha256": "176068d2576ac1357707ba2325567f89bda45db16afd8f23f0af82a98b6a8323"
+    },
+    {
+      "git_blob": "8147c349460890bec79622f2db3ce591b3e40560",
+      "path": "contrib/check-testnet-peers.py",
+      "sha256": "bfae01fb4753e8368a3f158e4c7d26358f000c7e20c8de4258029d241b1993e2"
+    },
+    {
+      "git_blob": "adb95197cbef79ed71687d2836ce73932ca5033b",
+      "path": "contrib/testnet_package.py",
+      "sha256": "3ab78d903ea6ff193b898eb2dbc75e911d2e8a92ac7149fa3e96b193ee2b03d1"
+    },
+    {
+      "git_blob": "74d42a75cc063a8a1a4db5b7de92dac349db0437",
+      "path": "contrib/verify-testnet-release.py",
+      "sha256": "57018f15ea8759d71bc99baf0fdb8b2a1cc0ebe35ec113954855ed7e049a91d9"
+    },
+    {
+      "git_blob": "03e8acfae5f9f0720c6aceeca0f3d43bfbea10cc",
+      "path": "contrib/wallet_package.py",
+      "sha256": "0ce0a4c7296aa2eb222fdc5914e7602279949f1e77e0387f787b5db35bcd0c3c"
+    }
+  ],
+  "source_date_epoch": 1796524149,
+  "source_revision": "4d3ed9ecc194ddd6a1c82a69c311ee5115038c70",
+  "tree": "45e4a8c8895d73c83bd3d3b5f252b36053575333"
+}

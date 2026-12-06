@@ -1,0 +1,26 @@
+{
+  "verified_at_utc": "2026-12-06T02:39:04.446879+00:00",
+  "python": "3.14.3 (tags/v3.14.3:323c59a, Feb  3 2026, 16:04:56) [MSC v.1944 64 bit (AMD64)]",
+  "gh": "gh version 2.100.0 (2026-09-03)\nhttps://github.com/cli/cli/releases/tag/v2.100.0",
+  "verifier_sha256": "57018f15ea8759d71bc99baf0fdb8b2a1cc0ebe35ec113954855ed7e049a91d9",
+  "downloaded_attestation_bundles": [
+    {
+      "file": "sha256-5049e65b4f23f24bd86895b7e19b1df07f9a74de7212de5f26faf6d9d09773cb.jsonl",
+      "sha256": "858280f9e2775399cf96d43c3d0d5a2648afdc409d1d58db5db6709d36274777"
+    },
+    {
+      "file": "sha256-bc7264640baafb2f4c10f4132323c536619b6b4eeb3239d9e8c90fd957a6972e.jsonl",
+      "sha256": "858280f9e2775399cf96d43c3d0d5a2648afdc409d1d58db5db6709d36274777"
+    },
+    {
+      "file": "sha256-9ef59c63cead1e7627169f44f9e87d0f1bcdba2603bc068ec569fc12d694d741.jsonl",
+      "sha256": "87921b7d333fad4ea81fff7360dfc5fe03e94fe11e3cbd09cb3ccf89e81e9219"
+    },
+    {
+      "file": "sha256-27aedef8565f432006292909b62d125be17135b6818f9cb6dd83e8d67be41b2b.jsonl",
+      "sha256": "87921b7d333fad4ea81fff7360dfc5fe03e94fe11e3cbd09cb3ccf89e81e9219"
+    }
+  ],
+  "qualification_reports_are_separate_from_attested_package_subjects": true,
+  "independently_operated_rebuild": false
+}

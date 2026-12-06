@@ -1,0 +1,27 @@
+{
+  "source_revision": "4d3ed9ecc194ddd6a1c82a69c311ee5115038c70",
+  "source_ref": "refs/heads/main",
+  "deny_self_hosted_runners": true,
+  "subjects": [
+    {
+      "file": "cupidcoin-testnet-v1-linux-x86_64-4d3ed9ecc194.tar.gz",
+      "sha256": "5049e65b4f23f24bd86895b7e19b1df07f9a74de7212de5f26faf6d9d09773cb",
+      "signer_workflow": "cupidthecat/cupidcoin/.github/workflows/testnet-packages.yml"
+    },
+    {
+      "file": "cupidcoin-testnet-v1-linux-aarch64-4d3ed9ecc194.tar.gz",
+      "sha256": "bc7264640baafb2f4c10f4132323c536619b6b4eeb3239d9e8c90fd957a6972e",
+      "signer_workflow": "cupidthecat/cupidcoin/.github/workflows/testnet-packages.yml"
+    },
+    {
+      "file": "cupidcoin-testnet-wallet_0.1.0~testnet.1796524149+git4d3ed9ecc194_amd64.deb",
+      "sha256": "9ef59c63cead1e7627169f44f9e87d0f1bcdba2603bc068ec569fc12d694d741",
+      "signer_workflow": "cupidthecat/cupidcoin/.github/workflows/testnet-wallet-packages.yml"
+    },
+    {
+      "file": "cupidcoin-testnet-wallet_0.1.0~testnet.1796524149+git4d3ed9ecc194_arm64.deb",
+      "sha256": "27aedef8565f432006292909b62d125be17135b6818f9cb6dd83e8d67be41b2b",
+      "signer_workflow": "cupidthecat/cupidcoin/.github/workflows/testnet-wallet-packages.yml"
+    }
+  ]
+}
