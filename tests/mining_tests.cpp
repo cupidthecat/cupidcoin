@@ -1,14 +1,19 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/node.hpp"
+#include "../src/local_rpc_runtime.hpp"
 #include "../src/mining_ranges.hpp"
 #include <sqlite3.h>
 #include <algorithm>
+#include <cerrno>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <future>
 #include <iostream>
 #include <limits>
 #include <new>
 #include <string_view>
+#include <poll.h>
 #include <unistd.h>
 
 // Count ordinary C++ allocations only. SQLite and OpenSSL retain their allocators.
@@ -142,6 +147,161 @@ std::vector<OutPoint> fund(Node& node, const Hash& owner, std::size_t blocks, st
             result.push_back({id, static_cast<std::uint32_t>(index)});
     }
     return result;
+}
+
+void timestamp_boundary_test(const std::filesystem::path& directory, const Hash& owner) {
+    auto params = parameters();
+    params.max_future_seconds = 120;
+    Node node(directory, params);
+    const auto now = params.genesis_timestamp + 100;
+    auto first = reward_block(node.chain(), owner, 1);
+    first.header.timestamp = now + params.max_future_seconds;
+    first.header.nonce = 0;
+    mine_header(first.header, params);
+    node.accept_block(first, now);
+    const auto tip = node.chain().tip();
+    const auto headers = node.chain().validation_ancestry(tip);
+    require(median_time(headers) == first.header.timestamp, "accepted future-bound block sets median time");
+    rejects("no valid template timestamp at current clock", [&] {
+        (void)node.mining_template(owner, now);
+    }, "future");
+    rejects("solo mining cannot begin with an impossible timestamp", [&] {
+        (void)node.mine(owner, now);
+    }, "future");
+    rejects("clock rollback still precludes mining", [&] {
+        (void)node.mining_template(owner, now - 1);
+    }, "future");
+    require(node.chain().tip() == tip && node.chain().arrival_count() == 1,
+            "unavailable timestamp leaves chain unchanged");
+
+    auto boundary = node.mining_template(owner, now + 1);
+    require(boundary.header.timestamp == now + 1 + params.max_future_seconds,
+            "template permits exactly the future-time boundary");
+    mine_header(boundary.header, params);
+    rejects("consensus rejects the same proof one second earlier", [&] {
+        validate_header(boundary.header, headers, params, now);
+    }, "future");
+    validate_header(boundary.header, headers, params, now + 1);
+    require(node.mine(owner, now + 1).header.timestamp == boundary.header.timestamp,
+            "solo mining resumes when a valid timestamp exists");
+
+    constexpr auto last = std::numeric_limits<std::uint64_t>::max();
+    auto later = node.mining_template(owner, last);
+    require(later.header.timestamp == last, "template accepts UINT64_MAX without adding the future window");
+    mine_header(later.header, params);
+    const auto later_headers = node.chain().validation_ancestry(node.chain().tip());
+    validate_header(later.header, later_headers, params, last - params.max_future_seconds);
+    rejects("consensus rejects a future timestamp near UINT64_MAX", [&] {
+        validate_header(later.header, later_headers, params, last - params.max_future_seconds - 1);
+    }, "future");
+    node.accept_block(later, last);
+    require(node.mining_template(owner, last).header.timestamp == last,
+            "near-limit timestamp can be reused while median time is lower");
+    (void)node.mine(owner, last);
+    (void)node.mine(owner, last);
+    rejects("median at UINT64_MAX cannot be incremented", [&] {
+        (void)node.mining_template(owner, last);
+    }, "timestamp exhausted");
+}
+
+template<class Action>
+auto mining_rpc(LocalRpcRuntime& runtime, Node& node, Action action) {
+    using namespace std::chrono_literals;
+    auto request = std::async(std::launch::async, std::move(action));
+    const auto deadline = std::chrono::steady_clock::now() + 10s;
+    while (request.wait_for(0ms) != std::future_status::ready) {
+        if (std::chrono::steady_clock::now() >= deadline) throw Error("mining RPC fixture exceeded its deadline");
+        pollfd descriptor{runtime.fd(), runtime.events(), 0};
+        const auto result = ::poll(&descriptor, 1, 10);
+        if (result < 0 && errno == EINTR) continue;
+        if (result < 0) throw Error("mining RPC fixture poll failed");
+        runtime.service(node, result == 0 ? 0 : descriptor.revents);
+    }
+    return request.get();
+}
+
+void rpc_timestamp_test(const std::filesystem::path& directory, const Hash& owner) {
+    auto params = parameters();
+    params.max_future_seconds = 120;
+    prepare_local_rpc_directory(directory);
+    Node node(directory, params);
+    const auto now = params.genesis_timestamp + 100;
+    auto first = reward_block(node.chain(), owner, 1);
+    first.header.timestamp = now + params.max_future_seconds;
+    first.header.nonce = 0;
+    mine_header(first.header, params);
+    node.accept_block(first, now);
+    const auto tip = node.chain().tip();
+    const auto genesis = node.chain().genesis_id();
+    auto wall_time = now + 1;
+    unsigned reads_until_rollback = 0;
+    LocalRpcRuntime runtime(directory, false, owner, [&] {
+        if (reads_until_rollback != 0 && --reads_until_rollback == 0) --wall_time;
+        return wall_time;
+    });
+    const LocalRpcClient client(directory);
+    const auto allocate = [&] { return mining_rpc(runtime, node, [&] {
+        return client.allocate_mining_range(params.network, genesis);
+    }); };
+    const auto fetch = [&] { return mining_rpc(runtime, node, [&] {
+        return client.mining_header(params.network, genesis);
+    }); };
+    const auto submit = [&](const LocalMiningRange& range, const BlockHeader& solved) {
+        return mining_rpc(runtime, node, [&] {
+            return client.submit_mining_range_proof(solved, genesis, range.epoch, range.first);
+        });
+    };
+    const auto original = allocate();
+    require(original.header.timestamp == wall_time + params.max_future_seconds &&
+                encode_header(fetch()) == encode_header(original.header),
+            "RPC caches a job at the permitted timestamp boundary");
+    auto solved = original.header;
+    solved.nonce = original.first;
+    mine_header(solved, params, original.count);
+    --wall_time;
+    rejects("cached mining header cannot be served after clock rollback", [&] { (void)fetch(); }, "rejected");
+    rejects("range allocation cannot publish impossible work", [&] { (void)allocate(); }, "rejected");
+    rejects("full template cannot publish impossible work", [&] {
+        (void)mining_rpc(runtime, node, [&] { return client.mining_template(params.network, genesis); });
+    }, "rejected");
+    require(!submit(original, solved) && node.chain().tip() == tip,
+            "retired job proof is stale and cannot change the chain");
+
+    ++wall_time;
+    const auto recovered = allocate();
+    require(encode_header(recovered.header) == encode_header(original.header) &&
+                recovered.epoch != original.epoch && recovered.first > original.first,
+            "recovery reissues the header with a fresh epoch and range");
+    require(!submit(original, solved), "old range remains stale even with identical recovered header");
+    solved = recovered.header;
+    solved.nonce = recovered.first;
+    mine_header(solved, params, recovered.count);
+    --wall_time;
+    require(!submit(recovered, solved) && node.chain().tip() == tip,
+            "proof request itself retires a cached job after clock rollback");
+    ++wall_time;
+    const auto next = allocate();
+    require(next.epoch != recovered.epoch && next.first > recovered.first,
+            "proof-triggered retirement also excludes old nonce allocations");
+    solved = next.header;
+    solved.nonce = next.first;
+    mine_header(solved, params, next.count);
+    reads_until_rollback = 2;
+    require(!submit(next, solved) && wall_time == now && node.chain().tip() == tip,
+            "rollback during proof processing prevents acceptance");
+    ++wall_time;
+    reads_until_rollback = 2;
+    rejects("rollback during template assembly prevents publication", [&] { (void)allocate(); }, "rejected");
+    require(wall_time == now, "template publication fixture reached the second clock sample");
+    ++wall_time;
+    const auto final = allocate();
+    require(final.first > next.first && final.epoch != next.epoch,
+            "no nonce range from a retired job can be reused");
+    solved = final.header;
+    solved.nonce = final.first;
+    mine_header(solved, params, final.count);
+    require(submit(final, solved) == block_id(solved) && node.chain().tip() == block_id(solved),
+            "RPC accepts a valid recovered proof once the clock reaches the boundary");
 }
 struct Payment {
     Transaction tx;
@@ -514,6 +674,10 @@ int main(int argc, char** argv) {
         TemporaryDirectory temporary;
         const auto alice = KeyPair::generate();
         const auto bob = KeyPair::generate();
+        if (!allocation_only) {
+            timestamp_boundary_test(temporary.path / "timestamp-boundary", alice.owner());
+            rpc_timestamp_test(temporary.path / "rpc-timestamp", alice.owner());
+        }
         allocation_bound_test(temporary.path / "allocation-bound", alice, bob);
         if (!allocation_only) {
             ordering_test(temporary.path / "ordering", alice, bob);

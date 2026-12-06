@@ -247,7 +247,7 @@ void validate_header(const BlockHeader& header, const std::vector<BlockHeader>& 
     if (header.timestamp <= median_time(ancestry)) {
         throw ConsensusViolation("block timestamp does not exceed median time");
     }
-    if (header.timestamp > now && header.timestamp - now > params.max_future_seconds) {
+    if (timestamp_too_far_in_future(header.timestamp, now, params)) {
         throw ConsensusViolation("block timestamp is too far in the future");
     }
 }

@@ -150,7 +150,8 @@ public:
      */
     std::size_t expire_pending();
     /** Assemble an owned candidate from the selected tip and pending pool.
-     * Releases its read snapshot before returning. Caller serializes access. */
+     * Rejects if no timestamp is valid at now. Releases its read snapshot
+     * before returning. Caller serializes access. */
     Block mining_template(const Hash& reward_owner, std::uint64_t now = unix_time()) const;
     Block mine(const Hash& reward_owner, std::uint64_t now = unix_time());
     Transaction payment(const KeyPair& wallet, const Hash& recipient,
