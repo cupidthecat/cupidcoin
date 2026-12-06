@@ -1,0 +1,7 @@
+{
+  "revision": "3cf29bc06e1158c141eae8ae3cc827ce6578c298",
+  "base_revision": "e83759e7dbaccb00ad0d4e8b844048eaee94ca80",
+  "content_manifest_sha256": "75639c84002684705f092f22a6c383a939e84a5630c223808eeddc9924555018",
+  "verified_committed_blob_count": 892,
+  "all_snapshot_bytes_match_committed_blobs": true
+}

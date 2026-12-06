@@ -1,0 +1,202 @@
+Internal ctest changing into directory: ${BUILD_DIR}
+Test project ${BUILD_DIR}
+      Start 72: restart_metadata_shadow_integration
+      Start 71: restart_metadata_shadow
+ 1/98 Test #71: restart_metadata_shadow ...............   Passed    0.41 sec
+      Start 65: verified_metadata_restart_cli
+ 2/98 Test #65: verified_metadata_restart_cli .........   Passed    0.49 sec
+      Start 14: verify_testnet_release
+ 3/98 Test #14: verify_testnet_release ................   Passed    0.11 sec
+      Start 13: fee_variability
+ 4/98 Test #13: fee_variability .......................   Passed    0.09 sec
+      Start 12: source_sbom
+ 5/98 Test #12: source_sbom ...........................   Passed    0.07 sec
+      Start  1: wallet_file
+ 6/98 Test #72: restart_metadata_shadow_integration ...   Passed    2.60 sec
+      Start  2: hd_wallet
+ 7/98 Test  #1: wallet_file ...........................   Passed   12.75 sec
+      Start  3: qt_wallet_direct
+ 8/98 Test  #2: hd_wallet .............................   Passed   26.78 sec
+      Start 15: crypto
+ 9/98 Test #15: crypto ................................   Passed    2.37 sec
+      Start 16: codec
+10/98 Test #16: codec .................................   Passed    0.06 sec
+      Start 17: consensus
+11/98 Test #17: consensus .............................   Passed    0.30 sec
+      Start 18: node
+12/98 Test #18: node ..................................   Passed    0.82 sec
+      Start 19: network
+13/98 Test  #3: qt_wallet_direct ......................   Passed   19.74 sec
+      Start  4: qt_wallet_rpc
+14/98 Test  #4: qt_wallet_rpc .........................   Passed   13.69 sec
+      Start  5: qt_wallet_interrupted_submission
+15/98 Test #19: network ...............................   Passed   25.37 sec
+      Start 20: storage
+16/98 Test #20: storage ...............................   Passed    2.97 sec
+      Start 21: history_archive
+17/98 Test  #5: qt_wallet_interrupted_submission ......   Passed   16.54 sec
+      Start  6: qt_wallet_submission_binding
+18/98 Test #21: history_archive .......................   Passed    3.53 sec
+      Start 22: lazy_undo
+19/98 Test #22: lazy_undo .............................   Passed    0.30 sec
+      Start 23: history_archive_cli
+20/98 Test  #6: qt_wallet_submission_binding ..........   Passed    9.33 sec
+      Start  7: qt_wallet_suspended_submission
+21/98 Test  #7: qt_wallet_suspended_submission ........   Passed    9.89 sec
+      Start  8: qt_wallet_pending_replacement
+22/98 Test #23: history_archive_cli ...................   Passed   21.62 sec
+      Start 24: wire_checksum
+23/98 Test #24: wire_checksum .........................   Passed    0.07 sec
+      Start 25: address
+24/98 Test #25: address ...............................   Passed    0.04 sec
+      Start 26: witness_proof
+25/98 Test #26: witness_proof .........................   Passed    0.61 sec
+      Start 27: compact_target
+26/98 Test #27: compact_target ........................   Passed    0.27 sec
+      Start 28: asert_target
+27/98 Test #28: asert_target ..........................   Passed    0.94 sec
+      Start 29: mldsa_vectors
+28/98 Test #29: mldsa_vectors .........................   Passed    0.08 sec
+      Start 30: seed_recovery
+29/98 Test  #8: qt_wallet_pending_replacement .........   Passed    6.14 sec
+      Start  9: qt_wallet_testnet
+30/98 Test #30: seed_recovery .........................   Passed    1.37 sec
+      Start 31: wallet_derivation
+31/98 Test #31: wallet_derivation .....................   Passed    0.03 sec
+      Start 32: cli
+32/98 Test #32: cli ...................................   Passed    4.78 sec
+      Start 33: network_server
+33/98 Test  #9: qt_wallet_testnet .....................   Passed   10.81 sec
+      Start 10: qt_wallet_offline
+34/98 Test #33: network_server ........................   Passed    6.49 sec
+      Start 34: endpoint
+35/98 Test #10: qt_wallet_offline .....................   Passed    4.07 sec
+      Start 11: qt_wallet_large
+36/98 Test #34: endpoint ..............................   Passed    4.54 sec
+      Start 35: endpoint_cli
+37/98 Test #35: endpoint_cli ..........................   Passed    1.40 sec
+      Start 36: dns_bootstrap
+38/98 Test #36: dns_bootstrap .........................   Passed    0.00 sec
+      Start 37: dns_bootstrap_cli
+39/98 Test #37: dns_bootstrap_cli .....................   Passed    0.05 sec
+      Start 38: network_runtime
+40/98 Test #11: qt_wallet_large .......................   Passed   15.10 sec
+      Start 44: peer_cache
+41/98 Test #44: peer_cache ............................   Passed    1.30 sec
+      Start 45: persistent_tip
+42/98 Test #45: persistent_tip ........................   Passed    1.60 sec
+      Start 46: owner_balance
+43/98 Test #46: owner_balance .........................   Passed    1.16 sec
+      Start 47: wallet_history
+44/98 Test #47: wallet_history ........................   Passed    0.33 sec
+      Start 48: wallet_history_index
+45/98 Test #48: wallet_history_index ..................   Passed    2.55 sec
+      Start 49: local_rpc
+46/98 Test #38: network_runtime .......................   Passed   20.89 sec
+      Start 39: network_relay
+47/98 Test #49: local_rpc .............................   Passed    2.67 sec
+      Start 50: local_rpc_collection
+48/98 Test #50: local_rpc_collection ..................   Passed    5.51 sec
+      Start 51: local_rpc_cli
+49/98 Test #51: local_rpc_cli .........................   Passed    1.65 sec
+      Start 55: watch_cli
+50/98 Test #55: watch_cli .............................   Passed    0.34 sec
+      Start 56: fee_estimate
+51/98 Test #56: fee_estimate ..........................   Passed    0.20 sec
+      Start 57: wallet_economics
+52/98 Test #57: wallet_economics ......................   Passed    0.14 sec
+      Start 58: confirmation_fee
+53/98 Test #39: network_relay .........................   Passed    8.77 sec
+      Start 40: network_download
+54/98 Test #58: confirmation_fee ......................   Passed    3.31 sec
+      Start 59: branch
+55/98 Test #40: network_download ......................   Passed    3.26 sec
+      Start 41: runtime_cli
+56/98 Test #59: branch ................................   Passed    8.98 sec
+      Start 60: staged_fork
+57/98 Test #60: staged_fork ...........................   Passed    5.35 sec
+      Start 61: persistent_branch
+58/98 Test #61: persistent_branch .....................   Passed    2.22 sec
+      Start 62: persistent_branch_cli
+59/98 Test #62: persistent_branch_cli .................   Passed    0.25 sec
+      Start 63: restart_anchor
+60/98 Test #63: restart_anchor ........................   Passed    0.66 sec
+      Start 64: restart_anchor_cli
+61/98 Test #64: restart_anchor_cli ....................   Passed    0.16 sec
+      Start 67: disk_selected
+62/98 Test #67: disk_selected .........................   Passed    1.05 sec
+      Start 68: root_authority
+63/98 Test #68: root_authority ........................   Passed    1.02 sec
+      Start 69: private_index_stats
+64/98 Test #69: private_index_stats ...................   Passed    0.00 sec
+      Start 70: chain_metadata_index
+65/98 Test #41: runtime_cli ...........................   Passed   31.30 sec
+      Start 42: testnet_peer_probe
+66/98 Test #70: chain_metadata_index ..................   Passed   18.34 sec
+      Start 73: owner_coin_index
+67/98 Test #73: owner_coin_index ......................   Passed    3.22 sec
+      Start 74: owner_collection
+68/98 Test #74: owner_collection ......................   Passed    2.90 sec
+      Start 75: metadata_collection
+69/98 Test #75: metadata_collection ...................   Passed    0.09 sec
+      Start 76: private_index_collection
+70/98 Test #76: private_index_collection ..............   Passed    0.96 sec
+      Start 77: reorg_tree
+71/98 Test #77: reorg_tree ............................   Passed    0.11 sec
+      Start 78: reorg_workspace
+72/98 Test #78: reorg_workspace .......................   Passed    0.20 sec
+      Start 79: reorg_preparation
+73/98 Test #79: reorg_preparation .....................   Passed    0.61 sec
+      Start 80: reorg_memory_outputs_1
+74/98 Test #42: testnet_peer_probe ....................   Passed   16.35 sec
+      Start 43: private_test_cli
+75/98 Test #80: reorg_memory_outputs_1 ................   Passed   12.06 sec
+      Start 81: reorg_memory_outputs_8
+76/98 Test #43: private_test_cli ......................   Passed   24.51 sec
+      Start 52: wallet_history_availability_cli
+77/98 Test #81: reorg_memory_outputs_8 ................   Passed   21.74 sec
+      Start 82: staged_sync
+78/98 Test #52: wallet_history_availability_cli .......   Passed    9.26 sec
+      Start 53: local_rpc_runtime
+79/98 Test #82: staged_sync ...........................   Passed    8.12 sec
+      Start 83: mining
+80/98 Test #83: mining ................................   Passed    3.52 sec
+      Start 85: mining_work_cli
+81/98 Test #85: mining_work_cli .......................   Passed    1.09 sec
+      Start 86: mempool
+82/98 Test #86: mempool ...............................   Passed    2.50 sec
+      Start 87: pending_recovery
+83/98 Test #87: pending_recovery ......................   Passed    0.06 sec
+      Start 88: provider_failure
+84/98 Test #88: provider_failure ......................   Passed    0.07 sec
+      Start 89: scalable_wallet
+85/98 Test #89: scalable_wallet .......................   Passed    4.67 sec
+      Start 94: hd_submission_cli
+86/98 Test #53: local_rpc_runtime .....................   Passed   25.20 sec
+      Start 54: private_index_collection_cli
+87/98 Test #94: hd_submission_cli .....................   Passed   11.77 sec
+      Start 95: hd_offline
+88/98 Test #95: hd_offline ............................   Passed    4.11 sec
+      Start 98: dependency_build
+89/98 Test #98: dependency_build ......................   Passed    0.35 sec
+90/98 Test #54: private_index_collection_cli ..........   Passed   16.14 sec
+      Start 66: indexed_metadata_cli
+91/98 Test #66: indexed_metadata_cli ..................   Passed    1.21 sec
+      Start 84: mining_worker_cli
+92/98 Test #84: mining_worker_cli .....................   Passed   11.74 sec
+      Start 90: scalable_hd_cli
+93/98 Test #90: scalable_hd_cli .......................   Passed   20.12 sec
+      Start 91: private_wallet_cli
+94/98 Test #91: private_wallet_cli ....................   Passed   18.85 sec
+      Start 92: testnet_v1_wallet_cli
+95/98 Test #92: testnet_v1_wallet_cli .................   Passed    9.70 sec
+      Start 93: hd_wallet_cli
+96/98 Test #93: hd_wallet_cli .........................   Passed   18.68 sec
+      Start 96: wallet_cli
+97/98 Test #96: wallet_cli ............................   Passed    5.19 sec
+      Start 97: offline_payment
+98/98 Test #97: offline_payment .......................   Passed   12.60 sec
+
+100% tests passed, 0 tests failed out of 98
+
+Total Test time (real) = 361.17 sec

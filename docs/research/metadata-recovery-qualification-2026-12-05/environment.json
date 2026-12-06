@@ -1,0 +1,17 @@
+{
+  "compiler": "GCC 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.1)",
+  "cmake": "3.28.3",
+  "python": "3.12.3",
+  "qt": "6.4.2",
+  "openssl": "3.5.10",
+  "sqlite": "3.54.1",
+  "build_type": "Debug",
+  "processor": "13th Gen Intel(R) Core(TM) i7-13700H",
+  "visible_logical_cpus": 20,
+  "architecture": "x86_64",
+  "kernel": "5.15.153.1-microsoft-standard-WSL2",
+  "wsl_memory_mib_at_preflight": 15814,
+  "build_jobs": 2,
+  "ctest_jobs": 2,
+  "filesystem_cache_control": "None; ordinary warm local WSL filesystem conditions."
+}

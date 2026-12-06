@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="Linux-g++"
+	tests="2"
+	failures="0"
+	disabled="0"
+	skipped="0"
+	hostname="${LOCAL_HOST}"
+	time="3"
+	timestamp="2026-12-05T21:11:03"
+	>
+	<testcase name="restart_metadata_shadow" classname="restart_metadata_shadow" time="0.449774" status="run">
+		<properties/>
+		<system-out>restart metadata shadow tests: 21573 checks
+</system-out>
+	</testcase>
+	<testcase name="restart_metadata_shadow_integration" classname="restart_metadata_shadow_integration" time="2.66263" status="run">
+		<properties/>
+		<system-out>restart metadata shadow integration: 6664 checks passed
+</system-out>
+	</testcase>
+</testsuite>

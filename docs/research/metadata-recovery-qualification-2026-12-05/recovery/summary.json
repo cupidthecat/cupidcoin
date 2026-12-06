@@ -1,0 +1,175 @@
+{
+  "candidate_revision": "3cf29bc06e1158c141eae8ae3cc827ce6578c298",
+  "passed": true,
+  "completed": true,
+  "failures": [],
+  "monotonic_seconds": 104.81977328699986,
+  "utc_timestamp_span_seconds": 114.197874,
+  "clock_span_difference_seconds": 9.378100713000137,
+  "clock_difference_cause": "Not determined by the retained evidence.",
+  "frozen_plan_original_sha256": "e10e229ccd85747a47c9bf1d99da17724f8d67e6fe4bd07060bd6dcd609416be",
+  "executed_harness_original_sha256": "502051e9ab3a4affc29ecb2ca3cdafc58986387acb3a1ad77e0f7bc90991b16d",
+  "criteria": {
+    "probe_seconds": 2.0,
+    "probe_timeout_seconds": 5,
+    "cycle_seconds": 120,
+    "stop_seconds": 10,
+    "max_receiver_rss_bytes": 536870912,
+    "later_cycle_rss_increase_bytes": 33554432,
+    "whole_trial_seconds": 1200
+  },
+  "event_counts": {
+    "command_end": 101,
+    "command_start": 101,
+    "cycle_complete": 4,
+    "offer": 36,
+    "pre_reindex_live_state_verified": 4,
+    "probe": 1919,
+    "resource": 757,
+    "service_ready": 6,
+    "service_start": 6,
+    "service_stop": 6,
+    "size_complete": 2,
+    "size_prepare": 2,
+    "trial_start": 1
+  },
+  "cycles": [
+    {
+      "height": 256,
+      "cycle": 1,
+      "seconds": 19.181578590999834,
+      "probe_counts": {
+        "rpc": 359,
+        "headers": 124
+      },
+      "max_probe_seconds": {
+        "rpc": 0.02168445100005556,
+        "headers": 0.060127755000394245
+      },
+      "peak_rss_bytes": 14839808,
+      "peak_named_directory_bytes": 4477556,
+      "peak_open_unlinked_regular_bytes": 0,
+      "resource_samples": 189,
+      "max_sampling_gap_seconds": 0.1010902659995736
+    },
+    {
+      "height": 256,
+      "cycle": 2,
+      "seconds": 19.190830819999974,
+      "probe_counts": {
+        "rpc": 359,
+        "headers": 123
+      },
+      "max_probe_seconds": {
+        "rpc": 0.014660316000117746,
+        "headers": 0.06046784899990598
+      },
+      "peak_rss_bytes": 14880768,
+      "peak_named_directory_bytes": 4263316,
+      "peak_open_unlinked_regular_bytes": 0,
+      "resource_samples": 189,
+      "max_sampling_gap_seconds": 0.10085287000038079
+    },
+    {
+      "height": 1024,
+      "cycle": 1,
+      "seconds": 19.825408816000163,
+      "probe_counts": {
+        "rpc": 359,
+        "headers": 125
+      },
+      "max_probe_seconds": {
+        "rpc": 0.025089882999964175,
+        "headers": 0.060197089000212145
+      },
+      "peak_rss_bytes": 20877312,
+      "peak_named_directory_bytes": 11820220,
+      "peak_open_unlinked_regular_bytes": 1548288,
+      "resource_samples": 189,
+      "max_sampling_gap_seconds": 0.10110501100007241
+    },
+    {
+      "height": 1024,
+      "cycle": 2,
+      "seconds": 19.79466927700014,
+      "probe_counts": {
+        "rpc": 345,
+        "headers": 125
+      },
+      "max_probe_seconds": {
+        "rpc": 0.05693434300064837,
+        "headers": 0.11957452699971327
+      },
+      "peak_rss_bytes": 20897792,
+      "peak_named_directory_bytes": 11226940,
+      "peak_open_unlinked_regular_bytes": 1552384,
+      "resource_samples": 190,
+      "max_sampling_gap_seconds": 0.10482042300009198
+    }
+  ],
+  "repairs": 12,
+  "bodies_restored_across_repeated_cycles": 372,
+  "trees_restored_across_repeated_cycles": 372,
+  "service_stops": [
+    {
+      "label": "height-256-cycle-1",
+      "seconds": 0.0072578520002934965,
+      "returncode": 0
+    },
+    {
+      "label": "height-256-cycle-2",
+      "seconds": 0.007233753000036813,
+      "returncode": 0
+    },
+    {
+      "label": "archive-256",
+      "seconds": 0.0011108009994131862,
+      "returncode": 0
+    },
+    {
+      "label": "height-1024-cycle-1",
+      "seconds": 0.007216832999802136,
+      "returncode": 0
+    },
+    {
+      "label": "height-1024-cycle-2",
+      "seconds": 0.015743709000162198,
+      "returncode": 0
+    },
+    {
+      "label": "archive-1024",
+      "seconds": 0.007456151000042155,
+      "returncode": 0
+    }
+  ],
+  "binary_sha256": {
+    "cupidcoin": "9512cdb1066a9bb0485771ee2277efecf0fb6615123468f6d210fa146d2a4861",
+    "cupidcoin-history": "68f69f27996a2e32a0f72d1a8635c775fc3e3da5d84125b2792fff7da776751c"
+  },
+  "archive_sha256": {
+    "256": {
+      "reference": "60898a21c6441827b4ab18216d0b6a74602604cf984bcc454f3530297fb1dd5b",
+      "restored": "60898a21c6441827b4ab18216d0b6a74602604cf984bcc454f3530297fb1dd5b"
+    },
+    "1024": {
+      "reference": "fcbb68ffb7ba4b4b1756094962480f11b802edb3023c9cddc782e000ab2c3e21",
+      "restored": "fcbb68ffb7ba4b4b1756094962480f11b802edb3023c9cddc782e000ab2c3e21"
+    }
+  },
+  "host": {
+    "processor": "13th Gen Intel(R) Core(TM) i7-13700H",
+    "visible_logical_cpus": 20,
+    "kernel": "5.15.153.1-microsoft-standard-WSL2",
+    "architecture": "x86_64",
+    "loadavg_start": [
+      0.55029296875,
+      1.12548828125,
+      1.55029296875
+    ],
+    "loadavg_end": [
+      6.24365234375,
+      2.34130859375,
+      1.90576171875
+    ]
+  }
+}
