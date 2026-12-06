@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="Linux-g++"
+	tests="4"
+	failures="0"
+	disabled="0"
+	skipped="0"
+	hostname="${LOCAL_HOST}"
+	time="0"
+	timestamp="2026-12-05T21:10:42"
+	>
+	<testcase name="source_sbom" classname="source_sbom" time="0.0621947" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="fee_variability" classname="fee_variability" time="0.0924083" status="run">
+		<properties/>
+		<system-out>432 headers, 11 coinbases, the published fee scenarios and seven damaged-archive cases passed
+</system-out>
+	</testcase>
+	<testcase name="verify_testnet_release" classname="verify_testnet_release" time="0.105383" status="run">
+		<properties/>
+		<system-out>.......
+----------------------------------------------------------------------
+Ran 7 tests in 0.025s
+
+OK
+</system-out>
+	</testcase>
+	<testcase name="verified_metadata_restart_cli" classname="verified_metadata_restart_cli" time="0.427065" status="run">
+		<properties/>
+		<system-out>verified metadata restart: CLI export, independent digest, import, runtime and recovery passed
+</system-out>
+	</testcase>
+</testsuite>

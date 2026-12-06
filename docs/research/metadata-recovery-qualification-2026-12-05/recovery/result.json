@@ -1,0 +1,816 @@
+{
+  "started_utc": "2026-12-06T02:21:41.663572+00:00",
+  "workdir": "${RECOVERY_WORKDIR}",
+  "plan_sha256": "e10e229ccd85747a47c9bf1d99da17724f8d67e6fe4bd07060bd6dcd609416be",
+  "criteria": {
+    "probe_seconds": 2.0,
+    "probe_timeout_seconds": 5,
+    "cycle_seconds": 120,
+    "stop_seconds": 10,
+    "max_receiver_rss_bytes": 536870912,
+    "later_cycle_rss_increase_bytes": 33554432,
+    "whole_trial_seconds": 1200
+  },
+  "history_sizes": [
+    256,
+    1024
+  ],
+  "cycles_per_size": 2,
+  "repairs_per_cycle": 3,
+  "tree_interval": 32,
+  "recent_window": 32,
+  "workload": "coinbase-only regtest; loopback archival peer; no public traffic",
+  "cycles": [
+    {
+      "height": 256,
+      "cycle": 1,
+      "seconds": 19.181578590999834,
+      "history_prune": {
+        "through_height": 224,
+        "omitted_bodies": 224,
+        "omitted_undo": 224,
+        "archive_commitment": "762d66649ff899f4213216ea0954418df483d7d4e4aa4d3cabf0cbd9282b65990ca80821ff82d8cb9549c60cd45bb297"
+      },
+      "tree_prune": {
+        "through_height": 224,
+        "omitted_roots": 217,
+        "nodes_retained": 2167,
+        "nodes_removed": 2143,
+        "archive_commitment": "762d66649ff899f4213216ea0954418df483d7d4e4aa4d3cabf0cbd9282b65990ca80821ff82d8cb9549c60cd45bb297"
+      },
+      "before": {
+        "blocks": 256,
+        "omitted_bodies": 224,
+        "omitted_trees": 217,
+        "branch_nodes": 2167,
+        "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+      },
+      "repairs": [
+        {
+          "parent_height": 191,
+          "ancestor_height": 160,
+          "parent": "03e2a13b9d5519ec75a7a94bb8d623047fcdbb6c9bf00dc66a5b5fe31e0fdbbcc7b2c813ee680ff738127b41d6565c8f",
+          "accepted_id": "010b9ab778f0045df66782118f9e058bd15b37c4144eb476134825aea5a277e5ca4bdac0261c1fcfba2ca3957fe10d83",
+          "seconds": 0.6587651070003631,
+          "replies": [
+            "rejected",
+            "rejected",
+            "accepted"
+          ],
+          "before": {
+            "blocks": 256,
+            "omitted_bodies": 224,
+            "omitted_trees": 217,
+            "branch_nodes": 2167,
+            "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+          },
+          "after": {
+            "blocks": 257,
+            "omitted_bodies": 193,
+            "omitted_trees": 186,
+            "branch_nodes": 2505,
+            "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+          }
+        },
+        {
+          "parent_height": 127,
+          "ancestor_height": 96,
+          "parent": "03ad38885332f519d21785337077560cbb566aebfd69c00c4f7e4c6efb411b123c0478d1af7f60b4fe85c7259eb770a9",
+          "accepted_id": "013501885e7827b513655a01c24fe9f0b80a78559a5458e0fdc8a22c38aa955a389c1d1225a1db2c00740fc1d2559767",
+          "seconds": 0.6589828139999554,
+          "replies": [
+            "rejected",
+            "rejected",
+            "accepted"
+          ],
+          "before": {
+            "blocks": 257,
+            "omitted_bodies": 193,
+            "omitted_trees": 186,
+            "branch_nodes": 2505,
+            "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+          },
+          "after": {
+            "blocks": 258,
+            "omitted_bodies": 162,
+            "omitted_trees": 155,
+            "branch_nodes": 2837,
+            "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+          }
+        },
+        {
+          "parent_height": 63,
+          "ancestor_height": 32,
+          "parent": "06378df93679de311ab99391450de807f0404a438376118a034afd01d1501a7df2e1d2538094e1c71051a8eb30a2136c",
+          "accepted_id": "0af15ab328c0d966b20bfec3f4bd4c0a8295744e550e101b3ff5b46e2a59e3c34044f30b15c4652199a4ca23f5e39e59",
+          "seconds": 0.648859388999881,
+          "replies": [
+            "rejected",
+            "rejected",
+            "accepted"
+          ],
+          "before": {
+            "blocks": 258,
+            "omitted_bodies": 162,
+            "omitted_trees": 155,
+            "branch_nodes": 2837,
+            "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+          },
+          "after": {
+            "blocks": 259,
+            "omitted_bodies": 131,
+            "omitted_trees": 124,
+            "branch_nodes": 3153,
+            "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+          }
+        }
+      ],
+      "reopened": {
+        "network": "regtest",
+        "height": 256,
+        "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326",
+        "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001010",
+        "utxos": 256,
+        "stored_blocks": 259,
+        "mempool": 0,
+        "indexed_chain_metadata": true,
+        "recovered_tail": false
+      },
+      "verified_live_state_before_reindex": {
+        "accepted_records": {
+          "rows": 259,
+          "sha256": "1bee20d8c002978a415f9028bee1fb8a34e0ccbe538e7be7a3ecc1ec8652fb8d"
+        },
+        "branch_roots": {
+          "rows": 259,
+          "sha256": "e153182bd5712cbc960d60af2530e948b13b0d13cad271ad826bb8af0c5ae451"
+        },
+        "selected_coins": {
+          "rows": 256,
+          "sha256": "aabcb5f2f830fba0b7e1b06d44facc504f0c86e02d51138c180e2bd1e3eb3a89"
+        },
+        "selected_history": {
+          "rows": 256,
+          "sha256": "24dde5b1eb1e571e4d35a59e2cf5691cdb6218f5d051840c1e59671e0adf69b0"
+        },
+        "retained_bodies": {
+          "rows": 128,
+          "sha256": "003f09993ff7c9f27692fe81b5a0c061e29051d0af7a1a2d5f951f700a83d804"
+        },
+        "authenticated_collection": {
+          "roots_verified": 259,
+          "nodes_retained": 3153,
+          "nodes_removed": 0,
+          "roots_anchored": 256,
+          "roots_omitted": 124
+        },
+        "materialized_nodes": {
+          "rows": 3153,
+          "sha256": "340d1f7c3c1819fc0a9232d6fff1aa719ba657aa538fb00079badc19c8bd10cc"
+        }
+      },
+      "probe_counts": {
+        "rpc": 359,
+        "headers": 124
+      },
+      "max_probe_seconds": {
+        "rpc": 0.02168445100005556,
+        "headers": 0.060127755000394245
+      },
+      "probe_failures": [],
+      "peak_rss_bytes": 14839808,
+      "peak_named_directory_bytes": 4477556,
+      "peak_open_unlinked_regular_bytes": 0,
+      "resource_samples": 189,
+      "max_sampling_gap_seconds": 0.1010902659995736,
+      "monitor_errors": []
+    },
+    {
+      "height": 256,
+      "cycle": 2,
+      "seconds": 19.190830819999974,
+      "history_prune": {
+        "through_height": 224,
+        "omitted_bodies": 96,
+        "omitted_undo": 3,
+        "archive_commitment": "762d66649ff899f4213216ea0954418df483d7d4e4aa4d3cabf0cbd9282b65990ca80821ff82d8cb9549c60cd45bb297"
+      },
+      "tree_prune": {
+        "through_height": 224,
+        "omitted_roots": 93,
+        "nodes_retained": 2244,
+        "nodes_removed": 909,
+        "archive_commitment": "762d66649ff899f4213216ea0954418df483d7d4e4aa4d3cabf0cbd9282b65990ca80821ff82d8cb9549c60cd45bb297"
+      },
+      "before": {
+        "blocks": 259,
+        "omitted_bodies": 227,
+        "omitted_trees": 217,
+        "branch_nodes": 2244,
+        "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+      },
+      "repairs": [
+        {
+          "parent_height": 191,
+          "ancestor_height": 160,
+          "parent": "03e2a13b9d5519ec75a7a94bb8d623047fcdbb6c9bf00dc66a5b5fe31e0fdbbcc7b2c813ee680ff738127b41d6565c8f",
+          "accepted_id": "077022afd3b6e5016e2a61afd91e8630b96df415ef05753d3f52b49d4642ee791bf726aec88835d9169ed8c3906d63d9",
+          "seconds": 0.6668946370000413,
+          "replies": [
+            "rejected",
+            "rejected",
+            "accepted"
+          ],
+          "before": {
+            "blocks": 259,
+            "omitted_bodies": 227,
+            "omitted_trees": 217,
+            "branch_nodes": 2244,
+            "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+          },
+          "after": {
+            "blocks": 260,
+            "omitted_bodies": 196,
+            "omitted_trees": 186,
+            "branch_nodes": 2576,
+            "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+          }
+        },
+        {
+          "parent_height": 127,
+          "ancestor_height": 96,
+          "parent": "03ad38885332f519d21785337077560cbb566aebfd69c00c4f7e4c6efb411b123c0478d1af7f60b4fe85c7259eb770a9",
+          "accepted_id": "0c83239f14e583d070590b2ed4ba1bf1c4adb243af1348d76d4145a38aa2fc5e0e1c606c73e0cbf6a94aaa50d9a0fdc2",
+          "seconds": 0.6585892170005536,
+          "replies": [
+            "rejected",
+            "rejected",
+            "accepted"
+          ],
+          "before": {
+            "blocks": 260,
+            "omitted_bodies": 196,
+            "omitted_trees": 186,
+            "branch_nodes": 2576,
+            "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+          },
+          "after": {
+            "blocks": 261,
+            "omitted_bodies": 165,
+            "omitted_trees": 155,
+            "branch_nodes": 2896,
+            "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+          }
+        },
+        {
+          "parent_height": 63,
+          "ancestor_height": 32,
+          "parent": "06378df93679de311ab99391450de807f0404a438376118a034afd01d1501a7df2e1d2538094e1c71051a8eb30a2136c",
+          "accepted_id": "093c67d9890cca017636d8b5c2b240423fb84b307cc6899b58e932e8e1246d67535ae7618de4bbda654081cf1ac96cde",
+          "seconds": 0.6497524710002835,
+          "replies": [
+            "rejected",
+            "rejected",
+            "accepted"
+          ],
+          "before": {
+            "blocks": 261,
+            "omitted_bodies": 165,
+            "omitted_trees": 155,
+            "branch_nodes": 2896,
+            "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+          },
+          "after": {
+            "blocks": 262,
+            "omitted_bodies": 134,
+            "omitted_trees": 124,
+            "branch_nodes": 3202,
+            "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+          }
+        }
+      ],
+      "reopened": {
+        "network": "regtest",
+        "height": 256,
+        "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326",
+        "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001010",
+        "utxos": 256,
+        "stored_blocks": 262,
+        "mempool": 0,
+        "indexed_chain_metadata": true,
+        "recovered_tail": false
+      },
+      "verified_live_state_before_reindex": {
+        "accepted_records": {
+          "rows": 262,
+          "sha256": "5fb7bb8befa5a988c9f58aeeff20ed22b0a510177252684998b1d6323f9f48c6"
+        },
+        "branch_roots": {
+          "rows": 262,
+          "sha256": "0b1cfdafcbbe408d89cf9bec26156330335c6619e8937c411a4a07274b257499"
+        },
+        "selected_coins": {
+          "rows": 256,
+          "sha256": "aabcb5f2f830fba0b7e1b06d44facc504f0c86e02d51138c180e2bd1e3eb3a89"
+        },
+        "selected_history": {
+          "rows": 256,
+          "sha256": "24dde5b1eb1e571e4d35a59e2cf5691cdb6218f5d051840c1e59671e0adf69b0"
+        },
+        "retained_bodies": {
+          "rows": 128,
+          "sha256": "4c060f2336bbb3538f0a2a4f76195094c68dc3400282ab55058334e1264164df"
+        },
+        "authenticated_collection": {
+          "roots_verified": 262,
+          "nodes_retained": 3202,
+          "nodes_removed": 0,
+          "roots_anchored": 259,
+          "roots_omitted": 124
+        },
+        "materialized_nodes": {
+          "rows": 3202,
+          "sha256": "efdccc04634db4a93ecfe83c86784315468e86b0a5c27de8bfbd6dc1f7850f31"
+        }
+      },
+      "probe_counts": {
+        "rpc": 359,
+        "headers": 123
+      },
+      "max_probe_seconds": {
+        "rpc": 0.014660316000117746,
+        "headers": 0.06046784899990598
+      },
+      "probe_failures": [],
+      "peak_rss_bytes": 14880768,
+      "peak_named_directory_bytes": 4263316,
+      "peak_open_unlinked_regular_bytes": 0,
+      "resource_samples": 189,
+      "max_sampling_gap_seconds": 0.10085287000038079,
+      "monitor_errors": []
+    },
+    {
+      "height": 1024,
+      "cycle": 1,
+      "seconds": 19.825408816000163,
+      "history_prune": {
+        "through_height": 992,
+        "omitted_bodies": 992,
+        "omitted_undo": 992,
+        "archive_commitment": "7a05ec27fc8ecd33a788145f6ad37e7c58e14b0c2355e264e7bdec681974d98b6ba09a5e6176204f5257b2ff5f0545b7"
+      },
+      "tree_prune": {
+        "through_height": 992,
+        "omitted_roots": 961,
+        "nodes_retained": 11093,
+        "nodes_removed": 10213,
+        "archive_commitment": "7a05ec27fc8ecd33a788145f6ad37e7c58e14b0c2355e264e7bdec681974d98b6ba09a5e6176204f5257b2ff5f0545b7"
+      },
+      "before": {
+        "blocks": 1024,
+        "omitted_bodies": 992,
+        "omitted_trees": 961,
+        "branch_nodes": 11093,
+        "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+      },
+      "repairs": [
+        {
+          "parent_height": 959,
+          "ancestor_height": 928,
+          "parent": "04df666fa1cf5be875993dc66f85f244531d9b20466dc7633a6e1205e72d9451488682e6d9b9de734f98397897913385",
+          "accepted_id": "0b6515460628dba70dc4697ba9a9b60488e843cd733de045f790f2ac5c3a64e1260b1081fdfcf2ca4391a04b4baef2cb",
+          "seconds": 0.6574601670008633,
+          "replies": [
+            "rejected",
+            "rejected",
+            "accepted"
+          ],
+          "before": {
+            "blocks": 1024,
+            "omitted_bodies": 992,
+            "omitted_trees": 961,
+            "branch_nodes": 11093,
+            "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+          },
+          "after": {
+            "blocks": 1025,
+            "omitted_bodies": 961,
+            "omitted_trees": 930,
+            "branch_nodes": 11447,
+            "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+          }
+        },
+        {
+          "parent_height": 895,
+          "ancestor_height": 864,
+          "parent": "0cbcd2d949e62a7027f78cc778810ee3ad9f86f713f1082de22c34a58fc301b09513988632dba74bedf68c1c97351512",
+          "accepted_id": "09438c03a015504f8ec00ce203c36fd51fa991ad210183e8c4b62bc28e715b5802dc0c37464cb5fd7e54a7337014c2b7",
+          "seconds": 0.6472823429994605,
+          "replies": [
+            "rejected",
+            "rejected",
+            "accepted"
+          ],
+          "before": {
+            "blocks": 1025,
+            "omitted_bodies": 961,
+            "omitted_trees": 930,
+            "branch_nodes": 11447,
+            "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+          },
+          "after": {
+            "blocks": 1026,
+            "omitted_bodies": 930,
+            "omitted_trees": 899,
+            "branch_nodes": 11811,
+            "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+          }
+        },
+        {
+          "parent_height": 831,
+          "ancestor_height": 800,
+          "parent": "076b9d668205336b02a1f5644bfbf832070f6c13047d194aa54e59e285785fdfb586eb3d2377ea578629fe8407ebb9ae",
+          "accepted_id": "03c617fab894d3a799e323bc892dc90ecc1104b98808d86260a8d8e524eba023b208932735d043d2553a0bdf543e8422",
+          "seconds": 0.6585865460001514,
+          "replies": [
+            "rejected",
+            "rejected",
+            "accepted"
+          ],
+          "before": {
+            "blocks": 1026,
+            "omitted_bodies": 930,
+            "omitted_trees": 899,
+            "branch_nodes": 11811,
+            "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+          },
+          "after": {
+            "blocks": 1027,
+            "omitted_bodies": 899,
+            "omitted_trees": 868,
+            "branch_nodes": 12173,
+            "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+          }
+        }
+      ],
+      "reopened": {
+        "network": "regtest",
+        "height": 1024,
+        "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529",
+        "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004010",
+        "utxos": 1024,
+        "stored_blocks": 1027,
+        "mempool": 0,
+        "indexed_chain_metadata": true,
+        "recovered_tail": false
+      },
+      "verified_live_state_before_reindex": {
+        "accepted_records": {
+          "rows": 1027,
+          "sha256": "ae719828424d1edfea4dd94522502ebed0c3f1072373ce82bf09b0868d6916ec"
+        },
+        "branch_roots": {
+          "rows": 1027,
+          "sha256": "a0c9014a7f63f28d05961a5bed4947fd1dd427ada3d9ca14a2037b66b52ee5ae"
+        },
+        "selected_coins": {
+          "rows": 1024,
+          "sha256": "1776919742f4956dba13cfe220851427be4ea757f08bfa6b1a9051293eda0163"
+        },
+        "selected_history": {
+          "rows": 1024,
+          "sha256": "e5cd45521d5ea1313a02eb9e55ecc6ccc981d5f9286b9f2f0f4c12901793fe9f"
+        },
+        "retained_bodies": {
+          "rows": 128,
+          "sha256": "9a90a1e1a8eb337960e92c8fd156148ee560215192449d251962b51f9c02a5ca"
+        },
+        "authenticated_collection": {
+          "roots_verified": 1027,
+          "nodes_retained": 12173,
+          "nodes_removed": 0,
+          "roots_anchored": 1024,
+          "roots_omitted": 868
+        },
+        "materialized_nodes": {
+          "rows": 12173,
+          "sha256": "c04b18bec372bd7536626276fb0f56294584ccabab6349f1ccf717ef32e1af6a"
+        }
+      },
+      "probe_counts": {
+        "rpc": 359,
+        "headers": 125
+      },
+      "max_probe_seconds": {
+        "rpc": 0.025089882999964175,
+        "headers": 0.060197089000212145
+      },
+      "probe_failures": [],
+      "peak_rss_bytes": 20877312,
+      "peak_named_directory_bytes": 11820220,
+      "peak_open_unlinked_regular_bytes": 1548288,
+      "resource_samples": 189,
+      "max_sampling_gap_seconds": 0.10110501100007241,
+      "monitor_errors": []
+    },
+    {
+      "height": 1024,
+      "cycle": 2,
+      "seconds": 19.79466927700014,
+      "history_prune": {
+        "through_height": 992,
+        "omitted_bodies": 96,
+        "omitted_undo": 3,
+        "archive_commitment": "7a05ec27fc8ecd33a788145f6ad37e7c58e14b0c2355e264e7bdec681974d98b6ba09a5e6176204f5257b2ff5f0545b7"
+      },
+      "tree_prune": {
+        "through_height": 992,
+        "omitted_roots": 93,
+        "nodes_retained": 11196,
+        "nodes_removed": 977,
+        "archive_commitment": "7a05ec27fc8ecd33a788145f6ad37e7c58e14b0c2355e264e7bdec681974d98b6ba09a5e6176204f5257b2ff5f0545b7"
+      },
+      "before": {
+        "blocks": 1027,
+        "omitted_bodies": 995,
+        "omitted_trees": 961,
+        "branch_nodes": 11196,
+        "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+      },
+      "repairs": [
+        {
+          "parent_height": 959,
+          "ancestor_height": 928,
+          "parent": "04df666fa1cf5be875993dc66f85f244531d9b20466dc7633a6e1205e72d9451488682e6d9b9de734f98397897913385",
+          "accepted_id": "0d937b9f48e51a2c71435d3e07f5538fc3fcbf270639f914d856821c34e9185fb170e3dc8dcbcad8f4f5366b4a9a29f0",
+          "seconds": 0.668111828000292,
+          "replies": [
+            "rejected",
+            "rejected",
+            "accepted"
+          ],
+          "before": {
+            "blocks": 1027,
+            "omitted_bodies": 995,
+            "omitted_trees": 961,
+            "branch_nodes": 11196,
+            "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+          },
+          "after": {
+            "blocks": 1028,
+            "omitted_bodies": 964,
+            "omitted_trees": 930,
+            "branch_nodes": 11532,
+            "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+          }
+        },
+        {
+          "parent_height": 895,
+          "ancestor_height": 864,
+          "parent": "0cbcd2d949e62a7027f78cc778810ee3ad9f86f713f1082de22c34a58fc301b09513988632dba74bedf68c1c97351512",
+          "accepted_id": "033d5d1d9697b9ff8d4772fcf1fcda2d2fd7536ba189276488a32437207c6f5b71791c46a3a35d68e2525e82ae1d0b59",
+          "seconds": 0.6975321149993761,
+          "replies": [
+            "rejected",
+            "rejected",
+            "accepted"
+          ],
+          "before": {
+            "blocks": 1028,
+            "omitted_bodies": 964,
+            "omitted_trees": 930,
+            "branch_nodes": 11532,
+            "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+          },
+          "after": {
+            "blocks": 1029,
+            "omitted_bodies": 933,
+            "omitted_trees": 899,
+            "branch_nodes": 11882,
+            "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+          }
+        },
+        {
+          "parent_height": 831,
+          "ancestor_height": 800,
+          "parent": "076b9d668205336b02a1f5644bfbf832070f6c13047d194aa54e59e285785fdfb586eb3d2377ea578629fe8407ebb9ae",
+          "accepted_id": "06c57c38ea18d5312c472670e99644542b13270d81585d08054914ecacb0b134ecf5d80288b98cb2ea2ab994a535295b",
+          "seconds": 0.6894952900001954,
+          "replies": [
+            "rejected",
+            "rejected",
+            "accepted"
+          ],
+          "before": {
+            "blocks": 1029,
+            "omitted_bodies": 933,
+            "omitted_trees": 899,
+            "branch_nodes": 11882,
+            "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+          },
+          "after": {
+            "blocks": 1030,
+            "omitted_bodies": 902,
+            "omitted_trees": 868,
+            "branch_nodes": 12240,
+            "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+          }
+        }
+      ],
+      "reopened": {
+        "network": "regtest",
+        "height": 1024,
+        "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529",
+        "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004010",
+        "utxos": 1024,
+        "stored_blocks": 1030,
+        "mempool": 0,
+        "indexed_chain_metadata": true,
+        "recovered_tail": false
+      },
+      "verified_live_state_before_reindex": {
+        "accepted_records": {
+          "rows": 1030,
+          "sha256": "b62d2f6b54b3b3b5b8ec408e193907b2ab378c60c1a1e87317dad274ed0271b4"
+        },
+        "branch_roots": {
+          "rows": 1030,
+          "sha256": "096b636ac86d49f4aa1b7b1eec403e7a755f261952cc2bfa30aeab7885235072"
+        },
+        "selected_coins": {
+          "rows": 1024,
+          "sha256": "1776919742f4956dba13cfe220851427be4ea757f08bfa6b1a9051293eda0163"
+        },
+        "selected_history": {
+          "rows": 1024,
+          "sha256": "e5cd45521d5ea1313a02eb9e55ecc6ccc981d5f9286b9f2f0f4c12901793fe9f"
+        },
+        "retained_bodies": {
+          "rows": 128,
+          "sha256": "b60b5e5ebd81601bbdfd843d4b0300766039f57b4e8f454d3b82d5e348d406d0"
+        },
+        "authenticated_collection": {
+          "roots_verified": 1030,
+          "nodes_retained": 12240,
+          "nodes_removed": 0,
+          "roots_anchored": 1027,
+          "roots_omitted": 868
+        },
+        "materialized_nodes": {
+          "rows": 12240,
+          "sha256": "4d823d61475acdc90547deff56b9c7c825fbda61f0bbcbecaf41188098178198"
+        }
+      },
+      "probe_counts": {
+        "rpc": 345,
+        "headers": 125
+      },
+      "max_probe_seconds": {
+        "rpc": 0.05693434300064837,
+        "headers": 0.11957452699971327
+      },
+      "probe_failures": [],
+      "peak_rss_bytes": 20897792,
+      "peak_named_directory_bytes": 11226940,
+      "peak_open_unlinked_regular_bytes": 1552384,
+      "resource_samples": 190,
+      "max_sampling_gap_seconds": 0.10482042300009198,
+      "monitor_errors": []
+    }
+  ],
+  "sizes": [
+    {
+      "height": 256,
+      "reference": {
+        "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+        "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+        "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001010",
+        "commitment": "762d66649ff899f4213216ea0954418df483d7d4e4aa4d3cabf0cbd9282b65990ca80821ff82d8cb9549c60cd45bb297",
+        "block_records": 262,
+        "body_bytes": 62618,
+        "largest_body_bytes": 239,
+        "archive_bytes": 76522,
+        "source_bound": true
+      },
+      "restore": {
+        "restored_bodies": 134,
+        "archive_commitment": "762d66649ff899f4213216ea0954418df483d7d4e4aa4d3cabf0cbd9282b65990ca80821ff82d8cb9549c60cd45bb297",
+        "reindexed": true
+      },
+      "verified": {
+        "network": "regtest",
+        "height": 256,
+        "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326",
+        "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001010",
+        "utxos": 256,
+        "stored_blocks": 262,
+        "mempool": 0,
+        "indexed_chain_metadata": false,
+        "recovered_tail": false
+      },
+      "reference_anchor": "262:5bf11900c0b0a6ba38d06cf088afb531d8b55cceb0568fe741bef68efbb439b580d8ad08d5b5b75fb241687ecb31805f",
+      "restored_anchor": "262:5bf11900c0b0a6ba38d06cf088afb531d8b55cceb0568fe741bef68efbb439b580d8ad08d5b5b75fb241687ecb31805f",
+      "reference_archive_sha256": "60898a21c6441827b4ab18216d0b6a74602604cf984bcc454f3530297fb1dd5b",
+      "restored_archive_sha256": "60898a21c6441827b4ab18216d0b6a74602604cf984bcc454f3530297fb1dd5b",
+      "receiver_counts_after_full_reindex": {
+        "blocks": 262,
+        "omitted_bodies": 0,
+        "omitted_trees": 0,
+        "branch_nodes": 4416,
+        "tip": "0ea8ce639d5a10d93c4b430d5165b238b955f04f3f698880b9285086fbe5b89b9a91b2f23571e27e57b502e93e250326"
+      },
+      "peak_rss_bytes_by_cycle": [
+        14839808,
+        14880768
+      ]
+    },
+    {
+      "height": 1024,
+      "reference": {
+        "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+        "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+        "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529",
+        "work": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004010",
+        "commitment": "7a05ec27fc8ecd33a788145f6ad37e7c58e14b0c2355e264e7bdec681974d98b6ba09a5e6176204f5257b2ff5f0545b7",
+        "block_records": 1030,
+        "body_bytes": 246170,
+        "largest_body_bytes": 239,
+        "archive_bytes": 300010,
+        "source_bound": true
+      },
+      "restore": {
+        "restored_bodies": 902,
+        "archive_commitment": "7a05ec27fc8ecd33a788145f6ad37e7c58e14b0c2355e264e7bdec681974d98b6ba09a5e6176204f5257b2ff5f0545b7",
+        "reindexed": true
+      },
+      "verified": {
+        "network": "regtest",
+        "height": 1024,
+        "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529",
+        "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004010",
+        "utxos": 1024,
+        "stored_blocks": 1030,
+        "mempool": 0,
+        "indexed_chain_metadata": false,
+        "recovered_tail": false
+      },
+      "reference_anchor": "1030:11d60767b0754ed0a168b9ecc8a911265a813d091a491d5ace883a9b8b336c8ee0606bc2f9284d84bc20e8be3c03265d",
+      "restored_anchor": "1030:11d60767b0754ed0a168b9ecc8a911265a813d091a491d5ace883a9b8b336c8ee0606bc2f9284d84bc20e8be3c03265d",
+      "reference_archive_sha256": "fcbb68ffb7ba4b4b1756094962480f11b802edb3023c9cddc782e000ab2c3e21",
+      "restored_archive_sha256": "fcbb68ffb7ba4b4b1756094962480f11b802edb3023c9cddc782e000ab2c3e21",
+      "receiver_counts_after_full_reindex": {
+        "blocks": 1030,
+        "omitted_bodies": 0,
+        "omitted_trees": 0,
+        "branch_nodes": 21438,
+        "tip": "0ce5fb90e3672a8b4f3552e10896c8b66ea935e8612f74a1150b022699af085bc8c3ee7322b4cf142b2aaf3afbf6f529"
+      },
+      "peak_rss_bytes_by_cycle": [
+        20877312,
+        20897792
+      ]
+    }
+  ],
+  "failures": [],
+  "platform": {
+    "system": "Linux",
+    "node": "${LOCAL_HOST}",
+    "release": "5.15.153.1-microsoft-standard-WSL2",
+    "version": "#1 SMP Fri Mar 29 23:14:13 UTC 2024",
+    "machine": "x86_64",
+    "processor": "x86_64"
+  },
+  "loadavg_start": [
+    0.55029296875,
+    1.12548828125,
+    1.55029296875
+  ],
+  "cpu_count": 20,
+  "cpuinfo_model": "13th Gen Intel(R) Core(TM) i7-13700H",
+  "binaries": {
+    "${BUILD_DIR}/cupidcoin": {
+      "sha256": "9512cdb1066a9bb0485771ee2277efecf0fb6615123468f6d210fa146d2a4861",
+      "bytes": 31213872
+    },
+    "${BUILD_DIR}/cupidcoin-history": {
+      "sha256": "68f69f27996a2e32a0f72d1a8635c775fc3e3da5d84125b2792fff7da776751c",
+      "bytes": 24012520
+    }
+  },
+  "harness_sha256": "502051e9ab3a4affc29ecb2ca3cdafc58986387acb3a1ad77e0f7bc90991b16d",
+  "version": "CupidCoin Core 0.1.0\nOpenSSL 3.5.10 1 Dec 2026\nSQLite 3.54.1",
+  "cmake_build_type": [
+    "CMAKE_BUILD_TYPE:STRING=Debug",
+    "CMAKE_CXX_COMPILER:STRING=/usr/bin/g++"
+  ],
+  "completed": true,
+  "elapsed_seconds": 104.81977328699986,
+  "finished_utc": "2026-12-06T02:23:35.861446+00:00",
+  "loadavg_end": [
+    6.24365234375,
+    2.34130859375,
+    1.90576171875
+  ],
+  "passed": true
+}
