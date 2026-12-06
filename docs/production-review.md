@@ -1,7 +1,7 @@
 # Independent review preparation
 
-December 3, 2026. The merged reference for this record is
-`254baad05d261da56440c00a718136f0093525a5`. Review a clean checkout of the
+December 5, 2026. The implementation baseline for this brief is
+`e83759e7dbaccb00ad0d4e8b844048eaee94ca80`. Review a clean checkout of the
 specific release candidate and record its full commit, dependency and binary
 digests, host, commands, outputs and exceptions. The existing developer
 tests and this checklist are not an external security audit or release approval.
@@ -42,8 +42,9 @@ conservative independently established issuance bound before resuming issuance.
 For each finding, include severity, affected revision, reproducible steps,
 observed and expected behavior, exploit prerequisites, a minimal fix or design
 requirement and a regression test. Retest the patched revision independently.
-Unresolved consensus or custody risks block launch. Sustained independent
-testnet operation, outside reviews and independent rebuilds remain open under
-the owner's local-first launch order. Release, genesis, activation,
+Unresolved consensus or custody risks block launch. Independent security
+reviews and signed, reproducible release verification are required during
+release qualification. Sustained testnet trials with independent operators
+are deferred and remain open. Release, genesis, activation,
 inaugural mining and payment follow the separate approvals in the
 [launch requirements](launch-readiness.md).

@@ -4,7 +4,7 @@ The current milestone includes regtest, a [private integration profile](research
 
 ## Launch sequence
 
-Finish the core and whitepaper and qualify the local release candidate before preparing genesis. Follow the separate approvals for genesis, network activation, inaugural mining and the first payment. The owner will make that payment to a recipient they designate. Sustained testing by independent operators, external review and independent rebuilds can follow the public launch. [Launch requirements](launch-readiness.md)
+Finish the core and whitepaper, complete independent security reviews and verify signed, reproducible release builds before preparing genesis. Follow the separate approvals for genesis, network activation, inaugural mining and the first payment. The owner will make that payment to a recipient they designate. Sustained testnet trials with independent operators are deferred. [Launch requirements](launch-readiness.md)
 
 ## Decisions for the project owner
 
