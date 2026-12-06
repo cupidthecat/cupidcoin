@@ -391,7 +391,54 @@ void check_rpc_controller(const std::filesystem::path& root) {
     }
 }
 
+void check_vault_mutation_binding(const std::filesystem::path& root) {
+    const auto vault = root / "mutation-binding.hd";
+    const auto foreign = root / "mutation-foreign.hd";
+    const auto backup = root / "mutation-backup.hd";
+    Controller controller(params);
+    controller.create_vault(vault, bytes(pass));
+    const auto old_bytes = read_file(vault, 4096);
+    controller.receive(bytes(pass));
+    const auto approved = TestHdWallet::snapshot(vault, bytes(pass));
+    const auto approved_bytes = read_file(vault, 4096);
+    TestHdWallet::create(foreign, bytes(pass));
+    const auto foreign_bytes = read_file(foreign, 4096);
+
+    for (const auto& substituted : {old_bytes, foreign_bytes}) {
+        write_file_atomic(vault, substituted);
+        rejects("backup refuses a substituted vault with the same passphrase", [&] {
+            controller.backup(backup, bytes(pass), bytes(replacement));
+        }, "Vault changed");
+        require(!std::filesystem::exists(backup) && read_file(vault, 4096) == substituted,
+                "stale open wallet did not publish or modify a vault");
+    }
+    // Model a replacement after the controller's initial authentication but
+    // before the direct backend obtains its own source directory lock.
+    Node node(root / "mutation-binding-node", params);
+    const auto recipient = KeyPair::generate().owner();
+    rejects("fixed-fee reservation rejects a stale envelope", [&] {
+        (void)TestHdWallet::prepare_payment(vault, bytes(pass), node, recipient, COIN, 1000,
+                                            REGTEST_NETWORK, approved.envelope);
+    }, "Vault changed");
+    rejects("rate reservation rejects a stale envelope", [&] {
+        (void)TestHdWallet::prepare_payment_at_rate(vault, bytes(pass), node, recipient, COIN, 1000,
+                                                    REGTEST_NETWORK, approved.envelope);
+    }, "Vault changed");
+    rejects("economical reservation rejects a stale envelope", [&] {
+        (void)TestHdWallet::prepare_payment_economical(vault, bytes(pass), node, recipient, COIN,
+            EconomicalPaymentPolicy{1000, 1000, 1000000}, REGTEST_NETWORK, approved.envelope);
+    }, "Vault changed");
+    require(read_file(vault, 4096) == foreign_bytes, "stale preparation did not consume foreign change");
+
+    write_file_atomic(vault, approved_bytes);
+    controller.backup(backup, bytes(pass), bytes(replacement));
+    const auto copied = TestHdWallet::snapshot(backup, bytes(replacement));
+    require(copied.anchor == approved.anchor && copied.state == approved.state &&
+            read_file(vault, 4096) == approved_bytes, "bound backup preserves approved identity and counters");
+}
+
 void check_submission_binding(const std::filesystem::path& root) {
+    check_vault_mutation_binding(root);
     const auto vault = root / "binding.hd";
     const auto directory = root / "binding-node";
     Controller controller(params);

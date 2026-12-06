@@ -280,7 +280,7 @@ void usage() {
         "  --local-rpc (serve same-UID Unix RPC alongside peers)\n"
         "  --mine-to ADDRESS (serve Unix mining jobs alongside peers)\n"
         "  --announce-blocks (offer accepted blocks to outbound peers)\n"
-        "  --max-outbound N --max-peers N --max-buffer-bytes N\n"
+        "  --max-outbound N --max-peers N --max-buffer-bytes N --max-accepts-per-second N\n"
         "  --max-blocks N --max-bytes N --max-time-ms N (per synchronization pass)\n"
         "  --refresh-ms N --limit-interval-ms N --retry-initial-ms N --retry-max-ms N\n"
         "Run status reporting is bounded: slow output can omit records, and shutdown\n"
@@ -402,6 +402,7 @@ RunOptions run_options(int argc, char** argv, int index, bool& remember_peers, s
         else if (option == "--retry-initial-ms") flag = 256;
         else if (option == "--retry-max-ms") flag = 512;
         else if (option == "--discover-port") flag = 1024;
+        else if (option == "--max-accepts-per-second") flag = 2048;
         else throw Error("unknown run option");
         if (index == argc || (seen & flag) != 0)
             throw Error("run option needs one value and cannot repeat");
@@ -422,6 +423,7 @@ RunOptions run_options(int argc, char** argv, int index, bool& remember_peers, s
             if (value < 1024 || value > 65535) throw Error("discovery port must be in 1024..65535");
             options.discovery_port = static_cast<std::uint16_t>(value);
             break;
+        case 2048: options.service.max_accepts_per_second = count_value(value); break;
         default: throw Error("unknown run option state");
         }
     }

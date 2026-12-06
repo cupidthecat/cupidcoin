@@ -220,6 +220,7 @@ public:
         : node_(node), options_(std::move(options)), stop_(stop), callbacks_(std::move(callbacks)),
           slots_(outbound_slots(options_)),
           inbound_budget_(options_.service.max_buffer_bytes - slots_ * OUTBOUND_SLOT_BYTES),
+          accept_rate_(options_.service.max_accepts_per_second),
           downloads_(slots_),
           refresh_(checked_duration(options_.refresh_interval, "run")),
           limited_(checked_duration(options_.limit_interval, "run")),
@@ -335,9 +336,12 @@ private:
     bool accept_limit_reached() const noexcept {
         return max_connections_ != 0 && accepted_ == max_connections_;
     }
-    bool can_accept() const noexcept {
+    bool accept_capacity() const noexcept {
         return !accept_limit_reached() && inbound_.size() < options_.service.max_peers &&
                inbound_budget_.available(PEER_HEADER_BYTES);
+    }
+    bool can_accept() const noexcept {
+        return accept_capacity() && Clock::now() >= accept_rate_.ready_at();
     }
     /** Cap concurrent sessions from each source address and prefix before allocating a session. */
     bool admits_source(const PeerEndpoint& source) const noexcept {
@@ -927,6 +931,11 @@ private:
     }
     int timeout() const {
         auto nearest = Clock::time_point::max();
+        // If the listener was excluded solely by its rate allowance, wake to
+        // register it again at the oldest attempt's expiry. Other descriptors
+        // retain their ordinary readiness and deadline handling.
+        if (!listeners_.empty() && accept_capacity() && !listener_events_[0])
+            nearest = std::min(nearest, accept_rate_.ready_at());
         for (const auto& job : branches_)
             if (job.waiting_for_bodies.empty()) nearest = std::min(nearest, std::max(job.due, next_branch_recovery_));
         if (local_rpc_) nearest = std::min(nearest, local_rpc_->deadline());
@@ -963,6 +972,7 @@ private:
             if (searched == listeners_.size()) break;
             const auto index = next;
             next = (next + 1) % listeners_.size();
+            if (!accept_rate_.consume(Clock::now())) break;
             auto accepted = accept_socket(listeners_[index].socket.get(), listeners_[index].endpoint);
             if (accepted.would_block) { available[index] = false; continue; }
             if (accepted.socket.get() < 0) continue;
@@ -982,6 +992,7 @@ private:
     RunCallbacks callbacks_;
     std::size_t slots_;
     BufferBudget inbound_budget_;
+    AcceptRate accept_rate_;
     BlockDownloads downloads_; // Outlives every session and its lease.
     Clock::duration refresh_;
     Clock::duration limited_;

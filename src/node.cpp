@@ -658,11 +658,14 @@ Block Node::mining_template(const Hash& reward_owner, std::uint64_t now) const {
     const auto headers = chain_.validation_ancestry(parent);
     const auto median = median_time(headers);
     if (median == std::numeric_limits<std::uint64_t>::max()) throw Error("timestamp exhausted");
+    const auto timestamp = std::max(now, median + 1);
+    if (timestamp_too_far_in_future(timestamp, now, chain_.params()))
+        throw Error("no mining timestamp within the future-time limit; wait for the clock");
     Block block;
     block.header.network = chain_.params().network;
     block.header.previous = parent;
     block.header.height = height;
-    block.header.timestamp = std::max(now, median + 1);
+    block.header.timestamp = timestamp;
     block.header.bits = required_bits(headers, chain_.params());
     Transaction reward;
     reward.network = chain_.params().network;

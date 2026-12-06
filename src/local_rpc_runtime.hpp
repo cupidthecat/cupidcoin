@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #pragma once
 #include "cupid/local_rpc.hpp"
+#include <functional>
 
 namespace cupid {
 /** Create/check a private node directory before opening Node for an RPC-enabled
@@ -14,7 +15,8 @@ std::filesystem::path prepare_local_rpc_directory(const std::filesystem::path& d
 class LocalRpcRuntime {
 public:
     LocalRpcRuntime(const std::filesystem::path& directory, bool wallet_enabled,
-                    std::optional<Hash> mining_owner);
+                    std::optional<Hash> mining_owner,
+                    std::function<std::uint64_t()> mining_clock = unix_time);
     ~LocalRpcRuntime();
     LocalRpcRuntime(const LocalRpcRuntime&) = delete;
     LocalRpcRuntime& operator=(const LocalRpcRuntime&) = delete;

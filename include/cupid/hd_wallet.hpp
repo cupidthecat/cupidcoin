@@ -112,6 +112,9 @@ struct HdRecoveryScan {
  * and releases its directory lock before returning. No chainstate is required.
  * Publication and updates are supported on validated Linux filesystems only.
  * Callers must keep separate paths for independent wallets.
+ * An optional expected_envelope binds an operation to the digest of an
+ * authenticated snapshot. The check takes place under the source directory
+ * lock before changing counters or copying the vault.
  */
 class TestHdWallet {
 public:
@@ -144,7 +147,8 @@ public:
         const Hash& expected_txid, std::uint32_t network = REGTEST_NETWORK);
     /** Return a newly issued owner only after its next index has been persisted. */
     static HdWalletAddress issue(const std::filesystem::path& file, std::span<const Byte> passphrase,
-                                 WalletPurpose purpose, std::uint32_t network = REGTEST_NETWORK);
+                                 WalletPurpose purpose, std::uint32_t network = REGTEST_NETWORK,
+                                 std::optional<Hash> expected_envelope = std::nullopt);
     /** Derive the signing key for an already issued address. */
     static KeyPair key(const std::filesystem::path& file, std::span<const Byte> passphrase,
                        WalletPurpose purpose, std::uint32_t index,
@@ -169,7 +173,8 @@ public:
      * preparation fails after publication. */
     static HdWalletPreparedPayment prepare_payment(const std::filesystem::path& file,
         std::span<const Byte> passphrase, const Node& node, const Hash& recipient,
-        Amount amount, Amount fee, std::uint32_t network = REGTEST_NETWORK);
+        Amount amount, Amount fee, std::uint32_t network = REGTEST_NETWORK,
+        std::optional<Hash> expected_envelope = std::nullopt);
     /** Reserve change, sign, publish the recovery record, and admit the exact
      * payment to the local node under one wallet lock. Acknowledge must
      * report and flush the receipt or throw; it must not reenter the wallet
@@ -191,10 +196,12 @@ public:
      * fee and transaction ID before calling sign_payment. */
     static HdWalletPreparedPayment prepare_payment_at_rate(const std::filesystem::path& file,
         std::span<const Byte> passphrase, const Node& node, const Hash& recipient,
-        Amount amount, Amount rate_per_kb, std::uint32_t network = REGTEST_NETWORK);
+        Amount amount, Amount rate_per_kb, std::uint32_t network = REGTEST_NETWORK,
+        std::optional<Hash> expected_envelope = std::nullopt);
     static HdWalletPreparedPayment prepare_payment_economical(const std::filesystem::path& file,
         std::span<const Byte> passphrase, const Node& node, const Hash& recipient,
-        Amount amount, const EconomicalPaymentPolicy& policy, std::uint32_t network = REGTEST_NETWORK);
+        Amount amount, const EconomicalPaymentPolicy& policy, std::uint32_t network = REGTEST_NETWORK,
+        std::optional<Hash> expected_envelope = std::nullopt);
     /** Sign only the authenticated previous outputs and independently derived
      * change owner. Supplied input locators must cover exactly the distinct
      * input owners and match the issued keys. Without locators, find the
@@ -251,20 +258,23 @@ public:
      * addresses that were never funded.
      */
     static void advance_recovery(const std::filesystem::path& file, std::span<const Byte> passphrase,
-                                 HdWalletState state, std::uint32_t network = REGTEST_NETWORK);
+                                 HdWalletState state, std::uint32_t network = REGTEST_NETWORK,
+                                 std::optional<Hash> expected_envelope = std::nullopt);
     /** Resume a suspended vault only after the operator confirms
      * independent upper bounds for both purposes and retires other issuing copies.
      * These bounds cannot be authenticated by blockchain history alone.
      */
     static void resume_issuance(const std::filesystem::path& file, std::span<const Byte> passphrase,
-                               HdWalletState state, std::uint32_t network);
+                               HdWalletState state, std::uint32_t network,
+                               std::optional<Hash> expected_envelope = std::nullopt);
     /** Publish an authenticated snapshot under a new passphrase without changing
      * the source or an occupied destination. Private-test backups and restores
      * suspend issuance and reviewed signing in the destination.
      */
     static void backup(const std::filesystem::path& source, std::span<const Byte> source_passphrase,
                        const std::filesystem::path& destination, std::span<const Byte> destination_passphrase,
-                       std::uint32_t network = REGTEST_NETWORK);
+                       std::uint32_t network = REGTEST_NETWORK,
+                       std::optional<Hash> expected_envelope = std::nullopt);
     static void restore(const std::filesystem::path& backup_file, std::span<const Byte> backup_passphrase,
                         const std::filesystem::path& destination, std::span<const Byte> destination_passphrase,
                         std::uint32_t network = REGTEST_NETWORK);

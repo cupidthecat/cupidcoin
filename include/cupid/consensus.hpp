@@ -66,6 +66,11 @@ Work add_work(const Work& left, const Work& right);
 std::uint32_t required_bits(const std::vector<BlockHeader>& ancestry,
                             const ConsensusParams& params);
 std::uint64_t median_time(const std::vector<BlockHeader>& ancestry);
+/** The future-time limit is inclusive; compare by subtraction to avoid overflow. */
+constexpr bool timestamp_too_far_in_future(std::uint64_t timestamp, std::uint64_t now,
+                                           const ConsensusParams& params) noexcept {
+    return timestamp > now && timestamp - now > params.max_future_seconds;
+}
 /** Check a non-genesis header before performing any ledger work. */
 void validate_header(const BlockHeader& header, const std::vector<BlockHeader>& ancestry,
                      const ConsensusParams& params, std::uint64_t now);

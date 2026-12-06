@@ -216,6 +216,37 @@ void two_listeners(const std::filesystem::path& directory, const KeyPair& key,
     verify(node, before, id(funding));
 }
 
+void shared_listener_rate(const std::filesystem::path& directory, const KeyPair& key) {
+    Node node(directory, params);
+    const auto funding = block(genesis.header, key.owner(), params, 1);
+    node.accept_block(funding);
+    auto configuration = options();
+    configuration.listen = {free_endpoint("127.0.0.1"), free_endpoint("::1")};
+    configuration.service.max_accepts_per_second = 1;
+    RunControl control;
+    Event operational;
+    Threads threads([&] { control.request_stop(); operational.set(); });
+    threads.add([&] {
+        require(operational.wait(), "rate test listeners become ready");
+        const auto started = Clock::now();
+        auto first = connect(configuration.listen[0]);
+        send_all(first.get(), frame(HELLO, hello(params)));
+        require(expect(first.get(), HELLO) == hello(params), "IPv4 consumes the shared allowance");
+        auto second = connect(configuration.listen[1]);
+        send_all(second.get(), frame(HELLO, hello(params)));
+        const std::array<Hash, 1> anchor{id(genesis)};
+        send_all(first.get(), frame(GETHEADERS, locator(anchor)));
+        require(expect(first.get(), HEADERS) == page(id(genesis), std::span<const Block>(&funding, 1)),
+                "an existing IPv4 session progresses while IPv6 waits");
+        require(expect(second.get(), HELLO) == hello(params), "IPv6 resumes when the allowance returns");
+        require(Clock::now() - started >= 900ms, "both listener families share the rolling accept limit");
+        control.request_stop();
+    });
+    Probe probe;
+    drive(node, configuration, control, {[&] { operational.set(); }, {}}, threads, probe);
+    require(probe.accepted == 2, "both queued connections are admitted once");
+}
+
 void stalled_outbound(const std::filesystem::path& directory, const KeyPair& alice, const KeyPair& bob,
                       bool reversed = false, bool serialized = false,
                       std::string_view ipv4 = "127.0.0.1", std::string_view ipv6 = "::1") {
@@ -2322,6 +2353,7 @@ int main(int argc, char** argv) {
             run_case("options", [&] { option_boundaries(temporary.path / "options"); });
             run_case("binding", [&] { coordinated_binding(temporary.path / "binding"); });
             run_case("listeners", [&] { two_listeners(temporary.path / "listeners", alice); });
+            run_case("shared-listener-rate", [&] { shared_listener_rate(temporary.path / "shared-rate", alice); });
             run_case("progress", [&] { stalled_outbound(temporary.path / "progress", alice, bob); });
             run_case("reverse-progress", [&] { stalled_outbound(temporary.path / "reverse-progress", alice, bob, true); });
             run_case("saturation", [&] { saturated_inbound(temporary.path / "saturation", alice); });

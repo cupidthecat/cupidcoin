@@ -299,13 +299,14 @@ The three synchronization options above apply to each pass and must be positive 
 | --- | ---: | --- |
 | `--max-outbound N` | 2 | Concurrent outbound passes, capped by the destination count |
 | `--max-peers N` | 16 | Admitted inbound sessions |
+| `--max-accepts-per-second N` | 128 | Accept attempts across both listeners in any rolling second (1–1024) |
 | `--max-buffer-bytes N` | 16,777,216 | Aggregate retained/reserved frame allowance for both directions |
 | `--refresh-ms N` | 30,000 | Delay after reaching a peer's reported tip |
 | `--limit-interval-ms N` | 250 | Delay after a pass reaches its block, byte or time allowance |
 | `--retry-initial-ms N` | 1,000 | Initial delay after a recoverable peer failure |
 | `--retry-max-ms N` | 60,000 | Maximum exponential retry delay |
 
-Outbound frame entitlements are reserved before the remaining allowance is assigned to inbound sessions. A full inbound set or a peer holding a partial response therefore cannot consume another admitted outbound slot's entitlement. Each peer keeps its own validated progress hint during the run. Node validation, database work and callbacks stay on one owner thread; a synchronous validation or disk operation can still delay other peers. The [runtime decision](research/peer-runtime-2026-12-02.md) specifies these limits and the source comparisons behind them.
+Outbound frame entitlements are reserved before the remaining allowance is assigned to inbound sessions. A full inbound set or a peer holding a partial response therefore cannot consume another admitted outbound slot's entitlement. Failed and refused accepts also consume the shared rate allowance. The runtime pauses accepting new connections until credit returns; existing sessions, outbound work and local RPC keep their normal schedules. A connection flood can still delay new legitimate peers. Each peer keeps its own validated progress hint during the run. Node validation, database work and callbacks stay on one owner thread; a synchronous validation or disk operation can still delay other peers. The [runtime decision](research/peer-runtime-2026-12-02.md) specifies these limits and the source comparisons behind them.
 
 Concurrent outbound passes share ownership of requested block bodies. When two peers offer the same unknown block, one requests it and the other waits without charging a body request or reserving its payload. After the owner accepts the block, the waiting pass reuses it; after a failure, another pass can request it. Waiting retains the pass, idle and connection deadlines, and independent blocks can still download concurrently. Each pass processes its own page in order. The [download coordination record](research/shared-block-downloads.md) describes the bounds, failure behavior and remaining scheduling limits.
 

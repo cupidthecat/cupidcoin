@@ -111,10 +111,14 @@ Bytes read_ciphertext(const std::filesystem::path& file, std::uint32_t network) 
     return bytes;
 }
 
-Bytes unlock(const std::filesystem::path& file, std::span<const Byte> passphrase, Payload& payload) {
+// Caller holds the source directory lock.
+Bytes unlock(const std::filesystem::path& file, std::span<const Byte> passphrase, Payload& payload,
+             std::optional<Hash> expected_envelope = std::nullopt) {
     auto original = read_ciphertext(file, payload.network);
     hd_wallet_envelope::open(original, passphrase, payload.data, payload.network);
     (void)state_of(payload);
+    if (expected_envelope && wallet_submission::envelope_digest(original) != *expected_envelope)
+        throw Error("Vault changed; close and reopen it");
     return original;
 }
 
@@ -309,9 +313,7 @@ HdWalletState TestHdWallet::rotate_passphrase(const std::filesystem::path& file,
         std::optional<Hash> expected_envelope) {
     Payload payload(network);
     wallet_file::Lock lock(directory(file));
-    const auto original = unlock(file, old_passphrase, payload);
-    if (expected_envelope && wallet_submission::envelope_digest(original) != *expected_envelope)
-        throw Error("Vault changed; close and reopen it");
+    const auto original = unlock(file, old_passphrase, payload, expected_envelope);
     (void)saved_submission(file, payload);
     replace(file, new_passphrase, payload, original);
     return state_of(payload);
@@ -340,11 +342,11 @@ void TestHdWallet::abandon_submission(const std::filesystem::path& file, std::sp
 
 HdWalletAddress TestHdWallet::issue(const std::filesystem::path& file,
                                     std::span<const Byte> passphrase, WalletPurpose purpose,
-                                    std::uint32_t network) {
+                                    std::uint32_t network, std::optional<Hash> expected_envelope) {
     const auto offset = offset_for(purpose);
     Payload payload(network);
     wallet_file::Lock lock(directory(file));
-    const auto original = unlock(file, passphrase, payload);
+    const auto original = unlock(file, passphrase, payload, expected_envelope);
     require_active(state_of(payload));
     require_no_submission(file, payload);
     const auto index = read_count(payload, offset);
@@ -437,12 +439,13 @@ HdWalletPreparedPayment prepare_hd_payment_locked(const std::filesystem::path& f
 HdWalletPreparedPayment prepare_hd_payment(const std::filesystem::path& file,
     std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount,
     Amount fee_or_rate, bool rate_based, std::uint32_t network,
+    std::optional<Hash> expected_envelope,
     const EconomicalPaymentPolicy* policy = nullptr) {
     if (node.chain().params().network != network)
         throw Error("deterministic wallet and node networks differ");
     Payload payload(network);
     wallet_file::Lock lock(directory(file));
-    const auto original = unlock(file, passphrase, payload);
+    const auto original = unlock(file, passphrase, payload, expected_envelope);
     return prepare_hd_payment_locked(file, passphrase, payload, original, node, recipient, amount,
                                      fee_or_rate, rate_based, policy);
 }
@@ -450,27 +453,28 @@ HdWalletPreparedPayment prepare_hd_payment(const std::filesystem::path& file,
 
 HdWalletPreparedPayment TestHdWallet::prepare_payment(const std::filesystem::path& file,
     std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount, Amount fee,
-    std::uint32_t network) {
-    return prepare_hd_payment(file, passphrase, node, recipient, amount, fee, false, network);
+    std::uint32_t network, std::optional<Hash> expected_envelope) {
+    return prepare_hd_payment(file, passphrase, node, recipient, amount, fee, false, network, expected_envelope);
 }
 
 HdWalletPreparedPayment TestHdWallet::prepare_payment_at_rate(const std::filesystem::path& file,
     std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount,
-    Amount rate_per_kb, std::uint32_t network) {
+    Amount rate_per_kb, std::uint32_t network, std::optional<Hash> expected_envelope) {
     if (amount == 0 || amount > MAX_MONEY || is_zero(recipient) ||
         quote_fee(1, 1, rate_per_kb).fee > MAX_MONEY - amount)
         throw Error("invalid payment amount, recipient or fee rate");
-    return prepare_hd_payment(file, passphrase, node, recipient, amount, rate_per_kb, true, network);
+    return prepare_hd_payment(file, passphrase, node, recipient, amount, rate_per_kb, true, network, expected_envelope);
 }
 
 HdWalletPreparedPayment TestHdWallet::prepare_payment_economical(const std::filesystem::path& file,
     std::span<const Byte> passphrase, const Node& node, const Hash& recipient, Amount amount,
-    const EconomicalPaymentPolicy& policy, std::uint32_t network) {
+    const EconomicalPaymentPolicy& policy, std::uint32_t network, std::optional<Hash> expected_envelope) {
     const auto costs = wallet_fee_costs(policy);
     if (amount == 0 || amount > MAX_MONEY || amount < costs.dust_threshold || is_zero(recipient) ||
         quote_fee(1, 1, policy.rate_per_kb).fee > std::min(policy.max_fee, MAX_MONEY - amount))
         throw Error("invalid economical payment amount, recipient or fee policy");
-    return prepare_hd_payment(file, passphrase, node, recipient, amount, policy.rate_per_kb, true, network, &policy);
+    return prepare_hd_payment(file, passphrase, node, recipient, amount, policy.rate_per_kb, true, network,
+                              expected_envelope, &policy);
 }
 #endif
 
@@ -827,11 +831,11 @@ HdRecoveryScan TestHdWallet::scan_recovery_rpc(const std::filesystem::path& file
 
 void TestHdWallet::advance_recovery(const std::filesystem::path& file,
                                    std::span<const Byte> passphrase, HdWalletState state,
-                                   std::uint32_t network) {
+                                   std::uint32_t network, std::optional<Hash> expected_envelope) {
     validate(state);
     Payload payload(network);
     wallet_file::Lock lock(directory(file));
-    const auto original = unlock(file, passphrase, payload);
+    const auto original = unlock(file, passphrase, payload, expected_envelope);
     const auto prior = state_of(payload);
     if (state.receive_count < prior.receive_count || state.change_count < prior.change_count)
         throw Error("Deterministic wallet issuance counts cannot decrease");
@@ -847,13 +851,13 @@ void TestHdWallet::advance_recovery(const std::filesystem::path& file,
 }
 
 void TestHdWallet::resume_issuance(const std::filesystem::path& file, std::span<const Byte> passphrase,
-                                  HdWalletState state, std::uint32_t network) {
+                                  HdWalletState state, std::uint32_t network, std::optional<Hash> expected_envelope) {
     if (!supports_wallet_issuance_suspension(network) || state.issuance_suspended)
         throw Error("Explicit issuance resumption requires a supported network and confirmed bounds");
     validate(state);
     Payload payload(network);
     wallet_file::Lock lock(directory(file));
-    const auto original = unlock(file, passphrase, payload);
+    const auto original = unlock(file, passphrase, payload, expected_envelope);
     const auto prior = state_of(payload);
     if (!prior.issuance_suspended) throw Error("Wallet issuance is already active");
     require_no_submission(file, payload);
@@ -865,11 +869,12 @@ void TestHdWallet::resume_issuance(const std::filesystem::path& file, std::span<
 
 void TestHdWallet::backup(const std::filesystem::path& source, std::span<const Byte> source_passphrase,
                           const std::filesystem::path& destination,
-                          std::span<const Byte> destination_passphrase, std::uint32_t network) {
+                          std::span<const Byte> destination_passphrase, std::uint32_t network,
+                          std::optional<Hash> expected_envelope) {
     Payload payload(network);
     {
         wallet_file::Lock lock(directory(source));
-        (void)unlock(source, source_passphrase, payload);
+        (void)unlock(source, source_passphrase, payload, expected_envelope);
         if (saved_submission(source, payload)) {
             // Same-directory copies keep the identity-named recovery record.
             // A different directory would silently lose unresolved tracking.

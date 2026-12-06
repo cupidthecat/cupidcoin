@@ -775,7 +775,10 @@ void dispatch(Node& node, Byte operation, Reader& reader, Writer& reply) {
 }
 class MiningJob {
 public:
-    explicit MiningJob(const Hash& reward_owner) : reward_owner_(reward_owner) {}
+    MiningJob(const Hash& reward_owner, std::function<std::uint64_t()> clock)
+        : reward_owner_(reward_owner), clock_(std::move(clock)) {
+        if (!clock_) throw Error("Mining clock is required");
+    }
 
     void invalidate() noexcept {
         current_.reset();
@@ -790,6 +793,11 @@ public:
         const auto genesis = reader.hash();
         if (network != node.chain().params().network || genesis != node.chain().genesis_id())
             throw Error("Mining worker network or genesis differs from node");
+        const auto now = clock_();
+        // A wall-clock rollback can invalidate a cached job before its
+        // steady-clock refresh deadline. Retire its ranges as well.
+        if (current_ && timestamp_too_far_in_future(current_->header.timestamp, now, node.chain().params()))
+            invalidate();
         const bool allocate = operation == Operation::mining_allocate;
         const bool range_proof = operation == Operation::mining_range_proof;
         if (allocate || range_proof) {
@@ -799,7 +807,7 @@ public:
         if (operation == Operation::mining_header || operation == Operation::mining_template || allocate) {
             reader.finish();
             if (!current_ || current_->header.previous != node.chain().tip() || Clock::now() >= refresh_at_) {
-                auto replacement = node.mining_template(reward_owner_);
+                auto replacement = node.mining_template(reward_owner_, now);
                 const auto id = block_id(replacement.header);
                 if (!current_ || id != id_) {
                     epoch_.reset();
@@ -808,6 +816,10 @@ public:
                 current_ = std::move(replacement);
                 id_ = id;
                 refresh_at_ = Clock::now() + mining_refresh;
+            }
+            if (timestamp_too_far_in_future(current_->header.timestamp, clock_(), node.chain().params())) {
+                invalidate();
+                throw Error("Mining job timestamp is too far in the future");
             }
             if (allocate) {
                 if (!epoch_) {
@@ -844,7 +856,13 @@ public:
         const auto identifier = block_id(solved);
         Block block{solved, current_->transactions};
         reply.data.reserve(reply.data.size() + 1 + identifier.size());
-        const auto accepted = node.accept_block(block);
+        const auto accepted_at = clock_();
+        if (timestamp_too_far_in_future(solved.timestamp, accepted_at, node.chain().params())) {
+            invalidate();
+            reply.flag(false);
+            return;
+        }
+        const auto accepted = node.accept_block(block, accepted_at);
         if (!accepted.added || !accepted.tip_changed) throw Error("Mined block did not advance the tip");
         invalidate();
         reply.flag(true);
@@ -852,6 +870,7 @@ public:
     }
 private:
     Hash reward_owner_;
+    std::function<std::uint64_t()> clock_;
     std::optional<Block> current_;
     Hash id_{};
     Deadline refresh_at_{};
@@ -937,9 +956,10 @@ std::filesystem::path prepare_local_rpc_directory(const std::filesystem::path& p
 }
 
 struct LocalRpcRuntime::Impl {
-    Impl(const std::filesystem::path& path, bool wallet_ops, std::optional<Hash> mining_owner)
+    Impl(const std::filesystem::path& path, bool wallet_ops, std::optional<Hash> mining_owner,
+         std::function<std::uint64_t()> mining_clock)
         : directory(path, false), listener(directory), wallet_enabled(wallet_ops) {
-        if (mining_owner) mining.emplace(*mining_owner);
+        if (mining_owner) mining.emplace(*mining_owner, std::move(mining_clock));
     }
 
     struct Peer {
@@ -1047,8 +1067,9 @@ struct LocalRpcRuntime::Impl {
 };
 
 LocalRpcRuntime::LocalRpcRuntime(const std::filesystem::path& directory, bool wallet_enabled,
-                                 std::optional<Hash> mining_owner)
-    : impl_(std::make_unique<Impl>(directory, wallet_enabled, mining_owner)) {}
+                                 std::optional<Hash> mining_owner,
+                                 std::function<std::uint64_t()> mining_clock)
+    : impl_(std::make_unique<Impl>(directory, wallet_enabled, mining_owner, std::move(mining_clock))) {}
 LocalRpcRuntime::~LocalRpcRuntime() = default;
 int LocalRpcRuntime::fd() const {
     return impl_->peer ? impl_->peer->fd.get() : impl_->listener.fd();

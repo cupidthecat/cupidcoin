@@ -469,6 +469,53 @@ void test_private_profile(const std::filesystem::path& directory) {
     rejects([&] { (void)TestHdWallet::load(invalid, pass, network); },
             "Accepted noncanonical authenticated suspension flag");
 }
+
+void test_bound_mutations(const std::filesystem::path& directory) {
+    constexpr auto network = PRIVATE_TEST_NETWORK;
+    const auto vault = directory / "bound.chdi";
+    const auto foreign = directory / "bound-foreign.chdi";
+    const auto backup = directory / "bound-backup.chdi";
+    const auto pass = bytes(password);
+    std::array<Byte, REGTEST_WALLET_ROOT_BYTES> root{};
+    root[0] = 1;
+    TestHdWallet::recover(vault, pass, root, {1, 1}, network);
+    const auto earlier = TestHdWallet::snapshot(vault, pass, network);
+    TestHdWallet::advance_recovery(vault, pass, {2, 1}, network, earlier.envelope);
+    const auto current = TestHdWallet::snapshot(vault, pass, network);
+    const auto original = read_file(vault);
+    check(current.state == HdWalletState{2, 1, true} && current.anchor == earlier.anchor &&
+          current.envelope != earlier.envelope, "Bound recovery did not preserve the wallet identity");
+
+    root[0] = 2;
+    TestHdWallet::recover(foreign, pass, root, {2, 1}, network);
+    const auto foreign_original = read_file(foreign);
+    // These digests represent a controller snapshot taken before another
+    // process advanced the counters or replaced the source with a different vault.
+    for (const auto& [source, stale] : std::array{
+            std::pair{vault, earlier.envelope}, std::pair{foreign, current.envelope}}) {
+        rejects([&] { TestHdWallet::backup(source, pass, backup, pass, network, stale); },
+                "Stale binding published a backup");
+        rejects([&] { TestHdWallet::advance_recovery(source, pass, {3, 2}, network, stale); },
+                "Stale binding advanced recovery");
+        rejects([&] { TestHdWallet::resume_issuance(source, pass, {3, 2}, network, stale); },
+                "Stale binding resumed issuance");
+        check(!std::filesystem::exists(backup) && read_file(vault) == original &&
+              read_file(foreign) == foreign_original, "Rejected binding changed a vault or published a backup");
+    }
+    TestHdWallet::backup(vault, pass, backup, pass, network, current.envelope);
+    const auto backed_up = TestHdWallet::snapshot(backup, pass, network);
+    check(backed_up.anchor == current.anchor && backed_up.state == current.state &&
+          read_file(vault) == original, "Bound backup lost the authenticated snapshot");
+    TestHdWallet::resume_issuance(vault, pass, {2, 1}, network, current.envelope);
+    const auto active = TestHdWallet::snapshot(vault, pass, network);
+    const auto active_bytes = read_file(vault);
+    rejects([&] { (void)TestHdWallet::issue(vault, pass, receive, network, current.envelope); },
+            "Stale binding issued an address");
+    check(read_file(vault) == active_bytes && active.state == HdWalletState{2, 1, false},
+          "Rejected issuance changed the resumed vault");
+    check(TestHdWallet::issue(vault, pass, receive, network, active.envelope).index == 2,
+          "Bound issuance did not preserve the next index");
+}
 } // namespace
 
 #ifdef _WIN32
@@ -498,6 +545,7 @@ int main() {
         test_spend_bounds(temp.path);
         test_spend_publication(temp.path);
         test_private_profile(temp.path);
+        test_bound_mutations(temp.path);
         std::cout << "Deterministic wallet recovery and publication checks passed\n";
         return 0;
     } catch (const std::exception& error) {
