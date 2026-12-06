@@ -403,6 +403,39 @@ Earlier binaries cannot read the database and must not open a migrated directory
 
 `verify` revalidates every retained block, including side branches, and compares the reconstructed state. `reindex` performs full validation and atomically rebuilds UTXOs, active transaction identifiers, accumulated work, undo records and the selected tip from canonical database block bodies. A stopped schema v4 or v5 node with intact metadata can use the [offline body repair procedure](research/verified-history-archive.md#repair-one-stored-body). A missing record calls for restoring an intact backup or synchronizing a fresh node. Checksums detect accidental corruption, and cached startup assumes trusted local storage. Importing an untrusted database snapshot as validated history is unsupported.
 
+For an existing schema-v3 node, the optional verified metadata restart
+reuses the entry, arrival and active-height index at exactly the exported
+generation. Stop the node and choose two new file paths outside the data
+directory. The final two arguments limit the metadata node count and
+artifact size in bytes.
+
+```sh
+cupidcoin --network private-test --datadir "$NODE_DIR" \
+  export-metadata-restart "$ARTIFACT" "$DESCRIPTOR" 1000000 400000000
+# Retain the printed digest independently of the node and cache files.
+cupidcoin --network private-test --datadir "$NODE_DIR" \
+  --indexed-chain-metadata --disk-selected-state \
+  --verified-metadata-restart "$ARTIFACT" "$DESCRIPTOR" "$RETAINED_DIGEST" 1000000 400000000 info
+```
+
+The same options apply to supported indexed-node commands, including
+`run` and `verify`. Export performs full ordinary validation and refuses
+to overwrite either file. A failed export may leave a new file; preserve
+the previously retained digest and use new destinations when retrying.
+The two files are synchronized separately, not atomically as a pair.
+Retain the digest outside the storage failure domain; it cannot establish
+freshness when stored only with the database and cache.
+
+Import still fully validates all accepted blocks and branches, reconstructs
+root authority and the owner index, and compares selected state with SQL.
+`info` reports `metadata_nodes_imported` on a successful opt-in open.
+An invalid cache or a different accepted generation (including a losing
+branch or an intact newer suffix) rejects the open. Omit the restart
+option to perform ordinary full validation and export the current
+generation again. This mode does not combine with restart anchors or
+omitted bodies, and makes no startup speed guarantee. See the
+[restart descriptor](research/restart-cache-descriptor.md).
+
 Use `separate-block-bodies` to opt in to [schema v5](research/durable-block-metadata.md#separate-storage-in-schema-v5) from an existing v4 directory. The command validates history and moves each body into a separate table in one transaction. It retains the complete history.
 
 For several explicit omissions in a stopped v5 directory, use [archive recovery](research/verified-history-archive.md#restore-all-omitted-bodies) to restore them together before reopening.

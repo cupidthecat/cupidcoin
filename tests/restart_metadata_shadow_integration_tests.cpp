@@ -239,6 +239,33 @@ Node indexed(const std::filesystem::path& path, bool disk, const ConsensusParams
              std::optional<RestartAnchor> anchor = {}) {
     return Node(path, rules, ChainstateMode::indexed_metadata, {}, unix_time, anchor, disk);
 }
+VerifiedMetadataRestart restart_input(const std::filesystem::path& file,
+    const RestartCacheDescriptorBytes& descriptor, const Hash& digest) {
+    return {file, Bytes(descriptor.begin(), descriptor.end()), digest,
+            allowance.max_nodes, allowance.max_file_bytes};
+}
+Node reuse(const std::filesystem::path& path, const VerifiedMetadataRestart& input,
+           const ConsensusParams& rules = params) {
+    return Node(path, rules, ChainstateMode::indexed_metadata, {}, unix_time, {}, true,
+                OmittedBodyPolicy::require_all, input);
+}
+struct ImportTrace {
+    sqlite3* metadata = nullptr;
+    std::size_t indexes = 0, inserts = 0, removals = 0, spools = 0, commits = 0;
+    static void trace(void* context, sqlite3* db, sqlite3_stmt* statement) noexcept {
+        auto& self = *static_cast<ImportTrace*>(context);
+        const auto* raw = sqlite3_sql(statement);
+        const auto sql = raw ? std::string_view(raw) : std::string_view{};
+        if (sql.starts_with("CREATE TABLE metadata_nodes(")) {
+            ++self.indexes;
+            self.metadata = db;
+        }
+        if (sql.starts_with("INSERT INTO metadata_nodes ")) ++self.inserts;
+        if (sql.starts_with("DELETE FROM metadata_nodes ")) ++self.removals;
+        if (sql.starts_with("CREATE TABLE metadata_shadow_nodes(")) ++self.spools;
+        if (db == self.metadata && sql == "COMMIT") ++self.commits;
+    }
+};
 
 void metadata_is(const Chain& actual, const Chain& expected) {
     require(actual.tip() == expected.tip() && actual.work() == expected.work() &&
@@ -438,7 +465,8 @@ void export_reopen(const std::filesystem::path& path, const std::filesystem::pat
             auto node = indexed(path, disk);
             const auto startup = node.startup_storage_report();
             require(startup && startup->anchored_blocks == 0 && startup->block_records == target &&
-                    startup->branch_roots_verified == target, "reopen fully verifies history before shadow comparison");
+                    startup->branch_roots_verified == target && startup->metadata_nodes_imported == 0,
+                    "ordinary reopen fully verifies history and rebuilds metadata");
             node_is(node, expected);
             const Handles handles(capture);
             const LiveState before(node, capture, handles);
@@ -453,6 +481,31 @@ void export_reopen(const std::filesystem::path& path, const std::filesystem::pat
             require(Shadow::export_file(node, again, allowance) == report &&
                     read_file(again, allowance.max_file_bytes) == read_file(file, allowance.max_file_bytes),
                     "rebuilding the same generation produces identical canonical shadow bytes");
+        }
+        if (disk) {
+            Capture capture;
+            ImportTrace trace;
+            const auto input = restart_input(file, descriptor, retained);
+            std::optional<Node> node;
+            {
+                Hook hook(capture, nullptr, ImportTrace::trace, &trace);
+                node.emplace(path, params, ChainstateMode::indexed_metadata, MempoolLimits{}, unix_time,
+                             std::nullopt, true, OmittedBodyPolicy::require_all, input);
+            }
+            const auto startup = node->startup_storage_report();
+            require(startup && startup->anchored_blocks == 0 && startup->block_records == target &&
+                    startup->branch_roots_verified == target && startup->metadata_nodes_imported == report.nodes,
+                    "reused index startup still fully revalidates every accepted body and root");
+            require(trace.indexes == 1 && trace.inserts == report.nodes && trace.removals == 0 && trace.spools == 0,
+                    "one workspace imports each artifact node once without path-copy reconstruction or a comparison spool");
+            node_is(*node, expected);
+            require(Shadow::capture_descriptor(*node) == descriptor,
+                    "reused live index exports the identical independently retained descriptor");
+            const Chain copy = node->chain();
+            (void)node->collect_private_indexes();
+            metadata_is(copy, expected);
+            node->verify();
+            node_is(*node, expected);
         }
     }
 }
@@ -572,15 +625,44 @@ void descriptor_generations(const std::filesystem::path& base, const Forks& fixt
         rejects("rolled back primary and cache cannot satisfy a newer retained descriptor", [&] {
             (void)Shadow::compare_file_with_descriptor(right, old_file, allowance, current, current_digest);
         }, "verified generation");
+    }
+    rejects("newer retained descriptor cannot authorize older primary startup", [&] {
+        (void)reuse(right_path, restart_input(old_file, current, current_digest));
+    }, "exact primary generation");
+    {
+        auto right = reuse(right_path, restart_input(old_file, old, old_digest));
+        const Chain copy = right.chain();
         require(!right.accept_block(alternate, now).tip_changed, "equal-count competing descriptor fixture loses");
+        require(copy.arrival_count() == 4 && right.chain().arrival_count() == 5,
+                "live losing import extends the reused index while preserving the copied generation");
         rejects("equal count and same tip cannot substitute a different arrival history", [&] {
             (void)Shadow::compare_file_with_descriptor(right, new_file, allowance, current, current_digest);
         }, "verified generation");
     }
+    rejects("reused startup rejects same-tip equal-count conflicting arrival history", [&] {
+        (void)reuse(right_path, restart_input(new_file, current, current_digest));
+    }, "arrival differs");
+    rejects("reused startup rejects an intact newer suffix after the retained generation", [&] {
+        (void)reuse(left_path, restart_input(old_file, old, old_digest));
+    }, "exact primary generation");
     {
         auto left = indexed(left_path, true);
         require(Shadow::compare_file_with_descriptor(left, new_file, allowance, current, current_digest).nodes > 0,
                 "current independently retained descriptor survives complete reconstruction");
+    }
+    {
+        auto left = reuse(left_path, restart_input(new_file, current, current_digest));
+        const Chain copy = left.chain();
+        left.accept_block(fixture.b3, now);
+        left.accept_block(fixture.b4, now);
+        require(left.accept_block(fixture.b5, now).tip_changed, "winning reorganization updates the reused index");
+        require(copy.arrival_count() == 5 && copy.tip() == id(fixture.a4) &&
+                left.chain().tip() == id(fixture.b5) && left.chain().arrival_count() == 8,
+                "old and current live metadata leases remain exact across reused-index reorganization");
+        left.verify();
+        (void)left.collect_private_indexes();
+        require(copy.active_id(4) == id(fixture.a4) && left.chain().active_id(4) == id(fixture.b4),
+                "collection retains both imported and subsequently published metadata generations");
     }
     {
         auto resident = indexed(left_path, false);
@@ -639,6 +721,211 @@ void descriptor_live_corruption(const std::filesystem::path& base, const Forks& 
     }
     auto reopened = indexed(path, true);
     require(Shadow::capture_descriptor(reopened) == good, "normal reopen reconstructs damaged private owner workspace");
+}
+
+enum class ForgedMetadata { entry, arrival, active, losing_body };
+
+// Construct a separately consistent artifact and digest without going through
+// the owning Node export. Its tree shape and inventory are valid, but the
+// candidate semantics need not agree with independently replayed history.
+VerifiedMetadataRestart forged_metadata(const Node& node, const std::filesystem::path& path,
+    detail::RestartCacheDescriptor descriptor, ForgedMetadata kind,
+    std::optional<AnchoredIndexRecord> replacement = {}) {
+    const auto& chain = node.chain();
+    auto index = std::make_shared<detail::ChainMetadataIndex>();
+    detail::MetadataSnapshot snapshot;
+    snapshot.arrival_count = chain.arrival_count();
+    snapshot.active_height = chain.tip_header().height;
+    detail::MetadataLeasePtr lease;
+    {
+        auto preparation = index->prepare(true);
+        index->begin();
+        for (std::size_t ordinal = 0; ordinal < chain.arrival_count(); ++ordinal) {
+            const auto id = chain.arrival_id(ordinal);
+            const auto entry = chain.entry(id);
+            AnchoredIndexRecord record{id, entry.header, entry.body_hash, entry.work,
+                                       *entry.undo_hash(), entry.undo_items()};
+            if (kind == ForgedMetadata::entry && ordinal == 0) ++record.undo_items;
+            if (kind == ForgedMetadata::losing_body && ordinal + 1 == chain.arrival_count())
+                record = *replacement;
+            snapshot.entries = index->insert(snapshot.entries, record, true);
+            auto ordered = record.id;
+            if (kind == ForgedMetadata::arrival && ordinal < 2) ordered = chain.arrival_id(1 - ordinal);
+            snapshot.arrivals = index->insert_ordered(snapshot.arrivals, detail::OrderedMetadata::arrival,
+                static_cast<std::uint64_t>(ordinal), ordered, true);
+        }
+        for (std::uint64_t height = 0; height <= snapshot.active_height; ++height) {
+            const auto id = kind == ForgedMetadata::active && height == 1 ? chain.genesis_id() : chain.active_id(height);
+            snapshot.active = index->insert_ordered(snapshot.active, detail::OrderedMetadata::active, height, id, true);
+        }
+        index->commit();
+        lease = index->pin(snapshot, chain.genesis_id());
+        preparation.publish(lease);
+    }
+    descriptor.metadata.entries = snapshot.entries;
+    descriptor.metadata.arrival_root = snapshot.arrivals;
+    descriptor.metadata.active = snapshot.active;
+    {
+        auto source = detail::ChainMetadataIndex::shadow(index, lease);
+        (void)detail::export_metadata_shadow(path, descriptor.metadata, source, allowance);
+    }
+    const auto bytes = detail::encode_restart_cache_descriptor(descriptor);
+    return restart_input(path, bytes, detail::restart_cache_descriptor_digest(bytes));
+}
+
+void reuse_rejections(const std::filesystem::path& base, const Forks& fixture) {
+    const auto path = base / "store", file = base / "valid.shadow";
+    seed(path, fixture, 6); // selected a4, signed losing b3 is the last arrival
+    VerifiedMetadataRestart valid, wrong_entry, wrong_arrival, wrong_active, wrong_signature;
+    auto invalid_block = fixture.b3;
+    invalid_block.transactions[1].inputs[0].signature.front() ^= 1;
+    remine(invalid_block);
+    const auto invalid_id = id(invalid_block);
+    const auto bad_body = encode_block(invalid_block);
+    const auto bad_hash = block_body_checksum(bad_body);
+    const auto original_id = id(fixture.b3);
+    Work losing_work{};
+    Hash bad_undo_hash{};
+    {
+        auto node = indexed(path, true);
+        const auto exported = Shadow::export_file_with_descriptor(node, file, allowance);
+        const auto descriptor = detail::decode_restart_cache_descriptor(exported.descriptor);
+        valid = restart_input(file, exported.descriptor, detail::restart_cache_descriptor_digest(exported.descriptor));
+        wrong_entry = forged_metadata(node, base / "wrong-entry", descriptor, ForgedMetadata::entry);
+        wrong_arrival = forged_metadata(node, base / "wrong-arrival", descriptor, ForgedMetadata::arrival);
+        wrong_active = forged_metadata(node, base / "wrong-active", descriptor, ForgedMetadata::active);
+        const auto old = node.chain().entry(original_id);
+        losing_work = old.work;
+        const auto delta = stored_delta(fixture.deltas.at(original_id));
+        bad_undo_hash = tagged_hash_parts("CupidCoin/chainstate-record/v1", {invalid_id, losing_work, delta});
+        require(invalid_id != original_id &&
+                transaction_id(invalid_block.transactions[1]) == transaction_id(fixture.b3.transactions[1]),
+                "invalid witness changes block commitment but preserves base transaction identifier and undo");
+        wrong_signature = forged_metadata(node, base / "wrong-signature", descriptor, ForgedMetadata::losing_body,
+            AnchoredIndexRecord{invalid_id, invalid_block.header, bad_hash, losing_work, bad_undo_hash, old.undo_items()});
+    }
+    rejects("fully authenticated imported entry must equal independent replay", [&] {
+        (void)reuse(path, wrong_entry);
+    }, "entry differs");
+    rejects("fully authenticated imported arrival must equal independent replay", [&] {
+        (void)reuse(path, wrong_arrival);
+    }, "arrival differs");
+    rejects("fully authenticated imported active binding must equal independent ancestry", [&] {
+        (void)reuse(path, wrong_active);
+    }, "active ancestry differs");
+    auto wrong = valid;
+    wrong.retained_digest.front() ^= 1;
+    rejects("wrong independently retained digest rejects startup", [&] { (void)reuse(path, wrong); }, "retained digest");
+    wrong = valid;
+    wrong.artifact = base / "absent";
+    rejects("missing supplied artifact rejects without fallback", [&] { (void)reuse(path, wrong); });
+    wrong = valid;
+    wrong.max_nodes = 1;
+    rejects("explicit node allowance rejects oversized artifact", [&] { (void)reuse(path, wrong); }, "caller limits");
+    wrong = valid;
+    wrong.max_file_bytes = std::filesystem::file_size(file) - 1;
+    rejects("complete file allowance rejects oversized artifact", [&] { (void)reuse(path, wrong); }, "file length");
+    for (const std::size_t offset : {184U,584U}) {
+        wrong = valid;
+        wrong.descriptor[offset] ^= 1;
+        wrong.retained_digest = detail::restart_cache_descriptor_digest(wrong.descriptor);
+        rejects("matching forged digest cannot replace independently checked root bindings", [&] {
+            (void)reuse(path, wrong);
+        }, "independent replay");
+    }
+    auto bad = read_file(file, allowance.max_file_bytes);
+    bad.pop_back();
+    wrong = valid;
+    wrong.artifact = base / "truncated";
+    write_file_new(wrong.artifact, bad);
+    rejects("truncated supplied artifact rejects startup", [&] { (void)reuse(path, wrong); });
+    auto rules = params;
+    ++rules.coinbase_maturity;
+    rejects("other parameters cannot reuse this generation", [&] { (void)reuse(path, valid, rules); });
+    rejects("cache reuse cannot silently enable disk-selected mode", [&] {
+        (void)Node(path, params, ChainstateMode::indexed_metadata, {}, unix_time, {}, false,
+                   OmittedBodyPolicy::require_all, valid);
+    }, "unanchored disk-selected");
+    {
+        Database db(path);
+        const auto original_body = db.bytes("SELECT body FROM blocks WHERE arrival=6");
+        const auto original_hash = db.bytes("SELECT body_hash FROM blocks WHERE arrival=6");
+        const auto original_undo = db.bytes("SELECT state_hash FROM blocks WHERE arrival=6");
+        db.execute("UPDATE blocks SET id=" + blob(invalid_id) + ",body=" + blob(bad_body) +
+                   ",body_hash=" + blob(bad_hash) + ",state_hash=" + blob(bad_undo_hash) + " WHERE arrival=6");
+        db.execute("UPDATE branch_roots SET block_id=" + blob(invalid_id) + " WHERE block_id=" + blob(original_id));
+        rejects("signed inactive block still receives independent signature verification", [&] {
+            (void)reuse(path, wrong_signature);
+        }, "signature");
+        db.execute("UPDATE blocks SET id=" + blob(original_id) + ",body=" + blob(original_body) +
+                   ",body_hash=" + blob(original_hash) + ",state_hash=" + blob(original_undo) + " WHERE arrival=6");
+        db.execute("UPDATE branch_roots SET block_id=" + blob(original_id) + " WHERE block_id=" + blob(invalid_id));
+        db.execute("UPDATE blocks SET arrival=1000 WHERE arrival=1");
+        db.execute("UPDATE blocks SET arrival=1 WHERE arrival=2");
+        db.execute("UPDATE blocks SET arrival=2 WHERE arrival=1000");
+        rejects("future imported parent cannot supply unverified ancestry", [&] {
+            (void)reuse(path, wrong_arrival);
+        }, "parent root was not verified");
+        db.execute("UPDATE blocks SET arrival=1000 WHERE arrival=2");
+        db.execute("UPDATE blocks SET arrival=2 WHERE arrival=1");
+        db.execute("UPDATE blocks SET arrival=1 WHERE arrival=1000");
+        const auto& first = *fixture.states.at(id(fixture.a4)).coins.begin();
+        auto changed = first.second;
+        --changed.output.amount;
+        db.put_coin(first.first, changed);
+        rejects("consistent SQL checksum does not replace independent selected ledger comparison", [&] {
+            (void)reuse(path, valid);
+        }, "selected UTXO table differs");
+        db.put_coin(first.first, first.second);
+    }
+    auto node = reuse(path, valid);
+    node.verify();
+    require(Shadow::capture_descriptor(node) == detail::encode_restart_cache_descriptor(
+                detail::decode_restart_cache_descriptor(valid.descriptor)),
+            "clean retry after failed startup recovers the original exact generation");
+}
+
+void reuse_partial_import_failure(const std::filesystem::path& base, const Hash& owner) {
+    const auto path = base / "store", file = base / "large.shadow";
+    {
+        Node node(path, params, ChainstateMode::persistent_branches);
+        for (std::uint64_t position = 1; position <= 64; ++position) {
+            const auto block = candidate(node.chain().tip_header(), owner, position);
+            node.accept_block(block, now);
+        }
+    }
+    VerifiedMetadataRestart valid;
+    std::uint64_t total_nodes = 0;
+    {
+        auto node = indexed(path, true);
+        const auto exported = Shadow::export_file_with_descriptor(node, file, allowance);
+        valid = restart_input(file, exported.descriptor, detail::restart_cache_descriptor_digest(exported.descriptor));
+        total_nodes = exported.metadata.nodes;
+    }
+    require(total_nodes > detail::METADATA_INDEX_BUILD_BATCH, "large artifact reaches multiple committed private batches");
+    auto bytes = read_file(file, allowance.max_file_bytes);
+    bytes.back() ^= 1;
+    auto invalid = valid;
+    invalid.artifact = base / "late-corruption.shadow";
+    write_file_new(invalid.artifact, bytes);
+    {
+        Capture capture;
+        ImportTrace trace;
+        {
+            Hook hook(capture, nullptr, ImportTrace::trace, &trace);
+            rejects("late corruption after committed private import batches rejects startup", [&] {
+                (void)reuse(path, invalid);
+            }, "content hash");
+        }
+        require(trace.inserts >= detail::METADATA_INDEX_BUILD_BATCH && trace.commits != 0 &&
+                trace.indexes == 1 && trace.spools == 0 && capture.live() == 0,
+                "failed import discards its partially committed private workspace and closes every connection");
+    }
+    auto node = reuse(path, valid);
+    require(node.startup_storage_report()->metadata_nodes_imported == total_nodes &&
+            node.startup_storage_report()->branch_roots_verified == 64,
+            "retry imports the entire artifact and revalidates the complete primary history");
+    node.verify();
 }
 
 void refusal_modes(const std::filesystem::path& base, bool disk) {
@@ -1238,6 +1525,8 @@ int main() {
         const Forks fixture(alice, bob);
         descriptor_generations(temporary.path / "descriptor-generations", fixture, bob.owner());
         descriptor_live_corruption(temporary.path / "descriptor-corruption", fixture);
+        reuse_rejections(temporary.path / "reuse-rejections", fixture);
+        reuse_partial_import_failure(temporary.path / "reuse-partial", alice.owner());
         for (const bool disk : {false, true}) {
             const auto base = temporary.path / (disk ? "disk" : "resident");
             std::filesystem::create_directories(base / "history-files");

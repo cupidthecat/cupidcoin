@@ -20,6 +20,17 @@ struct MetadataIndexStats {
 };
 
 class MetadataShadowSession;
+class ChainMetadataIndex;
+/** Source for exact-generation startup. All callbacks run synchronously
+ * inside the owning primary read snapshot and unpublished private builder.
+ */
+struct MetadataRestartSource {
+    MetadataSnapshot snapshot;
+    std::function<void(ChainMetadataIndex&)> import;
+    std::function<void(const Hash&)> require_verified_parent;
+    std::function<void(const AnchoredIndexRecord&)> observe_verified_record;
+    std::function<void(const Hash&, std::uint64_t, const Work&)> finish_verified;
+};
 struct MetadataLeaseIdentity;
 /** One immutable version. Copies share its registration; destruction only
  * releases fixed-size C++ ownership and never accesses the index database.
@@ -92,6 +103,15 @@ public:
     PathGuard hold_path(const MetadataLeasePtr& lease) const;
     void require_private_builder() const;
     void begin();
+    /** Import sorted unique canonical nodes into an empty private builder.
+     * The producer checks its stream and returns the declared node count.
+     * All imported dependencies must match the three complete root trees.
+     * Commits are confined to this unpublished disposable workspace.
+     */
+    using ImportNodes = std::function<std::uint64_t(
+        const std::function<void(const Hash&, std::span<const Byte>)>&)>;
+    void import_private(const MetadataSnapshot& snapshot, const Hash& genesis,
+                        const ImportNodes& source);
     /** Only a private startup builder may reclaim superseded path nodes.
      * Live appends retain old roots, including on a later main commit failure.
      */

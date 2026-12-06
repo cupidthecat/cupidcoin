@@ -11,6 +11,7 @@
 #include "cupid/local_rpc.hpp"
 #include "local_rpc_runtime.hpp"
 #include "mining_work_cli.hpp"
+#include "restart_metadata_cli.hpp"
 #include "watch_cli.hpp"
 #include <openssl/crypto.h>
 #include <openssl/ui.h>
@@ -135,6 +136,7 @@ void usage() {
         "Usage: cupidcoin [--network regtest|private-test|testnet-v1] [--datadir DIRECTORY]\n"
         "                 [--restart-anchor BLOCKS:DIGEST] [--allow-omitted-bodies] [--disk-selected-state]\n"
         "                 [--indexed-chain-metadata]\n"
+        "                 [--verified-metadata-restart ARTIFACT DESCRIPTOR DIGEST MAX_NODES MAX_BYTES]\n"
         "                 [--passphrase-fd FD | --plaintext-regtest] COMMAND [ARGS]\n\n"
         "init                              Create or unlock an encrypted single-key wallet\n"
         "wallet-migrate                    Encrypt an existing wallet.pem without deleting it\n"
@@ -250,6 +252,8 @@ void usage() {
         "enable-undo-omissions             Enable checked undo markers in schema v6\n"
         "omit-undo BLOCK_ID [BLOCK_ID...]  Replace checked undo records on a stopped schema-v6 node\n"
         "restart-anchor                    Print a local validated-prefix commitment\n"
+        "export-metadata-restart ARTIFACT DESCRIPTOR MAX_NODES MAX_BYTES\n"
+        "                                  Export a verified exact-generation cache; print the descriptor digest\n"
         "collect-branch-garbage [MAX-REMOVALS] Verify all branch roots and remove unreachable nodes\n"
         "--version                         Print the core and dependency versions\n\n"
         "Retain restart anchors independently from your own validated local history.\n"
@@ -266,6 +270,10 @@ void usage() {
         "--disk-selected-state is experimental and requires an activated schema-v3 database.\n"
         "--indexed-chain-metadata uses an experimental authenticated metadata index on an\n"
         "existing activated schema-v3 database; it can combine with both startup options.\n"
+        "--verified-metadata-restart requires both indexed metadata and disk-selected state,\n"
+        "schema v3, an independently retained digest, and no restart anchor. It performs full\n"
+        "startup validation; a missing or stale artifact rejects the open. Export requires two\n"
+        "new paths outside the node directory and explicit node/file byte limits.\n"
         "POLICY is RATE FUTURE_RATE MAX_FEE MAX_EXCESS MAX_INPUTS spend|consolidate.\n"
         "Rates are integer atomic units per 1,000 framed bytes; fee limits are decimal coins.\n"
         "ENDPOINT is PORT (127.0.0.1), IPv4:PORT, or [IPv6]:PORT. Ports are 1..65535.\n"
@@ -712,7 +720,10 @@ void print_info(const Node& node, std::ostream& output = std::cout) {
               << ",\"stored_blocks\":" << node.chain().arrival_count()
               << ",\"mempool\":" << node.pending().size()
               << ",\"indexed_chain_metadata\":" << (node.chain().indexed_metadata() ? "true" : "false")
-              << ",\"recovered_tail\":" << (node.recovered_tail() ? "true" : "false") << "}\n";
+              << ",\"recovered_tail\":" << (node.recovered_tail() ? "true" : "false");
+    if (const auto startup = node.startup_storage_report(); startup && startup->metadata_nodes_imported != 0)
+        output << ",\"metadata_nodes_imported\":" << startup->metadata_nodes_imported;
+    output << "}\n";
 }
 void print_history(const HistoryPage& page) {
     std::cout << "{\"tip\":\"" << hex(page.tip) << "\",\"tip_height\":" << page.tip_height
@@ -1003,6 +1014,8 @@ int main(int argc, char** argv) {
         bool plaintext = false;
         int passphrase_fd = -1;
         std::optional<RestartAnchor> restart_anchor;
+        std::optional<VerifiedMetadataRestart> verified_restart;
+        std::filesystem::path restart_descriptor_file;
         auto body_policy = OmittedBodyPolicy::require_all;
         bool disk_selected = false;
         bool indexed_metadata = false;
@@ -1037,6 +1050,16 @@ int main(int argc, char** argv) {
             } else if (option == "--restart-anchor") {
                 if (restart_anchor || ++index >= argc) throw Error("--restart-anchor needs BLOCKS:DIGEST");
                 restart_anchor = parse_restart_anchor(argv[index++]);
+            } else if (option == "--verified-metadata-restart") {
+                if (verified_restart || argc - index < 6)
+                    throw Error("--verified-metadata-restart needs ARTIFACT DESCRIPTOR DIGEST MAX_NODES MAX_BYTES");
+                ++index;
+                verified_restart.emplace();
+                verified_restart->artifact = argv[index++];
+                restart_descriptor_file = argv[index++];
+                verified_restart->retained_digest = hash_from_hex(argv[index++]);
+                verified_restart->max_nodes = integer(argv[index++]);
+                verified_restart->max_file_bytes = integer(argv[index++]);
             } else if (option == "--passphrase-fd") {
                 if (passphrase_fd >= 0 || ++index >= argc) throw Error("--passphrase-fd needs one descriptor");
                 const auto fd = integer(argv[index++]);
@@ -1052,8 +1075,23 @@ int main(int argc, char** argv) {
             usage(); return 0;
         }
         const std::string command = argv[index++];
+        if (command == "export-metadata-restart") {
+            if (argc-index != 4 || restart_anchor || verified_restart ||
+                body_policy != OmittedBodyPolicy::require_all || plaintext || passphrase_fd >= 0)
+                throw Error("export-metadata-restart requires four arguments and ordinary unanchored validation");
+            const auto max_nodes = integer(argv[index+2]);
+            const auto max_bytes = integer(argv[index+3]);
+            require_crypto();
+            if (directory.empty()) directory = default_directory(params.network);
+            std::cout << hex(export_verified_restart(directory, params, argv[index], argv[index+1],
+                                                     max_nodes, max_bytes)) << '\n';
+            return 0;
+        }
         if (body_policy == OmittedBodyPolicy::allow_anchored && !restart_anchor)
             throw Error("--allow-omitted-bodies requires --restart-anchor");
+        if (verified_restart && (!disk_selected || !indexed_metadata || restart_anchor ||
+                                 body_policy != OmittedBodyPolicy::require_all))
+            throw Error("--verified-metadata-restart requires indexed disk-selected state without a restart anchor");
         const bool wallet_query = command == "history" || command == "history-indexed" ||
             command == "pending-history" || command == "transaction-status" || command == "payment-status" ||
             command == "prepare-pending-fee-bump" ||
@@ -1077,7 +1115,8 @@ int main(int argc, char** argv) {
             throw Error("command does not support experimental indexed chain metadata");
         const auto startup_mode = indexed_metadata ? ChainstateMode::indexed_metadata : ChainstateMode::normal;
         const auto open_query_node = [&] {
-            return Node(directory, params, startup_mode, {}, unix_time, restart_anchor, disk_selected, body_policy);
+            return Node(directory, params, startup_mode, {}, unix_time, restart_anchor, disk_selected,
+                        body_policy, verified_restart);
         };
         if (command == "--version") {
             std::cout << "CupidCoin Core 0.1.0\n" << crypto_version()
@@ -1113,6 +1152,12 @@ int main(int argc, char** argv) {
                 need(2,2);
                 (void)hash_from_hex(argv[index]);
             } else if (command == "import-block") need(1,1);
+        }
+        if (verified_restart) {
+            if (directory.empty()) directory = default_directory(params.network);
+            verified_restart = read_verified_restart_option(directory, params, verified_restart->artifact,
+                restart_descriptor_file, verified_restart->retained_digest, verified_restart->max_nodes,
+                verified_restart->max_file_bytes);
         }
         if (command == "mining-work") {
             need(2,7);
@@ -1393,7 +1438,8 @@ int main(int argc, char** argv) {
                     throw Error("authenticated startup options require an existing chainstate directory");
                 const bool private_directory = options.local_rpc || options.mining_owner;
                 if (private_directory && !indexed_metadata) directory = prepare_local_rpc_directory(directory);
-                Node node(directory, params, startup_mode, {}, unix_time, restart_anchor, disk_selected, body_policy);
+                Node node(directory, params, startup_mode, {}, unix_time, restart_anchor, disk_selected,
+                          body_policy, verified_restart);
                 // An unsupported schema must fail before narrowing its permissions.
                 if (private_directory && indexed_metadata) directory = prepare_local_rpc_directory(directory);
                 std::optional<PeerCache> cache;
@@ -1458,7 +1504,8 @@ int main(int argc, char** argv) {
             }
             // Validate all network arguments before Node can create or recover files.
             if (directory.empty()) directory = default_directory(params.network);
-            Node node(directory, params, startup_mode, {}, unix_time, restart_anchor, disk_selected, body_policy);
+            Node node(directory, params, startup_mode, {}, unix_time, restart_anchor, disk_selected,
+                      body_policy, verified_restart);
             if (syncing) {
                 const auto result = sync_peer(node, endpoint, limits);
                 std::cout << "{\"new_blocks\":" << result.new_blocks << ",\"height\":"
@@ -1687,7 +1734,7 @@ int main(int argc, char** argv) {
             for (int i = index; i < argc; ++i) args.emplace_back(argv[i]);
             if (directory.empty()) directory = default_directory(params.network);
             run_watch_command(directory, command, args, std::cout, false, params,
-                              {startup_mode, restart_anchor, disk_selected, body_policy});
+                              {startup_mode, restart_anchor, disk_selected, body_policy, verified_restart});
             return 0;
         }
         if (command.starts_with("hd-")) {
@@ -2095,7 +2142,8 @@ int main(int argc, char** argv) {
             command == "enable-block-metadata" ? ChainstateMode::block_metadata :
             command == "separate-block-bodies" ? ChainstateMode::separate_bodies :
             command == "enable-undo-omissions" ? ChainstateMode::undo_omissions : startup_mode;
-        Node node(directory, params, mode, {}, unix_time, restart_anchor, disk_selected, body_policy);
+        Node node(directory, params, mode, {}, unix_time, restart_anchor, disk_selected, body_policy,
+                  verified_restart);
         const auto load_wallet = [&]() {
             const wallet_file::Lock lock(directory);
             return read_wallet();

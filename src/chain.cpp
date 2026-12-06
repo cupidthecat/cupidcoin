@@ -890,11 +890,15 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
                                 const CachedRecordVerifier& verify,
                                 const AnchoredIndexSource& prefix,
                                 const std::function<Ledger(const Hash&)>& selected,
-                                bool indexed_metadata) const {
+                                bool indexed_metadata, const detail::MetadataRestartSource* imported) const {
     Chain restored(params_);
     std::optional<detail::ChainMetadataIndex::Preparation> metadata_builder;
     if ((prefix && !selected) || (selected && (!undo || !verify)))
         throw Error("authenticated index restoration requires verified prefix, suffix and selected state");
+    if (imported && (!indexed_metadata || prefix || !selected || !imported->import ||
+                     !imported->require_verified_parent || !imported->observe_verified_record ||
+                     !imported->finish_verified))
+        throw Error("metadata import requires complete independent history validation");
     if (undo) {
         restored.undo_source_ = undo;
         restored.persistent_undo_ = true;
@@ -906,9 +910,28 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
         if (!undo || !verify) throw Error("indexed metadata requires authenticated restoration");
         restored.metadata_index_ = std::make_shared<detail::ChainMetadataIndex>();
         metadata_builder.emplace(restored.metadata_index_->prepare(true));
-        restored.metadata_index_->begin();
+        if (imported) {
+            imported->import(*restored.metadata_index_);
+            restored.metadata_build_ = imported->snapshot;
+        } else restored.metadata_index_->begin();
         restored.active_.clear();
     }
+    std::size_t validated_arrivals = 0;
+    const auto append = [&](const Hash& id, ChainEntry entry) {
+        if (!imported) {
+            restored.append_restored(id, std::move(entry));
+            return;
+        }
+        if (validated_arrivals >= imported->snapshot.arrival_count ||
+            restored.arrival_id(validated_arrivals) != id)
+            throw CoinViewError("imported metadata arrival differs from independently validated history");
+        const auto expected = indexed_record(id, entry);
+        const auto actual = restored.metadata_index_->find_private(imported->snapshot.entries, id);
+        if (!actual || detail::metadata_tree::encode_leaf(*actual) != detail::metadata_tree::encode_leaf(expected))
+            throw CoinViewError("imported metadata entry differs from independently validated history");
+        imported->observe_verified_record(expected);
+        ++validated_arrivals;
+    };
     // The source must authenticate the entire prefix before returning. This
     // tentative index is not published and cannot be used to validate a suffix
     // until the caller's independent commitment has matched.
@@ -937,7 +960,8 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
         source([&](CachedBlock value) {
             const auto& block = value.block;
             const auto id = block_id(block.header);
-            if (restored.contains(id) || !restored.contains(block.header.previous))
+            if (imported) imported->require_verified_parent(block.header.previous);
+            if ((!imported && restored.contains(id)) || !restored.contains(block.header.previous))
                 throw Error("cached block order or parent is inconsistent");
             const auto headers = restored.validation_ancestry(block.header.previous);
             validate_header(block.header, headers, params_,
@@ -986,13 +1010,15 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
             if (undo) {
                 // The storage source verified the encoded row and its checksum
                 // before yielding it. Retain only that independently checked hash.
-                restored.append_restored(id, ChainEntry{block.header, body_hash, value.work,
-                                                        value.state_hash, undo_items(value.delta)});
+                append(id, ChainEntry{block.header, body_hash, value.work,
+                                      value.state_hash, undo_items(value.delta)});
             } else {
-                restored.append_restored(id, ChainEntry{block.header, body_hash, value.work, std::move(value.delta)});
+                append(id, ChainEntry{block.header, body_hash, value.work, std::move(value.delta)});
             }
         });
     }
+    if (imported && validated_arrivals != imported->snapshot.arrival_count)
+        throw CoinViewError("imported metadata has extra arrivals beyond independently validated history");
     if (restored.tip_ != tip) throw Error("cached selected tip disagrees with cumulative work");
     if (restored.metadata_index_) {
 #if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
@@ -1000,18 +1026,25 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
 #endif
         auto current = tip;
         auto height = restored.tip_header().height;
+        if (imported && height != imported->snapshot.active_height)
+            throw CoinViewError("imported metadata active height differs from selected history");
         restored.metadata_build_.active_height = height;
         std::size_t written = 0;
         for (;;) {
             const auto record = restored.entry(current);
             if (record.header.height != height || (height == 0 && current != restored.genesis_))
                 throw CoinViewError("restored active metadata ancestry is inconsistent");
-            restored.metadata_build_.active = restored.metadata_index_->insert_ordered(restored.metadata_build_.active,
-                detail::OrderedMetadata::active, height, current, true);
-            if (++written == detail::METADATA_INDEX_BUILD_BATCH) {
-                restored.metadata_index_->commit();
-                restored.metadata_index_->begin();
-                written = 0;
+            if (imported) {
+                if (restored.active_id(height) != current)
+                    throw CoinViewError("imported metadata active ancestry differs from selected history");
+            } else {
+                restored.metadata_build_.active = restored.metadata_index_->insert_ordered(restored.metadata_build_.active,
+                    detail::OrderedMetadata::active, height, current, true);
+                if (++written == detail::METADATA_INDEX_BUILD_BATCH) {
+                    restored.metadata_index_->commit();
+                    restored.metadata_index_->begin();
+                    written = 0;
+                }
             }
             if (height == 0) break;
             current = record.header.previous;
@@ -1029,7 +1062,9 @@ Chain Chain::reconstruct_cached(const CachedBlockSource& source, const Hash& tip
 #if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
         startup_timing::PhaseScope timing(startup_timing::Phase::metadata_records);
 #endif
-        restored.metadata_index_->commit();
+        if (imported)
+            imported->finish_verified(restored.tip_, restored.tip_header().height, restored.work());
+        else restored.metadata_index_->commit();
         restored.metadata_ = restored.metadata_index_->pin(restored.metadata_build_, restored.genesis_);
         restored.metadata_build_ = {};
         metadata_builder->publish(restored.metadata_);

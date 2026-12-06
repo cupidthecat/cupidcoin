@@ -10,6 +10,7 @@ class BranchState;
 class ReorgState;
 class UndoSource;
 class ChainMetadataIndex;
+struct MetadataRestartSource;
 class MetadataLease;
 using MetadataLeasePtr = std::shared_ptr<const MetadataLease>;
 /** Trusted roots and cardinalities published together after durable commit. */
@@ -218,7 +219,8 @@ private:
                              const CachedRecordVerifier& verify = {},
                              const AnchoredIndexSource& prefix = {},
                              const std::function<Ledger(const Hash&)>& selected = {},
-                             bool indexed_metadata = false) const;
+                             bool indexed_metadata = false,
+                             const detail::MetadataRestartSource* imported = nullptr) const;
     std::optional<ChainEntry> find_entry(const Hash& id) const;
     const detail::MetadataSnapshot& metadata_snapshot() const;
     void append_restored(const Hash& id, ChainEntry entry);

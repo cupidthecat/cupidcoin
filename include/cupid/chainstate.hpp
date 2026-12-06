@@ -41,6 +41,19 @@ struct RestartAnchor {
 };
 RestartAnchor parse_restart_anchor(std::string_view text);
 
+/** Explicit exact-generation metadata-cache reuse. The caller must retain
+ * the descriptor digest independently of both the primary database and
+ * the artifact. Only unanchored disk-selected indexed v3 opens qualify.
+ * Every canonical block and selected-state dependency is still checked
+ * before startup; missing, stale or invalid supplied input rejects the open.
+ */
+struct VerifiedMetadataRestart {
+    std::filesystem::path artifact;
+    Bytes descriptor;
+    Hash retained_digest{};
+    std::uint64_t max_nodes = 0, max_file_bytes = 0;
+};
+
 struct BranchGcReport {
     std::uint64_t roots_verified = 0;
     std::uint64_t nodes_retained = 0;
@@ -85,6 +98,9 @@ struct StartupStorageReport {
     std::uint64_t branch_roots_verified = 0;
     /** Prefix records authenticated against an externally supplied local anchor. */
     std::uint64_t anchored_blocks = 0;
+    /** Number of authenticated artifact nodes directly imported into the
+     * live metadata index instead of rebuilding it. Zero on ordinary opens. */
+    std::uint64_t metadata_nodes_imported = 0;
     bool operator==(const StartupStorageReport&) const = default;
 };
 
@@ -115,7 +131,8 @@ public:
     Chainstate& operator=(const Chainstate&) = delete;
     void load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
               std::optional<RestartAnchor> anchor = std::nullopt, bool disk_selected = false,
-              OmittedBodyPolicy body_policy = OmittedBodyPolicy::require_all);
+              OmittedBodyPolicy body_policy = OmittedBodyPolicy::require_all,
+              const std::optional<VerifiedMetadataRestart>& verified_restart = {});
     /** Repair one body in a stopped v4, v5 or v6 store. The ID and checksum
      * must come from independently retained, validated history. Readback and
      * unanchored startup validation run in the write transaction. An exact
@@ -288,7 +305,8 @@ private:
                                const RepairStage& repair, ChainstateMode mode = ChainstateMode::normal);
     void load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                    std::optional<RestartAnchor> anchor, bool disk_selected, OmittedBodyPolicy body_policy,
-                   const RepairStage& repair);
+                   const RepairStage& repair,
+                   const std::optional<VerifiedMetadataRestart>& verified_restart = {});
     friend class detail::RestartMetadataShadow;
     void with_metadata_shadow(const Chain& selected,
         const std::function<void(const detail::MetadataShadowBinding&,

@@ -128,7 +128,7 @@ target_sources(cupid_core PRIVATE
     src/watch_cli.cpp src/endpoint.cpp src/network.cpp src/network_wire.cpp
     src/network_io.cpp src/network_sync.cpp src/network_server.cpp src/network_runtime.cpp
     src/network_exchange.cpp src/peer_discovery.cpp src/peer_cache.cpp src/dns_bootstrap.cpp src/local_rpc.cpp)
-add_executable(cupidcoin src/main.cpp src/mining_work_cli.cpp)
+add_executable(cupidcoin src/main.cpp src/mining_work_cli.cpp src/restart_metadata_cli.cpp)
 target_link_libraries(cupidcoin PRIVATE cupid_core)
 target_compile_options(cupidcoin PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
 add_executable(cupidcoin-history src/history_archive_main.cpp)
@@ -449,6 +449,9 @@ if(BUILD_TESTING)
         add_test(NAME restart_anchor_cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/restart_anchor_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(restart_anchor_cli PROPERTIES TIMEOUT 180)
+        add_test(NAME verified_metadata_restart_cli COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/verified_metadata_restart_cli_tests.py $<TARGET_FILE:cupidcoin>)
+        set_tests_properties(verified_metadata_restart_cli PROPERTIES TIMEOUT 180 RESOURCE_LOCK loopback_tcp)
         add_test(NAME indexed_metadata_cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/indexed_metadata_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(indexed_metadata_cli PROPERTIES TIMEOUT 180 RESOURCE_LOCK loopback_tcp)
@@ -482,7 +485,7 @@ if(BUILD_TESTING)
             set_tests_properties(${suite} PROPERTIES TIMEOUT 180)
         endforeach()
         target_link_options(restart_metadata_shadow_tests PRIVATE
-            -Wl,--wrap=fwrite -Wl,--wrap=fflush -Wl,--wrap=fclose -Wl,--wrap=fread -Wl,--wrap=sqlite3_close)
+            -Wl,--wrap=fwrite -Wl,--wrap=fflush -Wl,--wrap=fclose -Wl,--wrap=fread -Wl,--wrap=fsync -Wl,--wrap=sqlite3_close)
         add_executable(owner_coin_index_tests tests/owner_coin_index_tests.cpp)
         target_link_libraries(owner_coin_index_tests PRIVATE cupid_core)
         target_compile_options(owner_coin_index_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -583,7 +586,7 @@ if(BUILD_TESTING)
         add_test(NAME hd_wallet_cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/hd_wallet_cli_tests.py $<TARGET_FILE:cupidcoin>)
         set_tests_properties(hd_wallet_cli PROPERTIES TIMEOUT 240)
         # Run the production CLI sources in a separate fault-injection executable.
-        add_executable(hd_submission_interrupt_cli src/main.cpp src/mining_work_cli.cpp
+        add_executable(hd_submission_interrupt_cli src/main.cpp src/mining_work_cli.cpp src/restart_metadata_cli.cpp
             tests/hd_submission_interrupt_cli.cpp)
         target_link_libraries(hd_submission_interrupt_cli PRIVATE cupid_core)
         target_compile_options(hd_submission_interrupt_cli PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)

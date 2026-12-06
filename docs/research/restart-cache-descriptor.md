@@ -3,8 +3,9 @@
 This internal shadow experiment extends the [metadata shadow](restart-metadata-shadow.md)
 under [issue #155](https://github.com/cupidthecat/cupidcoin/issues/155).
 The [restart-authority proposal](restart-cache-authority.md) remains open.
-The descriptor is a prerequisite for comparing complete cache bindings;
-it does not authorize startup or reuse a private index.
+The descriptor supports an explicit exact-generation metadata import in
+addition to the shadow comparison. The import uses an independently
+retained digest and still performs ordinary full startup validation.
 
 ## Capture and comparison
 
@@ -50,10 +51,73 @@ is unchanged. It does not validate a newer suffix against an older
 descriptor. A valid old primary and old descriptor still agree if no
 newer reference was retained independently.
 
-The API supplies no durable external file publication, CLI, or automatic
-freshness mechanism. No startup checks, consensus, defaults, or primary
-schema have changed. A descriptor comparison cannot make an otherwise
-invalid node usable.
+The CLI writes the artifact and descriptor as separate exclusive new files.
+It checks each file's flush, synchronization and close, followed by
+synchronization of its parent directory. It prints the descriptor digest
+only after both publications succeed. An interrupted or unsuccessful
+export can leave new files, and the pair is not an atomic publication.
+Keep the last independently retained digest until the new export succeeds;
+use new destinations for retries. Local synchronization does not provide
+independent retention or automatic freshness. No startup checks, consensus,
+defaults or primary schema have changed.
+
+## Verified metadata startup import
+
+`VerifiedMetadataRestart` is an optional final argument to the Node
+constructor and Chainstate::load. It supplies the artifact path, canonical
+descriptor bytes, independently retained digest, and explicit nonzero
+node and file-byte limits. It requires existing schema v3, indexed
+metadata, disk-selected state, and no restart anchor or omitted-body
+policy. Ordinary opens continue to reconstruct the metadata index.
+
+The descriptor's encoding, retained digest and configured network,
+parameters and genesis must agree. The pinned primary snapshot must
+have the exact selected tip and accepted-arrival count. The artifact's
+existing version-one header must match the complete metadata binding.
+Its strictly ordered unique frames are inserted directly into the
+unpublished, file-backed metadata workspace in bounded batches. Before
+any lookup uses those roots, traversal authenticates every dependency,
+incoming prefix, leaf domain and complete ordinal range. Shared
+dependencies cannot occur within a tree at incompatible prefixes or
+across these trees with different leaf domains. The number of reached
+nodes must therefore equal the declared and stored inventory. This
+checks for missing and unreachable nodes without constructing a second
+index.
+
+The ordinary unanchored history replay still reads and validates every
+canonical body and undo, including losing branches and input signatures.
+Before imported metadata can supply a parent's validation ancestry,
+the parent must already be in the independently derived root authority
+(or be configured genesis). Every replayed entry and arrival ordinal
+must exactly match the import. The selected active ancestry is checked
+against every active-height binding, with exact exhaustion. The restart
+prefix and root-map transcripts are recomputed from the checked records
+and derived roots. Selected state and SQL comparison, root cardinality,
+primary structure and coins-index checks remain. The owner index is
+rebuilt from selected state, then every owner dependency and the bound
+owner root/count are checked. Only the successfully verified private
+index can become the Node's published metadata index.
+
+Failed import or replay discards the candidate workspace. An explicit
+input mismatch never falls back to ordinary startup. A user may open
+without the option to independently verify the primary database.
+An intact newer suffix also rejects this exact-generation option; suffix
+reuse is not implemented. A descriptor for an old primary still agrees
+with it when no newer independent digest has been retained.
+
+`StartupStorageReport::metadata_nodes_imported` counts the imported
+nodes on a successful open; it is zero on ordinary startup.
+Integration fixtures trace SQL and require one metadata workspace, one
+insert per imported node, no path-copy deletions, and no shadow spool.
+They compare selected state, complete arrivals and metadata, and exercise
+live reorganization, copied leases, collection and independent verify.
+Malformed and forged artifact cases reject before publication, including
+a late corruption after private batches commit. A reminted block with an
+invalid signature in an inactive branch is rejected by consensus replay,
+and a future parent cannot supply validation ancestry. These tests
+establish actual index reuse, not a startup speedup. Root authority and
+owner workspaces are still rebuilt; full history and primary checks
+remain.
 
 ## Version-one encoding
 
@@ -100,7 +164,7 @@ actually names a valid dependency; the comparison with the verified
 generation is required.
 
 The original metadata artifact carries the actual metadata node inventory
-and is independently authenticated by its existing comparator. Other
+and is authenticated by its comparator and the startup import. Other
 domains have bindings only. Until those domains have independently
 verified persistent inventories and an accepted lifecycle, neither this
 format nor the metadata artifact provides a complete restart cache.

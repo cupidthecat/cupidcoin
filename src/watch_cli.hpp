@@ -15,6 +15,7 @@ struct WatchNodeOptions {
     std::optional<RestartAnchor> anchor;
     bool disk_selected = false;
     OmittedBodyPolicy body_policy = OmittedBodyPolicy::require_all;
+    std::optional<VerifiedMetadataRestart> verified_restart = std::nullopt;
 };
 
 /** Execute one test-network watch-only command and write its JSON result.

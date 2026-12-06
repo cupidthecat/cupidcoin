@@ -26,10 +26,10 @@ public:
      */
     static RestartCacheDescriptorBytes capture_descriptor(const Node& node);
     /** Capture the descriptor and export its metadata artifact under the same
-     * pinned generation. Checked close is not durable independent retention.
+     * pinned generation. Local synchronization does not retain a digest independently.
      */
     static RestartCacheShadowExport export_file_with_descriptor(const Node& node,
-        const std::filesystem::path& path, const MetadataShadowLimits& limits);
+        const std::filesystem::path& path, const MetadataShadowLimits& limits, bool synchronize = false);
     /** Verify the supplied digest, then compare the entire captured descriptor
      * and metadata artifact in one owning read snapshot. No startup authority.
      */
