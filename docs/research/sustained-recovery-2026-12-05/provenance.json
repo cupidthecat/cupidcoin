@@ -1,0 +1,761 @@
+{
+  "attempt_2_frozen_sha256": {
+    "PLAN.md": "17d7d8ee381fdcde1c50554c68a150a1561d673f56293e0c0fa176af35898f85",
+    "qualify_extended_recovery.py": "f1edbb33ac41c8f5c7fae9e9ac7abd16b3654676c71513e76c694a84728f6eaf",
+    "supervise_extended_recovery.py": "d403b11ed1689776079cd49bf30cb0257fb81d7bc9cfc1fa18eb41868875d68e"
+  },
+  "command_archives": [
+    {
+      "archive": "attempt-1/command-logs.tar.gz",
+      "archive_sha256": "5a14ed9cd188204a89bba67917ebdc08c0f5ba1f5609bb67ddb9e6f2e5c31979",
+      "attempt": 1,
+      "member_count": 2460,
+      "members": "attempt-1/command-log-members.json.gz",
+      "members_sha256": "87549fe5c17e891a0ab8657d8d9443366892b68ff59c59d99391cc0194b1669c",
+      "members_uncompressed_sha256": "649be183d84d630adb3d8d8e56a220f80cf2800a1d2919c3320f0102ccad3efc",
+      "original_source_directory": "cupid-extended-recovery-oosznp7h",
+      "tar_metadata": {
+        "gid": 0,
+        "gname": "",
+        "mode": "0644",
+        "mtime": 0,
+        "uid": 0,
+        "uname": ""
+      }
+    },
+    {
+      "archive": "attempt-2/command-logs.tar.gz",
+      "archive_sha256": "ae3f64f465018a528f1b0ce65168ad99ecf08803d05f2b40a3b52da25b210d42",
+      "attempt": 2,
+      "member_count": 8764,
+      "members": "attempt-2/command-log-members.json.gz",
+      "members_sha256": "5e5a44bd600151001c023818bd3f80efd2512d8f53af750119aa7183335d281e",
+      "members_uncompressed_sha256": "b747b600de51803599a2a211130978b6095ba02fd982380cedc712ec22cf1b24",
+      "original_source_directory": "attempt-2/cupid-extended-recovery-attempt2-kkf77mbt",
+      "tar_metadata": {
+        "gid": 0,
+        "gname": "",
+        "mode": "0644",
+        "mtime": 0,
+        "uid": 0,
+        "uname": ""
+      }
+    },
+    {
+      "archive": "release/command-logs.tar.gz",
+      "archive_sha256": "07b84ab358c12fe61eec91eb39c430b8057e6bdefc390de2158876f146ef8cba",
+      "attempt": "release",
+      "member_count": 12716,
+      "members": "release/command-log-members.json.gz",
+      "members_sha256": "1bf645cafef44d1f0fc3b83c1ad36c459ea3c3ea7bfd2b6f9e9d1fe8320c3b15",
+      "members_uncompressed_sha256": "937b6ec089d7df4d701c393e07c3e91d424637016858f0ebb64d06b7b5076744",
+      "original_source_directory": "release-comparison/cupid-extended-recovery-release-domvfz5t",
+      "tar_metadata": {
+        "gid": 0,
+        "gname": "",
+        "mode": "0644",
+        "mtime": 0,
+        "uid": 0,
+        "uname": ""
+      }
+    }
+  ],
+  "completed_attempt_2_catalog": {
+    "all_original_file_sizes_and_sha256_verified": true,
+    "file_count": 8771,
+    "original_sha256": "07ba357efb7f99aefc45958367f81ecb0a44b130aabccccadbf78d98041ae0d1",
+    "outcome": "failed/incomplete: two initial probe gate misses; active payment 34 rejected with fixture wallet underfunded",
+    "published_catalog": "attempt-2/original-evidence-catalog.json.gz",
+    "source_private_databases_or_wallets_included": false
+  },
+  "completed_release_catalog": {
+    "all_original_file_sizes_and_sha256_verified": true,
+    "file_count": 12726,
+    "original_sha256": "f508416f8d487cef8dd7d13864b4b978d7df3d931ab267e9885f2329afd7743c",
+    "outcome": "completed failed qualification: exactly two initial response-time gate misses",
+    "published_catalog": "release/original-evidence-catalog.json.gz",
+    "source_private_databases_or_wallets_included": false
+  },
+  "files": [
+    {
+      "compression": "none",
+      "normalization": "declared path/host/password/newline normalization; extra final blank lines removed",
+      "normalized_sha256": "c24f5eea9c300c217c7c8c32d0f769746dfd315c4ed66f546199f73cdfc4ea6d",
+      "original_sha256": "20839b4a534cf8c57dd6147ad9ef52ca310644a3f1c14d4b05d8b4fbb4987c09",
+      "published": "attempt-1/PLAN.md",
+      "published_sha256": "c24f5eea9c300c217c7c8c32d0f769746dfd315c4ed66f546199f73cdfc4ea6d",
+      "source": "cupid-extended-recovery-oosznp7h/PLAN.md"
+    },
+    {
+      "compression": "none",
+      "normalization": "declared path/host/password/newline normalization; extra final blank lines removed",
+      "normalized_sha256": "9a6c04874ed9d551b965a734541c2a28446b3e3e41e34a88c0d7358f804dcfb4",
+      "original_sha256": "50036c1bcf97106cd42596b11cd10b0959e4eb3dc94df9e5b2a360f7b53f97fb",
+      "published": "attempt-1/REVIEW_NOTES.md",
+      "published_sha256": "9a6c04874ed9d551b965a734541c2a28446b3e3e41e34a88c0d7358f804dcfb4",
+      "source": "cupid-extended-recovery-oosznp7h/REVIEW_NOTES.md"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "30460d50771c64104a1d575189eae4fbfab73c40276d4c3574c9b74ddd9966ef",
+      "original_sha256": "93106d1c13bce888673fd508dc12d878e63d03c4016168a03657aef8485094b7",
+      "published": "attempt-1/events.jsonl.gz",
+      "published_sha256": "52a3b72f2579d28a300f2c4967a213f760e9f8ea88acb9332c9c1c500201aa2c",
+      "source": "cupid-extended-recovery-oosznp7h/events.jsonl"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "8731800b83faa194fbbf64e3ca3e0a81f22e52439cf14eb21a4a0fb4e6917a36",
+      "original_sha256": "65615c5c1c8523618cd5b82372f2854468ca19d7378cf574245f751ad653c80c",
+      "published": "attempt-1/result.json.gz",
+      "published_sha256": "63fee6a0ea4c96852964ccdb3246bdc731cebe9e6e52f91a3ab672904e70407e",
+      "source": "cupid-extended-recovery-oosznp7h/result.json"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "01ee3bdf80169282fbe7448aa7b96afc604853b275dcb6c238ab6a506561ab7b",
+      "original_sha256": "24f7259bf8cb746100290a82ab4adc18bffe78ad99796ae09453dba034110807",
+      "published": "attempt-1/qualify_extended_recovery.py.gz",
+      "published_sha256": "680a3a0f944655c9f4caa01954bd7689af100c18008bf61d8e2b18ab184f2630",
+      "source": "cupid-extended-recovery-oosznp7h/qualify_extended_recovery.py"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "none",
+      "normalized_sha256": "dd03a78d64fbdbfb9ab1a29761ce3f2b7b48b6eccd17793e49e1035d3046d27b",
+      "original_sha256": "dd03a78d64fbdbfb9ab1a29761ce3f2b7b48b6eccd17793e49e1035d3046d27b",
+      "published": "attempt-1/supervise_extended_recovery.py.gz",
+      "published_sha256": "15c1b46ab869d7596b0037216582e628124ae0de46aaf229c5421d956c2ab45e",
+      "source": "cupid-extended-recovery-oosznp7h/supervise_extended_recovery.py"
+    },
+    {
+      "compression": "none",
+      "normalization": "none",
+      "normalized_sha256": "423009c7dc9a7e62f22b90f7d2b6203c225e52720f032f7d1d0248ac9e278352",
+      "original_sha256": "423009c7dc9a7e62f22b90f7d2b6203c225e52720f032f7d1d0248ac9e278352",
+      "published": "attempt-1/supervision-result.json",
+      "published_sha256": "423009c7dc9a7e62f22b90f7d2b6203c225e52720f032f7d1d0248ac9e278352",
+      "source": "supervision-result.json"
+    },
+    {
+      "compression": "none",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "5ec94d7e217d3831a61dc2ef40576716b702df4408be1d650cf9b5f0b766411e",
+      "original_sha256": "d25bc70f39bc3a6f90231322b7fc81305f1ac07b5bb3a8289ec2e850d3bb6340",
+      "published": "attempt-1/supervised.stdout",
+      "published_sha256": "5ec94d7e217d3831a61dc2ef40576716b702df4408be1d650cf9b5f0b766411e",
+      "source": "supervised.stdout"
+    },
+    {
+      "compression": "none",
+      "normalization": "none",
+      "normalized_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "published": "attempt-1/supervised.stderr",
+      "published_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source": "supervised.stderr"
+    },
+    {
+      "compression": "none",
+      "normalization": "none",
+      "normalized_sha256": "09e6526bd261da741581dd5b63cfe45bf0b675011ca54c3066b56486dd870d91",
+      "original_sha256": "09e6526bd261da741581dd5b63cfe45bf0b675011ca54c3066b56486dd870d91",
+      "published": "diagnosis/exit-sampling-diagnosis.json",
+      "published_sha256": "09e6526bd261da741581dd5b63cfe45bf0b675011ca54c3066b56486dd870d91",
+      "source": "exit-sampling-diagnosis.json"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "none",
+      "normalized_sha256": "6b3d6cfc0ffd8359c71c6e564e0283564bfe77d2a13be7ff1c9a657fa0b25cb6",
+      "original_sha256": "6b3d6cfc0ffd8359c71c6e564e0283564bfe77d2a13be7ff1c9a657fa0b25cb6",
+      "published": "diagnosis/diagnose_exit_sampling.py.gz",
+      "published_sha256": "2c3a12e66f9af1a96d05d6ce69d63660b1ded1da5032d0ed9a3c8066267c75ce",
+      "source": "diagnose_exit_sampling.py"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "none",
+      "normalized_sha256": "16193e372b7d358776e85af35d58ca17045ea87e04e93638e60927978ae7080e",
+      "original_sha256": "16193e372b7d358776e85af35d58ca17045ea87e04e93638e60927978ae7080e",
+      "published": "diagnosis/python-subprocess-internal-poll.txt.gz",
+      "published_sha256": "d8678dacd443af77b1742bfc7de8f643057a06675381bb615a6336434a49e363",
+      "source": "python-subprocess-internal-poll.txt"
+    },
+    {
+      "compression": "none",
+      "normalization": "none",
+      "normalized_sha256": "a8060a594aa3650e1981d33bfd344a1ddf240315bdd4d17bb8e99c9855f00787",
+      "original_sha256": "a8060a594aa3650e1981d33bfd344a1ddf240315bdd4d17bb8e99c9855f00787",
+      "published": "diagnosis/exit-sampling-verification.json",
+      "published_sha256": "a8060a594aa3650e1981d33bfd344a1ddf240315bdd4d17bb8e99c9855f00787",
+      "source": "attempt-2/exit-sampling-verification.json"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "none",
+      "normalized_sha256": "d136bc931032b505ce72ba94e80d3b535cb4391a2a87ae36b00154df0a42b6ba",
+      "original_sha256": "d136bc931032b505ce72ba94e80d3b535cb4391a2a87ae36b00154df0a42b6ba",
+      "published": "diagnosis/verify_exit_sampling.py.gz",
+      "published_sha256": "b8d791b9241ff32f0488af5af2426627b08003223d03edec8f96e5ac69e5e89a",
+      "source": "attempt-2/verify_exit_sampling.py"
+    },
+    {
+      "compression": "none",
+      "normalization": "declared path/host/password/newline normalization; extra final blank lines removed",
+      "normalized_sha256": "063c35a5683e645f432f40c90310557e694faef3f03624aedc95c91270058722",
+      "original_sha256": "17d7d8ee381fdcde1c50554c68a150a1561d673f56293e0c0fa176af35898f85",
+      "published": "attempt-2/PLAN.md",
+      "published_sha256": "063c35a5683e645f432f40c90310557e694faef3f03624aedc95c91270058722",
+      "source": "attempt-2/PLAN.md"
+    },
+    {
+      "compression": "none",
+      "normalization": "declared path/host/password/newline normalization; extra final blank lines removed",
+      "normalized_sha256": "809c2f47b405c7704c34d5ce3a49d9a243b731e9d252683c8c5c283998aa71b8",
+      "original_sha256": "db09978086b47d64ad7e281995f218cb8d139452845320aff036dfd82e68a909",
+      "published": "attempt-2/REVIEW_NOTES.md",
+      "published_sha256": "809c2f47b405c7704c34d5ce3a49d9a243b731e9d252683c8c5c283998aa71b8",
+      "source": "attempt-2/REVIEW_NOTES.md"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "3ecbe61f648097c6a33101b2bdeab503bfa656195aaa352ca0a13e376d0f57c3",
+      "original_sha256": "f1edbb33ac41c8f5c7fae9e9ac7abd16b3654676c71513e76c694a84728f6eaf",
+      "published": "attempt-2/qualify_extended_recovery.py.gz",
+      "published_sha256": "b3f134751be3f77696e1b30b337df1a39d221d0b85735bf67835d7ebda964d4f",
+      "source": "attempt-2/qualify_extended_recovery.py"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "none",
+      "normalized_sha256": "d403b11ed1689776079cd49bf30cb0257fb81d7bc9cfc1fa18eb41868875d68e",
+      "original_sha256": "d403b11ed1689776079cd49bf30cb0257fb81d7bc9cfc1fa18eb41868875d68e",
+      "published": "attempt-2/supervise_extended_recovery.py.gz",
+      "published_sha256": "4399803c1bfacc4bdb0a166866f009425ac2e4cdcaa9cc6b8dd630b90e81f37d",
+      "source": "attempt-2/supervise_extended_recovery.py"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "b0977a8d6e3761fe3c9792c7a0f05449612f1eaec741d8eabaf6883f885cdbff",
+      "original_sha256": "e0da1a567b97f0b6df33948079fc16baf5c65e9d947da6b77b65d1487a2d0811",
+      "published": "attempt-2/events.jsonl.gz",
+      "published_sha256": "42e1b44ab2206bb7e22b7b97c9168febc4e75501a0eb9586ad08b2ab9766ac09",
+      "source": "attempt-2/cupid-extended-recovery-attempt2-kkf77mbt/events.jsonl"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "f9e44d24f3ddc1ee41ecfad191d64f58d4ef545ad8d5e73004d3fdcaa6c3e9f8",
+      "original_sha256": "344334e1ef3a5a58737e598aa879021abb563e7093b1537d190c1564ceca0fbf",
+      "published": "attempt-2/result.json.gz",
+      "published_sha256": "ae20344c688e8c626a67b6f8ad76e07e52d940fed6d9e08f493e543d013fcc75",
+      "source": "attempt-2/cupid-extended-recovery-attempt2-kkf77mbt/result.json"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "70806049e3fdfa9f7b8d42d34f7a426356628df816b296af7597cad0c34c64a9",
+      "original_sha256": "c945d65cce844c74feb6a4ba0b0cd8a15784f3c55b026f6798dad35a6267809c",
+      "published": "attempt-2/partial-result.json.gz",
+      "published_sha256": "2c557fc8070edc313e574b9d6bef2f995f8a7d16023d311be56402163275019f",
+      "source": "attempt-2/cupid-extended-recovery-attempt2-kkf77mbt/partial-result.json"
+    },
+    {
+      "compression": "none",
+      "normalization": "none",
+      "normalized_sha256": "b100a9196d8d2aaf73489c86ab76176cc213e6e17b355b28c1325e1d9fca84fd",
+      "original_sha256": "b100a9196d8d2aaf73489c86ab76176cc213e6e17b355b28c1325e1d9fca84fd",
+      "published": "attempt-2/supervision-result.json",
+      "published_sha256": "b100a9196d8d2aaf73489c86ab76176cc213e6e17b355b28c1325e1d9fca84fd",
+      "source": "attempt-2/supervision-result.json"
+    },
+    {
+      "compression": "none",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "c07653260f69aff06fae9ddf528de42824f3993bd7ceff26b644ff4041adb2c4",
+      "original_sha256": "e2f81293e4b609be592c7516ae14590cd9de10f1a1203649376c440fede1adc8",
+      "published": "attempt-2/supervised.stdout",
+      "published_sha256": "c07653260f69aff06fae9ddf528de42824f3993bd7ceff26b644ff4041adb2c4",
+      "source": "attempt-2/supervised.stdout"
+    },
+    {
+      "compression": "none",
+      "normalization": "none",
+      "normalized_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "published": "attempt-2/supervised.stderr",
+      "published_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source": "attempt-2/supervised.stderr"
+    },
+    {
+      "compression": "none",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "7922381dbdeb5d337800df77aa9967edc7457cefd2f28dc9a9f3cbb8466c13ae",
+      "original_sha256": "cd9abdf14f90d496b5967b0c8548d068c994d7cfbe7269d23ca0ba20fa54c72a",
+      "published": "attempt-2/evidence-summary.json",
+      "published_sha256": "7922381dbdeb5d337800df77aa9967edc7457cefd2f28dc9a9f3cbb8466c13ae",
+      "source": "attempt-2/evidence-summary.json"
+    },
+    {
+      "compression": "none",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "9cc4081ba4df9491343b33312826d839ac48f91c41221793f694ed1784e8330e",
+      "original_sha256": "a3abdfe397026bd28360c190080c9858bc1bcdf8aa55f04069979122d5a0712b",
+      "published": "attempt-2/funding-review-independent.json",
+      "published_sha256": "9cc4081ba4df9491343b33312826d839ac48f91c41221793f694ed1784e8330e",
+      "source": "attempt-2/funding-review-independent.json"
+    },
+    {
+      "compression": "none",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "aa75f32ab890b02612b6b6edf52af61cd51e905c6df39d6e3a0a09991f6e2574",
+      "original_sha256": "93b0dfa9f3f720d1576d9e15bdaf90988dbd13ab01befa9684c4384e2d2e3534",
+      "published": "attempt-2/initial-recovery-latency-excerpt.json",
+      "published_sha256": "aa75f32ab890b02612b6b6edf52af61cd51e905c6df39d6e3a0a09991f6e2574",
+      "source": "attempt-2/initial-recovery-latency-excerpt.json"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "10b0b94e0b2cbc678fb58543c0b271d3bcbb0293e17de7d0efb9af01df29b4c5",
+      "original_sha256": "07ba357efb7f99aefc45958367f81ecb0a44b130aabccccadbf78d98041ae0d1",
+      "published": "attempt-2/original-evidence-catalog.json.gz",
+      "published_sha256": "1c70fc6064474db6454ae8b03c9852bf654c2790c5b60dabb5eba500698a02b0",
+      "source": "attempt-2/evidence-digests.json"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "06c268d310582d947882f9524a06f9c8cffec382b2eb7eb4f141b24a74cf2b8d",
+      "original_sha256": "e8929338745afbaf1963b0f85a3e9ddfd5a3370b06886ec5c23a31896dd4f667",
+      "published": "release/qualify_extended_recovery.py.gz",
+      "published_sha256": "7bbcba63200025a27176ccd8c6eb836d8d0dd415c756f9d704a88affb1c4814b",
+      "source": "release-comparison/qualify_extended_recovery.py"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "none",
+      "normalized_sha256": "91ef59a0920bc21d661c011f96d4081818f76f0496fbd8f775feade0449aa555",
+      "original_sha256": "91ef59a0920bc21d661c011f96d4081818f76f0496fbd8f775feade0449aa555",
+      "published": "release/supervise_extended_recovery.py.gz",
+      "published_sha256": "b3be50367b3e12193f5eec8777979b637d9ed2add16d98ea1b86863c9fa7101d",
+      "source": "release-comparison/supervise_extended_recovery.py"
+    },
+    {
+      "compression": "none",
+      "normalization": "declared path/host/password/newline normalization; extra final blank lines removed",
+      "normalized_sha256": "2df0ebbda79e1c498141e792456a3bf79bf9abd342638ea47158adbbb02aec9c",
+      "original_sha256": "96acddda4cd16b60002016b0a17b5c5eb88d5338004a1c67de9df39757c3a9c4",
+      "published": "release/PLAN.md",
+      "published_sha256": "2df0ebbda79e1c498141e792456a3bf79bf9abd342638ea47158adbbb02aec9c",
+      "source": "release-comparison/PLAN.md"
+    },
+    {
+      "compression": "none",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "0378a5b6f1c172727442632afb2bbcab075216034ce37a1d2299462d7f9a690a",
+      "original_sha256": "8c3d60e1db0fac72b08122c54ac203386edeee78b3fc22367939a250cb4dabf8",
+      "published": "release/release-package-identity.json",
+      "published_sha256": "0378a5b6f1c172727442632afb2bbcab075216034ce37a1d2299462d7f9a690a",
+      "source": "release-comparison/release-package-identity.json"
+    },
+    {
+      "compression": "none",
+      "normalization": "declared path/host/password/newline normalization; extra final blank lines removed",
+      "normalized_sha256": "b0f2674d539c47df32b47aa5f0ac15c6b03d73d3e8c7e8223defc35bcb3310c6",
+      "original_sha256": "e4d37aebb99d7079b5bcdd4f6e2701500bceb23162950c21ae8ad18c2ae13220",
+      "published": "release/REVIEW_NOTES.md",
+      "published_sha256": "b0f2674d539c47df32b47aa5f0ac15c6b03d73d3e8c7e8223defc35bcb3310c6",
+      "source": "release-comparison/REVIEW_NOTES.md"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "dbf50dec5d216463032eb9417760a4b9a060d7d7a080e4f3f233b98c0eebb739",
+      "original_sha256": "593f6f64879e96d8fa259c74d5f88bb14737cfe3e6ae75feb26b73b81ba8d5d8",
+      "published": "release/events.jsonl.gz",
+      "published_sha256": "e017851d9f61594377aa832b543563c4a768c1e60c4d9e37c7a48f6cd5026c2a",
+      "source": "release-comparison/cupid-extended-recovery-release-domvfz5t/events.jsonl"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "9823af5b01c311dfcf60141bb2bff3b7134d47bea4c8af2d67f613220275c9fb",
+      "original_sha256": "26cbb5b6efeae79711f0d67c9eadab6a0392bc0f5e080b1e411d74fddc8cb0b0",
+      "published": "release/result.json.gz",
+      "published_sha256": "c3ab2dd079b8fa095ac9da86a4bbbbfbe6b8480625d7b58ee7227fc8470581bf",
+      "source": "release-comparison/cupid-extended-recovery-release-domvfz5t/result.json"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "91f0d53759745a27fb108647ac4b908f8d645557a3993db275f1ae758d330970",
+      "original_sha256": "bf594fd033f3285be584f209042a19deb4dc89fa9554490a829baa42bd442f2f",
+      "published": "release/partial-result.json.gz",
+      "published_sha256": "d42d4a530f2271087b4de6fcde586e13b6e858901c343fefa24088cffc4f2288",
+      "source": "release-comparison/cupid-extended-recovery-release-domvfz5t/partial-result.json"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "none",
+      "normalized_sha256": "edb67c4027afefafe200a67f9fe4f87e15b0a359ff4c04c9205fe0e6a2285cae",
+      "original_sha256": "edb67c4027afefafe200a67f9fe4f87e15b0a359ff4c04c9205fe0e6a2285cae",
+      "published": "release/final-reference.archive.gz",
+      "published_sha256": "2baea15d19a9b92da41483f58457e64ca0ccc201368fde7ef147a9ca3950fccf",
+      "source": "release-comparison/cupid-extended-recovery-release-domvfz5t/final-reference.archive"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "none",
+      "normalized_sha256": "edb67c4027afefafe200a67f9fe4f87e15b0a359ff4c04c9205fe0e6a2285cae",
+      "original_sha256": "edb67c4027afefafe200a67f9fe4f87e15b0a359ff4c04c9205fe0e6a2285cae",
+      "published": "release/final-recovered.archive.gz",
+      "published_sha256": "2baea15d19a9b92da41483f58457e64ca0ccc201368fde7ef147a9ca3950fccf",
+      "source": "release-comparison/cupid-extended-recovery-release-domvfz5t/final-recovered.archive"
+    },
+    {
+      "compression": "none",
+      "normalization": "none",
+      "normalized_sha256": "358857afa0a2d1a85113fff1efe7e1cec7fcc1cd68cfa5283ac610dcfed8dd6c",
+      "original_sha256": "358857afa0a2d1a85113fff1efe7e1cec7fcc1cd68cfa5283ac610dcfed8dd6c",
+      "published": "release/supervision-result.json",
+      "published_sha256": "358857afa0a2d1a85113fff1efe7e1cec7fcc1cd68cfa5283ac610dcfed8dd6c",
+      "source": "release-comparison/supervision-result.json"
+    },
+    {
+      "compression": "none",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "400e103da1c00cd44435664ae9b13428785d3d05ea41aa1cfba396b7ce561063",
+      "original_sha256": "1e31951d815f88cae704015404302a0d73b6ee4ad8ef817342029299c2470b7d",
+      "published": "release/evidence-summary.json",
+      "published_sha256": "400e103da1c00cd44435664ae9b13428785d3d05ea41aa1cfba396b7ce561063",
+      "source": "release-comparison/evidence-summary.json"
+    },
+    {
+      "compression": "gzip-mtime-0",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "44d4907469cd41a977730e3ad4b60d3c8ace49a260c917f606ef993eb2bb7540",
+      "original_sha256": "f508416f8d487cef8dd7d13864b4b978d7df3d931ab267e9885f2329afd7743c",
+      "published": "release/original-evidence-catalog.json.gz",
+      "published_sha256": "4a20ac0fd66bf962485ffd771c80a4193f2168d5cacee44625433840d8cc77f4",
+      "source": "release-comparison/evidence-digests.json"
+    },
+    {
+      "compression": "none",
+      "normalization": "declared path/host/password/newline normalization",
+      "normalized_sha256": "a8b59f1a7f39ec0d6ad7a655e2ba5c687e1d7e1021a8c55679eec4819fe5dadf",
+      "original_sha256": "973cc1c43379e64ae10ae4f0e594e4c749fc4ac1c24ed2430446fcc11851a266",
+      "published": "release/supervised.stdout",
+      "published_sha256": "a8b59f1a7f39ec0d6ad7a655e2ba5c687e1d7e1021a8c55679eec4819fe5dadf",
+      "source": "release-comparison/supervised.stdout"
+    },
+    {
+      "compression": "none",
+      "normalization": "none",
+      "normalized_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "published": "release/supervised.stderr",
+      "published_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source": "release-comparison/supervised.stderr"
+    }
+  ],
+  "implementation_revision": "3cf29bc06e1158c141eae8ae3cc827ce6578c298",
+  "normalization": [
+    "CRLF to LF",
+    "workstation paths replaced with named placeholders",
+    "local hostname replaced with LOCAL_HOST",
+    "fixed disposable password removed from public source copies",
+    "extra final blank lines removed from plain plans, review notes and portable scripts; reversal metadata retained"
+  ],
+  "originals_preserved_in_place": true,
+  "package_binaries_included": false,
+  "portable_debug_criteria_and_expected_binary_hashes_unchanged": true,
+  "portable_files": [
+    {
+      "changes": [
+        "add path arguments",
+        "remove workstation build path; configure it before execution",
+        "separate frozen inputs from new output and disposable work directories",
+        "generate a fresh disposable password; do not publish the executed password",
+        "use the supplied short local work directory",
+        "omit the unrelated local hostname from new reports",
+        "hash the adjacent frozen plan",
+        "copy the adjacent frozen control files",
+        "find the adjacent frozen review notes",
+        "copy the adjacent frozen review notes",
+        "parse paths before supervised execution, preserving help-only behavior",
+        "refer to the adjacent published first-attempt record instead of its original workstation path",
+        "remove extra final blank lines from the published source"
+      ],
+      "original_sha256": "f1edbb33ac41c8f5c7fae9e9ac7abd16b3654676c71513e76c694a84728f6eaf",
+      "published": "portable/debug/qualify_extended_recovery.py",
+      "published_sha256": "6dfb377e7a0dc9ad36a1e3ff3508862ed417edaab3a38bcdc2975ecf1c77a144",
+      "reverse_transformation_matches_source": true,
+      "source": "attempt-2/qualify_extended_recovery.py"
+    },
+    {
+      "changes": [
+        "add path arguments",
+        "default the work directory to the local temporary filesystem",
+        "create a fresh caller-selected output directory and keep input scripts separate",
+        "run the adjacent portable harness",
+        "hash the adjacent frozen plan",
+        "forward only path arguments to the unchanged supervised workload",
+        "remove extra final blank lines from the published source"
+      ],
+      "original_sha256": "d403b11ed1689776079cd49bf30cb0257fb81d7bc9cfc1fa18eb41868875d68e",
+      "published": "portable/debug/supervise_extended_recovery.py",
+      "published_sha256": "6439984094874062f5d7e2bf675fbeaa1dc764bcd03cbd490072fe51a44d684e",
+      "reverse_transformation_matches_source": true,
+      "source": "attempt-2/supervise_extended_recovery.py"
+    },
+    {
+      "changes": [
+        "same normalized frozen control text as attempt-2/PLAN.md",
+        "remove extra final blank lines from the published source"
+      ],
+      "original_sha256": "17d7d8ee381fdcde1c50554c68a150a1561d673f56293e0c0fa176af35898f85",
+      "published": "portable/debug/PLAN.md",
+      "published_sha256": "063c35a5683e645f432f40c90310557e694faef3f03624aedc95c91270058722",
+      "source": "attempt-2/PLAN.md"
+    },
+    {
+      "changes": [
+        "same normalized frozen control text as attempt-2/REVIEW_NOTES.md",
+        "remove extra final blank lines from the published source"
+      ],
+      "original_sha256": "db09978086b47d64ad7e281995f218cb8d139452845320aff036dfd82e68a909",
+      "published": "portable/debug/REVIEW_NOTES.md",
+      "published_sha256": "809c2f47b405c7704c34d5ce3a49d9a243b731e9d252683c8c5c283998aa71b8",
+      "source": "attempt-2/REVIEW_NOTES.md"
+    },
+    {
+      "changes": [
+        "add a required fresh output-directory argument; diagnostic logic unchanged",
+        "remove extra final blank lines from the published source"
+      ],
+      "original_sha256": "6b3d6cfc0ffd8359c71c6e564e0283564bfe77d2a13be7ff1c9a657fa0b25cb6",
+      "published": "portable/debug/diagnose_exit_sampling.py",
+      "published_sha256": "132179b8a4f940b1a1a21968d1899f0208716e00b563b8c29ec506d4a249d522",
+      "source": "diagnose_exit_sampling.py"
+    },
+    {
+      "changes": [
+        "add a required fresh output-directory argument and locate the adjacent portable harness; regression cases unchanged",
+        "remove extra final blank lines from the published source"
+      ],
+      "original_sha256": "d136bc931032b505ce72ba94e80d3b535cb4391a2a87ae36b00154df0a42b6ba",
+      "published": "portable/debug/verify_exit_sampling.py",
+      "published_sha256": "5780d3e7486a507f4b0ec9e2c1ba37beb635dd69f20c8eed38c4509cb997373f",
+      "source": "attempt-2/verify_exit_sampling.py"
+    },
+    {
+      "changes": [
+        "same normalized frozen control text as release/PLAN.md",
+        "remove extra final blank lines from the published source"
+      ],
+      "original_sha256": "96acddda4cd16b60002016b0a17b5c5eb88d5338004a1c67de9df39757c3a9c4",
+      "published": "portable/release/PLAN.md",
+      "published_sha256": "2df0ebbda79e1c498141e792456a3bf79bf9abd342638ea47158adbbb02aec9c",
+      "source": "release-comparison/PLAN.md"
+    },
+    {
+      "changes": [
+        "same normalized frozen control text as release/release-package-identity.json"
+      ],
+      "original_sha256": "8c3d60e1db0fac72b08122c54ac203386edeee78b3fc22367939a250cb4dabf8",
+      "published": "portable/release/release-package-identity.json",
+      "published_sha256": "0378a5b6f1c172727442632afb2bbcab075216034ce37a1d2299462d7f9a690a",
+      "source": "release-comparison/release-package-identity.json"
+    },
+    {
+      "changes": [
+        "same normalized frozen control text as release/REVIEW_NOTES.md",
+        "remove extra final blank lines from the published source"
+      ],
+      "original_sha256": "e4d37aebb99d7079b5bcdd4f6e2701500bceb23162950c21ae8ad18c2ae13220",
+      "published": "portable/release/REVIEW_NOTES.md",
+      "published_sha256": "b0f2674d539c47df32b47aa5f0ac15c6b03d73d3e8c7e8223defc35bcb3310c6",
+      "source": "release-comparison/REVIEW_NOTES.md"
+    },
+    {
+      "all_existing_non_main_functions_ast_identical": true,
+      "changes": [
+        "add path arguments",
+        "parameterize the checked binary directory",
+        "separate controls from fresh output and disposable work paths",
+        "generate a fresh disposable password",
+        "link adjacent published Debug record",
+        "link adjacent published funding proof",
+        "bind normalized funding proof and retain original digest",
+        "use caller-selected local disposable storage",
+        "omit local hostname",
+        "hash adjacent frozen plan",
+        "copy adjacent control files",
+        "find adjacent review notes",
+        "copy adjacent review notes",
+        "read adjacent normalized package identity",
+        "bind normalized package identity; exact binary hash guards unchanged",
+        "parse path arguments before supervised execution",
+        "remove extra final blank lines from the published source"
+      ],
+      "original_sha256": "e8929338745afbaf1963b0f85a3e9ddfd5a3370b06886ec5c23a31896dd4f667",
+      "published": "portable/release/qualify_extended_recovery.py",
+      "published_sha256": "5ec6e5761cf26f87c66d28efc3639da1868a898755d7a5fcfaba79b3d7aaa805",
+      "reverse_transformation_matches_source": true,
+      "source": "release-comparison/qualify_extended_recovery.py"
+    },
+    {
+      "changes": [
+        "add path arguments",
+        "default local temporary work root",
+        "create fresh output and select adjacent harness",
+        "hash adjacent frozen plan",
+        "forward only path arguments to unchanged supervised workload",
+        "remove extra final blank lines from the published source"
+      ],
+      "original_sha256": "91ef59a0920bc21d661c011f96d4081818f76f0496fbd8f775feade0449aa555",
+      "published": "portable/release/supervise_extended_recovery.py",
+      "published_sha256": "9e53b61392838b60e99c4cf6a21180629d3d4cc66e464efd4ed22c4312392df6",
+      "reverse_transformation_matches_source": true,
+      "source": "release-comparison/supervise_extended_recovery.py"
+    }
+  ],
+  "portable_release_workload_functions_and_binary_hashes_unchanged": true,
+  "private_wallet_files_included": false,
+  "publication_eof_normalization": [
+    {
+      "previous_published_sha256": "7a0993aa9c06fd01991127377cc62fe5ec235731d3c65ead98d8896f3690b5cb",
+      "published": "attempt-1/PLAN.md",
+      "published_sha256": "c24f5eea9c300c217c7c8c32d0f769746dfd315c4ed66f546199f73cdfc4ea6d",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "50036c1bcf97106cd42596b11cd10b0959e4eb3dc94df9e5b2a360f7b53f97fb",
+      "published": "attempt-1/REVIEW_NOTES.md",
+      "published_sha256": "9a6c04874ed9d551b965a734541c2a28446b3e3e41e34a88c0d7358f804dcfb4",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "46c9a165e929e502ca30d5c313981b8207c88348d95cf7e4002087c7468de405",
+      "published": "attempt-2/PLAN.md",
+      "published_sha256": "063c35a5683e645f432f40c90310557e694faef3f03624aedc95c91270058722",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "db09978086b47d64ad7e281995f218cb8d139452845320aff036dfd82e68a909",
+      "published": "attempt-2/REVIEW_NOTES.md",
+      "published_sha256": "809c2f47b405c7704c34d5ce3a49d9a243b731e9d252683c8c5c283998aa71b8",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "6b3238ae59b773150bc2ffb78aa64ee03bfc9d4f2d61309daba9760286be0731",
+      "published": "portable/debug/diagnose_exit_sampling.py",
+      "published_sha256": "132179b8a4f940b1a1a21968d1899f0208716e00b563b8c29ec506d4a249d522",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "46c9a165e929e502ca30d5c313981b8207c88348d95cf7e4002087c7468de405",
+      "published": "portable/debug/PLAN.md",
+      "published_sha256": "063c35a5683e645f432f40c90310557e694faef3f03624aedc95c91270058722",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "a6dd1168a2a00177eaf4710cfc7b8f30db7f8a5e79a6224072a50647248cdc65",
+      "published": "portable/debug/qualify_extended_recovery.py",
+      "published_sha256": "6dfb377e7a0dc9ad36a1e3ff3508862ed417edaab3a38bcdc2975ecf1c77a144",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "db09978086b47d64ad7e281995f218cb8d139452845320aff036dfd82e68a909",
+      "published": "portable/debug/REVIEW_NOTES.md",
+      "published_sha256": "809c2f47b405c7704c34d5ce3a49d9a243b731e9d252683c8c5c283998aa71b8",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "34860cd749144c2950634982c188cb60db3c2a02073ba7fd283e5f7dad81846a",
+      "published": "portable/debug/supervise_extended_recovery.py",
+      "published_sha256": "6439984094874062f5d7e2bf675fbeaa1dc764bcd03cbd490072fe51a44d684e",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "d3429b5d821fef93438e9ad57bc1d6d51119ccd41d445f0edb85eed255602717",
+      "published": "portable/debug/verify_exit_sampling.py",
+      "published_sha256": "5780d3e7486a507f4b0ec9e2c1ba37beb635dd69f20c8eed38c4509cb997373f",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "f464d9222b76f680da062bdf0e1e40f30b90d4298469d05e5fb1b2434b11cbb2",
+      "published": "portable/release/PLAN.md",
+      "published_sha256": "2df0ebbda79e1c498141e792456a3bf79bf9abd342638ea47158adbbb02aec9c",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "ced752a2f7dd542d8e7fd319d63e7f056b8563485938d019c35d2e6412b3e1d6",
+      "published": "portable/release/qualify_extended_recovery.py",
+      "published_sha256": "5ec6e5761cf26f87c66d28efc3639da1868a898755d7a5fcfaba79b3d7aaa805",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "e4d37aebb99d7079b5bcdd4f6e2701500bceb23162950c21ae8ad18c2ae13220",
+      "published": "portable/release/REVIEW_NOTES.md",
+      "published_sha256": "b0f2674d539c47df32b47aa5f0ac15c6b03d73d3e8c7e8223defc35bcb3310c6",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "e29041696b71427b2a2d0757a34ca1709ba125f7ee1456b433c9072bd785187b",
+      "published": "portable/release/supervise_extended_recovery.py",
+      "published_sha256": "9e53b61392838b60e99c4cf6a21180629d3d4cc66e464efd4ed22c4312392df6",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "f464d9222b76f680da062bdf0e1e40f30b90d4298469d05e5fb1b2434b11cbb2",
+      "published": "release/PLAN.md",
+      "published_sha256": "2df0ebbda79e1c498141e792456a3bf79bf9abd342638ea47158adbbb02aec9c",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    },
+    {
+      "previous_published_sha256": "e4d37aebb99d7079b5bcdd4f6e2701500bceb23162950c21ae8ad18c2ae13220",
+      "published": "release/REVIEW_NOTES.md",
+      "published_sha256": "b0f2674d539c47df32b47aa5f0ac15c6b03d73d3e8c7e8223defc35bcb3310c6",
+      "removed_final_newline_bytes": 1,
+      "reverse_eof_transformation_matches_previous": true
+    }
+  ],
+  "publication_helpers": [
+    {
+      "published": "portable/release/extract-release-binaries.py",
+      "published_sha256": "15cf974911f806c258729b46ae0a99556f493c0c988dad5178743725368b397a",
+      "purpose": "Extract only two exact hash-bound Release binaries; no installation or execution; no executed counterpart in the recorded trials."
+    }
+  ],
+  "publication_status": "all three historical outcomes closed: two failed Debug attempts and completed failed attested Release qualification",
+  "release_candidate": "4d3ed9ecc194ddd6a1c82a69c311ee5115038c70",
+  "release_frozen_sha256": {
+    "PLAN.md": "96acddda4cd16b60002016b0a17b5c5eb88d5338004a1c67de9df39757c3a9c4",
+    "qualify_extended_recovery.py": "e8929338745afbaf1963b0f85a3e9ddfd5a3370b06886ec5c23a31896dd4f667",
+    "release-package-identity.json": "8c3d60e1db0fac72b08122c54ac203386edeee78b3fc22367939a250cb4dabf8",
+    "supervise_extended_recovery.py": "91ef59a0920bc21d661c011f96d4081818f76f0496fbd8f775feade0449aa555"
+  }
+}

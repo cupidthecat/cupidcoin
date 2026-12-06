@@ -1,0 +1,133 @@
+{
+  "kind": "independent-read-only-funding-review",
+  "reviewed_source": "3cf29bc06e1158c141eae8ae3cc827ce6578c298",
+  "release_candidate": "4d3ed9ecc194ddd6a1c82a69c311ee5115038c70",
+  "evidence": {
+    "original_result": "cupid-extended-recovery-attempt2-kkf77mbt/result.json",
+    "original_events": "cupid-extended-recovery-attempt2-kkf77mbt/events.jsonl",
+    "original_supervisor": "supervision-result.json",
+    "harness_sha256": "f1edbb33ac41c8f5c7fae9e9ac7abd16b3654676c71513e76c694a84728f6eaf",
+    "supervisor_sha256": "d403b11ed1689776079cd49bf30cb0257fb81d7bc9cfc1fa18eb41868875d68e",
+    "plan_sha256": "17d7d8ee381fdcde1c50554c68a150a1561d673f56293e0c0fa176af35898f85",
+    "stopped_workdir": "${ATTEMPT_2_WORKDIR}",
+    "method": "No node invocation or workload rerun. Opened existing stopped chainstate.sqlite files using SQLite URI mode=ro&immutable=1 after rejecting any nonempty WAL. Read SELECT outpoint,value FROM coins; decoded each value as little-endian <QH48sQB according to src/chainstate_codec.cpp:114-137. Matched the public owner hashes from retained wallet-init stdout command-00002 (A) and command-00003 (B). Counted non-coinbase outputs or coinbase outputs mature at tip_height+1 with maturity 100.",
+    "immutable_database_sha256": {
+      "competing": "1bf2e447505317bb91085f3415d28d2057778300e08f9589da6eed390af7b049",
+      "reference": "54a0c7645c59ccc4f55072700cec44dd9a16786d7afb57a679ffa73f350d0b1f",
+      "receiver": "224778863a81c5799e7de9341108f620872202121e7d8bdd395b5e37c4bc15bd"
+    },
+    "database_hash_scope": "These are the stopped local diagnostic databases, not release binaries or independently reconstructed consensus state."
+  },
+  "source": [
+    "include/cupid/types.hpp:23-25: COIN=100000000 atoms and initial subsidy=50 coins",
+    "include/cupid/types.hpp:121-128,168: regtest halving interval 150 and coinbase maturity 100",
+    "src/consensus.cpp:195-202: subsidy(height)=INITIAL_SUBSIDY>>(height/halving_interval), height0 yields0",
+    "src/chainstate_codec.cpp:114-137: coin amount, scheme, owner, height, coinbase encoding",
+    "src/node.cpp:797-810,833-836,860-904: amount+fee target, mature/unreserved filter, bounded sufficient-input selection, insufficient-funds rejection",
+    "qualify_extended_recovery.py:610-643,662-688: setup sends 13+20 one-coin payments A to B; setup branch rewards paid to B",
+    "qualify_extended_recovery.py:926-958: active service rewards paid to B; each active payment sends 1 coin plus 0.00001 fee B to A"
+  ],
+  "rejection": {
+    "command": "command-04369",
+    "operation": "rpc-prepare-payment, owner B to owner A, amount 1, fee 0.00001",
+    "start_t": 763.5621236869993,
+    "end_t": 763.5765053579998,
+    "duration_seconds": 0.014380513000105566,
+    "exit_code": 1,
+    "stderr": "cupidcoin: Local RPC request rejected by node\n",
+    "selected_height": 5113,
+    "selected_tip": "0a9a0f2c01920168d9abfc24f1a539163cb3631c2e6bc7ed3f14946f98a6f360807ed8f6f2f61cf0bb14d369dddc1c4e",
+    "completed_active_payments": 33,
+    "attempted_active_payment": 34,
+    "requested_atoms_including_fee": 100001000,
+    "interpretation": "The generic RPC error does not expose the internal exception. The independently measured total balance is already below amount+fee, so ordinary fixture underfunding is sufficient to explain rejection; no production defect is required."
+  },
+  "wallet_b_arithmetic": {
+    "setup_receipts_atoms": 3300000000,
+    "mined_subsidy_atoms_heights2491_through5113": 15944337,
+    "setup_transaction_fees_received_atoms": 33000,
+    "active_transaction_fees_received_atoms": 33000,
+    "active_payments_plus_fees_spent_atoms": 3300033000,
+    "expected_remaining_atoms": 15977337,
+    "measured_reference_remaining_atoms": 15977337,
+    "measured_receiver_remaining_atoms": 15977337,
+    "mature_next_block_atoms": 15976337,
+    "immature_atoms": 1000,
+    "unspent_coin_count": 2461,
+    "largest_coin_atoms": 77293,
+    "conclusion": "0.15977337 total coins cannot fund the next payment of 1.00001 coins, even before maturity and input-selection constraints."
+  },
+  "proposed_wallet_a_budget": {
+    "proposal": "Use already funded wallet A to send the 60 active one-coin payments to B; retain setup transfers, mining rewards to B, signatures, batch sizes, heights, recovery cases, timings, probes and all gates.",
+    "initial_winning_tip": "0c38246d6bd0f6815d34daf07e6b229fc00421816637df8257881a7570bafa55b89717b3d7c4c147c7895847d1f2a614",
+    "initial_tip_height": 3001,
+    "initial_database": "competing/chainstate.sqlite",
+    "unspent_coin_count": 2640,
+    "mature_coin_count_at_height3002": 2640,
+    "total_atoms": 1491684021013,
+    "mature_atoms": 1491684021013,
+    "immature_atoms": 0,
+    "full60_payment_and_fee_budget_atoms": 6000060000,
+    "mature_surplus_after_full60_budget_atoms": 1485683961013,
+    "largest_mature_coin_atoms": 5000001000,
+    "largest_mature_coins_sufficient_for_whole_budget": 2,
+    "initial_pending_count": 0,
+    "initial_pending_evidence": "Last retained setup-winner-2994 signed-batch after response at height 3001 records pending_count 0 and confirmed status.",
+    "reverse_arithmetic_check": {
+      "stopped_reference_and_receiver_A_atoms": 1494984021013,
+      "actual_active_B_to_A_receipts_atoms": 3300000000,
+      "inferred_initial_A_atoms": 1491684021013,
+      "matches_initial_competing_database": true
+    },
+    "selection_reasoning": "A has mature unspent outputs above each 100001000-atom target. The selector prefers a single sufficient coin, and payment change returns to A as a non-coinbase output. Each payment is confirmed before the next preparation. Existing mature funds exceed the entire 60-payment budget without relying on new rewards, fees, or further deposits.",
+    "limitation": "This verifies funding and input availability for the proposed narrow correction. It does not authorize execution or guarantee future service latency."
+  },
+  "preserved_debug_outcome": {
+    "inner_completed": false,
+    "inner_passed": false,
+    "inner_failures": [
+      "cycle-1: 2 probe diagnostic failures",
+      "RuntimeError: command-04369 exit 1: cupidcoin: Local RPC request rejected by node"
+    ],
+    "supervisor_exit_code": 1,
+    "supervisor_timed_out": false,
+    "supervisor_leftover_process_group": false,
+    "services_started": 13,
+    "services_stopped": 13,
+    "all_service_exit_codes_zero": true,
+    "maximum_service_stop_seconds": 0.015393018000395386,
+    "completed_active_windows": 1,
+    "completed_window_seconds": 300.0001614269995,
+    "completed_cold_repairs": 5,
+    "completed_active_payments": 33,
+    "planned_active_payments": 60,
+    "total_rpc_probes": 10181,
+    "total_header_probes": 5294,
+    "total_resource_samples": 5533,
+    "probe_errors": 0,
+    "probes_over_two_seconds": 2,
+    "maximum_rpc_seconds": 3.2815771929999755,
+    "maximum_header_seconds": 3.284767782000017,
+    "maximum_receiver_high_water_bytes": 26116096,
+    "maximum_source_high_water_bytes": 26882048,
+    "state_scope": "Initial winning recovery and complete cycle 1 live state comparisons passed before maintenance. Cycle 1 reopen and authenticated-tree checks passed. Cycle 2 reached height 5113 before payment rejection; no completed cycle 2 or cycle 3 claim, no final reindex/archive comparison.",
+    "build_scope": "GCC 13 Debug. The two responsiveness misses remain valid Debug diagnostic failures; they are not erased by the fixture funding diagnosis."
+  },
+  "clocks": {
+    "inner": {
+      "started_utc": "2026-12-06T03:11:34.951106+00:00",
+      "finished_utc": "2026-12-06T03:26:12.755515+00:00",
+      "monotonic_seconds": 814.5315494369997,
+      "utc_seconds": 877.804409,
+      "difference_seconds": 63.272859563000225
+    },
+    "outer": {
+      "started_utc": "2026-12-06T03:11:34.867380+00:00",
+      "finished_utc": "2026-12-06T03:26:12.806013+00:00",
+      "monotonic_seconds": 814.6655164809999,
+      "utc_seconds": 877.938633,
+      "difference_seconds": 63.27311651900004
+    },
+    "caveat": "Both paired clocks are retained. The UTC/monotonic duration difference is unexplained by the retained evidence; no clock-adjustment cause is asserted."
+  }
+}

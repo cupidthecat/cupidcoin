@@ -1,0 +1,2 @@
+{"workdir": "${ATTEMPT_1_WORKDIR}", "plan_sha256": "20839b4a534cf8c57dd6147ad9ef52ca310644a3f1c14d4b05d8b4fbb4987c09", "harness_sha256": "24f7259bf8cb746100290a82ab4adc18bffe78ad99796ae09453dba034110807"}
+{"passed": false, "completed": false, "elapsed_seconds": 72.95121661200028, "failures": ["RuntimeError: watchdog: live process 42521 lacks memory statistics", "RuntimeError: diagnostic aborted; see retained failures"], "evidence": "${INPUT_EVIDENCE_DIR}/cupid-extended-recovery-oosznp7h", "workdir": "${ATTEMPT_1_WORKDIR}"}

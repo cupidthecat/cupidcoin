@@ -1,0 +1,588 @@
+{
+  "attempt": 2,
+  "evidence": "${INPUT_EVIDENCE_DIR}/attempt-2/cupid-extended-recovery-attempt2-kkf77mbt",
+  "inner_passed": false,
+  "supervisor_passed": false,
+  "inner_monotonic_seconds": 814.5315494369997,
+  "inner_utc_span_seconds": 877.804409,
+  "supervisor_monotonic_seconds": 814.6655164809999,
+  "supervisor_utc_span_seconds": 877.938633,
+  "event_counts": {
+    "command_start": 4369,
+    "command_spawn": 4369,
+    "command_end": 4369,
+    "trial_start": 1,
+    "service_start": 13,
+    "service_ready": 13,
+    "signed_batch": 248,
+    "disposable_bytes": 76,
+    "service_stop": 13,
+    "preparation_complete": 1,
+    "resource": 5533,
+    "probe": 15475,
+    "phase": 109,
+    "converged": 35,
+    "known_body_retrieval_verified": 6,
+    "live_state_verified": 2,
+    "initial_recovery_complete": 1,
+    "active_window_start": 2,
+    "offer": 45,
+    "cold_repair_complete": 5,
+    "active_window_complete": 1,
+    "retained_trees_verified": 1,
+    "cycle_complete": 1,
+    "cutoff_prerequisites": 1,
+    "trial_failure": 1
+  },
+  "cycles": [
+    {
+      "cycle": 1,
+      "cutoff": 2700,
+      "before": {
+        "blocks": 3200,
+        "omitted_bodies": 2900,
+        "omitted_trees": 2877,
+        "branch_nodes": 38499,
+        "coins": 3182,
+        "transaction_ids": 3182,
+        "tip": "079edd36c86c5d6786aa5b513ca40a5a7f049565776e10f2e0e789060e3f27a88f29c38fba4199e02d92b0ed164004c3"
+      },
+      "after": {
+        "blocks": 4794,
+        "omitted_bodies": 2051,
+        "omitted_trees": 2033,
+        "branch_nodes": 96716,
+        "coins": 4464,
+        "transaction_ids": 4484,
+        "tip": "0e5ef8492d6a880deb616d9634d7875b482a93a59b38c4a023f1faab6888f8cd089222fe9e1051e2af1d4a7e558d82d7"
+      },
+      "reference_after": {
+        "blocks": 4794,
+        "omitted_bodies": 0,
+        "omitted_trees": 0,
+        "branch_nodes": 127827,
+        "coins": 4464,
+        "transaction_ids": 4484,
+        "tip": "0e5ef8492d6a880deb616d9634d7875b482a93a59b38c4a023f1faab6888f8cd089222fe9e1051e2af1d4a7e558d82d7"
+      },
+      "active_seconds": 300.0001614269995,
+      "peak_rss_bytes": 26116096,
+      "source_peak_rss_bytes": 26005504,
+      "peak_named_directory_bytes": 47809921,
+      "peak_open_unlinked_regular_bytes": 33738752,
+      "max_sampling_gap_seconds": 0.15523970400045073,
+      "probes": {
+        "rpc": {
+          "complete_seconds": {
+            "count": 6467,
+            "min": 0.0020418600006451015,
+            "median": 0.00323256199953903,
+            "p95_nearest_rank": 0.005063339999651362,
+            "max": 3.2815771929999755
+          },
+          "request_seconds": {
+            "count": 6467,
+            "min": 0.002032088000305521,
+            "median": 0.002896381000027759,
+            "p95_nearest_rank": 0.004533839999567135,
+            "max": 3.280907076999938
+          },
+          "failures": 1
+        },
+        "headers": {
+          "complete_seconds": {
+            "count": 3360,
+            "min": 0.0019043530000999453,
+            "median": 0.003012600499914697,
+            "p95_nearest_rank": 0.005134795000230952,
+            "max": 3.284767782000017
+          },
+          "request_seconds": {
+            "count": 3360,
+            "min": 0.0019038660002479446,
+            "median": 0.003011450000030891,
+            "p95_nearest_rank": 0.005133724000188522,
+            "max": 3.2847667030000594
+          },
+          "failures": 1
+        }
+      },
+      "phase_maximum_seconds": {
+        "baseline": {
+          "rpc": 0.003995975000179897,
+          "headers": 0.0044142379992990755
+        },
+        "initial-winning-recovery": {
+          "rpc": 3.2815771929999755,
+          "headers": 3.284767782000017
+        },
+        "growth": {
+          "headers": 0.02062727599968639,
+          "rpc": 0.08162150099997234
+        },
+        "steady": {
+          "rpc": 0.0346058710001671,
+          "headers": 0.017233348000445403
+        },
+        "cold-parent": {
+          "rpc": 0.2115409650004949,
+          "headers": 0.18653755499963154
+        },
+        "final-idle": {
+          "rpc": 0.017857836000075622,
+          "headers": 0.012458657999559364
+        }
+      },
+      "cold_repairs": [
+        {
+          "parent_height": 2175,
+          "ancestor_height": 2048,
+          "seconds": 2.5696655570000075,
+          "restored_bodies": 127
+        },
+        {
+          "parent_height": 2303,
+          "ancestor_height": 2176,
+          "seconds": 2.576551660000405,
+          "restored_bodies": 127
+        },
+        {
+          "parent_height": 2431,
+          "ancestor_height": 2304,
+          "seconds": 2.6084947460003605,
+          "restored_bodies": 127
+        }
+      ],
+      "resource_samples": 3549,
+      "source_resource_samples": 3503,
+      "steady_first_quarter": {
+        "samples": 344,
+        "first_t": 218.8301131599992,
+        "last_t": 284.56368024899984,
+        "median_rss_bytes": 25735168.0,
+        "max_rss_bytes": 25735168,
+        "first_io": {
+          "rchar": 6201030853,
+          "wchar": 1164835648,
+          "syscr": 1609238,
+          "syscw": 394584,
+          "read_bytes": 0,
+          "write_bytes": 423505920,
+          "cancelled_write_bytes": 177512448
+        },
+        "last_io": {
+          "rchar": 7396794141,
+          "wchar": 1484228424,
+          "syscr": 1998552,
+          "syscw": 536834,
+          "read_bytes": 0,
+          "write_bytes": 686313472,
+          "cancelled_write_bytes": 264777728
+        }
+      },
+      "steady_last_quarter": {
+        "samples": 344,
+        "first_t": 429.76914465199934,
+        "last_t": 496.4709499089995,
+        "median_rss_bytes": 26013696.0,
+        "max_rss_bytes": 26066944,
+        "first_io": {
+          "rchar": 10348957069,
+          "wchar": 2283542124,
+          "syscr": 2932788,
+          "syscw": 890300,
+          "read_bytes": 0,
+          "write_bytes": 1357766656,
+          "cancelled_write_bytes": 488570880
+        },
+        "last_io": {
+          "rchar": 11883663557,
+          "wchar": 2626482165,
+          "syscr": 3405830,
+          "syscw": 1041303,
+          "read_bytes": 0,
+          "write_bytes": 1654505472,
+          "cancelled_write_bytes": 578293760
+        }
+      },
+      "materialized_nodes": 96716,
+      "authenticated_collection": {
+        "roots_verified": 4794,
+        "nodes_retained": 96716,
+        "nodes_removed": 0,
+        "roots_anchored": 3200,
+        "roots_omitted": 2033
+      }
+    }
+  ],
+  "diagnostic_failures": [
+    "cycle-1: 2 probe diagnostic failures",
+    "RuntimeError: command-04369 exit 1: cupidcoin: Local RPC request rejected by node"
+  ],
+  "failed_commands": [
+    {
+      "kind": "command_end",
+      "label": "command-04369",
+      "pid": 64572,
+      "returncode": 1,
+      "seconds": 0.014380513000105566,
+      "t": 763.5765053579998,
+      "utc": "2026-12-06T03:25:18.555411+00:00"
+    }
+  ],
+  "command_completions": 4369,
+  "service_stops": [
+    {
+      "kind": "service_stop",
+      "label": "setup-common-2175",
+      "returncode": 0,
+      "seconds": 0.007303837000108615,
+      "t": 31.879067333999956,
+      "utc": "2026-12-06T03:12:09.365339+00:00"
+    },
+    {
+      "kind": "service_stop",
+      "label": "setup-common-2303",
+      "returncode": 0,
+      "seconds": 0.0072701889994277735,
+      "t": 34.172795655999835,
+      "utc": "2026-12-06T03:12:11.659069+00:00"
+    },
+    {
+      "kind": "service_stop",
+      "label": "setup-common-2431",
+      "returncode": 0,
+      "seconds": 0.007236014000227442,
+      "t": 36.63556380799946,
+      "utc": "2026-12-06T03:12:14.121838+00:00"
+    },
+    {
+      "kind": "service_stop",
+      "label": "setup-common-2490",
+      "returncode": 0,
+      "seconds": 0.007303643999875931,
+      "t": 38.128614007999204,
+      "utc": "2026-12-06T03:12:15.614888+00:00"
+    },
+    {
+      "kind": "service_stop",
+      "label": "setup-selected",
+      "returncode": 0,
+      "seconds": 0.015289680000023509,
+      "t": 46.41446856999937,
+      "utc": "2026-12-06T03:12:23.900742+00:00"
+    },
+    {
+      "kind": "service_stop",
+      "label": "setup-losing",
+      "returncode": 0,
+      "seconds": 0.007391434000055597,
+      "t": 50.14203595099934,
+      "utc": "2026-12-06T03:12:27.628310+00:00"
+    },
+    {
+      "kind": "service_stop",
+      "label": "setup-losing-provider",
+      "returncode": 0,
+      "seconds": 0.007554196999990381,
+      "t": 71.77020489899951,
+      "utc": "2026-12-06T03:12:51.930877+00:00"
+    },
+    {
+      "kind": "service_stop",
+      "label": "setup-winner",
+      "returncode": 0,
+      "seconds": 0.0072605020004630205,
+      "t": 95.75955668999995,
+      "utc": "2026-12-06T03:13:18.425412+00:00"
+    },
+    {
+      "kind": "service_stop",
+      "label": "setup-winning-provider",
+      "returncode": 0,
+      "seconds": 0.0031513459998677718,
+      "t": 128.88503472999946,
+      "utc": "2026-12-06T03:13:54.246894+00:00"
+    },
+    {
+      "kind": "service_stop",
+      "label": "cycle-1-reference",
+      "returncode": 0,
+      "seconds": 0.015384751000055985,
+      "t": 511.71945724499983,
+      "utc": "2026-12-06T03:20:45.550420+00:00"
+    },
+    {
+      "kind": "service_stop",
+      "label": "cycle-1",
+      "returncode": 0,
+      "seconds": 0.015393018000395386,
+      "t": 511.734970169,
+      "utc": "2026-12-06T03:20:45.565932+00:00"
+    },
+    {
+      "kind": "service_stop",
+      "label": "cycle-2-reference",
+      "returncode": 0,
+      "seconds": 0.015387572999316035,
+      "t": 763.5919605519994,
+      "utc": "2026-12-06T03:25:18.570867+00:00"
+    },
+    {
+      "kind": "service_stop",
+      "label": "cycle-2",
+      "returncode": 0,
+      "seconds": 0.015279594999810797,
+      "t": 763.6076899349991,
+      "utc": "2026-12-06T03:25:18.586596+00:00"
+    }
+  ],
+  "peak_disposable_bytes": 185698460,
+  "exit_sampling_resolutions": [],
+  "signed_batches": 248,
+  "all_observed_cycles": [
+    {
+      "cycle": "cycle-1",
+      "completed": true,
+      "completed_growth_batches": 20,
+      "completed_cold_repairs": 3,
+      "last_converged_height": 4281,
+      "probes": {
+        "rpc": {
+          "count": 6467,
+          "min": 0.0020418600006451015,
+          "median": 0.00323256199953903,
+          "p95_nearest_rank": 0.005063339999651362,
+          "max": 3.2815771929999755
+        },
+        "headers": {
+          "count": 3360,
+          "min": 0.0019043530000999453,
+          "median": 0.003012600499914697,
+          "p95_nearest_rank": 0.005134795000230952,
+          "max": 3.284767782000017
+        }
+      },
+      "failed_probes": [
+        {
+          "cycle": "cycle-1",
+          "error": null,
+          "kind": "probe",
+          "observed": null,
+          "phase": "initial-winning-recovery",
+          "probe": "headers",
+          "request_seconds": 3.2847667030000594,
+          "seconds": 3.284767782000017,
+          "started": 208.09353873999953,
+          "t": 211.37830990199927,
+          "utc": "2026-12-06T03:15:21.762237+00:00",
+          "validation_seconds": 1.3700000636163168e-06
+        },
+        {
+          "cycle": "cycle-1",
+          "error": null,
+          "kind": "probe",
+          "observed": {
+            "pending_count": 0,
+            "tip": "0c38246d6bd0f6815d34daf07e6b229fc00421816637df8257881a7570bafa55b89717b3d7c4c147c7895847d1f2a614",
+            "tip_height": 3001
+          },
+          "phase": "initial-winning-recovery",
+          "probe": "rpc",
+          "request_seconds": 3.280907076999938,
+          "seconds": 3.2815771929999755,
+          "started": 208.09762093599966,
+          "t": 211.37920197399944,
+          "utc": "2026-12-06T03:15:21.763129+00:00",
+          "validation_seconds": 0.0006706900003337068
+        }
+      ],
+      "resource_samples": 3549,
+      "peak_receiver_rss": 26116096,
+      "peak_reference_rss": 26005504,
+      "peak_named_directory_bytes": 47809921,
+      "peak_open_unlinked_regular_bytes": 33738752,
+      "phase_maximum_seconds": {
+        "baseline": {
+          "rpc": 0.003995975000179897,
+          "headers": 0.0044142379992990755
+        },
+        "initial-winning-recovery": {
+          "rpc": 3.2815771929999755,
+          "headers": 3.284767782000017
+        },
+        "growth": {
+          "headers": 0.02062727599968639,
+          "rpc": 0.08162150099997234
+        },
+        "steady": {
+          "rpc": 0.0346058710001671,
+          "headers": 0.017233348000445403
+        },
+        "cold-parent": {
+          "rpc": 0.2115409650004949,
+          "headers": 0.18653755499963154
+        },
+        "final-idle": {
+          "rpc": 0.017857836000075622,
+          "headers": 0.012458657999559364
+        }
+      },
+      "cold_repairs": [
+        {
+          "parent_height": 2175,
+          "ancestor_height": 2048,
+          "seconds": 2.5696655570000075,
+          "restored_bodies": 127,
+          "signed_block_bodies": 8
+        },
+        {
+          "parent_height": 2303,
+          "ancestor_height": 2176,
+          "seconds": 2.576551660000405,
+          "restored_bodies": 127,
+          "signed_block_bodies": 7
+        },
+        {
+          "parent_height": 2431,
+          "ancestor_height": 2304,
+          "seconds": 2.6084947460003605,
+          "restored_bodies": 127,
+          "signed_block_bodies": 7
+        }
+      ]
+    },
+    {
+      "cycle": "cycle-2",
+      "completed": false,
+      "completed_growth_batches": 13,
+      "completed_cold_repairs": 2,
+      "last_converged_height": 5113,
+      "probes": {
+        "rpc": {
+          "count": 3714,
+          "min": 0.002374304000113625,
+          "median": 0.0031632599998374644,
+          "p95_nearest_rank": 0.005576450999797089,
+          "max": 0.19178243299938913
+        },
+        "headers": {
+          "count": 1934,
+          "min": 0.0020513830004347255,
+          "median": 0.0029045544997643447,
+          "p95_nearest_rank": 0.005490507000104117,
+          "max": 0.16931636899971636
+        }
+      },
+      "failed_probes": [],
+      "resource_samples": 1984,
+      "peak_receiver_rss": 24911872,
+      "peak_reference_rss": 26882048,
+      "peak_named_directory_bytes": 45189145,
+      "peak_open_unlinked_regular_bytes": 19066880,
+      "phase_maximum_seconds": {
+        "baseline": {
+          "headers": 0.0041339979998156196,
+          "rpc": 0.004737382999337569
+        },
+        "connecting-reference": {
+          "rpc": 0.005345741999917664,
+          "headers": 0.004299800999433501
+        },
+        "growth": {
+          "rpc": 0.15917888399962976,
+          "headers": 0.021243137000055867
+        },
+        "steady": {
+          "rpc": 0.02487379800004419,
+          "headers": 0.021169294000173977
+        },
+        "cold-parent": {
+          "rpc": 0.19178243299938913,
+          "headers": 0.16931636899971636
+        }
+      },
+      "cold_repairs": [
+        {
+          "parent_height": 2175,
+          "ancestor_height": 2048,
+          "seconds": 2.5432989089995317,
+          "restored_bodies": 127,
+          "signed_block_bodies": 8
+        },
+        {
+          "parent_height": 2303,
+          "ancestor_height": 2176,
+          "seconds": 2.5832974009999816,
+          "restored_bodies": 127,
+          "signed_block_bodies": 7
+        }
+      ]
+    }
+  ],
+  "initial_recovery": {
+    "after": {
+      "blocks": 3511,
+      "branch_nodes": 54582,
+      "coins": 3184,
+      "omitted_bodies": 2432,
+      "omitted_trees": 2414,
+      "tip": "0c38246d6bd0f6815d34daf07e6b229fc00421816637df8257881a7570bafa55b89717b3d7c4c147c7895847d1f2a614",
+      "transaction_ids": 3184
+    },
+    "kind": "initial_recovery_complete",
+    "live_state": {
+      "accepted_records": {
+        "rows": 3511,
+        "sha256": "99a04afb07b91f86c3a153699239c6f3238925b69a16ad23bbccc37246fcbd3e"
+      },
+      "branch_roots": {
+        "rows": 3511,
+        "sha256": "9e01f97ac6dfea55c260dfa4fdcb24bd5e7a830b7984a766705f49dfabc5213f"
+      },
+      "metadata": {
+        "rows": 3511,
+        "sha256": "ca43107b628032ba9a3a1ab90694013c8ef46a0af8dc71ebac42af8af4b5a1e2"
+      },
+      "retained_bodies": {
+        "rows": 1079,
+        "sha256": "ec40cc30d8673e72637c36acd7bdff4f101b83ef0abf984362b65c214e2af140"
+      },
+      "retained_undo": {
+        "rows": 611,
+        "sha256": "36fe1615277039706a837ba24f4a77035cc77275cd8e308e428c9c19acb2f0cc"
+      },
+      "selected_coins": {
+        "rows": 3184,
+        "sha256": "3c7d6ffc9cd4bfb15dd2e01f091587fdac8a58f9b0b07d2933997c4115d65f05"
+      },
+      "selected_history": {
+        "rows": 3184,
+        "sha256": "0320218f087fb62864c186f645e5a675e64a08008f1aa86f8640e073fb24c969"
+      },
+      "selected_tip": {
+        "rows": 1,
+        "sha256": "6f107bf2b2648c0e26f6d4b630561aa66a0e6da9a93e0ec014861739d1179bbc"
+      }
+    },
+    "seconds": 54.52515336400029,
+    "t": 211.56293904299946,
+    "tip": {
+      "pending_count": 0,
+      "tip": "0c38246d6bd0f6815d34daf07e6b229fc00421816637df8257881a7570bafa55b89717b3d7c4c147c7895847d1f2a614",
+      "tip_height": 3001
+    },
+    "utc": "2026-12-06T03:15:21.946865+00:00",
+    "body_retrieval": {
+      "bytes": 276432,
+      "count": 468,
+      "signed_blocks": 30
+    }
+  },
+  "preparation_monotonic_seconds": 133.47662368199963,
+  "total_active_monotonic_seconds": null,
+  "findings": [],
+  "raw_evidence_reconciled": true,
+  "evidence_file_count": 8771,
+  "evidence_catalog_sha256": "07ba357efb7f99aefc45958367f81ecb0a44b130aabccccadbf78d98041ae0d1"
+}
