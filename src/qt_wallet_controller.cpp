@@ -195,7 +195,7 @@ HdWalletAddress Controller::issue(WalletPurpose purpose, std::span<const Byte> p
     // Preserve the previous public snapshot if authentication fails. Once
     // issuance is attempted, any failure requires a fresh vault open.
     try {
-        const auto entry = TestHdWallet::issue(vault_, passphrase, purpose, network());
+        const auto entry = TestHdWallet::issue(vault_, passphrase, purpose, network(), vault_envelope_);
         refresh_vault(expected_state, passphrase);
         if (entry.purpose != purpose || entry.index != issued ||
             TestHdWallet::export_owners(vault_, passphrase, purpose, issued, 1, network()).front() != entry)
@@ -223,7 +223,8 @@ void Controller::rotate_passphrase(std::span<const Byte> old_passphrase, std::sp
 void Controller::backup(const std::filesystem::path& destination, std::span<const Byte> passphrase,
                         std::span<const Byte> destination_passphrase) const {
     require_vault();
-    TestHdWallet::backup(vault_, passphrase, explicit_file(destination), destination_passphrase, network());
+    TestHdWallet::backup(vault_, passphrase, explicit_file(destination), destination_passphrase,
+                         network(), vault_envelope_);
 }
 
 void Controller::restore(const std::filesystem::path& source, std::span<const Byte> passphrase,
@@ -311,8 +312,8 @@ void Controller::persist_recovery(HdWalletState counts, std::span<const Byte> pa
     verify_vault(passphrase);
     try {
         counts.issuance_suspended = state_.issuance_suspended && !resume;
-        if (resume) TestHdWallet::resume_issuance(vault_, passphrase, counts, network());
-        else TestHdWallet::advance_recovery(vault_, passphrase, counts, network());
+        if (resume) TestHdWallet::resume_issuance(vault_, passphrase, counts, network(), vault_envelope_);
+        else TestHdWallet::advance_recovery(vault_, passphrase, counts, network(), vault_envelope_);
         refresh_vault(counts, passphrase);
     } catch (...) {
         close_vault();
@@ -521,10 +522,10 @@ std::optional<PaymentReview> Controller::prepare_payment(const Hash& recipient, 
             }
         } else {
             prepared = policy ? TestHdWallet::prepare_payment_economical(vault_, passphrase, node(),
-                recipient, amount, *policy, network()) :
+                recipient, amount, *policy, network(), vault_envelope_) :
                 rate_based ? TestHdWallet::prepare_payment_at_rate(vault_, passphrase, node(),
-                recipient, amount, fee_or_rate, network()) : TestHdWallet::prepare_payment(vault_, passphrase,
-                node(), recipient, amount, fee_or_rate, network());
+                recipient, amount, fee_or_rate, network(), vault_envelope_) : TestHdWallet::prepare_payment(vault_, passphrase,
+                node(), recipient, amount, fee_or_rate, network(), vault_envelope_);
             refresh_vault(expected, passphrase);
         }
         if (prepared.change.purpose != WalletPurpose::change || prepared.change.index != prior.change_count ||
