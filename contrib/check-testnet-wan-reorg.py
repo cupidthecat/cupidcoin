@@ -65,6 +65,20 @@ if offset != len(block):
     raise ValueError("unexpected block length")
 print(sha256(signed).hexdigest())
 """
+DECODE_INPUT = """\
+import json
+from pathlib import Path
+from struct import unpack_from
+import sys
+
+# Version, network, kind and three 64-bit fields precede the input count.
+raw = Path(sys.argv[1]).read_bytes()
+version, network, kind = unpack_from("<IIB", raw)
+count, txid, index = unpack_from("<I48sI", raw, 33)
+if (version, network, kind, count) != (1, 0x43555054, 0, 1):
+    raise ValueError("expected one input in a regular testnet-v1 transaction")
+print(json.dumps({"txid": txid.hex(), "index": index}))
+"""
 
 
 def require(condition, message):
@@ -316,7 +330,10 @@ def prepare_payment(observer, sender, public, ports, miner_address):
     for wallet in (alice, bob):
         observer.node("hd-init", wallet, reference=True, secret=password * 2)
     observer.node("hd-backup", bob, backup, reference=True, secret=password * 3)
-    payee = observer.report("hd-address", bob, "receive", reference=True, secret=password)["address"]
+    backup_digest = file_digest(observer, backup)
+    recipient = observer.report("hd-address", bob, "receive", reference=True, secret=password)
+    require(recipient["index"] == 0, "Fixture recipient must have one issued receive address")
+    payee = recipient["address"]
     payout = observer.report("hd-address", alice, "receive", reference=True, secret=password)["address"]
     # One funding block and eleven successors make it spendable in the next block.
     funding = mine(observer, public, 1, payout)
@@ -330,7 +347,7 @@ def prepare_payment(observer, sender, public, ports, miner_address):
             receipt["fee"] == "0.00100000" and observer.node("submit", signed, txid, reference=True) == txid,
             "Observer did not admit the reviewed payment")
     observer.node("hd-restore", backup, restored, reference=True, secret=password * 3)
-    return common, txid, payee, signed, restored, password
+    return common, txid, payee, signed, backup, backup_digest, restored, password
 
 
 def payment_state(node, txid, payee, view, status, *, height=None):
@@ -354,16 +371,67 @@ def block_payment_digest(observer, block, signed, label):
     return observer.execute(observer.as_operator(["python3", "-c", CHECK_BLOCK_PAYMENT, path, signed]))
 
 
+def file_digest(node, path):
+    return node.execute(node.as_operator(["sha256sum", "--", path])).split()[0]
+
+
 def scan_backup(observer, wallet, password, payee, view, expected):
-    digest = observer.execute(observer.as_operator(["sha256sum", "--", wallet]))
+    digest = file_digest(observer, wallet)
     output = observer.node("hd-recovery-scan", wallet, 1, 0, view["tip"], secret=password)
     *pages, summary = [json.loads(line) for line in output.splitlines()]
     received = [(m["owner"]["address"], m["confirmed"]) for page in pages for m in page["matches"]]
     require(summary["tip"] == view["tip"] and summary["issuance_suspended"] and
             not summary["issuance_complete"] and not summary["counters_advanced"] and
             received == ([(payee, "1.25000000")] if expected else []) and
-            digest == observer.execute(observer.as_operator(["sha256sum", "--", wallet])),
+            digest == file_digest(observer, wallet),
             "Recovery scan did not preserve the suspended backup or report the selected receipt")
+    return digest
+
+
+def spend_recovered(observer, sender, ports, view, txid, payee, restored, password, miner_address):
+    page = observer.report("watch-utxos", 2, payee)
+    entries = page["entries"]
+    require(page["tip"] == view["tip"] and page["cursor"] is None and len(entries) == 1,
+            "Expected exactly one recovered output at the reconfirmed tip")
+    coin = entries[0]
+    require(coin["txid"] == txid and coin["amount"] == "1.25000000" and coin["height"] == view["height"] and
+            coin["mature_next_block"] and not coin["reserved"] and not coin["coinbase"],
+            "Selected output does not match the reconfirmed payment")
+    outpoint = {"txid": txid, "index": coin["index"]}
+
+    # The fixture issued receive index zero exactly once and issued no change.
+    # Resuming uses these known bounds, not addresses inferred from the scan.
+    resumed = observer.report("hd-resume-issuance", restored, 1, 0, reference=True, secret=password)
+    require(not resumed["issuance_suspended"] and resumed["receive_count"] == 1 and resumed["change_count"] == 0,
+            "Working copy resumed with unexpected issuance bounds")
+    destination = observer.node("owner-address", "c7" * 48, reference=True)
+    signed = f"{observer.scratch}/recovered-spend.tx"
+    receipt = observer.report("hd-create-payment", restored, destination, "1.249", "0.001", signed,
+                              reference=True, secret=password)
+    decoded = observer.execute(observer.as_operator(["python3", "-c", DECODE_INPUT, signed]))
+    require(json.loads(decoded) == outpoint and receipt["input_count"] == 1 and
+            receipt["amount"] == "1.24900000" and receipt["fee"] == "0.00100000",
+            "Restored wallet signed a different payment or used extra inputs")
+
+    spend_id = receipt["txid"]
+    with connected(observer, sender, *ports) as endpoint:
+        require(observer.node("relay", endpoint, signed, spend_id, reference=True) == spend_id,
+                "Publisher did not acknowledge the signed spend")
+    require(sender.report("transaction-status", spend_id)["status"] == "pending",
+            "Publisher did not retain the spend after restart")
+    confirmed = mine(sender, view, 1, miner_address)
+    require(sender.report("transaction-status", spend_id)["status"] == "confirmed" and
+            sender.report("watch-utxos", 2, payee)["entries"] == [],
+            "Publisher did not confirm consumption of the recovered output")
+    with connected(observer, sender, *ports) as endpoint:
+        require(same_view(confirmed, bootstrap(observer, endpoint)), "Observer did not verify the confirmed spend")
+    digest = block_payment_digest(observer, confirmed["tip"], signed, "restored-spend-confirmation")
+    require(observer.report("watch-utxos", 2, payee)["entries"] == [],
+            "Observer still reports the spent output")
+    return {"outpoint": outpoint, "value_test_cup": coin["amount"], "reconfirmed_block": view["tip"],
+            "receive_bound": 1, "change_bound": 0, "input_count": 1, "accepted_txid": spend_id,
+            "signed_sha256": digest, "spend_confirmation": confirmed["tip"],
+            "spend_height": confirmed["height"], "original_outpoint_spent": True}
 
 
 def port(value):
@@ -393,7 +461,11 @@ def main():
                         help="use disk-selected state and indexed chain metadata on the observer")
     parser.add_argument("--signed-payment", action="store_true",
                         help="exercise a signed payment and recovery on private forks after bootstrap")
+    parser.add_argument("--spend-restored-payment", action="store_true",
+                        help="resume a restored working copy and spend the recovered output on the isolated fork")
     args = parser.parse_args()
+    if args.spend_restored_payment and not args.signed_payment:
+        parser.error("--spend-restored-payment requires --signed-payment")
     if not re.fullmatch(r"[0-9a-f]{64}", args.sha256) or not all(
             value.startswith("/") for value in (args.observer_binary, args.publisher_binary)):
         parser.error("use a lowercase SHA-256 digest and absolute Linux binary paths")
@@ -426,7 +498,7 @@ def main():
         observer_reward = observer.node("owner-address", "a5" * 48, reference=True)
         sender_reward = sender.node("owner-address", "b6" * 48, reference=True)
         if args.signed_payment:
-            common, txid, payee, signed, restored, password = prepare_payment(
+            common, txid, payee, signed, backup, backup_digest, restored, password = prepare_payment(
                 observer, sender, public, ports, observer_reward)
             payment_state(observer, txid, payee, common, "pending")
         losing = mine(observer, common, 2, observer_reward)
@@ -480,12 +552,18 @@ def main():
                 require(same_view(reconfirmed, bootstrap(sender, endpoint)),
                         "Publisher did not select the reconfirming block")
             payment_state(sender, txid, payee, reconfirmed, "confirmed", height=reconfirmed["height"])
-            scan_backup(observer, restored, password, payee, reconfirmed, True)
+            scan_digest = scan_backup(observer, restored, password, payee, reconfirmed, True)
             payment = {"txid": txid, "signed_sha256": signed_digest, "amount_test_cup": "1.25000000",
                        "fee_test_cup": "0.00100000", "public": public,
                        "first_confirmation": first_confirmation,
                        "pending_after_reindex": True, "reconfirmed": reconfirmed,
                        "suspended_backup_verified": True}
+            if args.spend_restored_payment:
+                spend = spend_recovered(observer, sender, ports, reconfirmed, txid, payee, restored,
+                                        password, sender_reward)
+                require(file_digest(observer, backup) == backup_digest, "Original encrypted backup changed")
+                spend.update(backup_sha256=backup_digest, suspended_copy_scan_sha256=scan_digest)
+                payment["restored_spend"] = spend
     report = {"network": PROFILE, "started_utc": started.isoformat(timespec="seconds"),
               "finished_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "transport": "loopback TCP forwarded through SSH",

@@ -109,3 +109,25 @@ directions require loopback forwarding on the SSH host.
 Add `--observer-branch-state` for the second run. The seed is used only
 to fetch the base history. Run `contrib/check-testnet-peers.py` separately
 to verify the public peers after the exercise.
+
+## Spending the recovered payment
+
+Add `--spend-restored-payment` with `--signed-payment` to extend the trial
+through a spend by the restored recipient. The encrypted backup predates
+address issuance and contains the same deterministic root. The harness keeps
+the original wallet unloaded after issuance and compares the backup's digest
+before receipt and after the trial. Scanning also leaves the suspended
+restored copy byte-identical.
+
+At private height 30, the restored copy found the reconfirmed 1.25 test CUP
+output. The fixture had issued receive index zero once and had issued no
+change addresses. The normal recovery command resumed the working copy
+with those known bounds. A separate decoder checked that the signed spend
+used exactly the recorded transaction ID and output index as its sole input.
+
+The second isolated node accepted the signed transaction over the loopback
+tunnel, reopened with it pending, and confirmed it at private height 31.
+Both nodes verified the same block and found the original output spent.
+The observer also checked that the block contained the exact signed bytes.
+The trials passed in both storage modes using the attested `1844ee3` testnet
+build. [Restored-spend traces](data/testnet-wan-fork-recovery-2026-12-04/restored-spend.json)

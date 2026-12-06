@@ -1,0 +1,112 @@
+{
+  "default": {
+    "started_utc": "2026-12-06T01:17:06+00:00",
+    "finished_utc": "2026-12-06T01:17:21+00:00",
+    "binary_sha256": "60a7107f4e1728cc92619b1505c7f77a85c36ed26e0cc9efdc614243f9602e0c",
+    "transport": "loopback TCP forwarded through SSH",
+    "payment": {
+      "txid": "39b1e79af3d6ee4e097007c58d10cf8c30019b56235b187d64636373b6ff389134e08e47d08dc856bfc85e0bfbbd5b0c",
+      "signed_sha256": "291bde402cc0b05f138bf1c2c06e2e3443e30c1aac9109872bcbad27cadbbb1b",
+      "amount_test_cup": "1.25000000",
+      "fee_test_cup": "0.00100000",
+      "public": {
+        "network": "testnet-v1",
+        "height": 14,
+        "tip": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+        "chainwork": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000329dd",
+        "utxos": 15,
+        "stored_blocks": 14,
+        "mempool": 0,
+        "indexed_chain_metadata": false,
+        "recovered_tail": false
+      },
+      "first_confirmation": "00067289dc3e8fbc510715af057ededd35b0369e09abaf950714b031c1992a038422740e97448b45b175ffee1ab0f9b0",
+      "pending_after_reindex": true,
+      "reconfirmed": {
+        "network": "testnet-v1",
+        "height": 30,
+        "tip": "00068f051311ed1c7807fa20481bab6687b46fea31e3c046ae7e00b8d40839c168edd8ea9b08ac04e63ea78504c92bea",
+        "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000044329",
+        "utxos": 32,
+        "stored_blocks": 32,
+        "mempool": 0,
+        "indexed_chain_metadata": false,
+        "recovered_tail": false
+      },
+      "suspended_backup_verified": true,
+      "restored_spend": {
+        "outpoint": {
+          "txid": "39b1e79af3d6ee4e097007c58d10cf8c30019b56235b187d64636373b6ff389134e08e47d08dc856bfc85e0bfbbd5b0c",
+          "index": 0
+        },
+        "value_test_cup": "1.25000000",
+        "reconfirmed_block": "00068f051311ed1c7807fa20481bab6687b46fea31e3c046ae7e00b8d40839c168edd8ea9b08ac04e63ea78504c92bea",
+        "receive_bound": 1,
+        "change_bound": 0,
+        "input_count": 1,
+        "accepted_txid": "f7b6432941717c0a967934bf9e7a64349fdb04f327b87fc371f65ac23ba5423b3144893a535cef0537d41f440ce25c12",
+        "signed_sha256": "0eba269c897a5a755ba30e0ebe8a651fdb91b1569124a8d53921577a041ceba6",
+        "spend_confirmation": "00012a6df94c008e066f9729240764100d93dbd7a2d16b8de5fd6d4db670e530e3cdbe2d15b6d7df27056d64299ff40b",
+        "spend_height": 31,
+        "original_outpoint_spent": true,
+        "backup_sha256": "bf88f4ae251e21aa6126aab9ead1e2ed5efc231a44b0c8994c04923d81dd3063",
+        "suspended_copy_scan_sha256": "ee219cdaf0c664b4fc83fb521a30b8185756b1821742881b5b2aa58f356f28ab"
+      }
+    }
+  },
+  "indexed": {
+    "started_utc": "2026-12-06T01:17:21+00:00",
+    "finished_utc": "2026-12-06T01:17:38+00:00",
+    "binary_sha256": "60a7107f4e1728cc92619b1505c7f77a85c36ed26e0cc9efdc614243f9602e0c",
+    "transport": "loopback TCP forwarded through SSH",
+    "payment": {
+      "txid": "10190db5ac745163d915b97869610c3a7ae93fc8f1f8d1c74fddf38d0a43c0e13218496e662a854beb50c806632bc589",
+      "signed_sha256": "0f4822ad74554ed483eee7a0fc08009a0bc9e5a11506d8a613b51a88677368ff",
+      "amount_test_cup": "1.25000000",
+      "fee_test_cup": "0.00100000",
+      "public": {
+        "network": "testnet-v1",
+        "height": 14,
+        "tip": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+        "chainwork": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000329dd",
+        "utxos": 15,
+        "stored_blocks": 14,
+        "mempool": 0,
+        "indexed_chain_metadata": false,
+        "recovered_tail": false
+      },
+      "first_confirmation": "000267337becff9157e5f54ab416aa3e0db6acdab25099a32e54a6d9a5fa7b682591106bf635c41fd374927fa851bf86",
+      "pending_after_reindex": true,
+      "reconfirmed": {
+        "network": "testnet-v1",
+        "height": 30,
+        "tip": "0006c6fcec9c4e458dd129aea22b611fe9554e45a9443ad4d3cefd372c56075eafe40be6ee0b5c9db636ce34cf0f06e8",
+        "chainwork": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000044329",
+        "utxos": 32,
+        "stored_blocks": 32,
+        "mempool": 0,
+        "indexed_chain_metadata": true,
+        "recovered_tail": false
+      },
+      "suspended_backup_verified": true,
+      "restored_spend": {
+        "outpoint": {
+          "txid": "10190db5ac745163d915b97869610c3a7ae93fc8f1f8d1c74fddf38d0a43c0e13218496e662a854beb50c806632bc589",
+          "index": 0
+        },
+        "value_test_cup": "1.25000000",
+        "reconfirmed_block": "0006c6fcec9c4e458dd129aea22b611fe9554e45a9443ad4d3cefd372c56075eafe40be6ee0b5c9db636ce34cf0f06e8",
+        "receive_bound": 1,
+        "change_bound": 0,
+        "input_count": 1,
+        "accepted_txid": "67e561d1846fa31752ad80e65e9eb3f296a1a945bd05677878db0b5e78f65f3207fe46c55fdebb718fe4b455c164b6ca",
+        "signed_sha256": "26bcc07c44d4fa3bda0ddf9e89dd4588b965ca5dad48b27746987a8036ec8906",
+        "spend_confirmation": "000629ee2a0dc1f78f1b38dcbd3ae3048e292445879d412567a2acdd0c2a2a3793cab970c467fa5717aaa700d6d66ec5",
+        "spend_height": 31,
+        "original_outpoint_spent": true,
+        "backup_sha256": "4bdfec36aa6007dc95000d52e6208a1ab6e6498fada0c12ad6fa813c13af119c",
+        "suspended_copy_scan_sha256": "6981618cb3f84facec4068e40b413071df74252f5364c05a8c7ccb4b7f4f9eeb"
+      }
+    }
+  }
+}
