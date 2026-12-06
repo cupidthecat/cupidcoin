@@ -83,10 +83,12 @@ database missing its authenticated root mappings. Reopening after an
 interruption establishes which durable outcome occurred. The command can
 then retry the same range.
 
-The replay limit bounds one offline repair operation.
-[Branch state retention](branch-state-retention.md) records deliberate tree
-omissions in v7. Automatic discovery of a recovery ancestor and live
-retrieval of old branch state remain tracked in
+The replay limit bounds the block count of one offline repair operation;
+the full ancestor tree walk has a separate cost.
+[Branch state retention](branch-state-retention.md) describes deliberate
+tree omissions in v7, automatic ancestor discovery, and live retrieval and
+repair. Sustained service responsiveness and resource qualification remain
+tracked in
 [issue #164](https://github.com/cupidthecat/cupidcoin/issues/164).
 
 ## Regtest rehearsal
