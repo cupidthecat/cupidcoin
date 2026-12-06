@@ -276,7 +276,7 @@ void run_watch_command(const std::filesystem::path& directory, std::string_view 
         }
     } else {
         const Node node(directory, params, startup.mode, {}, unix_time, startup.anchor,
-                        startup.disk_selected, startup.body_policy);
+                        startup.disk_selected, startup.body_policy, startup.verified_restart);
         if (command == "watch-balance") {
             print_balance(record, owner_set, node.watch_balance(owners));
         } else if (command == "watch-pending") {

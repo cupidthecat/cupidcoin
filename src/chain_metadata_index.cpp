@@ -532,6 +532,63 @@ void ChainMetadataIndex::begin() {
         state.check();
     } catch (...) { state.invalidate(); throw; }
 }
+void ChainMetadataIndex::import_private(const MetadataSnapshot& snapshot, const Hash& genesis,
+                                        const ImportNodes& source) {
+    require_private_builder();
+    auto& state = *impl_;
+    if (state.writing || state.readers != 0 || state.has_live_leases() ||
+        number(state.db(), "SELECT count(*) FROM metadata_nodes") != 0)
+        throw Error("metadata import requires an empty private builder");
+    try {
+        if (snapshot.active_height == std::numeric_limits<std::uint64_t>::max() ||
+            snapshot.active_height > snapshot.arrival_count ||
+            !std::in_range<std::uint64_t>(snapshot.arrival_count))
+            corrupt("metadata import snapshot counts are invalid");
+        const auto arrivals = static_cast<std::uint64_t>(snapshot.arrival_count);
+        const std::array<TreeDescriptor, 3> trees{{
+            {LEAF, snapshot.entries, arrivals, {}},
+            {static_cast<Byte>(OrderedMetadata::arrival), snapshot.arrivals, arrivals, {}},
+            {static_cast<Byte>(OrderedMetadata::active), snapshot.active, snapshot.active_height + 1, genesis}
+        }};
+        for (const auto& tree : trees) (void)decode_descriptor(encode_descriptor(tree));
+        std::uint64_t inserted = 0;
+        Hash previous{};
+        const auto declared = source([&](const Hash& id, std::span<const Byte> bytes) {
+            if (is_zero(id) || (inserted != 0 && !(previous < id)) ||
+                inserted == std::numeric_limits<std::uint64_t>::max())
+                corrupt("metadata import node sequence is invalid");
+            (void)decode_node(id, bytes, {});
+            if (!state.writing) begin();
+            const auto before = sqlite3_total_changes64(state.db());
+            if (state.emit(bytes) != id) corrupt("metadata import content identity differs");
+            changed(state.db(), before, 1);
+            previous = id;
+            if (++inserted % METADATA_INDEX_BUILD_BATCH == 0) commit();
+        });
+        if (state.writing) commit();
+        if (inserted != declared || number(state.db(), "SELECT count(*) FROM metadata_nodes") != inserted)
+            corrupt("metadata import node count differs");
+        // Within one tree a shared node would occupy two incompatible binary
+        // prefixes, rejected by Cursor. Across these three trees a shared
+        // subtree would contain a leaf of the wrong domain. Hence complete
+        // traversals count disjoint nodes; equality proves the exact union
+        // without a second index or a history-sized resident mark set.
+        const auto before = sqlite3_total_changes64(state.db());
+        auto buffers = std::make_unique<WalkBuffers>();
+        std::uint64_t visited = 0;
+        for (const auto& tree : trees) {
+            Cursor cursor(state, tree, *buffers);
+            while (cursor.next()) {
+                if (visited == inserted) corrupt("metadata import dependency count exceeds its inventory");
+                ++visited;
+            }
+        }
+        if (visited != inserted || sqlite3_total_changes64(state.db()) != before ||
+            number(state.db(), "SELECT count(*) FROM metadata_nodes") != inserted)
+            corrupt("metadata import contains unreachable nodes or changed dependencies");
+        state.check();
+    } catch (...) { state.invalidate(); throw; }
+}
 Hash ChainMetadataIndex::insert(const Hash& root, const AnchoredIndexRecord& entry, bool private_build) {
     auto& state = *impl_;
     if (!state.preparing || !state.writing || state.readers != 0 || state.collecting || state.shadowing ||

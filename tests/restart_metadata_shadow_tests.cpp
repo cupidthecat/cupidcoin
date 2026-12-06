@@ -17,10 +17,11 @@ void operator delete(void* value, std::size_t) noexcept { std::free(value); }
 void operator delete[](void* value, std::size_t) noexcept { std::free(value); }
 
 namespace file_fault {
-enum class Mode { none, write, short_write, flush, close, read };
+enum class Mode { none, write, short_write, flush, close, read, file_sync, directory_sync };
 inline thread_local Mode mode = Mode::none;
 inline thread_local std::FILE* target = nullptr;
 inline thread_local bool reached = false;
+inline thread_local bool file_synced = false;
 inline thread_local unsigned reads = 0;
 inline thread_local sqlite3* close_target = nullptr;
 inline thread_local bool close_reached = false;
@@ -30,6 +31,7 @@ extern "C" std::size_t __real_fwrite(const void*, std::size_t, std::size_t, std:
 extern "C" std::size_t __real_fread(void*, std::size_t, std::size_t, std::FILE*);
 extern "C" int __real_fflush(std::FILE*);
 extern "C" int __real_fclose(std::FILE*);
+extern "C" int __real_fsync(int);
 extern "C" int __real_sqlite3_close(sqlite3*);
 extern "C" std::size_t __wrap_fwrite(const void* data, std::size_t size, std::size_t count, std::FILE* file) {
     using namespace file_fault;
@@ -69,6 +71,19 @@ extern "C" int __wrap_fclose(std::FILE* file) {
     if (file == target) target = nullptr;
     if (fail) { reached = true; errno = EIO; return EOF; }
     return result;
+}
+extern "C" int __wrap_fsync(int fd) {
+    using namespace file_fault;
+    if (target && ::fileno(target) == fd) {
+        if (mode == Mode::file_sync) { reached = true; errno = EIO; return -1; }
+        file_synced = true;
+    } else if (mode == Mode::directory_sync && file_synced && !target) {
+        struct stat info{};
+        if (::fstat(fd, &info) == 0 && S_ISDIR(info.st_mode)) {
+            reached = true; errno = EIO; return -1;
+        }
+    }
+    return __real_fsync(fd);
 }
 extern "C" int __wrap_sqlite3_close(sqlite3* database) {
     if (database == file_fault::close_target && !file_fault::close_reached) {
@@ -808,6 +823,7 @@ void file_failures() {
             file_fault::mode = value;
             file_fault::target = nullptr;
             file_fault::reached = false;
+            file_fault::file_synced = false;
             file_fault::reads = 0;
         }
         ~Scope() { file_fault::mode = file_fault::Mode::none; file_fault::target = nullptr; }
@@ -833,6 +849,22 @@ void file_failures() {
         fixture.index->require_usable();
         same_registration(before, fixture.index->stats());
         require(fixture.compare(valid) == report, "file input failure permits a fresh complete comparison");
+    }
+    for (const auto mode : {file_fault::Mode::file_sync, file_fault::Mode::directory_sync}) {
+        const auto output = directory.path / ("sync-" + std::to_string(attempt++) + ".bin");
+        {
+            auto source = ChainMetadataIndex::shadow(fixture.index, fixture.lease);
+            Scope failure(mode);
+            rejects("checked durable export failure", [&] {
+                (void)export_metadata_shadow(output, fixture.binding, source, LIMITS, true);
+            });
+            require(file_fault::reached && !file_fault::target,
+                    "file or directory synchronization failed and the stream closed");
+        }
+        fixture.index->require_usable();
+        same_registration(before, fixture.index->stats());
+        require(fixture.compare(valid) == report && file_bytes(valid) == expected,
+                "failed durable export preserves source and previous artifact");
     }
     const auto short_write = directory.path / "short-write.bin";
     {

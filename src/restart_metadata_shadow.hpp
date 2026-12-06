@@ -48,11 +48,12 @@ MetadataShadowHeaderBytes encode_metadata_shadow_header(const MetadataShadowHead
 MetadataShadowHeader decode_metadata_shadow_header(std::span<const Byte> bytes);
 
 /** Export only reachable metadata into a new exclusive regular file.
- * Completion acknowledges checked writes, flush and close, not durable retention.
+ * The optional local synchronization also checks file and parent-directory
+ * fsync. Neither mode establishes independent operator retention.
  */
 MetadataShadowReport export_metadata_shadow(const std::filesystem::path& path,
     const MetadataShadowBinding& expected, const MetadataShadowSession& source,
-    const MetadataShadowLimits& limits);
+    const MetadataShadowLimits& limits, bool synchronize = false);
 
 /** Authenticate an isolated import and compare all complete semantic sequences.
  * Each comparison establishes exhaustion on both sides.
@@ -61,5 +62,13 @@ MetadataShadowReport export_metadata_shadow(const std::filesystem::path& path,
 MetadataShadowReport compare_metadata_shadow(const std::filesystem::path& path,
     const MetadataShadowBinding& expected, const MetadataShadowSession& source,
     const MetadataShadowLimits& limits);
+
+/** Read the bounded canonical file into a caller-owned unpublished workspace.
+ * Checks framing and individual node encodings, not dependency completeness;
+ * the recipient must authenticate the complete reachable union before use.
+ */
+MetadataShadowHeader read_metadata_shadow(const std::filesystem::path& path,
+    const MetadataShadowBinding& expected, const MetadataShadowLimits& limits,
+    const std::function<void(const Hash&, std::span<const Byte>)>& consume);
 
 } // namespace cupid::detail

@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "restart_metadata_shadow.hpp"
+#include "restart_cache_descriptor.hpp"
 #include "cupid/crypto.hpp"
 #include <sqlite3.h>
 #include <algorithm>
@@ -105,14 +106,31 @@ std::array<Byte, N> field(std::span<const Byte> source, std::size_t offset) noex
 }
 
 struct FileClose { void operator()(std::FILE* file) const noexcept { (void)std::fclose(file); } };
+struct DirectoryHandle {
+    int fd = -1;
+    ~DirectoryHandle() { if (fd >= 0) (void)::close(fd); }
+    void sync_and_close() {
+        if (fd < 0) invalid("metadata shadow directory is not open");
+        if (::fsync(fd) != 0) io_error("sync metadata shadow directory");
+        if (::close(std::exchange(fd, -1)) != 0) io_error("close metadata shadow directory");
+    }
+};
 /** Bounded stdio buffering provides a checked flush without claiming durable retention. */
 class Stream {
 public:
-    Stream(const std::filesystem::path& path, bool output) {
+    Stream(const std::filesystem::path& path, bool output, bool synchronize = false) {
         if (path.empty() || std::find(path.native().begin(), path.native().end(), '\0') != path.native().end())
             invalid("metadata shadow file path is invalid");
         const auto flags = output ? O_WRONLY | O_CREAT | O_EXCL : O_RDONLY;
-        const auto descriptor = ::open(path.c_str(), flags | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
+        int descriptor;
+        if (output && synchronize) {
+            const auto parent = path.parent_path().empty() ? std::filesystem::path(".") : path.parent_path();
+            const auto name = path.filename();
+            if (name.empty() || name == "." || name == "..") invalid("metadata shadow needs a file name");
+            directory_.fd = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+            if (directory_.fd < 0) io_error("open metadata shadow directory");
+            descriptor = ::openat(directory_.fd, name.c_str(), flags | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
+        } else descriptor = ::open(path.c_str(), flags | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
         if (descriptor < 0) io_error("open metadata shadow file");
         struct stat info{};
         if (::fstat(descriptor, &info) != 0) {
@@ -179,10 +197,15 @@ public:
     void flush() {
         if (std::fflush(file_.get()) != 0) io_error("flush metadata shadow file");
     }
+    void sync() {
+        if (::fsync(::fileno(file_.get())) != 0) io_error("sync metadata shadow file");
+    }
     void close() {
         if (std::fclose(file_.release()) != 0) io_error("close metadata shadow file");
     }
+    void sync_directory() { directory_.sync_and_close(); }
 private:
+    DirectoryHandle directory_;
     // The buffer must remain alive until the stream has closed.
     std::array<char, 16 * 1024> buffer_{};
     std::unique_ptr<std::FILE, FileClose> file_;
@@ -485,7 +508,7 @@ MetadataShadowHeader decode_metadata_shadow_header(std::span<const Byte> bytes) 
 }
 MetadataShadowReport export_metadata_shadow(const std::filesystem::path& path,
     const MetadataShadowBinding& expected, const MetadataShadowSession& source,
-    const MetadataShadowLimits& limits) {
+    const MetadataShadowLimits& limits, bool synchronize) {
     source_binding(expected, source, limits);
     Spool spool;
     MetadataShadowHeader header{expected, 0, 0};
@@ -500,7 +523,7 @@ MetadataShadowReport export_metadata_shadow(const std::filesystem::path& path,
     spool.finish();
     allowance(header, limits);
     authenticate_and_compare(spool, header, source);
-    Stream output(path, true);
+    Stream output(path, true, synchronize);
     output.write(encode_metadata_shadow_header(header));
     Hash previous{};
     MetadataShadowReport written;
@@ -521,13 +544,28 @@ MetadataShadowReport export_metadata_shadow(const std::filesystem::path& path,
     if (output.size() != add(METADATA_SHADOW_HEADER_BYTES, header.frame_bytes))
         invalid("metadata shadow output length differs");
     spool.close();
+    if (synchronize) output.sync();
     output.close();
+    if (synchronize) output.sync_directory();
     return written;
 }
-MetadataShadowReport compare_metadata_shadow(const std::filesystem::path& path,
-    const MetadataShadowBinding& expected, const MetadataShadowSession& source,
-    const MetadataShadowLimits& limits) {
-    source_binding(expected, source, limits);
+void write_restart_cache_descriptor_file(const std::filesystem::path& path,
+                                         const RestartCacheDescriptorBytes& bytes) {
+    (void)decode_restart_cache_descriptor(bytes);
+    Stream output(path, true, true);
+    output.write(bytes);
+    output.flush();
+    if (output.size() != bytes.size()) invalid("restart cache descriptor output length differs");
+    output.sync();
+    output.close();
+    output.sync_directory();
+}
+MetadataShadowHeader read_metadata_shadow(const std::filesystem::path& path,
+    const MetadataShadowBinding& expected, const MetadataShadowLimits& limits,
+    const std::function<void(const Hash&, std::span<const Byte>)>& consume) {
+    (void)binding_bound(expected);
+    if (limits.max_nodes == 0 || limits.max_file_bytes < METADATA_SHADOW_HEADER_BYTES + MIN_FRAME_BYTES)
+        invalid("metadata shadow caller limits permit no artifact");
     Stream input(path, false);
     const auto actual_bytes = input.size();
     if (actual_bytes < METADATA_SHADOW_HEADER_BYTES || actual_bytes > limits.max_file_bytes)
@@ -539,7 +577,6 @@ MetadataShadowReport compare_metadata_shadow(const std::filesystem::path& path,
     allowance(header, limits);
     if (actual_bytes != add(METADATA_SHADOW_HEADER_BYTES, header.frame_bytes))
         invalid("metadata shadow file length differs from header");
-    Spool spool;
     Hash previous{};
     std::uint64_t consumed = 0;
     for (std::uint64_t index = 0; index < header.nodes; ++index) {
@@ -556,16 +593,30 @@ MetadataShadowReport compare_metadata_shadow(const std::filesystem::path& path,
         std::array<Byte, tree::LEAF_BYTES> node{};
         const auto bytes = std::span<Byte>(node).first(length);
         input.read(bytes);
-        spool.insert(id, bytes);
+        canonical_node(id, bytes);
+        consume(id, bytes);
         previous = id;
     }
     if (consumed != header.frame_bytes) invalid("metadata shadow frame byte count differs");
     input.end();
     if (input.size() != actual_bytes) invalid("metadata shadow input length changed");
     input.close();
-    spool.finish();
-    authenticate_and_compare(spool, header, source);
-    spool.close();
+    return header;
+}
+MetadataShadowReport compare_metadata_shadow(const std::filesystem::path& path,
+    const MetadataShadowBinding& expected, const MetadataShadowSession& source,
+    const MetadataShadowLimits& limits) {
+    source_binding(expected, source, limits);
+    std::optional<Spool> spool;
+    const auto header = read_metadata_shadow(path, expected, limits,
+        [&](const Hash& id, std::span<const Byte> bytes) {
+            if (!spool) spool.emplace();
+            spool->insert(id, bytes);
+        });
+    if (!spool) invalid("metadata shadow contains no nodes");
+    spool->finish();
+    authenticate_and_compare(*spool, header, source);
+    spool->close();
     return {header.nodes, header.frame_bytes};
 }
 } // namespace cupid::detail

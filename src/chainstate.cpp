@@ -1535,8 +1535,9 @@ Chainstate::Chainstate(const std::filesystem::path& directory, const ConsensusPa
 Chainstate::~Chainstate() = default;
 
 void Chainstate::load(Chain& chain, BlockLog& legacy, ChainstateMode mode,
-                      std::optional<RestartAnchor> anchor, bool disk_selected, OmittedBodyPolicy body_policy) {
-    load_impl(chain, legacy, mode, anchor, disk_selected, body_policy, {});
+                      std::optional<RestartAnchor> anchor, bool disk_selected, OmittedBodyPolicy body_policy,
+                      const std::optional<VerifiedMetadataRestart>& verified_restart) {
+    load_impl(chain, legacy, mode, anchor, disk_selected, body_policy, {}, verified_restart);
 }
 
 void Chainstate::repair_block_body(const std::filesystem::path& directory, const ConsensusParams& params,
@@ -1569,7 +1570,8 @@ void Chainstate::repair_history(const std::filesystem::path& directory, const Co
 
 void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                           std::optional<RestartAnchor> anchor, bool disk_selected, OmittedBodyPolicy body_policy,
-                          const RepairStage& repair) {
+                          const RepairStage& repair,
+                          const std::optional<VerifiedMetadataRestart>& verified_restart) {
 #if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
     startup_timing::LoadScope timing;
 #endif
@@ -1606,6 +1608,18 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
     if (mode == ChainstateMode::undo_omissions && (!state.separate_bodies || ready != Bytes{1} || !state.marker_present))
         throw Error("undo omission support requires an existing v5 or later chainstate");
     const bool indexed_metadata = mode == ChainstateMode::indexed_metadata;
+    std::optional<detail::RestartCacheDescriptor> descriptor;
+    if (verified_restart) {
+        if (!indexed_metadata || !disk_selected || anchor || repair || allow_anchored_omissions ||
+            version != 3 || ready != Bytes{1} || !state.marker_present)
+            throw Error("verified metadata restart requires an unanchored disk-selected indexed v3 store");
+        descriptor = detail::verify_restart_cache_descriptor(verified_restart->descriptor,
+                                                              verified_restart->retained_digest);
+        const auto& binding = descriptor->metadata;
+        if (binding.network != state.params.network || binding.genesis != state.genesis ||
+            binding.parameters != tagged_hash("CupidCoin/chainstate-parameters/v1", codec::parameters(state.params)))
+            throw Error("verified metadata restart descriptor belongs to another network or parameter set");
+    }
     if (indexed_metadata && (!branch_version(version) || ready != Bytes{1} || !state.marker_present))
         throw Error("indexed metadata requires an existing activated branch-state database");
     if (anchor && ((mode != ChainstateMode::normal && !indexed_metadata) || !branch_version(version) ||
@@ -1662,6 +1676,9 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
             Chain::CachedRecordVerifier verify;
             Chain::AnchoredIndexSource prefix;
             std::function<Ledger(const Hash&)> selected;
+            std::optional<detail::MetadataRestartSource> imported;
+            std::optional<RestartCommitment> imported_commitment;
+            std::optional<detail::RestartRootMapCommitment> imported_roots;
             if (branch_version(version)) {
                 state.check_branch_tables();
                 state.check_branch_omissions(anchor, tip);
@@ -1704,10 +1721,60 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
                     report.selected_transaction_ids = counts.transaction_ids;
                     return Ledger{};
                 };
+                if (descriptor) {
+                    const auto& binding = descriptor->metadata;
+                    if (scalar(state.database, "PRAGMA user_version") != 3 ||
+                        state.metadata("ready", 1) != Bytes{1} || tip != binding.tip ||
+                        scalar(state.database, "SELECT count(*) FROM blocks") !=
+                            static_cast<sqlite3_int64>(binding.arrivals))
+                        throw Error("verified metadata restart requires the exact primary generation");
+                    imported_commitment.emplace(state.params);
+                    imported_roots.emplace(binding.genesis);
+                    imported.emplace();
+                    imported->snapshot = {binding.entries, binding.arrival_root, binding.active,
+                        static_cast<std::size_t>(binding.arrivals), binding.height};
+                    imported->import = [&](detail::ChainMetadataIndex& index) {
+                        const detail::MetadataShadowLimits limits{verified_restart->max_nodes,
+                                                                  verified_restart->max_file_bytes};
+                        index.import_private(imported->snapshot, state.genesis, [&](const auto& consume) {
+                            const auto header = detail::read_metadata_shadow(verified_restart->artifact,
+                                descriptor->metadata, limits, consume);
+                            report.metadata_nodes_imported = header.nodes;
+                            return header.nodes;
+                        });
+                    };
+                    imported->require_verified_parent = [&](const Hash& parent) {
+                        // No imported entry supplies authority for a parent
+                        // whose body and root have not already been replayed.
+                        (void)state.require_root(*verified, parent);
+                    };
+                    imported->observe_verified_record = [&](const AnchoredIndexRecord& record) {
+                        const auto root = verified->require(record.id);
+                        imported_commitment->add(record, root);
+                        imported_roots->add(record.id, root);
+                    };
+                    imported->finish_verified = [&](const Hash& selected_tip, std::uint64_t height, const Work& work) {
+                        const auto& expected = descriptor->metadata;
+                        const auto anchor = imported_commitment->finish();
+                        const auto root = state.require_root(*verified, selected_tip);
+                        if (anchor.blocks != expected.arrivals || anchor.digest != expected.anchor ||
+                            imported_roots->finish(expected.arrivals) != descriptor->root_map ||
+                            selected_tip != expected.tip || height != expected.height || work != expected.work ||
+                            root != expected.selected_root || report.selected_coins != expected.coins ||
+                            report.selected_transaction_ids != expected.transaction_ids ||
+                            report.selected_coins != descriptor->owner_coins)
+                            throw Error("verified metadata restart descriptor differs from independent replay");
+                        const detail::PersistentBranchView view(nodes, root);
+                        if (state.owner_index->verified_root(selected_tip, root,
+                                static_cast<std::size_t>(report.selected_coins), view) != descriptor->owner_root)
+                            throw Error("verified metadata restart owner root differs from independent replay");
+                    };
+                }
             }
             restored.emplace(chain.reconstruct_cached([&](const CachedBlockConsumer& consume) {
                 state.entries(true, consume, &report, anchor ? anchor->blocks : 0);
-            }, tip, state.undo_source, verify, prefix, selected, indexed_metadata));
+            }, tip, state.undo_source, verify, prefix, selected, indexed_metadata,
+               imported ? &*imported : nullptr));
             nodes.release_statements();
             if (disk_selected) {
                 restored->disk_counts_ = {static_cast<std::size_t>(report.selected_coins),

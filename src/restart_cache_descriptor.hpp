@@ -8,7 +8,8 @@ inline constexpr std::size_t RESTART_CACHE_DESCRIPTOR_BYTES = 640;
 
 /** Complete generation bindings for the disk-selected, indexed v3 shadow
  * experiment. The root-map commitment is a transcript, not a queryable tree.
- * Neither this descriptor nor its digest authorizes startup.
+ * A retained digest binds the optional exact-generation metadata import;
+ * independently validated history and state remain necessary for startup.
  */
 struct RestartCacheDescriptor {
     MetadataShadowBinding metadata;
@@ -38,5 +39,10 @@ RestartCacheDescriptor decode_restart_cache_descriptor(std::span<const Byte> byt
  */
 Hash restart_cache_descriptor_digest(std::span<const Byte> bytes);
 RestartCacheDescriptor verify_restart_cache_descriptor(std::span<const Byte> bytes, const Hash& retained_digest);
+/** Exclusive local descriptor publication with checked file and directory
+ * synchronization. Failure can leave a new incomplete file; never replace it.
+ */
+void write_restart_cache_descriptor_file(const std::filesystem::path& path,
+                                         const RestartCacheDescriptorBytes& bytes);
 
 } // namespace cupid::detail

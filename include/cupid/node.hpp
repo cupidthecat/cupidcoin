@@ -75,7 +75,8 @@ public:
     explicit Node(std::filesystem::path directory, ConsensusParams params = {},
                   ChainstateMode mode = ChainstateMode::normal, MempoolLimits limits = {},
                   MempoolClock clock = unix_time, std::optional<RestartAnchor> anchor = std::nullopt,
-                  bool disk_selected = false, OmittedBodyPolicy body_policy = OmittedBodyPolicy::require_all);
+                  bool disk_selected = false, OmittedBodyPolicy body_policy = OmittedBodyPolicy::require_all,
+                  const std::optional<VerifiedMetadataRestart>& verified_restart = {});
     const Chain& chain() const { chainstate_.require_usable(); return chain_; }
     const std::vector<Transaction>& pending() const { chainstate_.require_usable(); return pending_.transactions; }
     /** Cached base ID at the same index as pending(). Caller serializes access. */

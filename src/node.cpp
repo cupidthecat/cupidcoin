@@ -170,9 +170,9 @@ Transaction unsigned_base(const Transaction& tx) {
 
 Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMode mode,
            MempoolLimits limits, MempoolClock clock, std::optional<RestartAnchor> anchor, bool disk_selected,
-           OmittedBodyPolicy body_policy)
+           OmittedBodyPolicy body_policy, const std::optional<VerifiedMetadataRestart>& verified_restart)
     : directory_(checked_node_directory(std::move(directory), anchor,
-                                        disk_selected || mode == ChainstateMode::indexed_metadata ||
+                                        verified_restart.has_value() || disk_selected || mode == ChainstateMode::indexed_metadata ||
                                         mode == ChainstateMode::block_metadata ||
                                         mode == ChainstateMode::separate_bodies, body_policy)), chain_(params),
       log_(directory_, chain_.tip(), params.network), chainstate_(directory_, params), limits_(limits),
@@ -181,7 +181,7 @@ Node::Node(std::filesystem::path directory, ConsensusParams params, ChainstateMo
         limits_.max_bytes < 4 || limits_.max_bytes > MAX_MEMPOOL_BYTES ||
         limits_.max_age_seconds == 0 || !clock_)
         throw Error("invalid mempool policy limits");
-    chainstate_.load(chain_, log_, mode, anchor, disk_selected, body_policy);
+    chainstate_.load(chain_, log_, mode, anchor, disk_selected, body_policy, verified_restart);
     load_pending();
     // Bind observations to the exact consensus configuration and local policy,
     // including custom regtest parameters that may share a genesis hash.

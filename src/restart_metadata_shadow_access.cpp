@@ -36,11 +36,11 @@ RestartCacheDescriptorBytes RestartMetadataShadow::capture_descriptor(const Node
 }
 
 RestartCacheShadowExport RestartMetadataShadow::export_file_with_descriptor(const Node& node,
-    const std::filesystem::path& path, const MetadataShadowLimits& limits) {
+    const std::filesystem::path& path, const MetadataShadowLimits& limits, bool synchronize) {
     RestartCacheShadowExport result{};
     node.chainstate_.with_metadata_shadow(node.chain_, {}, [&](const auto& descriptor, const auto& source) {
         result.descriptor = encode_restart_cache_descriptor(descriptor);
-        result.metadata = export_metadata_shadow(path, descriptor.metadata, source, limits);
+        result.metadata = export_metadata_shadow(path, descriptor.metadata, source, limits, synchronize);
     });
     return result;
 }
