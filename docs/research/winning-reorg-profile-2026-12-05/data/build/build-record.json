@@ -1,0 +1,300 @@
+{
+  "source_revision": "4d3ed9ecc194ddd6a1c82a69c311ee5115038c70",
+  "build_configuration": "Release",
+  "purpose": "Temporary diagnostic; not the signed shipping binary; no node execution",
+  "started_utc": "2026-12-06T04:11:40.187262+00:00",
+  "commands": [
+    {
+      "label": "patch-check",
+      "argv": [
+        "git",
+        "apply",
+        "--check",
+        "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/instrumentation.patch"
+      ],
+      "cwd": "/home/LOCAL_USER/cupid-winning-reorg-profile-0kt4ts2j/src",
+      "started_utc": "2026-12-06T04:11:41.740727+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 0.006783114999052486,
+      "finished_utc": "2026-12-06T04:11:41.747510+00:00",
+      "log": {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/patch-check.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "label": "patch-apply",
+      "argv": [
+        "git",
+        "apply",
+        "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/instrumentation.patch"
+      ],
+      "cwd": "/home/LOCAL_USER/cupid-winning-reorg-profile-0kt4ts2j/src",
+      "started_utc": "2026-12-06T04:11:41.752490+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 0.006778791001124773,
+      "finished_utc": "2026-12-06T04:11:41.759267+00:00",
+      "log": {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/patch-apply.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "label": "configure",
+      "argv": [
+        "cmake",
+        "-S",
+        "/home/LOCAL_USER/cupid-winning-reorg-profile-0kt4ts2j/src",
+        "-B",
+        "/home/LOCAL_USER/cupid-winning-reorg-profile-0kt4ts2j/build",
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+        "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+        "-DBUILD_TESTING=OFF",
+        "-DCUPID_QT_WALLET=OFF",
+        "-DCUPID_BENCHMARKS=ON",
+        "-DCUPID_SANITIZERS=OFF",
+        "-DCUPID_FUZZING=OFF",
+        "-DOPENSSL_USE_STATIC_LIBS=TRUE",
+        "-DOPENSSL_ROOT_DIR=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl",
+        "-DOPENSSL_CRYPTO_LIBRARY=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/lib/libcrypto.a",
+        "-DOPENSSL_INCLUDE_DIR=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/include",
+        "-DCMAKE_PREFIX_PATH=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite",
+        "-DSQLite3_LIBRARY=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/lib/libsqlite3.a",
+        "-DSQLite3_INCLUDE_DIR=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/include"
+      ],
+      "cwd": null,
+      "started_utc": "2026-12-06T04:11:48.422972+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 1.6851771289984754,
+      "finished_utc": "2026-12-06T04:11:50.108149+00:00",
+      "log": {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/configure.log",
+        "bytes": 854,
+        "sha256": "0e050d7e31a332343c78d43e4a3b68bf85e39997a611843621b57cf3643e8698"
+      }
+    },
+    {
+      "label": "build",
+      "argv": [
+        "cmake",
+        "--build",
+        "/home/LOCAL_USER/cupid-winning-reorg-profile-0kt4ts2j/build",
+        "--target",
+        "cupidcoin-reorg-profile",
+        "--parallel",
+        "2"
+      ],
+      "cwd": null,
+      "started_utc": "2026-12-06T04:11:50.113446+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 42.22329066400016,
+      "finished_utc": "2026-12-06T04:12:37.184972+00:00",
+      "log": {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/build.log",
+        "bytes": 4770,
+        "sha256": "080079c5cbaa91298579049e3e56ca59fb403a9439ed2473c2b6cf36c37bec12"
+      }
+    },
+    {
+      "label": "binary-elf",
+      "argv": [
+        "readelf",
+        "-h",
+        "-d",
+        "/home/LOCAL_USER/cupid-winning-reorg-profile-0kt4ts2j/build/cupidcoin-reorg-profile"
+      ],
+      "cwd": null,
+      "started_utc": "2026-12-06T04:12:37.231276+00:00",
+      "returncode": 0,
+      "elapsed_seconds": 0.007021587000053842,
+      "finished_utc": "2026-12-06T04:12:37.238298+00:00",
+      "log": {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/binary-elf.log",
+        "bytes": 2589,
+        "sha256": "e8b5948a7a5ce9acea6137207ea53b9d76924944a622d6d5ad7d3ce290e793d3"
+      }
+    }
+  ],
+  "completed": true,
+  "workdir": "/home/LOCAL_USER/cupid-winning-reorg-profile-0kt4ts2j",
+  "build_controls": [
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/build_profile.py",
+      "bytes": 11118,
+      "sha256": "6ae0b24232832e407370554447f4715f6db2c53696e7f0f0cf55b866c1bb384d"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/capture_profile_source.ps1",
+      "bytes": 1572,
+      "sha256": "f869da32e7ae2284d6552675d979520126cff8f2d32e55fd0738f5f91786004c"
+    }
+  ],
+  "base_archive": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/base-source.tar",
+    "bytes": 169728000,
+    "sha256": "3d2ebb137ed1f4e36158b4077b99ae96fc74b2c220011437debbc23891451d6c"
+  },
+  "instrumentation_patch": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/instrumentation.patch",
+    "bytes": 50271,
+    "sha256": "ef7fc1005b90539a4bce9d44d48b484dbaec11a34d82ad293d2fd8943b65c801"
+  },
+  "reviewed_changed_files": [
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-winning-reorg/CMakeLists.txt",
+      "bytes": 54381,
+      "sha256": "c2ee6f6b2dae329a634fdefd0843e673ede3f5ea6453f9c66dbbb712637b4db4"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-winning-reorg/src/node.cpp",
+      "bytes": 56692,
+      "sha256": "3789a6d51efddbf82b22ecd9df1b0dc813dd73f005a0ec69d0dc507a82f7d94c"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-winning-reorg/src/chain.cpp",
+      "bytes": 55379,
+      "sha256": "a352e79726c8d01c366709f712e7cd7bde3dd282db23b634e83e46b9290f07e2"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-winning-reorg/src/chainstate.cpp",
+      "bytes": 182012,
+      "sha256": "f87c1a0a1338b76edc6fd8df23d1aa6dac10c4f5c976df9ebd8191c41bf4a51f"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-winning-reorg/src/persistent_undo.cpp",
+      "bytes": 8207,
+      "sha256": "4afcdf46d39dd6b10c2d2e51e0e817f202b9e42efc847268401f7eede9cc32dd"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-winning-reorg/src/main.cpp",
+      "bytes": 135265,
+      "sha256": "3c5db43fd3f4eec1be6221e4fc578d1642ea2f9c1c50b158c0dd41f620bbde25"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-winning-reorg/benchmarks/reorg_timing.hpp",
+      "bytes": 8696,
+      "sha256": "f8f96644d9eb46a5cae10ccf888bff785ddab15ca5bd5f7a1fc8ee35772f67f0"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-winning-reorg/benchmarks/reorg_timing.cpp",
+      "bytes": 16373,
+      "sha256": "90514e336362759fb600069b6a31d1d9f32873bf980e6c0fd6c64a2676e83e12"
+    }
+  ],
+  "source_manifest": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/source-manifest.json",
+    "bytes": 294134,
+    "sha256": "2b9e8fad716eb20ed5ef8f2a6277fb11b2c663d1d74e1ceb49d2991d91f9a263"
+  },
+  "source_archive": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/instrumented-source.tar.gz",
+    "bytes": 145812422,
+    "sha256": "cf1f137a8e1589a02924b37f9d4fae37f9b5a87e1a7c34873eb5b04e215880ef"
+  },
+  "toolchain": {
+    "compiler": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+    "compiler_version": "13.3.0",
+    "cmake": "cmake version 3.28.3\n\nCMake suite maintained and supported by Kitware (kitware.com/cmake).",
+    "ninja": "1.11.1",
+    "linker": "GNU ld (GNU Binutils for Ubuntu) 2.42\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis program is free software; you may redistribute it under the terms of\nthe GNU General Public License version 3 or (at your option) a later version.\nThis program has absolutely no warranty.",
+    "git": "git version 2.43.0"
+  },
+  "tool_binaries": {
+    "g++": {
+      "path": "/usr/bin/x86_64-linux-gnu-g++-13",
+      "bytes": 1027128,
+      "sha256": "1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769"
+    },
+    "cmake": {
+      "path": "/usr/bin/cmake",
+      "bytes": 11796472,
+      "sha256": "1c5227af4edd22d8d689def545e18ee458260c0fd579eba2187967f38817e638"
+    },
+    "ninja": {
+      "path": "/usr/bin/ninja",
+      "bytes": 248040,
+      "sha256": "5965527e09fe2b3787772aa4f711d6a36b393e7f2fcaa744a7a96c5a4ddf59cb"
+    },
+    "ld": {
+      "path": "/usr/bin/x86_64-linux-gnu-ld.bfd",
+      "bytes": 1359128,
+      "sha256": "53573e462af34c7f18048f8f497cc1c8ce586ce398148f40e222d33b58459abb"
+    },
+    "git": {
+      "path": "/usr/bin/git",
+      "bytes": 4066232,
+      "sha256": "2aec6b5c6b431d8d8dee3ef02158dc01547392f57c6255a27c6d77ecacd2308a"
+    },
+    "cc1plus": {
+      "path": "/usr/libexec/gcc/x86_64-linux-gnu/13/cc1plus",
+      "bytes": 32675168,
+      "sha256": "840b332fb62ec6f694ac77d91fe69ef7f80b0d69512ed89374af0ee7a506255d"
+    }
+  },
+  "dependencies": [
+    {
+      "path": "/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/lib/libcrypto.a",
+      "bytes": 12387424,
+      "sha256": "eeb6d049de618ffb70b5c17260f30182c5f6a6652f7504e319f9bfbb96fe3a11"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/include/openssl/opensslv.h",
+      "bytes": 3451,
+      "sha256": "d63e0e328616e5c799426073a7ff1bba3bd4d8bf26066760e50caf1f05af9802"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/lib/libsqlite3.a",
+      "bytes": 1411582,
+      "sha256": "231a901ebb8d1005a4ea582fbf19cf77e6416ea2c60d9dbc58f2ce099fa48b43"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/include/sqlite3.h",
+      "bytes": 695729,
+      "sha256": "d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c"
+    }
+  ],
+  "host": {
+    "system": "Linux",
+    "release": "5.15.153.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "logical_cpus": 20
+  },
+  "environment_overrides": {
+    "LC_ALL": "C",
+    "SOURCE_DATE_EPOCH": "1796524149"
+  },
+  "selected_cache": [
+    "BUILD_TESTING:BOOL=OFF",
+    "CMAKE_BUILD_TYPE:STRING=Release",
+    "CMAKE_CXX_COMPILER:STRING=/usr/bin/g++",
+    "CMAKE_CXX_FLAGS:STRING=",
+    "CMAKE_CXX_FLAGS_RELEASE:STRING=-O3 -DNDEBUG",
+    "CMAKE_EXE_LINKER_FLAGS:STRING=",
+    "CUPID_BENCHMARKS:BOOL=ON",
+    "CUPID_FUZZING:BOOL=OFF",
+    "CUPID_QT_WALLET:BOOL=OFF",
+    "CUPID_SANITIZERS:BOOL=OFF",
+    "OPENSSL_CRYPTO_LIBRARY:FILEPATH=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/lib/libcrypto.a",
+    "OPENSSL_INCLUDE_DIR:PATH=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/include",
+    "SQLite3_INCLUDE_DIR:PATH=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/include",
+    "SQLite3_LIBRARY:FILEPATH=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/lib/libsqlite3.a",
+    "CMAKE_GENERATOR:INTERNAL=Ninja"
+  ],
+  "core": {
+    "path": "/home/LOCAL_USER/cupid-winning-reorg-profile-0kt4ts2j/build/cupidcoin-reorg-profile",
+    "bytes": 9943032,
+    "sha256": "595e3711cb9aec5924722013e7f1a1078b7268df0428ef7a47ca3e34c0d4d61f"
+  },
+  "binary_evidence_copy": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/cupidcoin-reorg-profile",
+    "bytes": 9943032,
+    "sha256": "595e3711cb9aec5924722013e7f1a1078b7268df0428ef7a47ca3e34c0d4d61f"
+  },
+  "elapsed_seconds": 52.30809548900106,
+  "finished_utc": "2026-12-06T04:12:37.343072+00:00"
+}

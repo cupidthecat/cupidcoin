@@ -1,0 +1,71 @@
+{
+  "observed_utc": "2026-12-06T04:51:02.379263+00:00",
+  "observed_monotonic_seconds": 12390.964015175,
+  "proc_uptime": "12390.96 226215.11",
+  "clock_ticks_per_second": 100,
+  "original_check_path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/post-run-process-check.json",
+  "original_check_sha256": "7a3ad755d77d7571be16b0926e91989f20c2322bf2f9513e948c8bed2d5a2f26",
+  "original_check_passed": false,
+  "original_check_matches": [],
+  "original_check_read_errors": [
+    {
+      "pid": 340,
+      "error": "PermissionError: [Errno 13] Permission denied: '/proc/340/exe'"
+    },
+    {
+      "pid": 341,
+      "error": "PermissionError: [Errno 13] Permission denied: '/proc/341/exe'"
+    }
+  ],
+  "build_record_sha256": "69ddbf4d330a71de38b0318ba6493601250959b1286a7d6859c1452d77b8cb1d",
+  "resolved_processes": [
+    {
+      "pid": 340,
+      "command": "/usr/lib/systemd/systemd --user",
+      "parent_pid": 1,
+      "uid": 1000,
+      "process_group": 340,
+      "session": 340,
+      "start_ticks_since_boot": 97302,
+      "raw_stat": "340 (systemd) S 1 340 340 0 -1 4194560 1463 3407 0 3 7 2 1 0 20 0 1 0 97302 20791296 2827 18446744073709551615 1 1 0 0 0 0 671173123 4096 0 0 0 0 17 15 0 0 0 0 0 0 0 0 0 0 0 0 0",
+      "status_identity": "Name:\tsystemd\nState:\tS (sleeping)\nPid:\t340\nPPid:\t1\nUid:\t1000\t1000\t1000\t1000\nGid:\t1000\t1000\t1000\t1000",
+      "cgroup": "54:misc:/\n53:rdma:/\n52:hugetlb:/\n51:net_prio:/\n50:perf_event:/\n49:net_cls:/\n48:freezer:/\n47:blkio:/\n46:cpuacct:/\n45:cpu:/\n44:cpuset:/\n15:name=systemd:/user.slice/user-1000.slice/user@1000.service/init.scope\n12:pids:/user.slice/user-1000.slice/user@1000.service\n6:devices:/user.slice\n5:memory:/user.slice/user-1000.slice/user@1000.service\n0::/user.slice/user-1000.slice/user@1000.service/init.scope\n",
+      "links": {
+        "exe": {
+          "permission_denied": true,
+          "error": "[Errno 13] Permission denied: '/proc/340/exe'"
+        },
+        "cwd": {
+          "permission_denied": true,
+          "error": "[Errno 13] Permission denied: '/proc/340/cwd'"
+        }
+      }
+    },
+    {
+      "pid": 341,
+      "command": "(sd-pam)",
+      "parent_pid": 340,
+      "uid": 1000,
+      "process_group": 340,
+      "session": 340,
+      "start_ticks_since_boot": 97302,
+      "raw_stat": "341 ((sd-pam)) S 340 340 340 0 -1 1077936448 53 0 0 0 0 0 0 0 20 0 1 0 97302 21667840 431 18446744073709551615 1 1 0 0 0 0 0 4096 0 0 0 0 17 9 0 0 0 0 0 0 0 0 0 0 0 0 0",
+      "status_identity": "Name:\t(sd-pam)\nState:\tS (sleeping)\nPid:\t341\nPPid:\t340\nUid:\t1000\t1000\t1000\t1000\nGid:\t1000\t1000\t1000\t1000",
+      "cgroup": "54:misc:/\n53:rdma:/\n52:hugetlb:/\n51:net_prio:/\n50:perf_event:/\n49:net_cls:/\n48:freezer:/\n47:blkio:/\n46:cpuacct:/\n45:cpu:/\n44:cpuset:/\n15:name=systemd:/user.slice/user-1000.slice/user@1000.service/init.scope\n12:pids:/user.slice/user-1000.slice/user@1000.service\n6:devices:/user.slice\n5:memory:/user.slice/user-1000.slice/user@1000.service\n0::/user.slice/user-1000.slice/user@1000.service/init.scope\n",
+      "links": {
+        "exe": {
+          "permission_denied": true,
+          "error": "[Errno 13] Permission denied: '/proc/341/exe'"
+        },
+        "cwd": {
+          "permission_denied": true,
+          "error": "[Errno 13] Permission denied: '/proc/341/cwd'"
+        }
+      }
+    }
+  ],
+  "resolution": "The two unreadable exe/cwd links belong to the existing systemd user session manager and its sd-pam child. Their exact command, UID, parent, session, cgroup and boot start ticks identify them outside the recorded regression groups. The original scan found no run-group or executable/cwd/argument-path matches. The original failed check is retained unchanged.",
+  "cleanup_scope_closed": true,
+  "limitations": "This resolves the two permission denials in the retained post-run snapshot. It does not claim those links became readable or that a continuous whole-system process audit was performed.",
+  "script_sha256": "51009a313224801aec7cc016961d91cd3c24ff6e4b7f9975bd415553ef15b2fb"
+}

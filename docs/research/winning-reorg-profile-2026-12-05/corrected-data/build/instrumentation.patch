@@ -1,0 +1,1101 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 5a40650..7f92b4e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -644,6 +644,21 @@ if(CUPID_BENCHMARKS)
+     target_link_libraries(difficulty_interval_check PRIVATE cupid_core)
+     target_compile_options(difficulty_interval_check PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
++        # Temporary diagnostic executable. The ordinary core and release target
++        # never compile these probes or link the recorder.
++        get_target_property(reorg_timing_sources cupid_core SOURCES)
++        add_library(cupid_core_reorg_timing STATIC ${reorg_timing_sources} benchmarks/reorg_timing.cpp)
++        cupid_configure_core(cupid_core_reorg_timing)
++        target_include_directories(cupid_core_reorg_timing PRIVATE benchmarks)
++        target_compile_definitions(cupid_core_reorg_timing PRIVATE CUPID_REORG_TIMING=1)
++        if(CUPID_FUZZING)
++            cupid_configure_core_fuzzing(cupid_core_reorg_timing)
++        endif()
++        add_executable(cupidcoin-reorg-profile src/main.cpp src/mining_work_cli.cpp src/restart_metadata_cli.cpp)
++        target_include_directories(cupidcoin-reorg-profile PRIVATE benchmarks)
++        target_compile_definitions(cupidcoin-reorg-profile PRIVATE CUPID_REORG_TIMING=1)
++        target_link_libraries(cupidcoin-reorg-profile PRIVATE cupid_core_reorg_timing)
++        target_compile_options(cupidcoin-reorg-profile PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+         add_executable(mining_worker_fixture benchmarks/mining_worker_fixture.cpp)
+         target_link_libraries(mining_worker_fixture PRIVATE cupid_core)
+         target_compile_options(mining_worker_fixture PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+diff --git a/benchmarks/reorg_timing.cpp b/benchmarks/reorg_timing.cpp
+new file mode 100644
+index 0000000..5323870
+--- /dev/null
++++ b/benchmarks/reorg_timing.cpp
+@@ -0,0 +1,347 @@
++// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
++#include "reorg_timing.hpp"
++#include "checked_clock.hpp"
++#include <cerrno>
++#include <charconv>
++#include <cinttypes>
++#include <cstdarg>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <limits>
++#include <string_view>
++#include <time.h>
++#include <unistd.h>
++
++namespace reorg_timing {
++namespace {
++thread_local Session* session = nullptr;
++thread_local Capture* current_capture = nullptr;
++constexpr std::array phase_names{
++    "node_other", "chainstate_other", "chain_other", "candidate_validation", "fork_paths",
++    "fork_body_availability", "scratch_reconstruction", "candidate_metadata",
++    "parent_key_check", "primary_apply", "selected_state_check", "node_policy",
++    "owner_prepare", "root_publication", "primary_commit", "owner_publication",
++    "chain_publication", "post_commit", "pending_persistence", "fee_publication",
++    "undo_read", "omitted_replay", "omitted_body_read", "omitted_validation",
++    "omitted_commitment", "repair_lineage", "repair_ancestor_tree", "repair_validation",
++    "repair_apply", "repair_finalize", "repair_other"};
++static_assert(phase_names.size() == phase_count);
++constexpr std::array outcome_names{"running", "returned", "body_unavailable", "branch_unavailable", "exception"};
++constexpr std::size_t position(Phase phase) noexcept { return static_cast<std::size_t>(phase); }
++Stamp now() noexcept {
++    const auto saved_errno = errno;
++    timespec wall{}, cpu{};
++    if (::clock_gettime(CLOCK_MONOTONIC, &wall) != 0 ||
++        ::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu) != 0) {
++        errno = saved_errno;
++        return {};
++    }
++    const auto convert = [](const timespec& value, std::uint64_t& result) noexcept {
++        constexpr std::uint64_t billion = 1000000000;
++        if (value.tv_sec < 0 || value.tv_nsec < 0 || value.tv_nsec >= 1000000000L) return false;
++        const auto seconds = static_cast<std::uint64_t>(value.tv_sec);
++        const auto nanos = static_cast<std::uint64_t>(value.tv_nsec);
++        if (seconds > (std::numeric_limits<std::uint64_t>::max() - nanos) / billion) return false;
++        result = seconds * billion + nanos;
++        return true;
++    };
++    Stamp result;
++    result.valid = convert(wall, result.wall) && convert(cpu, result.cpu);
++    errno = saved_errno;
++    return result;
++}
++class Output {
++public:
++    void append(const char* format, ...) noexcept {
++        if (!valid_) return;
++        va_list arguments;
++        va_start(arguments, format);
++        const auto count = std::vsnprintf(bytes_.data() + size_, bytes_.size() - size_, format, arguments);
++        va_end(arguments);
++        if (count < 0 || static_cast<std::size_t>(count) >= bytes_.size() - size_) valid_ = false;
++        else size_ += static_cast<std::size_t>(count);
++    }
++    void hash(const cupid::Hash& value) noexcept {
++        append("\"");
++        for (const auto byte : value) append("%02x", static_cast<unsigned>(byte));
++        append("\"");
++    }
++    bool write() noexcept {
++        if (!valid_) return false;
++        std::size_t sent = 0;
++        while (sent < size_) {
++            const auto count = ::write(STDERR_FILENO, bytes_.data() + sent, size_ - sent);
++            if (count < 0 && errno == EINTR) continue;
++            if (count <= 0) return false;
++            sent += static_cast<std::size_t>(count);
++        }
++        return true;
++    }
++private:
++    std::array<char, output_capacity> bytes_{};
++    std::size_t size_ = 0;
++    bool valid_ = true;
++};
++} // namespace
++
++Session::Session() {
++    if (session) throw cupid::Error("nested reorganization profiling session");
++    const auto* setting = std::getenv("CUPID_REORG_PROFILE_HEIGHT");
++    if (!setting) return;
++    const std::string_view value(setting);
++    const auto parsed = std::from_chars(value.data(), value.data() + value.size(), height_);
++    if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() || height_ == 0)
++        throw cupid::Error("CUPID_REORG_PROFILE_HEIGHT must be a positive decimal height");
++    enabled_ = true;
++    session = this;
++    // Warm the clocks and exception counter before any measured operation.
++    if (!now().valid) errors_ |= invalid_clock;
++    (void)std::uncaught_exceptions();
++}
++Session::~Session() noexcept {
++    if (!enabled_) return;
++    if (current_capture) errors_ |= incomplete_capture;
++    Output output;
++    output.append("{\"type\":\"reorg_profile_session_end\",\"version\":1,\"height\":%" PRIu64
++        ",\"attempt_capacity\":%zu,\"stack_capacity\":%zu,\"output_capacity\":%zu,"
++        "\"attempts\":%" PRIu64 ",\"records\":%" PRIu64 ",\"dropped\":%" PRIu64
++        ",\"errors\":%u,\"record_flush_wall_ns\":%" PRIu64 ",\"maximum_record_flush_wall_ns\":%" PRIu64
++        ",\"clocks\":\"CLOCK_MONOTONIC,CLOCK_THREAD_CPUTIME_ID\","
++        "\"phase_times\":\"exclusive partition; inclusive nested; replay attribution overlaps phases\"}\n",
++        height_, attempt_capacity, stack_capacity, output_capacity, attempts_, records_, dropped_, errors_,
++        flush_wall_, maximum_flush_wall_);
++    (void)output.write(); // A missing/truncated summary is invalid evidence.
++    session = nullptr;
++}
++
++Capture::Capture(Operation operation, std::uint64_t height, const cupid::Hash& target,
++                 const cupid::Hash& previous_tip, std::optional<cupid::Hash> through) noexcept
++    : operation_(operation), height_(height), target_(target), previous_tip_(previous_tip), through_(through) {
++    if (!session || !session->enabled_ || (operation == Operation::accept_block && height != session->height_)) return;
++    if (current_capture) {
++        current_capture->errors_ |= nested_capture;
++        session->errors_ |= nested_capture;
++        return;
++    }
++    if (session->attempts_ == attempt_capacity) {
++        if (!checked_clock::add(session->dropped_, 1)) session->errors_ |= overflow;
++        session->errors_ |= capacity_exceeded;
++        return;
++    }
++    session_ = session;
++    sequence_ = ++session_->attempts_;
++    active_ = true;
++    current_capture = this;
++    begin_ = last_ = now();
++    if (!begin_.valid) errors_ |= invalid_clock;
++    const auto root = operation == Operation::accept_block ? Phase::node_other : Phase::repair_other;
++    stack_[0] = {root, begin_, 0};
++    depth_ = maximum_depth_ = 1;
++    phases_[position(root)].calls = 1;
++}
++Capture::~Capture() noexcept {
++    if (active_) {
++        if (!finished_ || !flushed_) session_->errors_ |= incomplete_capture;
++        if (current_capture == this) current_capture = nullptr;
++    }
++}
++Capture* Capture::current() noexcept { return current_capture; }
++void Capture::add(std::uint64_t& value, std::uint64_t amount) noexcept {
++    if (!checked_clock::add(value, amount)) errors_ |= overflow;
++}
++bool Capture::interval(Stamp begin, Stamp end, std::uint64_t& wall, std::uint64_t& cpu) noexcept {
++    if (!begin.valid || !end.valid) { errors_ |= invalid_clock; return false; }
++    if (end.wall < begin.wall || end.cpu < begin.cpu) { errors_ |= backward_clock; return false; }
++    wall = end.wall - begin.wall;
++    cpu = end.cpu - begin.cpu;
++    return true;
++}
++void Capture::charge(Stamp time) noexcept {
++    add(events_);
++    std::uint64_t wall = 0, cpu = 0;
++    if (depth_ == 0) { errors_ |= stack_error; return; }
++    if (interval(last_, time, wall, cpu)) {
++        auto& phase = phases_[position(stack_[depth_ - 1].phase)];
++        add(phase.exclusive_wall, wall);
++        add(phase.exclusive_cpu, cpu);
++    }
++    last_ = time;
++}
++Token Capture::enter(Phase phase) noexcept {
++    if (!active_ || finished_ || position(phase) >= phase_count || depth_ == stack_capacity ||
++        serial_ == std::numeric_limits<std::uint64_t>::max()) {
++        errors_ |= stack_error;
++        return {};
++    }
++    const auto time = now();
++    charge(time);
++    stack_[depth_++] = {phase, time, ++serial_};
++    if (depth_ > maximum_depth_) maximum_depth_ = depth_;
++    add(phases_[position(phase)].calls);
++    return {depth_, serial_, true};
++}
++void Capture::leave(Token token, bool unwound) noexcept {
++    if (!token.entered) return;
++    if (finished_ || depth_ <= 1 || depth_ != token.depth || stack_[depth_ - 1].serial != token.serial) {
++        errors_ |= stack_error;
++        return;
++    }
++    const auto time = now();
++    charge(time);
++    const auto frame = stack_[--depth_];
++    auto& phase = phases_[position(frame.phase)];
++    std::uint64_t wall = 0, cpu = 0;
++    if (interval(frame.begin, time, wall, cpu)) {
++        add(phase.inclusive_wall, wall);
++        add(phase.inclusive_cpu, cpu);
++    }
++    if (unwound) add(phase.unwound);
++}
++Phase Capture::phase() const noexcept { return depth_ == 0 ? Phase::node_other : stack_[depth_ - 1].phase; }
++void Capture::undo_read(Phase owner) noexcept { add(undo_[position(owner)].reads); }
++void Capture::retained(Phase owner) noexcept { add(undo_[position(owner)].retained_decodes); }
++void Capture::omitted(Phase owner) noexcept { add(undo_[position(owner)].omitted_markers); }
++void Capture::replay_start(Phase owner) noexcept { add(undo_[position(owner)].replay_started); }
++void Capture::replay_end(Phase owner, Stamp begin, Stamp end, bool completed, bool unwound) noexcept {
++    auto& value = undo_[position(owner)];
++    if (completed) add(value.replay_completed);
++    if (unwound) add(value.replay_unwound);
++    std::uint64_t wall = 0, cpu = 0;
++    if (interval(begin, end, wall, cpu)) { add(value.replay_wall, wall); add(value.replay_cpu, cpu); }
++}
++void Capture::paths(std::uint64_t disconnected, std::uint64_t connected, bool indexed) noexcept {
++    disconnected_ = disconnected;
++    connected_ = connected;
++    indexed_ = indexed;
++    paths_recorded_ = true;
++}
++void Capture::repair(std::uint64_t blocks, std::uint64_t nodes, std::uint64_t roots) noexcept {
++    repair_blocks_ = blocks;
++    repair_nodes_ = nodes;
++    repair_roots_ = roots;
++}
++void Capture::validation(std::uint64_t transactions, bool repair) noexcept {
++    if ((operation_ == Operation::restore_branch) != repair) return;
++    add(validation_blocks_);
++    add(validation_transactions_, transactions);
++}
++void Capture::finish(Outcome outcome, bool added, bool tip_changed, const cupid::Hash* unavailable,
++                     std::uint64_t missing, const std::optional<cupid::Hash>& through) noexcept {
++    if (!active_) return;
++    if (finished_ || current_capture != this) { errors_ |= incomplete_capture; return; }
++    end_ = now();
++    if (depth_ != 1) errors_ |= stack_error;
++    charge(end_);
++    std::uint64_t wall = 0, cpu = 0;
++    if (interval(begin_, end_, wall, cpu)) {
++        auto& root = phases_[position(stack_[0].phase)];
++        root.inclusive_wall = wall;
++        root.inclusive_cpu = cpu;
++        if (outcome != Outcome::returned) add(root.unwound);
++        std::uint64_t sum_wall = 0, sum_cpu = 0;
++        for (const auto& phase : phases_) { add(sum_wall, phase.exclusive_wall); add(sum_cpu, phase.exclusive_cpu); }
++        if (sum_wall != wall || sum_cpu != cpu) errors_ |= stack_error;
++    }
++    outcome_ = outcome;
++    added_ = added;
++    tip_changed_ = tip_changed;
++    if (unavailable) unavailable_ = *unavailable;
++    missing_ = missing;
++    if (through) through_ = through;
++    depth_ = 0;
++    finished_ = true;
++    current_capture = nullptr;
++}
++void Capture::flush() noexcept {
++    if (!active_) return;
++    if (!finished_ || flushed_ || current_capture) { session_->errors_ |= incomplete_capture; return; }
++    const auto saved_errno = errno;
++    const auto flush_begin = now();
++    auto connected_with_candidate = connected_;
++    if (indexed_ || tip_changed_) add(connected_with_candidate);
++    Output output;
++    output.append("{\"type\":\"reorg_profile\",\"version\":1,\"sequence\":%" PRIu64
++        ",\"operation\":\"%s\",\"height\":%" PRIu64 ",\"outcome\":\"%s\",\"errors\":%u,"
++        "\"begin_monotonic_ns\":%" PRIu64 ",\"end_monotonic_ns\":%" PRIu64
++        ",\"begin_thread_cpu_ns\":%" PRIu64 ",\"end_thread_cpu_ns\":%" PRIu64
++        ",\"events\":%" PRIu64 ",\"maximum_depth\":%zu,\"target\":",
++        sequence_, operation_ == Operation::accept_block ? "accept_block" : "restore_branch", height_,
++        outcome_names[static_cast<std::size_t>(outcome_)], errors_, begin_.wall, end_.wall,
++        begin_.cpu, end_.cpu, events_, maximum_depth_);
++    output.hash(target_);
++    output.append(",\"candidate\":"); output.hash(candidate_);
++    output.append(",\"previous_tip\":"); output.hash(previous_tip_);
++    output.append(",\"unavailable\":"); output.hash(unavailable_);
++    output.append(",\"replay_through\":");
++    if (through_) output.hash(*through_); else output.append("null");
++    output.append(",\"missing_bodies\":%" PRIu64 ",\"added\":%s,\"tip_changed\":%s,\"indexed_reorg\":%s,\"paths_recorded\":%s,"
++        "\"commit_acknowledged\":%s,\"disconnected\":%" PRIu64 ",\"connected_existing\":%" PRIu64
++        ",\"connected_with_candidate\":%" PRIu64 ",\"repair_blocks\":%" PRIu64
++        ",\"repair_nodes\":%" PRIu64 ",\"repair_roots\":%" PRIu64
++        ",\"validation_attempts\":%" PRIu64 ",\"validation_transactions\":%" PRIu64 ",\"phases\":[",
++        missing_, added_ ? "true" : "false", tip_changed_ ? "true" : "false", indexed_ ? "true" : "false",
++        paths_recorded_ ? "true" : "false",
++        commit_acknowledged_ ? "true" : "false", disconnected_, connected_,
++        connected_with_candidate, repair_blocks_, repair_nodes_, repair_roots_,
++        validation_blocks_, validation_transactions_);
++    bool comma = false;
++    for (std::size_t i = 0; i < phase_count; ++i) {
++        const auto& p = phases_[i];
++        if (p.calls == 0) continue;
++        output.append("%s{\"phase\":\"%s\",\"calls\":%" PRIu64 ",\"unwound\":%" PRIu64
++            ",\"exclusive_wall_ns\":%" PRIu64 ",\"inclusive_wall_ns\":%" PRIu64
++            ",\"exclusive_cpu_ns\":%" PRIu64 ",\"inclusive_cpu_ns\":%" PRIu64 "}",
++            comma ? "," : "", phase_names[i], p.calls, p.unwound, p.exclusive_wall,
++            p.inclusive_wall, p.exclusive_cpu, p.inclusive_cpu);
++        comma = true;
++    }
++    output.append("],\"undo_by_caller_phase\":[");
++    comma = false;
++    for (std::size_t i = 0; i < phase_count; ++i) {
++        const auto& u = undo_[i];
++        if (u.reads == 0) continue;
++        output.append("%s{\"phase\":\"%s\",\"reads\":%" PRIu64 ",\"retained_decodes\":%" PRIu64
++            ",\"omitted_markers\":%" PRIu64 ",\"replay_started\":%" PRIu64 ",\"replay_completed\":%" PRIu64
++            ",\"replay_unwound\":%" PRIu64 ",\"replay_wall_ns\":%" PRIu64 ",\"replay_cpu_ns\":%" PRIu64 "}",
++            comma ? "," : "", phase_names[i], u.reads, u.retained_decodes, u.omitted_markers,
++            u.replay_started, u.replay_completed, u.replay_unwound, u.replay_wall, u.replay_cpu);
++        comma = true;
++    }
++    output.append("]}\n");
++    if (!output.write()) errors_ |= output_error;
++    const auto flush_end = now();
++    std::uint64_t wall = 0, cpu = 0;
++    if (interval(flush_begin, flush_end, wall, cpu)) {
++        if (!checked_clock::add(session_->flush_wall_, wall)) errors_ |= overflow;
++        if (wall > session_->maximum_flush_wall_) session_->maximum_flush_wall_ = wall;
++    }
++    ++session_->records_;
++    session_->errors_ |= errors_;
++    flushed_ = true;
++    errno = saved_errno;
++}
++
++PhaseScope::PhaseScope(Phase phase) noexcept : capture_(Capture::current()) {
++    if (capture_) { exceptions_ = std::uncaught_exceptions(); token_ = capture_->enter(phase); }
++}
++void PhaseScope::stop() noexcept {
++    if (capture_ && token_.entered) {
++        capture_->leave(token_, std::uncaught_exceptions() > exceptions_);
++        token_.entered = false;
++    }
++}
++UndoReadScope::UndoReadScope() noexcept
++    : capture_(Capture::current()), owner_(capture_ ? capture_->phase() : Phase::node_other), scope_(Phase::undo_read) {
++    if (capture_) capture_->undo_read(owner_);
++}
++void UndoReadScope::retained() noexcept { if (capture_) capture_->retained(owner_); }
++void UndoReadScope::omitted() noexcept { if (capture_) capture_->omitted(owner_); }
++ReplayScope::ReplayScope(Phase owner) noexcept
++    : capture_(Capture::current()), owner_(owner), scope_(Phase::omitted_replay) {
++    if (capture_) { begin_ = now(); exceptions_ = std::uncaught_exceptions(); capture_->replay_start(owner_); }
++}
++ReplayScope::~ReplayScope() noexcept {
++    if (capture_) capture_->replay_end(owner_, begin_, now(), completed_, std::uncaught_exceptions() > exceptions_);
++}
++} // namespace reorg_timing
+diff --git a/benchmarks/reorg_timing.hpp b/benchmarks/reorg_timing.hpp
+new file mode 100644
+index 0000000..d31b089
+--- /dev/null
++++ b/benchmarks/reorg_timing.hpp
+@@ -0,0 +1,202 @@
++// Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
++#pragma once
++
++#include "cupid/chain.hpp"
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <exception>
++#include <type_traits>
++#include <utility>
++
++// Temporary, Linux-only diagnostic. No probe changes a validation result.
++// The separate profile executable enables this with CUPID_REORG_PROFILE_HEIGHT.
++namespace reorg_timing {
++enum class Phase : unsigned {
++    node_other, chainstate_other, chain_other, candidate_validation, fork_paths,
++    fork_body_availability, scratch_reconstruction, candidate_metadata,
++    parent_key_check, primary_apply, selected_state_check, node_policy,
++    owner_prepare, root_publication, primary_commit, owner_publication,
++    chain_publication, post_commit, pending_persistence, fee_publication,
++    undo_read, omitted_replay, omitted_body_read, omitted_validation,
++    omitted_commitment, repair_lineage, repair_ancestor_tree, repair_validation,
++    repair_apply, repair_finalize, repair_other, count
++};
++inline constexpr std::size_t phase_count = static_cast<std::size_t>(Phase::count);
++inline constexpr std::size_t stack_capacity = 16, attempt_capacity = 128;
++inline constexpr std::size_t output_capacity = 32768;
++enum class Operation : unsigned { accept_block, restore_branch };
++enum class Outcome : unsigned { running, returned, body_unavailable, branch_unavailable, exception };
++enum Error : std::uint32_t {
++    invalid_clock = 1U, backward_clock = 2U, overflow = 4U, stack_error = 8U,
++    nested_capture = 16U, incomplete_capture = 32U, output_error = 64U,
++    capacity_exceeded = 128U
++};
++struct Stamp { std::uint64_t wall = 0, cpu = 0; bool valid = false; };
++struct PhaseResult {
++    std::uint64_t exclusive_wall = 0, inclusive_wall = 0;
++    std::uint64_t exclusive_cpu = 0, inclusive_cpu = 0;
++    std::uint64_t calls = 0, unwound = 0;
++};
++struct UndoResult {
++    std::uint64_t reads = 0, retained_decodes = 0, omitted_markers = 0;
++    std::uint64_t replay_started = 0, replay_completed = 0, replay_unwound = 0;
++    std::uint64_t replay_wall = 0, replay_cpu = 0;
++};
++struct Token { std::size_t depth = 0; std::uint64_t serial = 0; bool entered = false; };
++class Capture;
++
++// Initialized before Node construction. The destructor prints only the final
++// diagnostic summary, after all Node locals have been destroyed.
++class Session {
++public:
++    Session();
++    ~Session() noexcept;
++    Session(const Session&) = delete;
++    Session& operator=(const Session&) = delete;
++private:
++    friend class Capture;
++    bool enabled_ = false;
++    std::uint64_t height_ = 0, attempts_ = 0, records_ = 0, dropped_ = 0;
++    std::uint64_t flush_wall_ = 0, maximum_flush_wall_ = 0;
++    std::uint32_t errors_ = 0;
++};
++
++class Capture {
++public:
++    Capture(Operation operation, std::uint64_t height, const cupid::Hash& target,
++            const cupid::Hash& previous_tip, std::optional<cupid::Hash> through = {}) noexcept;
++    ~Capture() noexcept;
++    Capture(const Capture&) = delete;
++    Capture& operator=(const Capture&) = delete;
++    void finish(Outcome outcome, bool added = false, bool tip_changed = false,
++                const cupid::Hash* unavailable = nullptr, std::uint64_t missing = 0,
++                const std::optional<cupid::Hash>& through = {}) noexcept;
++    void flush() noexcept;
++    Token enter(Phase phase) noexcept;
++    void leave(Token token, bool unwound) noexcept;
++    Phase phase() const noexcept;
++    void undo_read(Phase owner) noexcept;
++    void retained(Phase owner) noexcept;
++    void omitted(Phase owner) noexcept;
++    void replay_start(Phase owner) noexcept;
++    void replay_end(Phase owner, Stamp begin, Stamp end, bool completed, bool unwound) noexcept;
++    void candidate(const cupid::Hash& id) noexcept { candidate_ = id; }
++    void paths(std::uint64_t disconnected, std::uint64_t connected, bool indexed) noexcept;
++    void commit() noexcept { commit_acknowledged_ = true; }
++    void repair(std::uint64_t blocks, std::uint64_t nodes, std::uint64_t roots) noexcept;
++    void validation(std::uint64_t transactions, bool repair) noexcept;
++    static Capture* current() noexcept;
++private:
++    struct Frame { Phase phase = Phase::node_other; Stamp begin{}; std::uint64_t serial = 0; };
++    Session* session_ = nullptr;
++    std::array<Frame, stack_capacity> stack_{};
++    std::array<PhaseResult, phase_count> phases_{};
++    std::array<UndoResult, phase_count> undo_{};
++    Operation operation_;
++    Outcome outcome_ = Outcome::running;
++    Stamp begin_{}, end_{}, last_{};
++    std::uint64_t sequence_ = 0, serial_ = 0, events_ = 0, height_ = 0;
++    cupid::Hash target_{}, candidate_{}, previous_tip_{}, unavailable_{};
++    std::optional<cupid::Hash> through_;
++    std::uint64_t disconnected_ = 0, connected_ = 0, missing_ = 0;
++    std::uint64_t repair_blocks_ = 0, repair_nodes_ = 0, repair_roots_ = 0;
++    std::uint64_t validation_blocks_ = 0, validation_transactions_ = 0;
++    std::size_t depth_ = 0, maximum_depth_ = 0;
++    std::uint32_t errors_ = 0;
++    bool active_ = false, finished_ = false, flushed_ = false;
++    bool added_ = false, tip_changed_ = false, indexed_ = false, paths_recorded_ = false;
++    bool commit_acknowledged_ = false;
++    void add(std::uint64_t& value, std::uint64_t amount = 1) noexcept;
++    bool interval(Stamp begin, Stamp end, std::uint64_t& wall, std::uint64_t& cpu) noexcept;
++    void charge(Stamp time) noexcept;
++};
++
++class PhaseScope {
++public:
++    explicit PhaseScope(Phase phase) noexcept;
++    ~PhaseScope() noexcept { stop(); }
++    PhaseScope(const PhaseScope&) = delete;
++    PhaseScope& operator=(const PhaseScope&) = delete;
++    void stop() noexcept;
++private:
++    Capture* capture_ = nullptr;
++    Token token_{};
++    int exceptions_ = 0;
++};
++class UndoReadScope {
++public:
++    UndoReadScope() noexcept;
++    void retained() noexcept;
++    void omitted() noexcept;
++    Phase owner() const noexcept { return owner_; }
++private:
++    Capture* capture_;
++    Phase owner_;
++    PhaseScope scope_;
++};
++class ReplayScope {
++public:
++    explicit ReplayScope(Phase owner) noexcept;
++    ~ReplayScope() noexcept;
++    void success() noexcept { completed_ = true; }
++    ReplayScope(const ReplayScope&) = delete;
++    ReplayScope& operator=(const ReplayScope&) = delete;
++private:
++    Capture* capture_;
++    Phase owner_;
++    Stamp begin_{};
++    int exceptions_ = 0;
++    bool completed_ = false;
++    PhaseScope scope_;
++};
++
++inline void candidate(const cupid::Hash& id) noexcept {
++    if (auto* capture = Capture::current()) capture->candidate(id);
++}
++inline void paths(std::uint64_t disconnected, std::uint64_t connected, bool indexed) noexcept {
++    if (auto* capture = Capture::current()) capture->paths(disconnected, connected, indexed);
++}
++inline void committed() noexcept { if (auto* capture = Capture::current()) capture->commit(); }
++inline void repaired(std::uint64_t blocks, std::uint64_t nodes, std::uint64_t roots) noexcept {
++    if (auto* capture = Capture::current()) capture->repair(blocks, nodes, roots);
++}
++inline void validation(std::uint64_t transactions, bool repair = false) noexcept {
++    if (auto* capture = Capture::current()) capture->validation(transactions, repair);
++}
++
++// The original owner operation is a callable so every transaction and temporary
++// has returned/unwound before formatting or stderr I/O. The wrapper preserves
++// the exact return value and exception, including typed availability requests.
++template<class Function>
++auto observe(Operation operation, std::uint64_t height, const cupid::Hash& target,
++             const cupid::Hash& previous_tip, std::optional<cupid::Hash> through,
++             Function&& function) -> std::invoke_result_t<Function&> {
++    Capture capture(operation, height, target, previous_tip, through);
++    try {
++        if constexpr (std::is_void_v<std::invoke_result_t<Function&>>) {
++            function();
++            capture.finish(Outcome::returned);
++            capture.flush();
++        } else {
++            auto result = function();
++            capture.finish(Outcome::returned, result.added, result.tip_changed);
++            capture.flush();
++            return result;
++        }
++    } catch (const cupid::BlockBodyUnavailable& error) {
++        capture.finish(Outcome::body_unavailable, false, false, &error.id,
++                       error.recovery.empty() ? 1 : error.recovery.size());
++        capture.flush();
++        throw;
++    } catch (const cupid::BranchStateUnavailable& error) {
++        capture.finish(Outcome::branch_unavailable, false, false, &error.id, 0, error.replay_through);
++        capture.flush();
++        throw;
++    } catch (...) {
++        capture.finish(Outcome::exception);
++        capture.flush();
++        throw;
++    }
++}
++} // namespace reorg_timing
+diff --git a/src/chain.cpp b/src/chain.cpp
+index 12344e2..3a411cf 100644
+--- a/src/chain.cpp
++++ b/src/chain.cpp
+@@ -5,6 +5,9 @@
+ #if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+ #include "startup_timing.hpp"
+ #endif
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++#include "reorg_timing.hpp"
++#endif
+ #include "chain_paths.hpp"
+ #include "persistent_undo.hpp"
+ #include "reorg_state.hpp"
+@@ -629,6 +632,9 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
+                             const Hash* authenticated_parent_root,
+                             const std::function<detail::ReorgState&()>& prepare_reorg,
+                             const MissingForkBodies& missing_fork_bodies) {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    reorg_timing::PhaseScope timing(reorg_timing::Phase::chain_other);
++#endif
+     const auto id = block_id(b.header);
+     require_current_metadata();
+     std::optional<detail::ChainMetadataIndex::Preparation> metadata_preparation;
+@@ -664,6 +670,9 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
+     }
+     const detail::SpanBlockPath resident_disconnect(paths.disconnect), resident_connect(paths.connect);
+     const auto require_fork_bodies = [&](const BlockPath& disconnect, const BlockPath& connect) {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++        reorg_timing::PhaseScope availability(reorg_timing::Phase::fork_body_availability);
++#endif
+         if (!missing_fork_bodies) return;
+         auto missing = missing_fork_bodies(disconnect, connect);
+         if (missing.empty()) return;
+@@ -706,10 +715,19 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
+             parent_view = &*compared;
+         } else parent_view = authenticated_parent;
+     }
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    reorg_timing::PhaseScope validation(reorg_timing::Phase::candidate_validation);
++#endif
+     auto delta = validate_block_delta(b, headers, *parent_view, params_, now);
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    validation.stop();
++#endif
+     std::optional<IndexedPaths> indexed_paths;
+     std::optional<detail::IndexedBlockPath> indexed_disconnect, indexed_connect;
+     if (indexed_reorg) {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++        reorg_timing::PhaseScope preparation(reorg_timing::Phase::fork_paths);
++#endif
+         // Invalid candidate bodies cannot leave a whole speculative suffix.
+         // Full root equality below checks this independently reconstructed parent.
+         indexed_paths.emplace(prepare_indexed_paths(b.header.previous));
+@@ -724,12 +742,18 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
+     const BlockPath& disconnect = indexed_disconnect ? static_cast<const BlockPath&>(*indexed_disconnect) :
+                                                       resident_disconnect;
+     const BlockPath& connect = indexed_connect ? static_cast<const BlockPath&>(*indexed_connect) : resident_connect;
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    reorg_timing::paths(disconnect.size(), connect.size(), indexed_reorg);
++#endif
+     Ledger additions;
+     auto prospective_counts = selected_counts();
+     detail::ReorgState* reorg = nullptr;
+     if (change.tip_changed) {
+         if (indexed_reorg) {
+             require_fork_bodies(disconnect, connect);
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++            reorg_timing::PhaseScope scratch(reorg_timing::Phase::scratch_reconstruction);
++#endif
+             reorg = &prepare_reorg();
+             if (reorg->counts() != prospective_counts) {
+                 *disagreement = true;
+@@ -767,6 +791,9 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
+     }
+     // Allocate before the durability boundary. Moving a prepared map node and
+     // appending an array to reserved capacity cannot fail from allocation.
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    reorg_timing::PhaseScope metadata(reorg_timing::Phase::candidate_metadata);
++#endif
+     const auto body = encode_block(b);
+     const auto body_hash = block_body_checksum(body);
+     std::map<Hash, ChainEntry> prepared;
+@@ -841,6 +868,9 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
+         }
+         prepared_lease = metadata_index_->pin(prepared_metadata, genesis_);
+     }
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    metadata.stop();
++#endif
+     // Complete all consensus checks before any durable or visible state change.
+     if (persist) {
+         const auto* selected_delta = change.tip_changed && extends_tip ? &entry.mapped().resident_delta() : nullptr;
+@@ -853,6 +883,9 @@ ChainChange Chain::add_impl(const Block& b, std::uint64_t now,
+         persist(ChainUpdate{id, entry.mapped(), body, tip_, change.tip_changed,
+                             disconnect, connect, *selected, selected_height});
+     }
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    reorg_timing::PhaseScope publication(reorg_timing::Phase::chain_publication);
++#endif
+     auto* installed = &entry.mapped();
+     if (metadata_index_) {
+         metadata_ = std::move(prepared_lease);
+diff --git a/src/chainstate.cpp b/src/chainstate.cpp
+index 10778cf..1b4098c 100644
+--- a/src/chainstate.cpp
++++ b/src/chainstate.cpp
+@@ -20,6 +20,9 @@
+ #if defined(CUPID_STARTUP_TIMING) && CUPID_STARTUP_TIMING
+ #include "startup_timing.hpp"
+ #endif
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++#include "reorg_timing.hpp"
++#endif
+ #include <sqlite3.h>
+ #include <algorithm>
+ #include <cerrno>
+@@ -1129,11 +1132,17 @@ struct Chainstate::Impl {
+     }
+ 
+     LedgerDelta replay_undo(const Chain& chain, const Block& block, const CoinViewScope* scope) {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++        reorg_timing::PhaseScope timing(reorg_timing::Phase::omitted_validation);
++#endif
+         return coin_view_read([&] {
+             const auto parent = materialized_root(block.header.previous);
+             const SqliteBranchNodes nodes(database, false, scope);
+             const detail::PersistentBranchView view(nodes, parent);
+             const auto headers = chain.validation_ancestry(block.header.previous);
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++            reorg_timing::validation(block.transactions.size());
++#endif
+             return validate_block_delta(block, headers, view, params, std::max(unix_time(), block.header.timestamp));
+         });
+     }
+@@ -1145,7 +1154,13 @@ struct Chainstate::Impl {
+         const auto replay = [&](const CoinViewScope* scope) {
+             // Preserve the typed absence so the peer runtime can fetch this
+             // body before trying the reorganization again.
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++            reorg_timing::PhaseScope timing(reorg_timing::Phase::omitted_body_read);
++#endif
+             const auto block = read_block(id, entry.body_hash);
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++            timing.stop();
++#endif
+             return replay_undo(chain, block, scope);
+         };
+         if (operation_active) return replay(nullptr);
+@@ -1907,6 +1922,9 @@ void Chainstate::load_impl(Chain& chain, BlockLog& legacy, ChainstateMode mode,
+ 
+ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint64_t now,
+                                     const std::function<void(const ChainUpdate&)>& prepare_policy) {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    reorg_timing::PhaseScope timing(reorg_timing::Phase::chainstate_other);
++#endif
+     auto& state = *impl_;
+     if (state.operation_active)
+         throw CoinViewError("cannot accept a block while a chainstate operation is active");
+@@ -1917,6 +1935,9 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
+         throw CoinViewError("chain does not belong to this persistent undo store");
+ 
+     const auto id = block_id(block.header);
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    reorg_timing::candidate(id);
++#endif
+     if (chain.contains(id)) {
+         const auto unchanged = chain.add(block, now);
+         if (state.durable_metadata && id != state.genesis)
+@@ -1960,6 +1981,9 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
+         }
+         const auto change = chain.add_from_selected(block, now, expected_tip, parent,
+             [&](const ChainUpdate& update) {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++                reorg_timing::PhaseScope parent_check(reorg_timing::Phase::parent_key_check);
++#endif
+                 transaction.require_phase(WritePhase::parent);
+                 if (update.previous_tip != expected_tip ||
+                     (direct && (!update.tip_changed || !update.disconnect.empty() || !update.connect.empty()))) {
+@@ -1986,6 +2010,10 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
+                 if (parent_nodes) parent_nodes->release_statements();
+                 if (old_selected_nodes) old_selected_nodes->release_statements();
+                 if (state.persistent) state.require_changes(before, 0);
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++                parent_check.stop();
++                reorg_timing::PhaseScope applying(reorg_timing::Phase::primary_apply);
++#endif
+                 transaction.begin_apply();
+                 std::size_t expected_writes = 0;
+                 if (state.persistent) {
+@@ -2002,6 +2030,10 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
+                 }
+                 state.update(chain, update);
+                 if (state.persistent) state.insert_root(update.id, prepared_roots.at(update.id));
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++                applying.stop();
++                reorg_timing::PhaseScope selected_check(reorg_timing::Phase::selected_state_check);
++#endif
+                 transaction.begin_selected();
+                 const auto& selected_tip = update.tip_changed ? update.id : expected_tip;
+                 state.require_tip(selected_tip);
+@@ -2045,7 +2077,13 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
+                     (void)state.require_root(prepared_roots, update.id);
+                     state.require_changes(before, expected_writes);
+                 }
+-                if (chain.disk_selected() && update.tip_changed)
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++                selected_check.stop();
++#endif
++                if (chain.disk_selected() && update.tip_changed) {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++                    reorg_timing::PhaseScope owner(reorg_timing::Phase::owner_prepare);
++#endif
+                     state.owner_index->prepare(expected_tip, state.require_root(expected_tip),
+                         selected_tip, state.require_root(prepared_roots, selected_tip), [&](const auto& apply) {
+                             for (std::uint64_t i = 0; i < update.disconnect.size(); ++i)
+@@ -2054,8 +2092,21 @@ ChainChange Chainstate::accept_block(Chain& chain, const Block& block, std::uint
+                                 apply(*chain.delta(update.connect.at(i)), false);
+                             apply(update.entry.resident_delta(), false);
+                         });
++                }
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++                reorg_timing::PhaseScope roots(reorg_timing::Phase::root_publication);
++#endif
+                 if (state.persistent) state.publish_roots(prepared_roots);
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++                roots.stop();
++                reorg_timing::PhaseScope commit(reorg_timing::Phase::primary_commit);
++#endif
+                 transaction.commit();
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++                reorg_timing::committed();
++                commit.stop();
++                reorg_timing::PhaseScope publication(reorg_timing::Phase::owner_publication);
++#endif
+                 if (chain.disk_selected() && update.tip_changed) state.owner_index->publish();
+             }, authenticated_parent ? &*authenticated_parent : nullptr, &state.failed,
+             old_selected ? &*old_selected : nullptr, authenticated_parent ? &parent_root : nullptr,
+@@ -2409,6 +2460,9 @@ bool Chainstate::restore_omitted_body(const Chain& chain, const Block& block) {
+ }
+ 
+ void Chainstate::restore_omitted_branch(const Chain& chain, const Hash& target, std::optional<Hash> replay_through) {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    reorg_timing::observe(reorg_timing::Operation::restore_branch, 0, target, chain.tip(), replay_through, [&] {
++#endif
+     auto& state = *impl_;
+     require_usable();
+     if (!state.supports_branch_omissions || chain.undo_source_.lock() != state.undo_source)
+@@ -2416,6 +2470,9 @@ void Chainstate::restore_omitted_branch(const Chain& chain, const Hash& target,
+     if (target == state.genesis || !chain.contains(target))
+         throw Error("live branch recovery requires an accepted non-genesis block");
+ 
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    reorg_timing::PhaseScope timing(reorg_timing::Phase::repair_lineage);
++#endif
+     auto ancestor = target;
+     std::vector<Hash> lineage;
+     state.read_snapshot(chain.tip(), [&](const ReadTransactionScope&) {
+@@ -2464,10 +2521,16 @@ void Chainstate::restore_omitted_branch(const Chain& chain, const Hash& target,
+             lineage.push_back(*next);
+         }
+     });
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    timing.stop();
++#endif
+     if (lineage.empty()) return;
+     state.replay_branch(chain, ancestor, lineage, [&](const Hash& id, const Hash& checksum) {
+         return state.read_block(id, checksum);
+     });
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    });
++#endif
+ }
+ 
+ std::size_t Chainstate::omit_block_bodies(const std::filesystem::path& directory, const ConsensusParams& params,
+@@ -2735,6 +2798,9 @@ BranchRestoreReport Chainstate::Impl::replay_branch(const Chain& chain, const Ha
+         const SqliteBranchNodes nodes(database, false, &scope);
+         // Start from a complete tree. Replaying through a partially readable
+         // base could retain missing children on unaffected paths.
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++        reorg_timing::PhaseScope timing(reorg_timing::Phase::repair_ancestor_tree);
++#endif
+         detail::mark_branch_tree(nodes, root, [](const Hash&) { return true; });
+     }
+     transaction.begin_apply();
+@@ -2742,6 +2808,9 @@ BranchRestoreReport Chainstate::Impl::replay_branch(const Chain& chain, const Ha
+     {
+         const WriteViewScope scope(transaction, WritePhase::applying);
+         SqliteBranchNodes nodes(database, true, &scope);
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++        reorg_timing::PhaseScope timing(reorg_timing::Phase::repair_apply);
++#endif
+         std::optional<Statement> undo_lookup, undo_update;
+         if (supports_undo_omissions) {
+             undo_lookup.emplace(database, "SELECT arrival,work,state_hash,undo FROM blocks WHERE id=?1");
+@@ -2749,16 +2818,25 @@ BranchRestoreReport Chainstate::Impl::replay_branch(const Chain& chain, const Ha
+                                           "AND work=?4 AND state_hash=?5 AND undo=?6");
+         }
+         for (const auto& id : lineage) {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++            reorg_timing::PhaseScope validation(reorg_timing::Phase::repair_validation);
++#endif
+             const auto entry = chain.entry(id);
+             const auto block = read(id, entry.body_hash);
+             const auto& previous = block.header.previous;
+             const auto headers = chain.validation_ancestry(previous);
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++            reorg_timing::validation(block.transactions.size(), true);
++#endif
+             const auto delta = validate_block_delta(block, headers, detail::PersistentBranchView(nodes, root),
+                 params, std::max(unix_time(), block.header.timestamp));
+             const auto items = delta.spent.size() + delta.created.size() + delta.transaction_ids.size();
+             const auto canonical = codec::delta(delta);
+             if (items != entry.undo_items() || entry.undo_hash() != codec::state_hash(id, entry.work, canonical))
+                 throw CoinViewError("replayed branch undo differs from accepted history");
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++            validation.stop();
++#endif
+             root = detail::apply_branch_delta(nodes, root, delta);
+             if (root != require_root(id))
+                 throw CoinViewError("replayed branch root differs from accepted history");
+@@ -2773,6 +2851,9 @@ BranchRestoreReport Chainstate::Impl::replay_branch(const Chain& chain, const Ha
+         report.replayed_blocks = lineage.size();
+         report.restored_nodes = nodes.inserted();
+     }
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    reorg_timing::PhaseScope finalizing(reorg_timing::Phase::repair_finalize);
++#endif
+     if (supports_branch_omissions) {
+         Statement restored(database, "DELETE FROM branch_omissions WHERE block_id=?1");
+         for (const auto& id : lineage) {
+@@ -2787,12 +2868,22 @@ BranchRestoreReport Chainstate::Impl::replay_branch(const Chain& chain, const Ha
+     }
+     require_changes(before, report.restored_nodes + report.restored_roots + report.restored_undos);
+     require_tip(chain.tip());
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    reorg_timing::repaired(report.replayed_blocks, report.restored_nodes, report.restored_roots);
++#endif
+     if (report.restored_nodes == 0 && report.restored_roots == 0 && report.restored_undos == 0) {
+         if (!transaction.close()) throw CoinViewError("branch recovery transaction cleanup failed");
+         return report;
+     }
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    finalizing.stop();
++    reorg_timing::PhaseScope commit(reorg_timing::Phase::primary_commit);
++#endif
+     transaction.begin_selected();
+     transaction.commit();
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    reorg_timing::committed();
++#endif
+     return report;
+ }
+ 
+diff --git a/src/main.cpp b/src/main.cpp
+index ee4ca1c..96b0e29 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -13,6 +13,9 @@
+ #include "mining_work_cli.hpp"
+ #include "restart_metadata_cli.hpp"
+ #include "watch_cli.hpp"
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++#include "reorg_timing.hpp"
++#endif
+ #include <openssl/crypto.h>
+ #include <openssl/ui.h>
+ #include <sqlite3.h>
+@@ -1006,6 +1009,9 @@ void run_local_rpc(const std::filesystem::path& directory, const ConsensusParams
+ 
+ int main(int argc, char** argv) {
+     try {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++        reorg_timing::Session reorg_profile_session;
++#endif
+         using namespace cupid;
+         int index = 1;
+         std::filesystem::path directory;
+diff --git a/src/node.cpp b/src/node.cpp
+index 7d471f4..25ee787 100644
+--- a/src/node.cpp
++++ b/src/node.cpp
+@@ -2,6 +2,9 @@
+ #include "cupid/node.hpp"
+ #include "cupid/fee_estimate.hpp"
+ #include "wallet_selection.hpp"
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++#include "reorg_timing.hpp"
++#endif
+ #include <algorithm>
+ #include <cerrno>
+ #include <cstring>
+@@ -432,6 +435,10 @@ void Node::publish_pending(PendingState candidate, std::uint64_t now, std::optio
+ }
+ 
+ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    return reorg_timing::observe(reorg_timing::Operation::accept_block, block.header.height,
++        block.header.previous, chain_.tip(), {}, [&]() -> ChainChange {
++#endif
+     chainstate_.require_usable();
+     static_assert(std::is_nothrow_move_assignable_v<PendingState>);
+     PendingState prepared_pending;
+@@ -439,6 +446,9 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
+     bool reorganization = false;
+     auto change = chainstate_.accept_block(chain_, block, now,
+         [this, &prepared_pending, &observed_at, &reorganization](const ChainUpdate& update) {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++            reorg_timing::PhaseScope timing(reorg_timing::Phase::node_policy);
++#endif
+             if (update.tip_changed) {
+                 reorganization = !update.disconnect.empty();
+                 observed_at = clock_();
+@@ -457,10 +467,18 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
+             }
+         });
+     if (change.tip_changed) {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++        reorg_timing::PhaseScope timing(reorg_timing::Phase::post_commit);
++#endif
+         // Both Chain and policy state were prepared before durability. Publishing
+         // this state cannot allocate; its separate file is written afterward.
+         pending_ = std::move(prepared_pending);
+-        try { save_pending(pending_, observed_at); }
++        try {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++            reorg_timing::PhaseScope persistence(reorg_timing::Phase::pending_persistence);
++#endif
++            save_pending(pending_, observed_at);
++        }
+         catch (const Error& e) {
+             fee_estimator_.unavailable(chain_.tip_header().height);
+             throw Error(std::string("block was saved, but mempool persistence failed: ") + e.what());
+@@ -469,9 +487,15 @@ ChainChange Node::accept_block(const Block& block, std::uint64_t now) {
+             fee_estimator_.unavailable(chain_.tip_header().height);
+             throw;
+         }
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++        reorg_timing::PhaseScope fees(reorg_timing::Phase::fee_publication);
++#endif
+         fee_estimator_.published(chain_, pending_.scores, std::nullopt, !reorganization, reorganization);
+     }
+     return change;
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++    });
++#endif
+ }
+ 
+ std::size_t Node::try_accept_losing_batch(std::span<const Block> blocks, std::uint64_t now) {
+diff --git a/src/persistent_undo.cpp b/src/persistent_undo.cpp
+index 3970232..8f677ca 100644
+--- a/src/persistent_undo.cpp
++++ b/src/persistent_undo.cpp
+@@ -3,6 +3,9 @@
+ #include "chainstate_codec.hpp"
+ #include "chainstate_sqlite.hpp"
+ #include "chainstate_undo_omission.hpp"
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++#include "reorg_timing.hpp"
++#endif
+ #include <sqlite3.h>
+ #include <algorithm>
+ 
+@@ -60,6 +63,9 @@ public:
+ 
+     std::shared_ptr<const LedgerDelta> read(const Chain& chain, const Hash& id, const Work& work,
+                                            const Hash& expected_hash) const override {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++        reorg_timing::UndoReadScope timing;
++#endif
+         if (failed_) throw CoinViewError("chainstate is unavailable; reopen the node");
+         const auto before = sqlite3_txn_state(database_, "main");
+         const bool autocommit = sqlite3_get_autocommit(database_) != 0;
+@@ -95,10 +101,16 @@ public:
+                 const auto arrival = static_cast<std::uint64_t>(position);
+                 if (arrival > *omission_prefix_) throw CoinViewError("undo omission is outside the restart anchor");
+                 omitted_items = omitted::check(undo, arrival, id, expected_hash);
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++                timing.omitted();
++#endif
+             } else {
+                 if (codec::state_hash(id, work, undo) != expected_hash)
+                     throw CoinViewError("persistent undo commitment differs from the loaded chain index");
+                 result = std::make_shared<const LedgerDelta>(codec::delta(undo));
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++                timing.retained();
++#endif
+             }
+             if (query.row()) throw CoinViewError("persistent undo record is duplicated");
+         } catch (const CoinViewError&) {
+@@ -110,11 +122,23 @@ public:
+         // do not acquire or silently substitute a different snapshot.
+         require_snapshot();
+         if (omitted_items) {
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++            reorg_timing::ReplayScope replay(timing.owner());
++#endif
+             auto delta = replay_(chain, id, *omitted_items);
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++            reorg_timing::PhaseScope commitment(reorg_timing::Phase::omitted_commitment);
++#endif
+             if (undo_commitment(id, work, delta) != expected_hash)
+                 throw CoinViewError("replayed undo differs from the loaded chain index");
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++            commitment.stop();
++#endif
+             require_snapshot();
+             result = std::make_shared<const LedgerDelta>(std::move(delta));
++#if defined(CUPID_REORG_TIMING) && CUPID_REORG_TIMING
++            replay.success();
++#endif
+         }
+         return result;
+     }

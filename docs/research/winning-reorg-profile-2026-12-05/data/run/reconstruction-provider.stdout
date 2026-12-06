@@ -1,0 +1,3 @@
+Running regtest peer service with 1 listener(s) and 0 configured peer(s)
+Stopped regtest peer service
+{"network":"regtest","height":3001,"tip":"081508ffcda9c645c086b6bc7553a114b9e49587fbeb2ddd1d78a01def18cc94a198aeda522f43fce9df47653d7f6697","chainwork":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bba0","utxos":3184,"stored_blocks":3511,"mempool":0,"indexed_chain_metadata":false,"recovered_tail":false}

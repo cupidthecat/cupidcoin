@@ -1,5 +1,12 @@
 # Validation record
 
+Latest evidence for `3e321eb98998db10019da058881cd97ea0348ef8` is in the
+[shipping-package recovery qualification](research/sustained-recovery-3e321eb98998-2026-12-05.md)
+and the separate [focused winning-reorganization profile](research/winning-reorg-profile-2026-12-05.md).
+They preserve the earlier failures, exact configurations and remaining qualification limits.
+The [whitepaper](whitepaper.pdf) gives the concise protocol description;
+this page retains results at their original revisions.
+
 The optional [authenticated branch state](persistent-branch-state.md) and lazy undo integration merged in [PR 135](https://github.com/cupidthecat/cupidcoin/pull/135) on December 3, 2026. Hosted validation on `d9d13667b680e37b9b8fcfa7b0aae24875dea15c` passed GCC x86-64 and ARM64, Clang sanitizers, Linux and Ubuntu packaging/installation for both architectures, and native Windows x64 and macOS arm64/x86-64 wallet storage. Default-branch attestation jobs were skipped on the PR by design. The focused integration and fault-injection results, raw benchmark data and limits are recorded in the branch-state document. Full-history startup, retained roots and selected state, storage growth and pruning still require qualification; the passing checks do not establish production readiness or independent review.
 
 The deterministic wallet, watch-only queries, UTXO pages and fee observations passed ten focused CTest suites under both GCC 13.3 and Clang 18.1 with address and undefined-behavior sanitizers on WSL x86-64, using OpenSSL 3.5.10 and SQLite 3.54.1. The end-to-end wallet CLI reported 101 checks, including multi-key spending, backup and stale-backup recovery, explicit legacy migration, exact amounts and fees, conflicting spends, two-node partition/reorganization recovery, and cursor rejection. The wallet-history suite reported 478 checks, watch CLI 81, and fee observation 115. The existing offline-payment suite still reported 121 checks. The vault tests include process-exit and injected publication failures, not device power loss. Two 31-page whitepaper builds produced the same SHA-256 digest `f8dbf844279704ab759c9cf64387f16999bf48a8cbbe5db3740300a126a3c059`. These runs are development tests, not independent security review or native Windows/macOS qualification.

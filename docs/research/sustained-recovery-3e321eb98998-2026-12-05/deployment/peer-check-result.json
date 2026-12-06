@@ -1,0 +1,254 @@
+{
+  "candidate": "3e321eb98998db10019da058881cd97ea0348ef8",
+  "source_tree": "81e6b08b5eceb6ff1939cbd2c691c710f8669598",
+  "source_date_epoch": 1796533493,
+  "checker_git_blob": "8147c349460890bec79622f2db3ce591b3e40560",
+  "started_utc": "2026-12-06T06:00:14.008388+00:00",
+  "limits": {
+    "max_passes": 8,
+    "max_blocks": 4,
+    "max_bytes": 1048576,
+    "max_time_ms": 5000,
+    "min_height": 14
+  },
+  "checker_timeout_seconds": 180,
+  "cleanup_grace_seconds": 10,
+  "wrapper_sha256": "d0677fe41d447ac0debb386d97e4ff5c21edcfbc8bb867bb5de2e32afe724183",
+  "python": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+  "pid": 166771,
+  "timed_out": false,
+  "failures": [],
+  "scope": "One bounded pull-only testnet-v1 check of the two named IPv4 seeds after owner release. This is an unsigned local observation, not independent operators or a new package/signature qualification.",
+  "inputs_before": {
+    "checker": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/qualify-retained-undo-release/contrib/check-testnet-peers.py",
+      "bytes": 11531,
+      "sha256": "bfae01fb4753e8368a3f158e4c7d26358f000c7e20c8de4258029d241b1993e2"
+    },
+    "node": {
+      "path": "/home/LOCAL_USER/cupid-attested-corrected-binaries-b75usz7w/cupidcoin",
+      "bytes": 9752632,
+      "sha256": "5e2301ed88fbae38aa581539de2398bf53c68ad1578f38bdef148dcf76cd7135"
+    },
+    "candidate_source": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/candidate-source.json",
+      "bytes": 627,
+      "sha256": "ffc2f4760f561ccb45a0b5fb67f01d118534af9e64c27ed3ff8cd2a0a9b110a8"
+    },
+    "package_identity": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/release-package-identity.json",
+      "bytes": 3424,
+      "sha256": "86da5d9084130e84064f7c85af2d62eebd3a4cffef31332e874a47793fce6076"
+    },
+    "earlier_peer_report": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/public-peer-probe.json",
+      "bytes": 2906,
+      "sha256": "d08e81c427277f1cb832d773b39ca71ee6cf8ef5e9d792a8ea72fb4063ced3ab"
+    },
+    "earlier_invocation": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/exercise_candidate_3e321eb98998.py",
+      "bytes": 4833,
+      "sha256": "9be87db5fb4ef67850b51312cd048c58e1dfc486cdabd8ba92eeef78165b5765"
+    },
+    "sustained_acceptance": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-release/independent-reconciliation.json",
+      "bytes": 13867,
+      "sha256": "e663d40cce4ed4e2f25253690b0530a0a080186ddc60f0a59c22c4ca2d899171"
+    }
+  },
+  "scratch": "/home/LOCAL_USER/cupid-post-upgrade-peers-z8lk3_sn",
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/mnt/c/Users/LOCAL_USER/cupidcoin/build/qualify-retained-undo-release/contrib/check-testnet-peers.py",
+    "/home/LOCAL_USER/cupid-attested-corrected-binaries-b75usz7w/cupidcoin",
+    "45.56.117.237:39454",
+    "3.144.252.148:39454",
+    "--network",
+    "testnet-v1",
+    "--max-passes",
+    "8",
+    "--max-blocks",
+    "4",
+    "--max-bytes",
+    "1048576",
+    "--max-time-ms",
+    "5000",
+    "--min-height",
+    "14",
+    "--compare-ancestry"
+  ],
+  "checker_pid": 166776,
+  "checker_returncode": 0,
+  "checker_monotonic_seconds": 7.676725278999584,
+  "report": {
+    "network": "testnet-v1",
+    "status": "agreement",
+    "distinct_verified_tips": 1,
+    "limits": {
+      "max_passes": 8,
+      "max_blocks": 4,
+      "max_bytes": 1048576,
+      "max_time_ms": 5000,
+      "min_height": 14
+    },
+    "peers": [
+      {
+        "endpoint": "45.56.117.237:39454",
+        "status": "complete",
+        "passes": [
+          {
+            "new_blocks": 4,
+            "height": 4,
+            "stop": "block_limit",
+            "charged_bytes": 3561
+          },
+          {
+            "new_blocks": 4,
+            "height": 8,
+            "stop": "block_limit",
+            "charged_bytes": 3225
+          },
+          {
+            "new_blocks": 4,
+            "height": 12,
+            "stop": "block_limit",
+            "charged_bytes": 2889
+          },
+          {
+            "new_blocks": 2,
+            "height": 14,
+            "stop": "complete",
+            "charged_bytes": 7330
+          }
+        ],
+        "verified": {
+          "height": 14,
+          "tip": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+          "chainwork": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000329dd"
+        },
+        "started_at": "2026-12-06T06:00:14+00:00",
+        "elapsed_seconds": 3.93,
+        "finished_at": "2026-12-06T06:00:18+00:00"
+      },
+      {
+        "endpoint": "3.144.252.148:39454",
+        "status": "complete",
+        "passes": [
+          {
+            "new_blocks": 4,
+            "height": 4,
+            "stop": "block_limit",
+            "charged_bytes": 3561
+          },
+          {
+            "new_blocks": 4,
+            "height": 8,
+            "stop": "block_limit",
+            "charged_bytes": 3225
+          },
+          {
+            "new_blocks": 4,
+            "height": 12,
+            "stop": "block_limit",
+            "charged_bytes": 2889
+          },
+          {
+            "new_blocks": 2,
+            "height": 14,
+            "stop": "complete",
+            "charged_bytes": 7330
+          }
+        ],
+        "verified": {
+          "height": 14,
+          "tip": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+          "chainwork": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000329dd"
+        },
+        "started_at": "2026-12-06T06:00:18+00:00",
+        "elapsed_seconds": 3.597,
+        "finished_at": "2026-12-06T06:00:21+00:00"
+      }
+    ],
+    "ancestry": {
+      "status": "agreement",
+      "pairs": [
+        {
+          "left": "45.56.117.237:39454",
+          "right": "3.144.252.148:39454",
+          "comparison_height": 14,
+          "left_hash": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+          "right_hash": "00022698ad5379c692e265189b438731abefd73c380916be2b8be305a4b46aead1e9599c222f9808c6d5671ff396060e",
+          "relation": "identical"
+        }
+      ]
+    }
+  },
+  "process_cleanup": {
+    "actions": [],
+    "seconds": 0.0011105580015282612,
+    "initial_members": [],
+    "members": [],
+    "errors": []
+  },
+  "scratch_residue_before_removal": [],
+  "scratch_removed": true,
+  "inputs_after": {
+    "checker": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/qualify-retained-undo-release/contrib/check-testnet-peers.py",
+      "bytes": 11531,
+      "sha256": "bfae01fb4753e8368a3f158e4c7d26358f000c7e20c8de4258029d241b1993e2"
+    },
+    "node": {
+      "path": "/home/LOCAL_USER/cupid-attested-corrected-binaries-b75usz7w/cupidcoin",
+      "bytes": 9752632,
+      "sha256": "5e2301ed88fbae38aa581539de2398bf53c68ad1578f38bdef148dcf76cd7135"
+    },
+    "candidate_source": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/candidate-source.json",
+      "bytes": 627,
+      "sha256": "ffc2f4760f561ccb45a0b5fb67f01d118534af9e64c27ed3ff8cd2a0a9b110a8"
+    },
+    "package_identity": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/release-package-identity.json",
+      "bytes": 3424,
+      "sha256": "86da5d9084130e84064f7c85af2d62eebd3a4cffef31332e874a47793fce6076"
+    },
+    "earlier_peer_report": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/candidate-3e321eb98998/public-peer-probe.json",
+      "bytes": 2906,
+      "sha256": "d08e81c427277f1cb832d773b39ca71ee6cf8ef5e9d792a8ea72fb4063ced3ab"
+    },
+    "earlier_invocation": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/exercise_candidate_3e321eb98998.py",
+      "bytes": 4833,
+      "sha256": "9be87db5fb4ef67850b51312cd048c58e1dfc486cdabd8ba92eeef78165b5765"
+    },
+    "sustained_acceptance": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-release/independent-reconciliation.json",
+      "bytes": 13867,
+      "sha256": "e663d40cce4ed4e2f25253690b0530a0a080186ddc60f0a59c22c4ca2d899171"
+    }
+  },
+  "outputs": {
+    "public-peer-probe.json": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/post-upgrade-peer-check-3e321eb98998/public-peer-probe.json",
+      "bytes": 2905,
+      "sha256": "cda97225773f217bba1ee4e2f56489afb1245917bd77c5f19e1d56e5130a5c8a"
+    },
+    "public-peer-probe.stderr": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/post-upgrade-peer-check-3e321eb98998/public-peer-probe.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "check-testnet-peers.executed.py": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/post-upgrade-peer-check-3e321eb98998/check-testnet-peers.executed.py",
+      "bytes": 11531,
+      "sha256": "bfae01fb4753e8368a3f158e4c7d26358f000c7e20c8de4258029d241b1993e2"
+    }
+  },
+  "elapsed_monotonic_seconds": 7.790966455999296,
+  "finished_utc": "2026-12-06T06:00:21.799349+00:00",
+  "utc_span_seconds": 7.790961,
+  "passed": true
+}

@@ -1,0 +1,15 @@
+{
+  "attempt": 1,
+  "purpose": "Clone-only public fixture export",
+  "started_utc": "2026-12-06T05:09:15.488746+00:00",
+  "limit_seconds": 180,
+  "driver_sha256": "3a778436517a29c3a1389441be98d2f95fbea4793c07106a266ad09b74b33f30",
+  "plan_sha256": "de609203c89e940b0525bdb06dc5037179f79439bd6d049aa17b0c8059f354c0",
+  "timed_out": false,
+  "leftover_process_group": false,
+  "pid": 129423,
+  "returncode": 0,
+  "elapsed_seconds": 0.5693987539998489,
+  "finished_utc": "2026-12-06T05:09:16.058137+00:00",
+  "passed": true
+}

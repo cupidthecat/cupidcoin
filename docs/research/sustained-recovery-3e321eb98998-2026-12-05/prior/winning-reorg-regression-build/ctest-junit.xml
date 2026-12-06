@@ -1,0 +1,548 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="Linux-g++"
+	tests="99"
+	failures="0"
+	disabled="0"
+	skipped="0"
+	hostname="LOCAL_HOST"
+	time="329"
+	timestamp="2026-12-05T23:43:03"
+	>
+	<testcase name="pow_hashrate_smoke" classname="pow_hashrate_smoke" time="0.00265071" status="run">
+		<properties/>
+		<system-out>{"attempts":1024,"seconds":0.00117937,"hashes_per_second":868262}
+</system-out>
+	</testcase>
+	<testcase name="wallet_file" classname="wallet_file" time="12.6718" status="run">
+		<properties/>
+		<system-out>wallet_file: 388 checks passed; raw, seed-restored and rotation interruption boundaries
+</system-out>
+	</testcase>
+	<testcase name="hd_wallet" classname="hd_wallet" time="25.9811" status="run">
+		<properties/>
+		<system-out>Deterministic wallet recovery and publication checks passed
+</system-out>
+	</testcase>
+	<testcase name="source_sbom" classname="source_sbom" time="0.0657956" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="fee_variability" classname="fee_variability" time="0.0838266" status="run">
+		<properties/>
+		<system-out>432 headers, 11 coinbases, the published fee scenarios and seven damaged-archive cases passed
+</system-out>
+	</testcase>
+	<testcase name="verify_testnet_release" classname="verify_testnet_release" time="0.11145" status="run">
+		<properties/>
+		<system-out>.......
+----------------------------------------------------------------------
+Ran 7 tests in 0.026s
+
+OK
+</system-out>
+	</testcase>
+	<testcase name="crypto" classname="crypto" time="2.47998" status="run">
+		<properties/>
+		<system-out>crypto tests: 143 checks passed
+</system-out>
+	</testcase>
+	<testcase name="codec" classname="codec" time="0.0210045" status="run">
+		<properties/>
+		<system-out>codec checks passed: 6092
+</system-out>
+	</testcase>
+	<testcase name="consensus" classname="consensus" time="0.115245" status="run">
+		<properties/>
+		<system-out>consensus: 4014 checks passed
+</system-out>
+	</testcase>
+	<testcase name="node" classname="node" time="0.758167" status="run">
+		<properties/>
+		<system-out>node: 170 checks passed
+</system-out>
+	</testcase>
+	<testcase name="network" classname="network" time="29.3178" status="run">
+		<properties/>
+		<system-out>network checks passed: 392
+</system-out>
+	</testcase>
+	<testcase name="storage" classname="storage" time="7.40956" status="run">
+		<properties/>
+		<system-out>storage: 785 checks passed
+</system-out>
+	</testcase>
+	<testcase name="history_archive" classname="history_archive" time="2.79594" status="run">
+		<properties/>
+		<system-out>history archive: 508 checks passed
+</system-out>
+	</testcase>
+	<testcase name="lazy_undo" classname="lazy_undo" time="0.258805" status="run">
+		<properties/>
+		<system-out>lazy undo: 209 checks passed
+</system-out>
+	</testcase>
+	<testcase name="history_archive_cli" classname="history_archive_cli" time="21.6322" status="run">
+		<properties/>
+		<system-out>history archive CLI: 333 checks passed
+</system-out>
+	</testcase>
+	<testcase name="wire_checksum" classname="wire_checksum" time="0.0521616" status="run">
+		<properties/>
+		<system-out>three independent wire vectors, maximum-frame allocation guard and rejection checks passed
+</system-out>
+	</testcase>
+	<testcase name="address" classname="address" time="0.0137176" status="run">
+		<properties/>
+		<system-out>address vectors and mutation checks passed
+</system-out>
+	</testcase>
+	<testcase name="witness_proof" classname="witness_proof" time="0.306292" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="compact_target" classname="compact_target" time="0.230838" status="run">
+		<properties/>
+		<system-out>compact targets: 10037 target/work pairs, 41835 rejected
+</system-out>
+	</testcase>
+	<testcase name="asert_target" classname="asert_target" time="0.803487" status="run">
+		<properties/>
+		<system-out>ASERT matched 135208 compact targets and rejected six invalid cases
+</system-out>
+	</testcase>
+	<testcase name="mldsa_vectors" classname="mldsa_vectors" time="0.073388" status="run">
+		<properties/>
+		<system-out>ML-DSA-65 known answers: 25 NIST keygen, 30 NIST siggen, 15 NIST sigver, 210 Wycheproof sigver and EVP context boundary; 1603 checks passed
+</system-out>
+	</testcase>
+	<testcase name="seed_recovery" classname="seed_recovery" time="1.41885" status="run">
+		<properties/>
+		<system-out>seed_recovery: 420 checks passed; 25 official keygen cases, actual saved seed/expanded bytes, identity checks and full-backup fallback; registered live-buffer erasure observations
+</system-out>
+	</testcase>
+	<testcase name="wallet_derivation" classname="wallet_derivation" time="0.0329923" status="run">
+		<properties/>
+		<system-out>756 independently derived seeds match; all fixture paths are distinct
+</system-out>
+	</testcase>
+	<testcase name="cli" classname="cli" time="5.30021" status="run">
+		<properties/>
+		<system-out>cli: 71 checks passed; mined 102 blocks and confirmed a 1.25000000-coin payment
+</system-out>
+	</testcase>
+	<testcase name="network_server" classname="network_server" time="6.47459" status="run">
+		<properties/>
+		<system-out>network_server: 395 checks passed
+</system-out>
+	</testcase>
+	<testcase name="endpoint" classname="endpoint" time="4.76389" status="run">
+		<properties/>
+		<system-out>endpoint: 271 checks passed
+</system-out>
+	</testcase>
+	<testcase name="endpoint_cli" classname="endpoint_cli" time="1.40091" status="run">
+		<properties/>
+		<system-out>endpoint_cli: 137 checks passed
+</system-out>
+	</testcase>
+	<testcase name="dns_bootstrap" classname="dns_bootstrap" time="0.00201335" status="run">
+		<properties/>
+		<system-out>53 DNS bootstrap checks passed
+</system-out>
+	</testcase>
+	<testcase name="dns_bootstrap_cli" classname="dns_bootstrap_cli" time="0.041975" status="run">
+		<properties/>
+		<system-out>DNS bootstrap CLI rejection checks passed
+</system-out>
+	</testcase>
+	<testcase name="network_runtime" classname="network_runtime" time="21.5678" status="run">
+		<properties/>
+		<system-out>network_runtime: 2001 checks passed
+</system-out>
+	</testcase>
+	<testcase name="network_relay" classname="network_relay" time="8.92341" status="run">
+		<properties/>
+		<system-out>2694 runtime transaction relay checks passed
+</system-out>
+	</testcase>
+	<testcase name="network_download" classname="network_download" time="3.2224" status="run">
+		<properties/>
+		<system-out>377 shared download checks passed
+</system-out>
+	</testcase>
+	<testcase name="runtime_cli" classname="runtime_cli" time="32.3647" status="run">
+		<properties/>
+		<system-out>runtime_cli: 377 checks passed
+</system-out>
+	</testcase>
+	<testcase name="testnet_peer_probe" classname="testnet_peer_probe" time="16.7278" status="run">
+		<properties/>
+		<system-out>Testnet peer probe: agreement, ancestry, divergence, bounded progress and network rejection passed
+</system-out>
+	</testcase>
+	<testcase name="private_test_cli" classname="private_test_cli" time="24.5945" status="run">
+		<properties/>
+		<system-out>280 private network profile checks passed
+</system-out>
+	</testcase>
+	<testcase name="peer_cache" classname="peer_cache" time="1.35607" status="run">
+		<properties/>
+		<system-out>peer_cache: 793 checks passed
+</system-out>
+	</testcase>
+	<testcase name="persistent_tip" classname="persistent_tip" time="1.72158" status="run">
+		<properties/>
+		<system-out>persistent_tip: 516 checks passed
+</system-out>
+	</testcase>
+	<testcase name="owner_balance" classname="owner_balance" time="0.811793" status="run">
+		<properties/>
+		<system-out>payment owner-query VM steps before/after: 17/18
+owner queries, VM steps, full-scan steps before/after: 1/1, 17/18, 0/0
+control full-scan steps: 4096
+owner index pages released: 123, SQLite page size: 4096
+fragmented payment bytes, 99 and 1199 units plus fee: 5482/10749
+exact match with 0 reserved, owner VM steps: 15 versus 1033 for all outputs
+exact match with 1 reserved, owner VM steps: 23 versus 1033 for all outputs
+196 owner balance checks passed
+</system-out>
+	</testcase>
+	<testcase name="wallet_history" classname="wallet_history" time="0.315703" status="run">
+		<properties/>
+		<system-out>478 wallet history checks passed
+</system-out>
+	</testcase>
+	<testcase name="wallet_history_index" classname="wallet_history_index" time="3.07101" status="run">
+		<properties/>
+		<system-out>1569 persistent history checks passed
+</system-out>
+	</testcase>
+	<testcase name="local_rpc" classname="local_rpc" time="2.50906" status="run">
+		<properties/>
+		<system-out>1024-owner RPC prepare: 5 ms
+Two capped RPC rejections: 45 ms
+265 local RPC checks passed
+</system-out>
+	</testcase>
+	<testcase name="local_rpc_collection" classname="local_rpc_collection" time="5.52138" status="run">
+		<properties/>
+		<system-out>local RPC collection: 29 checks passed
+</system-out>
+	</testcase>
+	<testcase name="local_rpc_cli" classname="local_rpc_cli" time="1.68654" status="run">
+		<properties/>
+		<system-out>119 local RPC CLI checks passed
+</system-out>
+	</testcase>
+	<testcase name="wallet_history_availability_cli" classname="wallet_history_availability_cli" time="9.43314" status="run">
+		<properties/>
+		<system-out>regtest: historical queries, preserved checkpoints and verified recovery passed
+private-test: historical queries, preserved checkpoints and verified recovery passed
+pruned regtest: current wallet observations match retained history and running RPC
+</system-out>
+	</testcase>
+	<testcase name="local_rpc_runtime" classname="local_rpc_runtime" time="25.8525" status="run">
+		<properties/>
+		<system-out>1024-owner RPC preparation and TCP sync: 0.221s
+668 concurrent local RPC runtime checks passed
+</system-out>
+	</testcase>
+	<testcase name="private_index_collection_cli" classname="private_index_collection_cli" time="16.0589" status="run">
+		<properties/>
+		<system-out>private_index_collection_cli: 821 checks passed
+</system-out>
+	</testcase>
+	<testcase name="watch_cli" classname="watch_cli" time="0.314052" status="run">
+		<properties/>
+		<system-out>87 watch CLI checks passed
+</system-out>
+	</testcase>
+	<testcase name="fee_estimate" classname="fee_estimate" time="0.242252" status="run">
+		<properties/>
+		<system-out>127 fee observation and quote checks passed
+</system-out>
+	</testcase>
+	<testcase name="wallet_economics" classname="wallet_economics" time="0.16027" status="run">
+		<properties/>
+		<system-out>512-coin bounded policy search: 1 ms
+44 economical wallet selection checks passed
+</system-out>
+	</testcase>
+	<testcase name="confirmation_fee" classname="confirmation_fee" time="3.6272" status="run">
+		<properties/>
+		<system-out>376 confirmation fee estimator checks passed
+</system-out>
+	</testcase>
+	<testcase name="branch" classname="branch" time="6.13415" status="run">
+		<properties/>
+		<system-out>fork depth 8, common outputs 8, losing coin/history reads 100/108, winner 18/19, losing coin/history statements 8/8, winner statements 1/1, automatic reprepares 0
+fork depth 8, common outputs 1024, losing coin/history reads 100/108, winner 18/19, losing coin/history statements 8/8, winner statements 1/1, automatic reprepares 0
+fork depth 32, common outputs 8, losing coin/history reads 1552/1584, winner 66/67, losing coin/history statements 32/32, winner statements 1/1, automatic reprepares 0
+fork depth 32, common outputs 1024, losing coin/history reads 1552/1584, winner 66/67, losing coin/history statements 32/32, winner statements 1/1, automatic reprepares 0
+alternating fork depth 16, losing coin/history reads 784/816, statements 32/32, peak point statement bytes 7792, automatic reprepares 0
+branch: 176 Chain prepublication allocation failures checked
+branch: 1347 Node precommit allocation failures checked
+branch allocation: coins=64 history=64 stage=1 ordinary_new=107/2048 failed=0
+branch allocation: coins=...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="staged_fork" classname="staged_fork" time="3.63672" status="run">
+		<properties/>
+		<system-out>staged import allocation failures: 825
+staged fork: 41019 checks passed
+</system-out>
+	</testcase>
+	<testcase name="persistent_branch" classname="persistent_branch" time="2.02805" status="run">
+		<properties/>
+		<system-out>persistent branch: 54194 checks passed
+</system-out>
+	</testcase>
+	<testcase name="persistent_branch_cli" classname="persistent_branch_cli" time="0.262561" status="run">
+		<properties/>
+		<system-out>persistent branch and durable block metadata CLI activation, reopen, verification, collection and reindex passed
+</system-out>
+	</testcase>
+	<testcase name="restart_anchor" classname="restart_anchor" time="0.662162" status="run">
+		<properties/>
+		<system-out>restart anchor: 194 checks passed
+</system-out>
+	</testcase>
+	<testcase name="restart_anchor_cli" classname="restart_anchor_cli" time="0.176748" status="run">
+		<properties/>
+		<system-out>local restart anchor CLI: prefix, suffix, independent verification and argument rejection passed
+</system-out>
+	</testcase>
+	<testcase name="verified_metadata_restart_cli" classname="verified_metadata_restart_cli" time="0.322625" status="run">
+		<properties/>
+		<system-out>verified metadata restart: CLI export, independent digest, import, runtime and recovery passed
+</system-out>
+	</testcase>
+	<testcase name="indexed_metadata_cli" classname="indexed_metadata_cli" time="1.22574" status="run">
+		<properties/>
+		<system-out>indexed_metadata_cli: 182 checks passed
+</system-out>
+	</testcase>
+	<testcase name="disk_selected" classname="disk_selected" time="1.11486" status="run">
+		<properties/>
+		<system-out>disk selected: 759 checks passed
+</system-out>
+	</testcase>
+	<testcase name="root_authority" classname="root_authority" time="1.19593" status="run">
+		<properties/>
+		<system-out>root authority records=100000 logical_file_bytes=17907712 cache_bytes=1075472 cache_writes=135412 build_ms=1082 read_ms=31
+root authority: 6054 checks passed
+</system-out>
+	</testcase>
+	<testcase name="private_index_stats" classname="private_index_stats" time="0.00444823" status="run">
+		<properties/>
+		<system-out>private index statistics: 133 checks passed
+</system-out>
+	</testcase>
+	<testcase name="chain_metadata_index" classname="chain_metadata_index" time="16.1781" status="run">
+		<properties/>
+		<system-out>metadata index entries=25000 nodes=149997 logical_file_bytes=37376000 cache_bytes=1075472 cache_writes=1258497 build_ms=12023 lookup_ms=1078
+indexed metadata: 38585 checks passed
+</system-out>
+	</testcase>
+	<testcase name="restart_metadata_shadow" classname="restart_metadata_shadow" time="0.246936" status="run">
+		<properties/>
+		<system-out>restart metadata shadow tests: 21573 checks
+</system-out>
+	</testcase>
+	<testcase name="restart_metadata_shadow_integration" classname="restart_metadata_shadow_integration" time="2.03329" status="run">
+		<properties/>
+		<system-out>restart metadata shadow integration: 6664 checks passed
+</system-out>
+	</testcase>
+	<testcase name="owner_coin_index" classname="owner_coin_index" time="2.987" status="run">
+		<properties/>
+		<system-out>owner index coins=64 nodes=127 file_bytes=45056 cache_bytes=52752 owner_reads=6 absent_reads=2 elapsed_ms=1
+owner index coins=25000 nodes=49999 file_bytes=14151680 cache_bytes=1075472 owner_reads=6 absent_reads=2 elapsed_ms=2503
+owner index: 209 checks passed
+</system-out>
+	</testcase>
+	<testcase name="owner_collection" classname="owner_collection" time="2.45301" status="run">
+		<properties/>
+		<system-out>owner collection churn coins=1024 nodes=2047 peak_file_bytes=4591616 file_bytes=4591616 reusable_bytes=3952640 auto_vacuum=0
+owner collection wide coins=12288 nodes=24575 file_bytes=6955008 cache_bytes=2150944
+owner collection tests passed (52077 checks)
+</system-out>
+	</testcase>
+	<testcase name="metadata_collection" classname="metadata_collection" time="0.0780608" status="run">
+		<properties/>
+		<system-out>metadata lease registry live=1 retained_capacity=32
+metadata collection: 35145 checks passed
+</system-out>
+	</testcase>
+	<testcase name="private_index_collection" classname="private_index_collection" time="0.921376" status="run">
+		<properties/>
+		<system-out>private index collection: 2687 checks passed
+</system-out>
+	</testcase>
+	<testcase name="reorg_tree" classname="reorg_tree" time="0.0488111" status="run">
+		<properties/>
+		<system-out>reorg tree: 1220 checks passed
+</system-out>
+	</testcase>
+	<testcase name="reorg_workspace" classname="reorg_workspace" time="0.186496" status="run">
+		<properties/>
+		<system-out>reorg workspace cache: 1075472 bytes; private pages: 7012352 bytes; cache writes: 34758
+reorg workspace: 139 checks passed
+</system-out>
+	</testcase>
+	<testcase name="reorg_preparation" classname="reorg_preparation" time="0.622553" status="run">
+		<properties/>
+		<system-out>reorg preparation: 798 checks passed
+</system-out>
+	</testcase>
+	<testcase name="reorg_memory_outputs_1" classname="reorg_memory_outputs_1" time="11.0387" status="run">
+		<properties/>
+		<system-out>{"depth":64,"payment_outputs":1,"fixture_commitment":"d3530ad3c57cdae4ccc21d606626f08cb0047934d521ba38e45bdbfdc74cab9a6bc933447ea21fe5b16eaeaff3b4165b","old_tip":"082d488bae5126764384f67d932617caf9eddd48a0ccadf3478115e03037e375689a96a7f06c892e930471fa3e5e8c25","old_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000420","old_coins":65,"old_history":129,"forward_tip":"0a901cbe312d9b784014251a9f2c9f0c12403e0281c4e0acf3cd114580b337e76db826a3e4a76072e6e67b124bb78bd4","forward_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000430","forward_coins":66,"forward_history":131,"reverse_tip":"098bd3c523f2b5369882e7b400e1d54d99c6db7a63379d79922ac9033fc531881a9da7d42efd7767f68e7fedec0465f2","reverse_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000440","reverse_coins":67,"reverse_h...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="reorg_memory_outputs_8" classname="reorg_memory_outputs_8" time="18.7212" status="run">
+		<properties/>
+		<system-out>{"depth":64,"payment_outputs":8,"fixture_commitment":"0c2873bc2c1df8895e19c89b3d0b19a7369c181897efee0397077146c0153ede6b461a29960dd43e7fa52406c58ebf7c","old_tip":"0f9acb483871eff65d811c5285877c90674b522cce44a2ba1200fc4ec0ec808eba2e4076b14f876ef66e079e78bce09c","old_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000420","old_coins":513,"old_history":129,"forward_tip":"0aeeb87fea49985c0dcb991bb35f28d34f26647617bf89e7226905533b6719b9462e7719e7a1dc716f8a597721164969","forward_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000430","forward_coins":521,"forward_history":131,"reverse_tip":"0d77b56b660067514e11584ad8da93716a285b5381a88ff05a49f78e79d207ff62a98691ec362694e36c4abcfce43e99","reverse_work":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000440","reverse_coins":529,"revers...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="staged_sync" classname="staged_sync" time="7.6702" status="run">
+		<properties/>
+		<system-out>wire work ordinary: 50176 coin reads, 408 history reads, 16 commits, 126426 charged bytes, max group 1
+wire work staged: 16384 coin reads, 144 history reads, 2 commits, 126426 charged bytes, max group 8
+staged sync: 748 checks passed
+</system-out>
+	</testcase>
+	<testcase name="mining" classname="mining" time="2.83556" status="run">
+		<properties/>
+		<system-out>mining: 8192 UTXOs, 629 ordinary allocations within 2048 budget
+mining: byte fixture 4191156 block bytes, 463 signatures
+mining: 582 checks passed
+</system-out>
+	</testcase>
+	<testcase name="mining_worker_cli" classname="mining_worker_cli" time="12.0809" status="run">
+		<properties/>
+		<system-out>304 mining worker, peer and wallet RPC checks passed
+</system-out>
+	</testcase>
+	<testcase name="mining_work_cli" classname="mining_work_cli" time="1.49971" status="run">
+		<properties/>
+		<system-out>443 mining work CLI checks passed
+</system-out>
+	</testcase>
+	<testcase name="mempool" classname="mempool" time="2.52382" status="run">
+		<properties/>
+		<system-out>mempool: 466 precommit allocation failures checked
+peak live signature-sized allocations during 16-block recovery: 3
+peak live signature-sized allocations during 16-payment restart: 3
+mempool: 2970 checks passed
+</system-out>
+	</testcase>
+	<testcase name="pending_recovery" classname="pending_recovery" time="0.0676409" status="run">
+		<properties/>
+		<system-out>pending recovery: 21 checks passed
+</system-out>
+	</testcase>
+	<testcase name="provider_failure" classname="provider_failure" time="0.0728748" status="run">
+		<properties/>
+		<system-out>provider failure: 27 checks passed
+</system-out>
+	</testcase>
+	<testcase name="scalable_wallet" classname="scalable_wallet" time="5.0545" status="run">
+		<properties/>
+		<system-out>27 scalable wallet checks passed
+</system-out>
+	</testcase>
+	<testcase name="scalable_hd_cli" classname="scalable_hd_cli" time="20.6539" status="run">
+		<properties/>
+		<system-out>scalable_hd_cli: 170 checks passed
+</system-out>
+	</testcase>
+	<testcase name="private_wallet_cli" classname="private_wallet_cli" time="19.6955" status="run">
+		<properties/>
+		<system-out>110 private-test wallet CLI checks passed
+</system-out>
+	</testcase>
+	<testcase name="testnet_v1_wallet_cli" classname="testnet_v1_wallet_cli" time="10.4348" status="run">
+		<properties/>
+		<system-out>128 testnet-v1 wallet CLI checks passed
+</system-out>
+	</testcase>
+	<testcase name="hd_wallet_cli" classname="hd_wallet_cli" time="21.0771" status="run">
+		<properties/>
+		<system-out>hd_wallet_cli: 112 checks passed
+</system-out>
+	</testcase>
+	<testcase name="hd_submission_cli" classname="hd_submission_cli" time="12.999" status="run">
+		<properties/>
+		<system-out>hd_submission_cli: 168 checks passed
+</system-out>
+	</testcase>
+	<testcase name="hd_offline" classname="hd_offline" time="4.55848" status="run">
+		<properties/>
+		<system-out>hd_offline: 70 checks passed
+</system-out>
+	</testcase>
+	<testcase name="wallet_cli" classname="wallet_cli" time="5.75036" status="run">
+		<properties/>
+		<system-out>wallet_cli: 108 checks passed; offline recovery, live node and concurrent wallet operations
+</system-out>
+	</testcase>
+	<testcase name="offline_payment" classname="offline_payment" time="12.7444" status="run">
+		<properties/>
+		<system-out>offline_payment: 145 checks passed
+</system-out>
+	</testcase>
+	<testcase name="dependency_build" classname="dependency_build" time="0.395928" status="run">
+		<properties/>
+		<system-out>dependency builders: 28 checks passed with synthetic archives and compiler stubs
+</system-out>
+	</testcase>
+	<testcase name="issuance_study" classname="issuance_study" time="0.0550595" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="private_index_collection_observer" classname="private_index_collection_observer" time="0.0389858" status="run">
+		<properties/>
+		<system-out>{"schema":"cupid.private-index-collection.v1","kind":"vfs-self-check","overlap_peak_bytes":300,"closed_journal_bytes":200,"reset_baseline_bytes":240,"separate_maxima_sum_bytes":800,"simultaneous_peak_bytes":500,"unlink_recreate_peak_bytes":96,"size_hint_extent_bytes":16384,"chunk_rounded_extent_bytes":4096,"sql_persist_journal_bytes_after_close":12824,"cpp_allocations_in_observed_raw_operations":0,"observation_failures_rejected_with_original_return_codes":7,"sqlite_heap_probe":{"before_bytes":0,"allocated_bytes":4096,"after_free_bytes":0,"allocation_size_bytes":4096}}
+</system-out>
+	</testcase>
+	<testcase name="private_index_collection_phase_observer" classname="private_index_collection_phase_observer" time="0.0428426" status="run">
+		<properties/>
+		<system-out>{"schema":"cupid.private-index-collection.v1","kind":"vfs-self-check","overlap_peak_bytes":300,"closed_journal_bytes":200,"reset_baseline_bytes":240,"separate_maxima_sum_bytes":800,"simultaneous_peak_bytes":500,"unlink_recreate_peak_bytes":96,"size_hint_extent_bytes":16384,"chunk_rounded_extent_bytes":4096,"sql_persist_journal_bytes_after_close":12824,"cpp_allocations_in_observed_raw_operations":0,"observation_failures_rejected_with_original_return_codes":7,"sqlite_heap_probe":{"before_bytes":0,"allocated_bytes":4096,"after_free_bytes":0,"allocation_size_bytes":4096}}
+</system-out>
+	</testcase>
+	<testcase name="private_index_phase" classname="private_index_phase" time="0.00136694" status="run">
+		<properties/>
+		<system-out>private index phase checks: 48
+</system-out>
+	</testcase>
+	<testcase name="private_index_phase_integration" classname="private_index_phase_integration" time="0.818649" status="run">
+		<properties/>
+		<system-out>private index phase integration: 4901 checks passed
+</system-out>
+	</testcase>
+	<testcase name="startup_timing" classname="startup_timing" time="0.0015095" status="run">
+		<properties/>
+		<system-out>startup timing checks: 88
+</system-out>
+	</testcase>
+	<testcase name="startup_timing_integration" classname="startup_timing_integration" time="0.290872" status="run">
+		<properties/>
+		<system-out>startup timing integration: 2667 checks passed
+</system-out>
+	</testcase>
+	<testcase name="startup_attribution_observer" classname="startup_attribution_observer" time="0.958784" status="run">
+		<properties/>
+		<system-out>{"expected_rejections": 18, "matched_pairs": [{"anchor": "none", "primary_observed": true, "selected_state": "resident"}, {"anchor": "half", "primary_observed": true, "selected_state": "resident"}, {"anchor": "full", "primary_observed": true, "selected_state": "resident"}, {"anchor": "none", "primary_observed": true, "selected_state": "disk-selected"}, {"anchor": "half", "primary_observed": true, "selected_state": "disk-selected"}, {"anchor": "full", "primary_observed": true, "selected_state": "disk-selected"}, {"anchor": "none", "primary_observed": false, "selected_state": "resident"}, {"anchor": "half", "primary_observed": false, "selected_state": "disk-selected"}], "normal_reopens_after_rejection": 4, "output": "/tmp/cupid-startup-2q3y_2pl", "retained_observation_controls": {"expected_rejections": 10, "fixture_directory": "/tmp/cupid-startup-2q3y_2pl/clones/disk-selected-none-profiled", "limits": ["Mutations affect retained JSON observations only; no additional Node processes run.", "These checks exercise ...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="metadata_shadow_observer" classname="metadata_shadow_observer" time="1.4307" status="run">
+		<properties/>
+		<system-out>{"deterministic_artifact_sha256": "9aae88012f7f929b8da6467ad98de3478369a8f8e8941ce0e1f99636c3e17dd2", "expected_rejections": 12, "normal_reopens_after_rejection": 12, "output": "/tmp/cupid-metadata-shadow-bench-23xt_dd5", "same_tip_generation_rejected": true, "schema": "cupid.metadata-shadow-benchmark-smoke.v1", "status": "passed", "successful_commands": 27}
+</system-out>
+	</testcase>
+</testsuite>

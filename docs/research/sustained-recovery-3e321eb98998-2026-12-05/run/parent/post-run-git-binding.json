@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "phase": "post-run",
+  "supervised_core_session": 77726,
+  "worktree": "C:\\Users\\LOCAL_USER\\cupidcoin\\build\\qualify-retained-undo-release",
+  "observations": [
+    {
+      "core_completed_session_id": 5717,
+      "command": "git --no-optional-locks log -1 --format=\"%H%n%T%n%ct\"",
+      "exit_code": 0,
+      "stdout": "3e321eb98998db10019da058881cd97ea0348ef8\n81e6b08b5eceb6ff1939cbd2c691c710f8669598\n1796533493\n"
+    },
+    {
+      "core_completed_session_id": 10506,
+      "command": "git --no-optional-locks status --porcelain=v1",
+      "exit_code": 0,
+      "stdout": ""
+    }
+  ],
+  "source_revision": "3e321eb98998db10019da058881cd97ea0348ef8",
+  "source_tree": "81e6b08b5eceb6ff1939cbd2c691c710f8669598",
+  "source_date_epoch": 1796533493,
+  "clean": true,
+  "scope": "Transcription of the retained read-only Core terminal results after supervised closure; an unsigned local source-state observation, not a signature or rebuild."
+}

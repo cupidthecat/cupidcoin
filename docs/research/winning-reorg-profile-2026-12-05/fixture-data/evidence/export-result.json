@@ -1,0 +1,247 @@
+{
+  "purpose": "Clone-only public regtest fixture export",
+  "started_utc": "2026-12-06T05:09:15.546294+00:00",
+  "monotonic_origin_seconds": 13404.52190541,
+  "completed": true,
+  "passed": true,
+  "commands": [
+    {
+      "label": "export",
+      "argv": [
+        "/home/LOCAL_USER/cupid-attested-release-binaries-xuf64x5b/cupidcoin-history",
+        "export",
+        "regtest",
+        "/home/LOCAL_USER/cupid-public-fixture-export-wg4astju/snapshot",
+        "/home/LOCAL_USER/cupid-public-fixture-export-wg4astju/old-selected-3000.archive"
+      ],
+      "started_utc": "2026-12-06T05:09:15.597577+00:00",
+      "t": 0.051259169000331894,
+      "limit_seconds": 120,
+      "timed_out": false,
+      "pid": 129424,
+      "process_group": 129423,
+      "returncode": 0,
+      "seconds": 0.26781892600047286,
+      "finished_utc": "2026-12-06T05:09:15.865368+00:00"
+    },
+    {
+      "label": "verify",
+      "argv": [
+        "/home/LOCAL_USER/cupid-attested-release-binaries-xuf64x5b/cupidcoin-history",
+        "verify",
+        "regtest",
+        "/home/LOCAL_USER/cupid-public-fixture-export-wg4astju/old-selected-3000.archive",
+        "524efd5f9039876981d33302b284d2b51edf13221de1a63c0db7716fe2f670c04ed38d690bfd44bcc4c3a5d381803bcf"
+      ],
+      "started_utc": "2026-12-06T05:09:15.868393+00:00",
+      "t": 0.32210420699993847,
+      "limit_seconds": 60,
+      "timed_out": false,
+      "pid": 129425,
+      "process_group": 129423,
+      "returncode": 0,
+      "seconds": 0.11623939700075425,
+      "finished_utc": "2026-12-06T05:09:15.984632+00:00"
+    }
+  ],
+  "failures": [],
+  "driver": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-fixture-export/export_public_fixture.py",
+    "bytes": 12745,
+    "sha256": "3a778436517a29c3a1389441be98d2f95fbea4793c07106a266ad09b74b33f30"
+  },
+  "plan": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-fixture-export/PLAN.md",
+    "bytes": 4230,
+    "sha256": "de609203c89e940b0525bdb06dc5037179f79439bd6d049aa17b0c8059f354c0"
+  },
+  "manifest": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/input-manifest.json",
+    "bytes": 131882,
+    "sha256": "fd3d303c98fa35b69201bf544d9b0ab54be38740aae840ec89f05d0b34b914b1"
+  },
+  "history": {
+    "path": "/home/LOCAL_USER/cupid-attested-release-binaries-xuf64x5b/cupidcoin-history",
+    "bytes": 9152112,
+    "sha256": "c0c6c9e86b2ded965686d69e7d4a676a52da32f2e6cce89a4258d5aa152f0e69"
+  },
+  "original_before": [
+    {
+      "path": "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/prefix-old-selected-3000/blocks.log",
+      "bytes": 64,
+      "sha256": "32ddc90ad05d3e994d2222945084b38ee850424ccfb402ffe6c31dcc001409c1",
+      "relative": "blocks.log"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/prefix-old-selected-3000/chainstate.required",
+      "bytes": 112,
+      "sha256": "01fad7a37b5b245ebc39714187b6d9f4f45a3eb839233f38d8a8f6eeefbbcdee",
+      "relative": "chainstate.required"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/prefix-old-selected-3000/chainstate.sqlite",
+      "bytes": 4771840,
+      "sha256": "4751369e31c986ee00479916eb4053f4f8e289d832d8afaa9bcbaa9a3bda19a8",
+      "relative": "chainstate.sqlite"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/prefix-old-selected-3000/fee-estimator.dat",
+      "bytes": 1001,
+      "sha256": "42188e6f6b8788df834d7f22769c877fa5ae3d18e33fab0b6a3fc80b5cc70087",
+      "relative": "fee-estimator.dat"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/prefix-old-selected-3000/mempool.age",
+      "bytes": 172,
+      "sha256": "b4f9321841aac19077a31e504227f7243ddd9aba014c3990760961a66eea1d35",
+      "relative": "mempool.age"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/prefix-old-selected-3000/mempool.dat",
+      "bytes": 4,
+      "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+      "relative": "mempool.dat"
+    }
+  ],
+  "selected_history": {
+    "block_records": 3000,
+    "selected_height": 3000,
+    "tip": "071c748c71f8fedb987aff6ea86a97b06c77d10de86a7643a9ce7a66880a8f6e466e084a7359016518f03a99c5d57323",
+    "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+    "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+    "all_records_on_selected_path": true
+  },
+  "complete_provider_before": {
+    "path": "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/before-cycle-1.archive",
+    "bytes": 2201471,
+    "sha256": "218419304c427897f415049639f9afce76d43709736684260495beacd0a8ba3e"
+  },
+  "workdir": "/home/LOCAL_USER/cupid-public-fixture-export-wg4astju",
+  "clone": "/home/LOCAL_USER/cupid-public-fixture-export-wg4astju/snapshot",
+  "clone_before": [
+    {
+      "path": "/home/LOCAL_USER/cupid-public-fixture-export-wg4astju/snapshot/blocks.log",
+      "bytes": 64,
+      "sha256": "32ddc90ad05d3e994d2222945084b38ee850424ccfb402ffe6c31dcc001409c1",
+      "relative": "blocks.log"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-public-fixture-export-wg4astju/snapshot/chainstate.required",
+      "bytes": 112,
+      "sha256": "01fad7a37b5b245ebc39714187b6d9f4f45a3eb839233f38d8a8f6eeefbbcdee",
+      "relative": "chainstate.required"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-public-fixture-export-wg4astju/snapshot/chainstate.sqlite",
+      "bytes": 4771840,
+      "sha256": "4751369e31c986ee00479916eb4053f4f8e289d832d8afaa9bcbaa9a3bda19a8",
+      "relative": "chainstate.sqlite"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-public-fixture-export-wg4astju/snapshot/fee-estimator.dat",
+      "bytes": 1001,
+      "sha256": "42188e6f6b8788df834d7f22769c877fa5ae3d18e33fab0b6a3fc80b5cc70087",
+      "relative": "fee-estimator.dat"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-public-fixture-export-wg4astju/snapshot/mempool.age",
+      "bytes": 172,
+      "sha256": "b4f9321841aac19077a31e504227f7243ddd9aba014c3990760961a66eea1d35",
+      "relative": "mempool.age"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-public-fixture-export-wg4astju/snapshot/mempool.dat",
+      "bytes": 4,
+      "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+      "relative": "mempool.dat"
+    }
+  ],
+  "export_report": {
+    "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+    "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+    "tip": "071c748c71f8fedb987aff6ea86a97b06c77d10de86a7643a9ce7a66880a8f6e466e084a7359016518f03a99c5d57323",
+    "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+    "commitment": "524efd5f9039876981d33302b284d2b51edf13221de1a63c0db7716fe2f670c04ed38d690bfd44bcc4c3a5d381803bcf",
+    "block_records": 3000,
+    "body_bytes": 1715452,
+    "largest_body_bytes": 5725,
+    "archive_bytes": 1871732,
+    "source_bound": true
+  },
+  "verify_report": {
+    "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+    "parameters": "cce9848ae975b6182cfb811200551a931ddb62fa8e33a6a5a053b005dc904393d76f12634e38adf0f55537d5d78afa54",
+    "tip": "071c748c71f8fedb987aff6ea86a97b06c77d10de86a7643a9ce7a66880a8f6e466e084a7359016518f03a99c5d57323",
+    "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+    "commitment": "524efd5f9039876981d33302b284d2b51edf13221de1a63c0db7716fe2f670c04ed38d690bfd44bcc4c3a5d381803bcf",
+    "block_records": 3000,
+    "body_bytes": 1715452,
+    "largest_body_bytes": 5725,
+    "archive_bytes": 1871732,
+    "source_bound": true
+  },
+  "archive": {
+    "path": "/home/LOCAL_USER/cupid-public-fixture-export-wg4astju/old-selected-3000.archive",
+    "bytes": 1871732,
+    "sha256": "2f8105884a2ddce5a4774a9e5065d3a36962f38f55a6e79400628351d5ddccca"
+  },
+  "clone_after_history": {
+    "block_records": 3000,
+    "selected_height": 3000,
+    "tip": "071c748c71f8fedb987aff6ea86a97b06c77d10de86a7643a9ce7a66880a8f6e466e084a7359016518f03a99c5d57323",
+    "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+    "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+    "all_records_on_selected_path": true
+  },
+  "public_archive_candidate": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-fixture-export/old-selected-3000.archive",
+    "bytes": 1871732,
+    "sha256": "2f8105884a2ddce5a4774a9e5065d3a36962f38f55a6e79400628351d5ddccca"
+  },
+  "original_after": [
+    {
+      "path": "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/prefix-old-selected-3000/blocks.log",
+      "bytes": 64,
+      "sha256": "32ddc90ad05d3e994d2222945084b38ee850424ccfb402ffe6c31dcc001409c1",
+      "relative": "blocks.log"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/prefix-old-selected-3000/chainstate.required",
+      "bytes": 112,
+      "sha256": "01fad7a37b5b245ebc39714187b6d9f4f45a3eb839233f38d8a8f6eeefbbcdee",
+      "relative": "chainstate.required"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/prefix-old-selected-3000/chainstate.sqlite",
+      "bytes": 4771840,
+      "sha256": "4751369e31c986ee00479916eb4053f4f8e289d832d8afaa9bcbaa9a3bda19a8",
+      "relative": "chainstate.sqlite"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/prefix-old-selected-3000/fee-estimator.dat",
+      "bytes": 1001,
+      "sha256": "42188e6f6b8788df834d7f22769c877fa5ae3d18e33fab0b6a3fc80b5cc70087",
+      "relative": "fee-estimator.dat"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/prefix-old-selected-3000/mempool.age",
+      "bytes": 172,
+      "sha256": "b4f9321841aac19077a31e504227f7243ddd9aba014c3990760961a66eea1d35",
+      "relative": "mempool.age"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/prefix-old-selected-3000/mempool.dat",
+      "bytes": 4,
+      "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+      "relative": "mempool.dat"
+    }
+  ],
+  "complete_provider_after": {
+    "path": "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/before-cycle-1.archive",
+    "bytes": 2201471,
+    "sha256": "218419304c427897f415049639f9afce76d43709736684260495beacd0a8ba3e"
+  },
+  "originals_unchanged": true,
+  "elapsed_seconds": 0.4727801120006916,
+  "finished_utc": "2026-12-06T05:09:16.019068+00:00"
+}

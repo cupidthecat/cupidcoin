@@ -1,0 +1,62 @@
+{
+  "source_revision": "3e321eb98998db10019da058881cd97ea0348ef8",
+  "target": "linux-x86_64",
+  "package_layout": 2,
+  "binary_sha256": {
+    "bin/cupidcoin": "5e2301ed88fbae38aa581539de2398bf53c68ad1578f38bdef148dcf76cd7135",
+    "bin/cupidcoin-history": "e98c36ddd9ae7b667537c0562499ce993f5756c68fd56e645dc1630545734303"
+  },
+  "verified_genesis": {
+    "regtest": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+    "private-test": "0a4411e50b429d6adcf2a2f4408c82aacac20e91ddab04ec3844152daeb9c934adc6dcc960077745ece7657130483340",
+    "testnet-v1": "000bbe49ac64ac8d2bf7ed1b6bf4738ffd51969c060c2958528e7b5c13f0cec818e4b9561c077147527fe22feb93f3cf"
+  },
+  "history_archive": {
+    "profile": "regtest",
+    "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+    "tip": "08ce4eaec8b62a6e0d223caa9e91372ebb32fdc7ab38dc0b9967f8d1ef2316631194cbe1be4f2d274072e52bb2f9708d",
+    "block_records": 3,
+    "commitment": "db859ff72411e9593313e1e44d50c45adcba6a671310c52cc6bb25b89b350e124761e468824928e1331928cebb63a7e9",
+    "archive_sha256": "26b21d8d2f5f07a2347493bdc4987e535f9c48cec2663c96c2df774a5c794357",
+    "verified_without_commitment": true,
+    "verified_with_commitment": true,
+    "rejected_wrong_commitment": true,
+    "restored_and_node_verified": true,
+    "disk_verified_without_commitment": true,
+    "disk_verified_with_commitment": true,
+    "disk_rejected_wrong_commitment": true,
+    "disk_scratch_clean": true,
+    "disk_location_matches": true,
+    "rejected_wrong_body_checksum": true,
+    "recovered_source_body": true,
+    "recovered_body_checksum": "d381cf8def3fed804fe7f038ad09e5583aee8e9c7c4af8f33027c5f02f13f4527236fcaa345d5feb32ccf17cbcaf110f"
+  },
+  "elf_runtime": {
+    "bin/cupidcoin": {
+      "needed": [
+        "libc.so.6",
+        "libgcc_s.so.1",
+        "libstdc++.so.6"
+      ],
+      "symbol_versions": {
+        "GLIBC": "2.34",
+        "GLIBCXX": "3.4.29",
+        "CXXABI": "1.3.13",
+        "GCC": "3.0"
+      }
+    },
+    "bin/cupidcoin-history": {
+      "needed": [
+        "libc.so.6",
+        "libgcc_s.so.1",
+        "libstdc++.so.6"
+      ],
+      "symbol_versions": {
+        "GLIBC": "2.34",
+        "GLIBCXX": "3.4.29",
+        "CXXABI": "1.3.13",
+        "GCC": "3.0"
+      }
+    }
+  }
+}

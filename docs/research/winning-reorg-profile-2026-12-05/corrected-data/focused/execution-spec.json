@@ -1,0 +1,768 @@
+{
+  "purpose": "One corrected-source focused diagnostic, prepared for final launch review; this specification does not authorize execution.",
+  "source_revision": "f1a4983f96113b57d0b82e8432c7c398ff03e9cf",
+  "build_configuration": "Release",
+  "core": {
+    "path": "/home/LOCAL_USER/cupid-retained-undo-profile-rwmarqg3/build/cupidcoin-reorg-profile",
+    "bytes": 9947632,
+    "sha256": "2b9b8f785d7a956a3f23d3cb3943613518ac2978e643cf5d200ebda81d61179f"
+  },
+  "history": {
+    "path": "/home/LOCAL_USER/cupid-attested-release-binaries-xuf64x5b/cupidcoin-history",
+    "bytes": 9152112,
+    "sha256": "c0c6c9e86b2ded965686d69e7d4a676a52da32f2e6cce89a4258d5aa152f0e69"
+  },
+  "production_patch": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/production.patch",
+    "bytes": 50161,
+    "sha256": "8761864566308b1916484972b38f895edeb7713c54a3646a71ba183548a06051"
+  },
+  "runtime_only_patch": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/production-runtime.patch",
+    "bytes": 8840,
+    "sha256": "3d73892fba6834a9ed5008cb22b9fe59d4f4d84d146f2f1344cf82d5a0b949b3"
+  },
+  "instrumentation_patch": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/instrumentation.patch",
+    "bytes": 53039,
+    "sha256": "2d6dcb762b2475d488f50cfe09b506116ee0a123928ad54832d8d6d0c6b38b08"
+  },
+  "source_composition": "Exact base plus complete eight-file tested working-tree patch plus rebound instrumentation; runtime-only patch is retained as a separately labeled subset.",
+  "production_commit_equivalence": {
+    "record": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/committed-source-binding.json",
+      "bytes": 556,
+      "sha256": "eed43a1958f36b34f8e7efaf13545027d73017d7d28bb6fd4224e6def9fcad0b"
+    },
+    "contents": {
+      "source_revision": "c7028f4114b79f53c7c928833fd28e002ffa65d8",
+      "parent": "f1a4983f96113b57d0b82e8432c7c398ff03e9cf",
+      "source_tree": "81e6b08b5eceb6ff1939cbd2c691c710f8669598",
+      "source_epoch": 1796532657,
+      "full_patch_sha256": "8761864566308b1916484972b38f895edeb7713c54a3646a71ba183548a06051",
+      "regression_record_sha256": "69ddbf4d330a71de38b0318ba6493601250959b1286a7d6859c1452d77b8cb1d",
+      "complete_committed_diff_matches_frozen_tested_patch": true,
+      "clean_worktree": true,
+      "verified_at_utc": "2026-12-06T04:53:23.3688147Z"
+    },
+    "committed_full_diff": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/committed-source.patch",
+      "bytes": 50161,
+      "sha256": "8761864566308b1916484972b38f895edeb7713c54a3646a71ba183548a06051"
+    },
+    "scope": "Separate equivalence evidence; the captured diagnostic source and build were not rebased or altered."
+  },
+  "baseline_execution_spec": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/focused-profile/execution-spec.json",
+    "bytes": 24223,
+    "sha256": "c4f168374bc328533fced2125f2a5fd19bd5406ee3023babf2f03c7e69cb8f03"
+  },
+  "storage_expectations": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/storage-expectations.json",
+    "bytes": 114206,
+    "sha256": "e439b3aabdf8fe90319b942402b263243e5a3b639db9614ca140fed1728b6423"
+  },
+  "declared_storage_change": {
+    "original_retained_undo": {
+      "rows": 611,
+      "sha256": "cd9c65e811e93ae1ff97b07788bb5fecefd30ab2b659381c5db36b2e1bcde569"
+    },
+    "expected_retained_undo": {
+      "rows": 1074,
+      "sha256": "3ffb185b1172937a695c237800f7f10ee7653c140a2bb37bd318920e52cc32fb"
+    },
+    "added_records": 463,
+    "added_canonical_payload_bytes": 96879,
+    "all_other_seven_live_proofs": "Exact original dictionaries; compare_live remains unchanged.",
+    "derivation": "Frozen baseline canonical graph, pruning policy and recorded repair target/hint/counts, with every final omission ID reconciled; per-block replay IDs were not directly recorded.",
+    "mismatch_policy": "A different retained subset is a diagnostic failure, not permission to replace the expected digest."
+  },
+  "input_manifest_sha256": "fd3d303c98fa35b69201bf544d9b0ab54be38740aae840ec89f05d0b34b914b1",
+  "input_manifest": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/input-manifest.json",
+    "bytes": 131882,
+    "sha256": "fd3d303c98fa35b69201bf544d9b0ab54be38740aae840ec89f05d0b34b914b1"
+  },
+  "controls": {
+    "profile_winning_recovery.py": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/profile_winning_recovery.py",
+      "bytes": 25276,
+      "sha256": "dca8842b83d81788e8e93779bee1981f6a0e366fb92100b8bafd8153f04121d3"
+    },
+    "supervise_focused_profile.py": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/supervise_focused_profile.py",
+      "bytes": 3145,
+      "sha256": "60510de9f92162bf059cdcf4ac7983fbe308353d56a170aba414da57cafdaa22"
+    },
+    "PLAN.md": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/PLAN.md",
+      "bytes": 9957,
+      "sha256": "3a4f6540f916e176782997bffb95a6cdf04c71b15494b6aef58dd51d687db7f9"
+    },
+    "prepare_profile_inputs.py": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/prepare_profile_inputs.py",
+      "bytes": 6148,
+      "sha256": "084d3df4e0f9473aa46fbec8c0fc892ffa7dc6f814bfc3ec4fe637899ac2247a"
+    },
+    "prepare_corrected_profile_inputs.py": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/prepare_corrected_profile_inputs.py",
+      "bytes": 8374,
+      "sha256": "7cfba0c81ba567107034d986f69356dbdd7163f17ed257db10ab801ed693473b"
+    }
+  },
+  "frozen_helper": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/release-comparison/qualify_extended_recovery.py",
+    "bytes": 58079,
+    "sha256": "e8929338745afbaf1963b0f85a3e9ddfd5a3370b06886ec5c23a31896dd4f667"
+  },
+  "build_record": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/build-record.json",
+    "bytes": 17316,
+    "sha256": "7b104513b7bda2e0b647c8f871b7da0fcd7690caf58acadef637ca2a34260db8"
+  },
+  "build_record_contents": {
+    "source_revision": "f1a4983f96113b57d0b82e8432c7c398ff03e9cf",
+    "build_configuration": "Release",
+    "purpose": "Corrected-source diagnostic; no node execution and no release qualification claim",
+    "started_utc": "2026-12-06T04:52:20.741604+00:00",
+    "commands": [
+      {
+        "label": "configure",
+        "argv": [
+          "cmake",
+          "-S",
+          "/home/LOCAL_USER/cupid-retained-undo-profile-rwmarqg3/src",
+          "-B",
+          "/home/LOCAL_USER/cupid-retained-undo-profile-rwmarqg3/build",
+          "-G",
+          "Ninja",
+          "-DCMAKE_BUILD_TYPE=Release",
+          "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
+          "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+          "-DBUILD_TESTING=OFF",
+          "-DCUPID_QT_WALLET=OFF",
+          "-DCUPID_BENCHMARKS=ON",
+          "-DCUPID_SANITIZERS=OFF",
+          "-DCUPID_FUZZING=OFF",
+          "-DOPENSSL_USE_STATIC_LIBS=TRUE",
+          "-DOPENSSL_ROOT_DIR=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl",
+          "-DOPENSSL_CRYPTO_LIBRARY=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/lib/libcrypto.a",
+          "-DOPENSSL_INCLUDE_DIR=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/include",
+          "-DCMAKE_PREFIX_PATH=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite",
+          "-DSQLite3_LIBRARY=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/lib/libsqlite3.a",
+          "-DSQLite3_INCLUDE_DIR=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/include"
+        ],
+        "cwd": null,
+        "started_utc": "2026-12-06T04:52:42.257342+00:00",
+        "timeout_seconds": 1800,
+        "pid": 123329,
+        "returncode": 0,
+        "leftover_process_group": false,
+        "elapsed_seconds": 1.4742817980004475,
+        "finished_utc": "2026-12-06T04:52:43.731622+00:00",
+        "log": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/configure.log",
+          "bytes": 854,
+          "sha256": "cbf2b434944239806b6b26903ff0f1cafbd5bc84a50da69a2274e695fb9521f6"
+        }
+      },
+      {
+        "label": "build",
+        "argv": [
+          "cmake",
+          "--build",
+          "/home/LOCAL_USER/cupid-retained-undo-profile-rwmarqg3/build",
+          "--target",
+          "cupidcoin-reorg-profile",
+          "--parallel",
+          "2"
+        ],
+        "cwd": null,
+        "started_utc": "2026-12-06T04:52:43.741705+00:00",
+        "timeout_seconds": 1800,
+        "pid": 123378,
+        "returncode": 0,
+        "leftover_process_group": false,
+        "elapsed_seconds": 43.056571843999336,
+        "finished_utc": "2026-12-06T04:53:29.612697+00:00",
+        "log": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/build.log",
+          "bytes": 4770,
+          "sha256": "080079c5cbaa91298579049e3e56ca59fb403a9439ed2473c2b6cf36c37bec12"
+        }
+      },
+      {
+        "label": "binary-elf",
+        "argv": [
+          "readelf",
+          "-h",
+          "-d",
+          "/home/LOCAL_USER/cupid-retained-undo-profile-rwmarqg3/build/cupidcoin-reorg-profile"
+        ],
+        "cwd": null,
+        "started_utc": "2026-12-06T04:53:29.676391+00:00",
+        "timeout_seconds": 1800,
+        "pid": 123598,
+        "returncode": 0,
+        "leftover_process_group": false,
+        "elapsed_seconds": 0.00961280999945302,
+        "finished_utc": "2026-12-06T04:53:29.686001+00:00",
+        "log": {
+          "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/binary-elf.log",
+          "bytes": 2589,
+          "sha256": "262941b9e0d76caadce7e0aabe820ea4a8f36fb2db6dcbb8a2124d3ee8c9d6d0"
+        }
+      }
+    ],
+    "completed": true,
+    "regression_record": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/build-record.json",
+      "bytes": 40444,
+      "sha256": "69ddbf4d330a71de38b0318ba6493601250959b1286a7d6859c1452d77b8cb1d"
+    },
+    "regression_tests": 99,
+    "regression_junit": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/ctest-junit.xml",
+      "bytes": 27441,
+      "sha256": "da88eef6a2d8be4dddaea952252962d3394890f6b6cb4678a646db16eb85b0c9"
+    },
+    "regression_process_groups_absent": true,
+    "regression_cleanup_resolution": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/post-run-cleanup-resolution.json",
+      "bytes": 4107,
+      "sha256": "a3479980a65870f978b03610f1046e1166b6a1ddecff51917cc1ec8d54419f3d"
+    },
+    "regression_original_cleanup_check": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/post-run-process-check.json",
+      "bytes": 1049,
+      "sha256": "7a3ad755d77d7571be16b0926e91989f20c2322bf2f9513e948c8bed2d5a2f26"
+    },
+    "regression_independent_reconciliation": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/independent-reconciliation.json",
+      "bytes": 4095,
+      "sha256": "e705db063a8616a63292a2f67b6d839deb593b95638eb0bb9e36abc8843d815d"
+    },
+    "baseline_build_record": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/build-record.json",
+      "bytes": 12477,
+      "sha256": "6fe5ae0be3cbf3ecfaaf78a7c22532ee780ed9144301847430beec3d64952441"
+    },
+    "candidate_manifest": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/source-manifest.json",
+      "bytes": 340177,
+      "sha256": "4f5cce57cd3c35143c3a57000280c6a2fe86c331f4eae94e0474de31ab9995b6"
+    },
+    "source_base_epoch": 1796530219,
+    "environment_overrides": {
+      "LC_ALL": "C",
+      "SOURCE_DATE_EPOCH": "1796524149"
+    },
+    "epoch_note": "Build SOURCE_DATE_EPOCH matches the failed diagnostic environment; candidate base commit epoch is recorded separately.",
+    "source_composition": "Base f1a4983 plus complete tested eight-file patch plus the separately reviewed diagnostic instrumentation.",
+    "build_controls": [
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/build_corrected_profile.py",
+        "bytes": 18329,
+        "sha256": "05b7729aedc477086a55ca388c742e1c3a6453fb5f1c47b0da98cc067d74bd50"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/source-preparation/prepare_instrumentation_rebind.py",
+        "bytes": 5433,
+        "sha256": "04b740925224821d7d799f75f46e934fc85b7d935a01737aba34e6e7efc17a49"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/source-preparation/incorporate_tested_files.py",
+        "bytes": 4011,
+        "sha256": "cc2c6d1128108060fc7c0b80277324396347b4070bc61b2ad9bc2820f3dedec8"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/source-preparation/verify_instrumentation_composition.py",
+        "bytes": 6578,
+        "sha256": "fa33adc88f70f98a0518a746e6e15808cfca1ebe61f55bec20664a944f23878a"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/source-preparation/patch-rebinding.json",
+        "bytes": 2063,
+        "sha256": "8fe7d34d34db24b888ca79563265b54bafbe508cb2972d4a456a9449e886cb15"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/source-preparation/tested-source-composition.json",
+        "bytes": 3944,
+        "sha256": "50667932a879b27355d9265a20bda548bb0865595b91753b20ce990014c3a1ee"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/source-preparation/instrumentation-review.json",
+        "bytes": 6217,
+        "sha256": "8fbd5d8c955af4220390a2565f3087c32fd60b159f44d8a69e65ded30a00865f"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/source-preparation/frozen-changed-files.json",
+        "bytes": 1327,
+        "sha256": "a28919a72c59f3b09efa5f354e3ba5d38a5c0af20a17d541a5122cbf1f122a13"
+      }
+    ],
+    "production_patch": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/production.patch",
+      "bytes": 50161,
+      "sha256": "8761864566308b1916484972b38f895edeb7713c54a3646a71ba183548a06051"
+    },
+    "runtime_only_patch": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/production-runtime.patch",
+      "bytes": 8840,
+      "sha256": "3d73892fba6834a9ed5008cb22b9fe59d4f4d84d146f2f1344cf82d5a0b949b3"
+    },
+    "instrumentation_patch": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/instrumentation.patch",
+      "bytes": 53039,
+      "sha256": "2d6dcb762b2475d488f50cfe09b506116ee0a123928ad54832d8d6d0c6b38b08"
+    },
+    "base_archive": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/base-source.tar",
+      "bytes": 183582720,
+      "sha256": "c667639f4bbcdf4029836218ae73b9d99a38c056d5004ead8311cfd233bccaec"
+    },
+    "workdir": "/home/LOCAL_USER/cupid-retained-undo-profile-rwmarqg3",
+    "source_file_count": 1012,
+    "full_candidate_manifest_matched_except_reviewed_instrumentation": true,
+    "reviewed_changed_files": [
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/CMakeLists.txt",
+        "bytes": 54381,
+        "sha256": "c2ee6f6b2dae329a634fdefd0843e673ede3f5ea6453f9c66dbbb712637b4db4"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/src/node.cpp",
+        "bytes": 56692,
+        "sha256": "3789a6d51efddbf82b22ecd9df1b0dc813dd73f005a0ec69d0dc507a82f7d94c"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/src/chain.cpp",
+        "bytes": 55379,
+        "sha256": "a352e79726c8d01c366709f712e7cd7bde3dd282db23b634e83e46b9290f07e2"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/src/chainstate.cpp",
+        "bytes": 185633,
+        "sha256": "5d46d62c8c607756967a48a508fbd100b64306b763510038c87192122ea8040e"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/src/persistent_undo.cpp",
+        "bytes": 8207,
+        "sha256": "4afcdf46d39dd6b10c2d2e51e0e817f202b9e42efc847268401f7eede9cc32dd"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/src/main.cpp",
+        "bytes": 135265,
+        "sha256": "3c5db43fd3f4eec1be6221e4fc578d1642ea2f9c1c50b158c0dd41f620bbde25"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/benchmarks/reorg_timing.hpp",
+        "bytes": 8696,
+        "sha256": "f8f96644d9eb46a5cae10ccf888bff785ddab15ca5bd5f7a1fc8ee35772f67f0"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/benchmarks/reorg_timing.cpp",
+        "bytes": 16373,
+        "sha256": "90514e336362759fb600069b6a31d1d9f32873bf980e6c0fd6c64a2676e83e12"
+      }
+    ],
+    "source_manifest": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/source-manifest.json",
+      "bytes": 337686,
+      "sha256": "059433fa737c074736ee72fdd09f9a94d67f983f60b5c7984211f6aa39bcc0fa"
+    },
+    "source_archive": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/instrumented-source.tar.gz",
+      "bytes": 158798260,
+      "sha256": "fee379ff1a52c90f8b8ad21ffa97218533f3fd6aab0f70b07ee7c55d72a3911a"
+    },
+    "toolchain": {
+      "compiler": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+      "compiler_version": "13.3.0",
+      "cmake": "cmake version 3.28.3\n\nCMake suite maintained and supported by Kitware (kitware.com/cmake).",
+      "ninja": "1.11.1",
+      "linker": "GNU ld (GNU Binutils for Ubuntu) 2.42\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis program is free software; you may redistribute it under the terms of\nthe GNU General Public License version 3 or (at your option) a later version.\nThis program has absolutely no warranty.",
+      "git": "git version 2.43.0"
+    },
+    "tool_binaries": {
+      "g++": {
+        "path": "/usr/bin/x86_64-linux-gnu-g++-13",
+        "bytes": 1027128,
+        "sha256": "1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769"
+      },
+      "cmake": {
+        "path": "/usr/bin/cmake",
+        "bytes": 11796472,
+        "sha256": "1c5227af4edd22d8d689def545e18ee458260c0fd579eba2187967f38817e638"
+      },
+      "ninja": {
+        "path": "/usr/bin/ninja",
+        "bytes": 248040,
+        "sha256": "5965527e09fe2b3787772aa4f711d6a36b393e7f2fcaa744a7a96c5a4ddf59cb"
+      },
+      "ld": {
+        "path": "/usr/bin/x86_64-linux-gnu-ld.bfd",
+        "bytes": 1359128,
+        "sha256": "53573e462af34c7f18048f8f497cc1c8ce586ce398148f40e222d33b58459abb"
+      },
+      "git": {
+        "path": "/usr/bin/git",
+        "bytes": 4066232,
+        "sha256": "2aec6b5c6b431d8d8dee3ef02158dc01547392f57c6255a27c6d77ecacd2308a"
+      },
+      "cc1plus": {
+        "path": "/usr/libexec/gcc/x86_64-linux-gnu/13/cc1plus",
+        "bytes": 32675168,
+        "sha256": "840b332fb62ec6f694ac77d91fe69ef7f80b0d69512ed89374af0ee7a506255d"
+      }
+    },
+    "dependencies": [
+      {
+        "path": "/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/lib/libcrypto.a",
+        "bytes": 12387424,
+        "sha256": "eeb6d049de618ffb70b5c17260f30182c5f6a6652f7504e319f9bfbb96fe3a11"
+      },
+      {
+        "path": "/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/include/openssl/opensslv.h",
+        "bytes": 3451,
+        "sha256": "d63e0e328616e5c799426073a7ff1bba3bd4d8bf26066760e50caf1f05af9802"
+      },
+      {
+        "path": "/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/lib/libsqlite3.a",
+        "bytes": 1411582,
+        "sha256": "231a901ebb8d1005a4ea582fbf19cf77e6416ea2c60d9dbc58f2ce099fa48b43"
+      },
+      {
+        "path": "/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/include/sqlite3.h",
+        "bytes": 695729,
+        "sha256": "d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c"
+      }
+    ],
+    "host": {
+      "system": "Linux",
+      "release": "5.15.153.1-microsoft-standard-WSL2",
+      "machine": "x86_64",
+      "logical_cpus": 20
+    },
+    "selected_cache": [
+      "BUILD_TESTING:BOOL=OFF",
+      "CMAKE_BUILD_TYPE:STRING=Release",
+      "CMAKE_CXX_COMPILER:STRING=/usr/bin/g++",
+      "CMAKE_CXX_FLAGS:STRING=",
+      "CMAKE_CXX_FLAGS_RELEASE:STRING=-O3 -DNDEBUG",
+      "CMAKE_EXE_LINKER_FLAGS:STRING=",
+      "CUPID_BENCHMARKS:BOOL=ON",
+      "CUPID_FUZZING:BOOL=OFF",
+      "CUPID_QT_WALLET:BOOL=OFF",
+      "CUPID_SANITIZERS:BOOL=OFF",
+      "OPENSSL_CRYPTO_LIBRARY:FILEPATH=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/lib/libcrypto.a",
+      "OPENSSL_INCLUDE_DIR:PATH=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/include",
+      "SQLite3_INCLUDE_DIR:PATH=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/include",
+      "SQLite3_LIBRARY:FILEPATH=/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/lib/libsqlite3.a",
+      "CMAKE_GENERATOR:INTERNAL=Ninja"
+    ],
+    "baseline_configuration_and_compile_commands_equal": true,
+    "profile_compile_commands": 51,
+    "core": {
+      "path": "/home/LOCAL_USER/cupid-retained-undo-profile-rwmarqg3/build/cupidcoin-reorg-profile",
+      "bytes": 9947632,
+      "sha256": "2b9b8f785d7a956a3f23d3cb3943613518ac2978e643cf5d200ebda81d61179f"
+    },
+    "binary_evidence_copy": {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/cupidcoin-reorg-profile",
+      "bytes": 9947632,
+      "sha256": "2b9b8f785d7a956a3f23d3cb3943613518ac2978e643cf5d200ebda81d61179f"
+    },
+    "source_unchanged_after_build": true,
+    "build_metadata": [
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/CMakeCache.txt",
+        "bytes": 16523,
+        "sha256": "599479a9427b55678c94e1d7881c6e44ae821510aae49f92c7b6bf6604b77f57"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/compile_commands.json",
+        "bytes": 164668,
+        "sha256": "dee09405b16f23abeb3f8b12610e0c8f4b9083b7daabd7e233dcd42b60f8a072"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/build.ninja",
+        "bytes": 262901,
+        "sha256": "c6a716d8158750c8dbde122d38ae1e0e38e2ad7a247c0906e56e5bd1d6a84393"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/CMakeFiles_rules.ninja",
+        "bytes": 16840,
+        "sha256": "70ebcbd6a95500848444b39c81aa647ac840070ee35f7c2f38f7d890f1c5bc66"
+      },
+      {
+        "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/CMakeFiles_CMakeConfigureLog.yaml",
+        "bytes": 28258,
+        "sha256": "d5b354a4fdcfe1181a1dc49418309fd9f7f67728e9a7fda599186afa8932381e"
+      }
+    ],
+    "elapsed_seconds": 63.59860465800011,
+    "finished_utc": "2026-12-06T04:53:30.004933+00:00"
+  },
+  "build_metadata": [
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/CMakeCache.txt",
+      "bytes": 16523,
+      "sha256": "599479a9427b55678c94e1d7881c6e44ae821510aae49f92c7b6bf6604b77f57"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/compile_commands.json",
+      "bytes": 164668,
+      "sha256": "dee09405b16f23abeb3f8b12610e0c8f4b9083b7daabd7e233dcd42b60f8a072"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/build.ninja",
+      "bytes": 262901,
+      "sha256": "c6a716d8158750c8dbde122d38ae1e0e38e2ad7a247c0906e56e5bd1d6a84393"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/CMakeFiles_rules.ninja",
+      "bytes": 16840,
+      "sha256": "70ebcbd6a95500848444b39c81aa647ac840070ee35f7c2f38f7d890f1c5bc66"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/CMakeFiles_CMakeConfigureLog.yaml",
+      "bytes": 28258,
+      "sha256": "d5b354a4fdcfe1181a1dc49418309fd9f7f67728e9a7fda599186afa8932381e"
+    }
+  ],
+  "verified_build_inputs": [
+    {
+      "path": "/home/LOCAL_USER/cupid-retained-undo-profile-rwmarqg3/build/cupidcoin-reorg-profile",
+      "bytes": 9947632,
+      "sha256": "2b9b8f785d7a956a3f23d3cb3943613518ac2978e643cf5d200ebda81d61179f"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/cupidcoin-reorg-profile",
+      "bytes": 9947632,
+      "sha256": "2b9b8f785d7a956a3f23d3cb3943613518ac2978e643cf5d200ebda81d61179f"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/production.patch",
+      "bytes": 50161,
+      "sha256": "8761864566308b1916484972b38f895edeb7713c54a3646a71ba183548a06051"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/production-runtime.patch",
+      "bytes": 8840,
+      "sha256": "3d73892fba6834a9ed5008cb22b9fe59d4f4d84d146f2f1344cf82d5a0b949b3"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/instrumentation.patch",
+      "bytes": 53039,
+      "sha256": "2d6dcb762b2475d488f50cfe09b506116ee0a123928ad54832d8d6d0c6b38b08"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/base-source.tar",
+      "bytes": 183582720,
+      "sha256": "c667639f4bbcdf4029836218ae73b9d99a38c056d5004ead8311cfd233bccaec"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/source-manifest.json",
+      "bytes": 337686,
+      "sha256": "059433fa737c074736ee72fdd09f9a94d67f983f60b5c7984211f6aa39bcc0fa"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/instrumented-source.tar.gz",
+      "bytes": 158798260,
+      "sha256": "fee379ff1a52c90f8b8ad21ffa97218533f3fd6aab0f70b07ee7c55d72a3911a"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/build-record.json",
+      "bytes": 40444,
+      "sha256": "69ddbf4d330a71de38b0318ba6493601250959b1286a7d6859c1452d77b8cb1d"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/ctest-junit.xml",
+      "bytes": 27441,
+      "sha256": "da88eef6a2d8be4dddaea952252962d3394890f6b6cb4678a646db16eb85b0c9"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-profile-build/build-record.json",
+      "bytes": 12477,
+      "sha256": "6fe5ae0be3cbf3ecfaaf78a7c22532ee780ed9144301847430beec3d64952441"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/source-manifest.json",
+      "bytes": 340177,
+      "sha256": "4f5cce57cd3c35143c3a57000280c6a2fe86c331f4eae94e0474de31ab9995b6"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/post-run-cleanup-resolution.json",
+      "bytes": 4107,
+      "sha256": "a3479980a65870f978b03610f1046e1166b6a1ddecff51917cc1ec8d54419f3d"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/post-run-process-check.json",
+      "bytes": 1049,
+      "sha256": "7a3ad755d77d7571be16b0926e91989f20c2322bf2f9513e948c8bed2d5a2f26"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-regression-build/independent-reconciliation.json",
+      "bytes": 4095,
+      "sha256": "e705db063a8616a63292a2f67b6d839deb593b95638eb0bb9e36abc8843d815d"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/lib/libcrypto.a",
+      "bytes": 12387424,
+      "sha256": "eeb6d049de618ffb70b5c17260f30182c5f6a6652f7504e319f9bfbb96fe3a11"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/openssl/include/openssl/opensslv.h",
+      "bytes": 3451,
+      "sha256": "d63e0e328616e5c799426073a7ff1bba3bd4d8bf26066760e50caf1f05af9802"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/lib/libsqlite3.a",
+      "bytes": 1411582,
+      "sha256": "231a901ebb8d1005a4ea582fbf19cf77e6416ea2c60d9dbc58f2ce099fa48b43"
+    },
+    {
+      "path": "/home/LOCAL_USER/cupidcoin-qualification-20261205/.deps/sqlite/include/sqlite3.h",
+      "bytes": 695729,
+      "sha256": "d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c"
+    },
+    {
+      "path": "/usr/bin/x86_64-linux-gnu-g++-13",
+      "bytes": 1027128,
+      "sha256": "1353e9bdd29a7295c7226bf6c63abccce056d8cac31f112e5cdbecc3f28c2769"
+    },
+    {
+      "path": "/usr/bin/cmake",
+      "bytes": 11796472,
+      "sha256": "1c5227af4edd22d8d689def545e18ee458260c0fd579eba2187967f38817e638"
+    },
+    {
+      "path": "/usr/bin/ninja",
+      "bytes": 248040,
+      "sha256": "5965527e09fe2b3787772aa4f711d6a36b393e7f2fcaa744a7a96c5a4ddf59cb"
+    },
+    {
+      "path": "/usr/bin/x86_64-linux-gnu-ld.bfd",
+      "bytes": 1359128,
+      "sha256": "53573e462af34c7f18048f8f497cc1c8ce586ce398148f40e222d33b58459abb"
+    },
+    {
+      "path": "/usr/bin/git",
+      "bytes": 4066232,
+      "sha256": "2aec6b5c6b431d8d8dee3ef02158dc01547392f57c6255a27c6d77ecacd2308a"
+    },
+    {
+      "path": "/usr/libexec/gcc/x86_64-linux-gnu/13/cc1plus",
+      "bytes": 32675168,
+      "sha256": "840b332fb62ec6f694ac77d91fe69ef7f80b0d69512ed89374af0ee7a506255d"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/build_corrected_profile.py",
+      "bytes": 18329,
+      "sha256": "05b7729aedc477086a55ca388c742e1c3a6453fb5f1c47b0da98cc067d74bd50"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/source-preparation/prepare_instrumentation_rebind.py",
+      "bytes": 5433,
+      "sha256": "04b740925224821d7d799f75f46e934fc85b7d935a01737aba34e6e7efc17a49"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/source-preparation/incorporate_tested_files.py",
+      "bytes": 4011,
+      "sha256": "cc2c6d1128108060fc7c0b80277324396347b4070bc61b2ad9bc2820f3dedec8"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/source-preparation/verify_instrumentation_composition.py",
+      "bytes": 6578,
+      "sha256": "fa33adc88f70f98a0518a746e6e15808cfca1ebe61f55bec20664a944f23878a"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/source-preparation/patch-rebinding.json",
+      "bytes": 2063,
+      "sha256": "8fe7d34d34db24b888ca79563265b54bafbe508cb2972d4a456a9449e886cb15"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/source-preparation/tested-source-composition.json",
+      "bytes": 3944,
+      "sha256": "50667932a879b27355d9265a20bda548bb0865595b91753b20ce990014c3a1ee"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/source-preparation/instrumentation-review.json",
+      "bytes": 6217,
+      "sha256": "8fbd5d8c955af4220390a2565f3087c32fd60b159f44d8a69e65ded30a00865f"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/source-preparation/frozen-changed-files.json",
+      "bytes": 1327,
+      "sha256": "a28919a72c59f3b09efa5f354e3ba5d38a5c0af20a17d541a5122cbf1f122a13"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/CMakeLists.txt",
+      "bytes": 54381,
+      "sha256": "c2ee6f6b2dae329a634fdefd0843e673ede3f5ea6453f9c66dbbb712637b4db4"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/src/node.cpp",
+      "bytes": 56692,
+      "sha256": "3789a6d51efddbf82b22ecd9df1b0dc813dd73f005a0ec69d0dc507a82f7d94c"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/src/chain.cpp",
+      "bytes": 55379,
+      "sha256": "a352e79726c8d01c366709f712e7cd7bde3dd282db23b634e83e46b9290f07e2"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/src/chainstate.cpp",
+      "bytes": 185633,
+      "sha256": "5d46d62c8c607756967a48a508fbd100b64306b763510038c87192122ea8040e"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/src/persistent_undo.cpp",
+      "bytes": 8207,
+      "sha256": "4afcdf46d39dd6b10c2d2e51e0e817f202b9e42efc847268401f7eede9cc32dd"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/src/main.cpp",
+      "bytes": 135265,
+      "sha256": "3c5db43fd3f4eec1be6221e4fc578d1642ea2f9c1c50b158c0dd41f620bbde25"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/benchmarks/reorg_timing.hpp",
+      "bytes": 8696,
+      "sha256": "f8f96644d9eb46a5cae10ccf888bff785ddab15ca5bd5f7a1fc8ee35772f67f0"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/profile-retained-undo/benchmarks/reorg_timing.cpp",
+      "bytes": 16373,
+      "sha256": "90514e336362759fb600069b6a31d1d9f32873bf980e6c0fd6c64a2676e83e12"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/configure.log",
+      "bytes": 854,
+      "sha256": "cbf2b434944239806b6b26903ff0f1cafbd5bc84a50da69a2274e695fb9521f6"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/build.log",
+      "bytes": 4770,
+      "sha256": "080079c5cbaa91298579049e3e56ca59fb403a9439ed2473c2b6cf36c37bec12"
+    },
+    {
+      "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/retained-undo-profile-build/binary-elf.log",
+      "bytes": 2589,
+      "sha256": "262941b9e0d76caadce7e0aabe820ea4a8f36fb2db6dcbb8a2124d3ee8c9d6d0"
+    }
+  ],
+  "freeze_control": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/freeze_corrected_execution_spec.py",
+    "bytes": 9460,
+    "sha256": "4353598d5793f38dfd27ed48f1ec38b43630bbd733890f03c3b55438ce78ed5d"
+  },
+  "profile_selector": {
+    "environment": "CUPID_REORG_PROFILE_HEIGHT",
+    "value": "3001",
+    "scope": "receiver spawn only"
+  },
+  "comparison_limits": "GCC 13 tool binaries, dependencies, selected flags, SOURCE_DATE_EPOCH and normalized diagnostic compile commands match the failed focused baseline. Source includes the frozen production change. Instrumentation, host scheduling, caches and unresolved clock differences still limit timing inference; this is not an attested shipping binary or completed sustained qualification.",
+  "expected_outcomes": "Require every original input/body/accepted/selected/recorder/resource/time check, the separately frozen storage expectation, and both inner/supervisor outcomes. Preserve all failures. No automatic retry or execution authorization."
+}

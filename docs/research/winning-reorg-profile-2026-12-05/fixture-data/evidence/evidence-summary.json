@@ -1,0 +1,29 @@
+{
+  "inner_passed": true,
+  "supervisor_passed": true,
+  "originals_unchanged": true,
+  "catalog_sha256": "7e391f6f8226eb900359bd7950258b0bb9a1d8fc87c69592d181107309b2bec4",
+  "file_count": 14,
+  "result_sha256": "c21983bd1768e4fc7c8f91b99815d7c15fff26003ff4bfb3286f2ff967e49492",
+  "supervisor_sha256": "45f19a7dde74fdc1709cfd944ae65ad465057ff31585c54fa609dde14c5f768c",
+  "archive": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/winning-reorg-fixture-export/old-selected-3000.archive",
+    "bytes": 1871732,
+    "sha256": "2f8105884a2ddce5a4774a9e5065d3a36962f38f55a6e79400628351d5ddccca"
+  },
+  "archive_commitment": "524efd5f9039876981d33302b284d2b51edf13221de1a63c0db7716fe2f670c04ed38d690bfd44bcc4c3a5d381803bcf",
+  "selected_history": {
+    "block_records": 3000,
+    "selected_height": 3000,
+    "tip": "071c748c71f8fedb987aff6ea86a97b06c77d10de86a7643a9ce7a66880a8f6e466e084a7359016518f03a99c5d57323",
+    "genesis": "02a5441bc37454fc121e0a1c3a0a29410a6e1cacdd499f663be8dac4838869c41d21296d34cf4820f98b1b5dad8da02f",
+    "work": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb90",
+    "all_records_on_selected_path": true
+  },
+  "selected_height_provenance": "Read-only immutable SQL canonical-parent walk; the archive report itself does not contain height.",
+  "inner_monotonic_seconds": 0.4727801120006916,
+  "inner_utc_span_seconds": 0.472774,
+  "supervisor_monotonic_seconds": 0.5693987539998489,
+  "supervisor_utc_span_seconds": 0.569391,
+  "scope": "Canonical history export from a verified clone; restores do not reproduce original SQLite/policy bytes."
+}

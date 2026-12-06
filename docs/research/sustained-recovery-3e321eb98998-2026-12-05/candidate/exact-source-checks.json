@@ -1,0 +1,71 @@
+{
+  "source_revision": "3e321eb98998db10019da058881cd97ea0348ef8",
+  "source_tree": "81e6b08b5eceb6ff1939cbd2c691c710f8669598",
+  "source_date_epoch": 1796533493,
+  "source_ref": "refs/heads/main",
+  "captured_at_utc": "2026-12-06T05:16:08.085966+00:00",
+  "applicable_jobs_passed": 14,
+  "runs": {
+    "core": {
+      "run_id": "47611299687",
+      "workflow_name": "Core validation",
+      "event": "push",
+      "expected_jobs": 3,
+      "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611299687",
+      "record": {
+        "relative": "hosted-checks/core.json",
+        "bytes": 10038,
+        "sha256": "9c0ba1dfa4e0d59bdcff1788a74dcd179f4284b5fb2441de28be897039ad9a98"
+      }
+    },
+    "windows": {
+      "run_id": "47611299667",
+      "workflow_name": "Windows wallet storage",
+      "event": "push",
+      "expected_jobs": 1,
+      "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611299667",
+      "record": {
+        "relative": "hosted-checks/windows.json",
+        "bytes": 2647,
+        "sha256": "84314c02242756ced230032f7165d5035e846afbc643437093df009e568370cf"
+      }
+    },
+    "macos": {
+      "run_id": "47611299727",
+      "workflow_name": "macOS wallet storage",
+      "event": "push",
+      "expected_jobs": 2,
+      "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611299727",
+      "record": {
+        "relative": "hosted-checks/macos.json",
+        "bytes": 4703,
+        "sha256": "74706971aec6f8d705f7293510c0a7340c07b5f1eeb7b969d4898208bc12e48d"
+      }
+    },
+    "node": {
+      "run_id": "47611337325",
+      "workflow_name": "Linux testnet packages",
+      "event": "workflow_dispatch",
+      "expected_jobs": 3,
+      "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611337325",
+      "record": {
+        "relative": "hosted-checks/node.json",
+        "bytes": 4626,
+        "sha256": "3b6db120b0add36cb2baa59f2330945b9bae3e7739c2de31d75fe3bb9befb9e0"
+      }
+    },
+    "wallet": {
+      "run_id": "47611340253",
+      "workflow_name": "Ubuntu testnet wallet packages",
+      "event": "workflow_dispatch",
+      "expected_jobs": 5,
+      "url": "https://github.com/cupidthecat/cupidcoin/actions/runs/47611340253",
+      "record": {
+        "relative": "hosted-checks/wallet.json",
+        "bytes": 7700,
+        "sha256": "3477ea5bdf5709b51500ff9bf880b928eaa8de95a000e27fbdec51f7cf35b3c4"
+      }
+    }
+  },
+  "scope": "Unsigned retained GH workflow records; package attestations are verified separately."
+}

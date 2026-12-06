@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "candidate": "3e321eb98998db10019da058881cd97ea0348ef8",
+  "scope": "post-qualification",
+  "base_publication_inventory_sha256": "cce8f6d03420aefb4543b1a149eac1527a2bc2febb4a9e873c5520b58f286364",
+  "files": [
+    {
+      "source": "seed-upgrade-3e321eb98998.json",
+      "original_bytes": 44695,
+      "original_sha256": "67ceb2596c5b1607f8bd68452df9950c938ba252e169bbd1ca4f6b5223dfe14a",
+      "normalized_bytes": 44695,
+      "normalized_sha256": "67ceb2596c5b1607f8bd68452df9950c938ba252e169bbd1ca4f6b5223dfe14a",
+      "replacements": {},
+      "public_path": "deployment/seed-upgrade.json.gz",
+      "public_bytes": 6287,
+      "public_sha256": "5da728171b8e3156769991ade7fb051c0f671c265b3360f48a2f62b4bc7d0546",
+      "encoding": "gzip"
+    },
+    {
+      "source": "post-upgrade-peer-check-3e321eb98998/result.json",
+      "original_bytes": 9555,
+      "original_sha256": "716b6234c25f1c5131bd805f14666011922ff59c8cff9b47d60b7150b6bf98f4",
+      "normalized_bytes": 9655,
+      "normalized_sha256": "a56aca6a54a6e29f1422517584a1a0f391d4442b0e3b48882328d919274bd5fa",
+      "replacements": {
+        "local_home_prefix": 4,
+        "mounted_home_prefix": 16
+      },
+      "public_path": "deployment/peer-check-result.json",
+      "public_bytes": 9655,
+      "public_sha256": "a56aca6a54a6e29f1422517584a1a0f391d4442b0e3b48882328d919274bd5fa",
+      "encoding": "none"
+    },
+    {
+      "source": "post-upgrade-peer-check-3e321eb98998/public-peer-probe.json",
+      "original_bytes": 2905,
+      "original_sha256": "cda97225773f217bba1ee4e2f56489afb1245917bd77c5f19e1d56e5130a5c8a",
+      "normalized_bytes": 2905,
+      "normalized_sha256": "cda97225773f217bba1ee4e2f56489afb1245917bd77c5f19e1d56e5130a5c8a",
+      "replacements": {},
+      "public_path": "deployment/public-peer-probe.json",
+      "public_bytes": 2905,
+      "public_sha256": "cda97225773f217bba1ee4e2f56489afb1245917bd77c5f19e1d56e5130a5c8a",
+      "encoding": "none"
+    },
+    {
+      "source": "post-upgrade-peer-check-3e321eb98998/public-peer-probe.stderr",
+      "original_bytes": 0,
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "normalized_bytes": 0,
+      "normalized_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "replacements": {},
+      "public_path": "deployment/public-peer-probe.stderr",
+      "public_bytes": 0,
+      "public_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "encoding": "none"
+    }
+  ],
+  "normalization_rules": [
+    {
+      "name": "local_home_prefix",
+      "original_token_sha256": "3878d7083bd9696d0486a72c7b6f8652190905e8f7141b8ccc9803710c3c7c81",
+      "replacement": "/home/LOCAL_USER"
+    },
+    {
+      "name": "mounted_home_prefix",
+      "original_token_sha256": "fa6355e775913b6aa70caa1052aec0dce1295a20adde314cd97195737ec76a30",
+      "replacement": "/mnt/c/Users/LOCAL_USER"
+    }
+  ],
+  "limits": "Separate unsigned one-operator IPv4 observations; not frozen trial inputs."
+}

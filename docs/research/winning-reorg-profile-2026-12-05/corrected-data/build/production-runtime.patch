@@ -1,0 +1,150 @@
+diff --git a/include/cupid/chainstate.hpp b/include/cupid/chainstate.hpp
+index ef8a978d666b10b41fddac9e56592561d9e67042..3bd0f47599c4b0e001a7a73b1e19d6e11754a983 100644
+--- a/include/cupid/chainstate.hpp
++++ b/include/cupid/chainstate.hpp
+@@ -66,11 +66,16 @@ struct BranchGcReport {
+ /** Explicit per-transaction deletion budget. Verification still covers every root. */
+ inline constexpr std::uint64_t MAX_BRANCH_GC_REMOVALS = 100'000;
+ 
++/** Limit newly retained canonical undo bytes in one historical branch repair. */
++inline constexpr std::size_t MAX_BRANCH_RESTORED_UNDO_BYTES = 256 * 1024;
++
+ struct BranchRestoreReport {
+     std::size_t replayed_blocks = 0;
+     std::uint64_t body_bytes = 0;
+     std::size_t restored_nodes = 0;
+     std::size_t restored_roots = 0;
++    std::size_t restored_undos = 0;
++    std::size_t restored_undo_bytes = 0;
+ };
+ 
+ struct BranchPruneReport {
+diff --git a/src/chainstate.cpp b/src/chainstate.cpp
+index 9a320cc093eaa181ccd45443e1ce3e5624aae521..10778cfa578028c08eadf90ae4eeafd1e2c94357 100644
+--- a/src/chainstate.cpp
++++ b/src/chainstate.cpp
+@@ -1154,6 +1154,56 @@ struct Chainstate::Impl {
+         return result;
+     }
+ 
++    bool retain_replayed_undo(const Chain& chain, const Hash& id, const ChainEntry& entry,
++                              std::span<const Byte> canonical, const CoinViewScope& scope,
++                              Statement& lookup, Statement& update, std::size_t remaining) {
++        scope.require_pinned();
++        lookup.bytes(1, id);
++        if (!lookup.row()) throw CoinViewError("persistent undo record is missing");
++        const auto arrival = lookup.number(0);
++        if (arrival <= 0 || static_cast<std::uint64_t>(arrival) > chain.arrival_count() ||
++            chain.arrival_id(static_cast<std::size_t>(arrival - 1)) != id)
++            throw CoinViewError("undo arrival differs from the loaded chain index");
++        const auto state_hash = fixed<48>(lookup.bytes(2, 48));
++        if (fixed<64>(lookup.bytes(1, 64)) != entry.work || entry.undo_hash() != state_hash)
++            throw CoinViewError("persistent undo commitment differs from the loaded chain index");
++        const auto retained = lookup.bytes(3, codec::MAX_DELTA_BYTES);
++        if (lookup.row()) throw CoinViewError("persistent undo record is duplicated");
++        lookup.reset();
++        scope.require_pinned();
++
++        if (retained.size() != undo_omission::SIZE) {
++            if (!std::ranges::equal(retained, canonical))
++                throw CoinViewError("stored undo differs from replayed bytes");
++            return false;
++        }
++        if (!supports_undo_omissions || !undo_omission_prefix ||
++            static_cast<std::uint64_t>(arrival) > *undo_omission_prefix)
++            throw CoinViewError("undo omission is outside the restart anchor");
++        if (undo_omission::check(retained, static_cast<std::uint64_t>(arrival), id, state_hash) !=
++            entry.undo_items())
++            throw CoinViewError("undo omission count differs from the loaded chain index");
++        // Retention is opportunistic. A large delta keeps its checked marker;
++        // ordinary reads can still reconstruct it through the existing path.
++        if (canonical.size() > remaining) return false;
++
++        const auto before = sqlite3_total_changes64(database);
++        update.bytes(1, canonical);
++        update.bytes(2, id);
++        update.number(3, arrival);
++        update.bytes(4, entry.work);
++        update.bytes(5, state_hash);
++        update.bytes(6, retained);
++        scope.require_pinned();
++        update.done();
++        if (sqlite3_changes64(database) != 1)
++            throw CoinViewError("failed to retain replayed undo");
++        update.reset();
++        scope.require_pinned();
++        require_changes(before, 1);
++        return true;
++    }
++
+     bool omit_undo_record(const Chain& chain, const Hash& id, Statement& lookup, Statement& update,
+                           const Block* archived = nullptr) {
+         lookup.bytes(1, id);
+@@ -2692,6 +2742,12 @@ BranchRestoreReport Chainstate::Impl::replay_branch(const Chain& chain, const Ha
+     {
+         const WriteViewScope scope(transaction, WritePhase::applying);
+         SqliteBranchNodes nodes(database, true, &scope);
++        std::optional<Statement> undo_lookup, undo_update;
++        if (supports_undo_omissions) {
++            undo_lookup.emplace(database, "SELECT arrival,work,state_hash,undo FROM blocks WHERE id=?1");
++            undo_update.emplace(database, "UPDATE blocks SET undo=?1 WHERE id=?2 AND arrival=?3 "
++                                          "AND work=?4 AND state_hash=?5 AND undo=?6");
++        }
+         for (const auto& id : lineage) {
+             const auto entry = chain.entry(id);
+             const auto block = read(id, entry.body_hash);
+@@ -2700,11 +2756,19 @@ BranchRestoreReport Chainstate::Impl::replay_branch(const Chain& chain, const Ha
+             const auto delta = validate_block_delta(block, headers, detail::PersistentBranchView(nodes, root),
+                 params, std::max(unix_time(), block.header.timestamp));
+             const auto items = delta.spent.size() + delta.created.size() + delta.transaction_ids.size();
+-            if (items != entry.undo_items() || entry.undo_hash() != detail::undo_commitment(id, entry.work, delta))
++            const auto canonical = codec::delta(delta);
++            if (items != entry.undo_items() || entry.undo_hash() != codec::state_hash(id, entry.work, canonical))
+                 throw CoinViewError("replayed branch undo differs from accepted history");
+             root = detail::apply_branch_delta(nodes, root, delta);
+             if (root != require_root(id))
+                 throw CoinViewError("replayed branch root differs from accepted history");
++            // Preserve this already validated delta in the same transaction as
++            // its repaired tree. Later undo reads still authenticate every row.
++            if (undo_lookup && retain_replayed_undo(chain, id, entry, canonical, scope,
++                    *undo_lookup, *undo_update, MAX_BRANCH_RESTORED_UNDO_BYTES - report.restored_undo_bytes)) {
++                ++report.restored_undos;
++                report.restored_undo_bytes += canonical.size();
++            }
+         }
+         report.replayed_blocks = lineage.size();
+         report.restored_nodes = nodes.inserted();
+@@ -2721,9 +2785,9 @@ BranchRestoreReport Chainstate::Impl::replay_branch(const Chain& chain, const Ha
+             ++report.restored_roots;
+         }
+     }
+-    require_changes(before, report.restored_nodes + report.restored_roots);
++    require_changes(before, report.restored_nodes + report.restored_roots + report.restored_undos);
+     require_tip(chain.tip());
+-    if (report.restored_nodes == 0 && report.restored_roots == 0) {
++    if (report.restored_nodes == 0 && report.restored_roots == 0 && report.restored_undos == 0) {
+         if (!transaction.close()) throw CoinViewError("branch recovery transaction cleanup failed");
+         return report;
+     }
+diff --git a/src/history_archive_main.cpp b/src/history_archive_main.cpp
+index d289f4f79a0767ea53e503ffc05b86efcc867b24..6617cd03b1aa49050d1526bac1d89238e6262971 100644
+--- a/src/history_archive_main.cpp
++++ b/src/history_archive_main.cpp
+@@ -193,6 +193,8 @@ int main(int argc, char** argv) {
+             std::cout << "{\"replayed_blocks\":" << report.replayed_blocks << ",\"body_bytes\":" << report.body_bytes
+                       << ",\"restored_nodes\":" << report.restored_nodes;
+             if (report.restored_roots) std::cout << ",\"restored_roots\":" << report.restored_roots;
++            if (report.restored_undos) std::cout << ",\"restored_undos\":" << report.restored_undos
++                                               << ",\"restored_undo_bytes\":" << report.restored_undo_bytes;
+             std::cout << ",\"archive_commitment\":\""
+                       << hex(expected) << "\"}\n";
+         } else if (command == "restore-branch-peer" && argc >= 8) {
+@@ -206,6 +208,8 @@ int main(int argc, char** argv) {
+                       << ",\"body_bytes\":" << report.branch.body_bytes
+                       << ",\"restored_nodes\":" << report.branch.restored_nodes;
+             if (report.branch.restored_roots) std::cout << ",\"restored_roots\":" << report.branch.restored_roots;
++            if (report.branch.restored_undos) std::cout << ",\"restored_undos\":" << report.branch.restored_undos
++                                                      << ",\"restored_undo_bytes\":" << report.branch.restored_undo_bytes;
+             std::cout << ",\"charged_bytes\":" << report.charged_bytes << "}\n";
+         } else if (command == "prune-branch-state" && argc == 9) {
+             const auto expected = hash_from_hex(argv[5]);

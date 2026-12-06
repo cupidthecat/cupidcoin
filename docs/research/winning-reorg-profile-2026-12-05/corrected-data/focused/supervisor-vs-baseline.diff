@@ -1,0 +1,11 @@
+--- baseline
++++ corrected
+@@ -22,7 +22,7 @@
+ LIMIT = 900
+ started = time.monotonic()
+ started_utc = datetime.now(timezone.utc).isoformat()
+-result = {'attempt':1,'configuration':'focused-instrumented-winning-recovery','started_utc':started_utc,'limit_seconds':LIMIT,
++result = {'attempt':1,'configuration':'corrected-source-instrumented-winning-recovery','started_utc':started_utc,'limit_seconds':LIMIT,
+           'harness_sha256':hashlib.sha256(HARNESS.read_bytes()).hexdigest(),
+           'plan_sha256':hashlib.sha256((OUT/'PLAN.md').read_bytes()).hexdigest(),
+           'execution_spec_sha256':args.spec_sha256,

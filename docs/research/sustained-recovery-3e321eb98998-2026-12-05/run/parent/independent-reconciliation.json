@@ -1,0 +1,395 @@
+{
+  "schema_version": 1,
+  "reviewer": "restart_cache_review, independent read-only review within the same project agent team",
+  "accepted": true,
+  "candidate": "3e321eb98998db10019da058881cd97ea0348ef8",
+  "source_tree": "81e6b08b5eceb6ff1939cbd2c691c710f8669598",
+  "source_date_epoch": 1796533493,
+  "execution_spec_sha256": "79ab5c176bb7d86ca091594e4d33dd624f9b9fbf2d768ea42c0098d2c2bbc798",
+  "run_relative": "extended-recovery-worker/corrected-release/cupid-extended-recovery-corrected-release-nbw7b6jl",
+  "reviewed_outcome": {
+    "completed": true,
+    "inner_passed": true,
+    "supervisor_passed": true,
+    "failures": []
+  },
+  "evidence_identities": {
+    "result": {
+      "bytes": 841544,
+      "sha256": "f6c62dae3ebf6b01a495417956d40642fc79b9721ae50132f4b4c5a82dd37efb"
+    },
+    "supervision": {
+      "bytes": 780,
+      "sha256": "20c4646fa68745496444ec7e3cdb1ffa67645ad5a4cb30db96a122cb98513afc"
+    },
+    "summary": {
+      "bytes": 41005,
+      "sha256": "961f18faddad04d71f8bddb9629d397ac9a3d1d5477a20188ad7705058b8ebba"
+    },
+    "catalog": {
+      "bytes": 1977730,
+      "sha256": "d85fde149652166ad9f06c8e93518e1100a13de86339429c274a49639b721712"
+    },
+    "events": {
+      "bytes": 24004303,
+      "sha256": "ffc9df941f1e17095ac2deca6ecbd39b1f90aa1bd770de4ced4ca452c7fc8735"
+    }
+  },
+  "verification_sessions": {
+    "raw_state_and_cleanup": 49472,
+    "complete_catalog": 49630,
+    "active_payment_streams": 86480,
+    "pre_run_frozen_binding": 81516
+  },
+  "input_checks": {
+    "exact_frozen_candidate_and_spec": true,
+    "all_five_control_hashes_unchanged": true,
+    "actual_extracted_node_and_history_hashes_unchanged": true,
+    "ordinary_attested_shipping_binaries": true,
+    "build_configuration": "GCC 11.4.0 on Ubuntu 22.04, Release",
+    "instrumentation_enabled": false
+  },
+  "catalog": {
+    "files": 12928,
+    "bytes": 35026270,
+    "every_file_size_and_sha256_checked": true,
+    "command_and_service_streams": 12914
+  },
+  "raw_counts": {
+    "events": 56689,
+    "event_kinds": {
+      "command_start": 6442,
+      "command_spawn": 6442,
+      "command_end": 6442,
+      "trial_start": 1,
+      "service_start": 15,
+      "service_ready": 15,
+      "signed_batch": 275,
+      "process_memory_missing": 2,
+      "process_memory_exit_resolved": 2,
+      "disposable_bytes": 120,
+      "service_stop": 15,
+      "preparation_complete": 1,
+      "resource": 9514,
+      "probe": 27033,
+      "phase": 195,
+      "converged": 63,
+      "known_body_retrieval_verified": 10,
+      "live_state_verified": 4,
+      "initial_recovery_complete": 1,
+      "active_window_start": 3,
+      "offer": 73,
+      "cold_repair_complete": 9,
+      "active_window_complete": 3,
+      "retained_trees_verified": 3,
+      "cycle_complete": 3,
+      "cutoff_prerequisites": 2,
+      "final_replay_verified": 1
+    },
+    "completed_commands": 6442,
+    "clean_service_stops": 15,
+    "rpc_probes": 17758,
+    "header_probes": 9275,
+    "receiver_resource_samples": 9514,
+    "source_resource_samples": 9381,
+    "probe_failures": 0,
+    "runtime_failure_events": 0
+  },
+  "workload": {
+    "setup_signed_batches": 215,
+    "active_payments": 60,
+    "active_amount_coins_each": "1",
+    "active_fee_coins_each": "0.00001",
+    "active_payer": "wallet-a",
+    "active_recipient": "wallet-b",
+    "active_signed_transaction_files_verified": 60,
+    "active_signed_transaction_bytes": 328920,
+    "active_mined_block_rows_verified": 3840,
+    "active_batch_max_recorded_convergence_seconds": 7.7443057210002735,
+    "common_height": 2490,
+    "initial_disconnect": 510,
+    "initial_connect": 511,
+    "initial_recovery_seconds": 49.02696878200004,
+    "initial_retrieved_bodies": 468,
+    "initial_signed_bodies": 30,
+    "preparation_seconds": 113.61315639399982,
+    "total_active_seconds": 900.0002890180021,
+    "cycles": [
+      {
+        "cycle": 1,
+        "cutoff": 2700,
+        "active_seconds": 300.00014348399964,
+        "height": 4281,
+        "accepted": 4794,
+        "growth_batches": 20,
+        "repairs": 3,
+        "probe_counts": {
+          "rpc": 6458,
+          "headers": 3369
+        },
+        "max_probe_seconds": {
+          "rpc": 1.1458897840002464,
+          "headers": 1.1011007899996912
+        },
+        "samples": 3489,
+        "source_samples": 3449,
+        "receiver_peak_rss_hwm_bytes": 25079808,
+        "source_peak_rss_hwm_bytes": 24944640,
+        "max_sampling_gap_seconds": 0.1808453230005398,
+        "live_proof_t": 478.8390568649993,
+        "first_stop_t": 478.88269709700035,
+        "tree_proof_t": 488.70319645999916
+      },
+      {
+        "cycle": 2,
+        "cutoff": 3981,
+        "active_seconds": 300.0000725860009,
+        "height": 5561,
+        "accepted": 6077,
+        "growth_batches": 20,
+        "repairs": 3,
+        "probe_counts": {
+          "rpc": 5651,
+          "headers": 2951
+        },
+        "max_probe_seconds": {
+          "rpc": 0.16087527200033946,
+          "headers": 0.07921222600089095
+        },
+        "samples": 3011,
+        "source_samples": 2968,
+        "receiver_peak_rss_hwm_bytes": 24023040,
+        "source_peak_rss_hwm_bytes": 26038272,
+        "max_sampling_gap_seconds": 0.18493405300068844,
+        "live_proof_t": 819.5656224649993,
+        "first_stop_t": 819.6106022049989,
+        "tree_proof_t": 831.2201119000001
+      },
+      {
+        "cycle": 3,
+        "cutoff": 5261,
+        "active_seconds": 300.0000729480016,
+        "height": 6841,
+        "accepted": 7360,
+        "growth_batches": 20,
+        "repairs": 3,
+        "probe_counts": {
+          "rpc": 5649,
+          "headers": 2955
+        },
+        "max_probe_seconds": {
+          "rpc": 0.20860138699936215,
+          "headers": 0.1172691859992483
+        },
+        "samples": 3014,
+        "source_samples": 2964,
+        "receiver_peak_rss_hwm_bytes": 24109056,
+        "source_peak_rss_hwm_bytes": 26947584,
+        "max_sampling_gap_seconds": 0.17559439800061227,
+        "live_proof_t": 1174.7141234689989,
+        "first_stop_t": 1174.7723077859991,
+        "tree_proof_t": 1189.9622818689986
+      }
+    ],
+    "cold_repairs": [
+      {
+        "cycle": 1,
+        "parent_height": 2175,
+        "ancestor_height": 2048,
+        "restored_bodies": 127,
+        "signed_bodies": 8,
+        "seconds": 2.5513824190002197
+      },
+      {
+        "cycle": 1,
+        "parent_height": 2303,
+        "ancestor_height": 2176,
+        "restored_bodies": 127,
+        "signed_bodies": 7,
+        "seconds": 2.5787070829992444
+      },
+      {
+        "cycle": 1,
+        "parent_height": 2431,
+        "ancestor_height": 2304,
+        "restored_bodies": 127,
+        "signed_bodies": 7,
+        "seconds": 2.55570024500048
+      },
+      {
+        "cycle": 2,
+        "parent_height": 2175,
+        "ancestor_height": 2048,
+        "restored_bodies": 127,
+        "signed_bodies": 8,
+        "seconds": 2.551224202001322
+      },
+      {
+        "cycle": 2,
+        "parent_height": 2303,
+        "ancestor_height": 2176,
+        "restored_bodies": 127,
+        "signed_bodies": 7,
+        "seconds": 2.5512048109994794
+      },
+      {
+        "cycle": 2,
+        "parent_height": 3000,
+        "ancestor_height": 2944,
+        "restored_bodies": 56,
+        "signed_bodies": 3,
+        "seconds": 1.333131866000258
+      },
+      {
+        "cycle": 3,
+        "parent_height": 2175,
+        "ancestor_height": 2048,
+        "restored_bodies": 127,
+        "signed_bodies": 8,
+        "seconds": 2.535660380999616
+      },
+      {
+        "cycle": 3,
+        "parent_height": 2303,
+        "ancestor_height": 2176,
+        "restored_bodies": 127,
+        "signed_bodies": 7,
+        "seconds": 2.7421238730003097
+      },
+      {
+        "cycle": 3,
+        "parent_height": 4281,
+        "ancestor_height": 4224,
+        "restored_bodies": 57,
+        "signed_bodies": 0,
+        "seconds": 1.3312908530006098
+      }
+    ]
+  },
+  "response_maxima": {
+    "rpc": {
+      "cycle": "cycle-1",
+      "phase": "initial-winning-recovery",
+      "seconds": 1.1458897840002464,
+      "request_seconds": 1.1451956380005868,
+      "validation_seconds": 0.0006946049998077797
+    },
+    "headers": {
+      "cycle": "cycle-1",
+      "phase": "initial-winning-recovery",
+      "seconds": 1.1011007899996912,
+      "request_seconds": 1.1011004249994585,
+      "validation_seconds": 7.889993867138401e-7
+    }
+  },
+  "resource_checks": {
+    "all_observed_rss_and_hwm_below_512_mib": true,
+    "all_required_phase_probe_and_resource_coverage_present": true,
+    "all_sampled_named_plus_open_unlinked_bytes_below_4_gib": true,
+    "all_disposable_directory_checks_below_4_gib": true,
+    "peak_sampled_named_plus_open_unlinked_bytes": 80279113,
+    "peak_disposable_directory_bytes": 216667573,
+    "max_service_stop_seconds": 0.015470067999558523,
+    "transient_missing_memory_observations": [
+      {
+        "pid": 133489,
+        "label": "command-00057",
+        "state": "State:\tR (running)",
+        "resolved_exit": 0,
+        "bounded_wait_seconds": 0.00012101399988750927
+      },
+      {
+        "pid": 133786,
+        "label": "command-00335",
+        "state": "State:\tR (running)",
+        "resolved_exit": 0,
+        "bounded_wait_seconds": 0.001095031000659219
+      }
+    ]
+  },
+  "state_checks": {
+    "four_live_state_proofs_reconciled": true,
+    "live_proofs_before_service_stops_and_maintenance": true,
+    "three_reopen_and_authenticated_tree_proofs_reconciled": true,
+    "final_reindex_after_all_live_tree_proofs": true,
+    "actual_recovered_body_observations_checked_against_final_bytes": 1470,
+    "final_archive_bytes": 3542636,
+    "final_archive_sha256": "b254ef33e60569da63ab9467e6f4570895e33d0dc7d9898b2b6584c0f7eae35c",
+    "final_reference_and_recovered_archive_bytes_identical": true,
+    "final_reference_and_recovered_anchor": "7360:c58ef3f9cd1c7a56a7b6561c1f9955720d5730cf0c94a1f48d8ff15239c6d4af804a5647f6a62f7efdbef707a8cd8101",
+    "stopped_database_comparisons": {
+      "accepted_records": {
+        "rows": 7360,
+        "sha256": "0cebca810c71e2b4498538b0d891af65641c51059e8d16a4f59add584791d55b"
+      },
+      "metadata": {
+        "rows": 7360,
+        "sha256": "ea532c31791b885d241866c0517335f1d8ce8b7d0e6ec6ff08e71dd50d9c7fbe"
+      },
+      "branch_roots": {
+        "rows": 7360,
+        "sha256": "3e0ff4a370f0703d9f20f232abba59f6fc2f5588b6e2149f6517bafb3df43258"
+      },
+      "selected_coins": {
+        "rows": 5221,
+        "sha256": "0d38f31c056b6c45a0a6e607b097d93d3f455014e2e02ff8b4970ad57d04cad5"
+      },
+      "selected_history": {
+        "rows": 7084,
+        "sha256": "c886beb435b0ab3ece6dccf66c3e859169a7047a92850ae46ed7d0bf253dc0f8"
+      },
+      "selected_tip": {
+        "rows": 1,
+        "sha256": "198b6240535394d5b5066d318f418b3758fc4324b3b7f4dddfef4f16d73befb6"
+      },
+      "all_bodies": {
+        "rows": 7360,
+        "sha256": "c974cf02448ebea93c0b11ede88f5084a0e7f7c9b5dd705de94cc00a6c96c56f"
+      },
+      "all_undo": {
+        "rows": 7360,
+        "sha256": "fa64b3fdc351382927c29ea069e4347fcaa07ebf91e8c8e56564323df9222330"
+      },
+      "materialized_nodes": {
+        "rows": 176542,
+        "sha256": "c1f4b4c771cd5bf51740f20a30a578e80027e1620483e3f708beb96af1a3ba81"
+      }
+    },
+    "stopped_databases_opened_read_only_immutable_after_empty_wal_check": true,
+    "stopped_database_files_unchanged": true
+  },
+  "cleanup": {
+    "supervisor_and_15_service_pids_absent": true,
+    "supervisor_group_or_session_matches": [],
+    "proc_stat_read_errors": []
+  },
+  "clocks": {
+    "inner": {
+      "monotonic_seconds": 1282.0011108090002,
+      "utc_span_seconds": 1409.39635,
+      "utc_minus_monotonic_seconds": 127.39523919099975
+    },
+    "supervisor": {
+      "monotonic_seconds": 1282.3348814250003,
+      "utc_span_seconds": 1409.730122,
+      "utc_minus_monotonic_seconds": 127.39524057499966
+    }
+  },
+  "hardware": {
+    "model": "13th Gen Intel(R) Core(TM) i7-13700H",
+    "logical_cpus": 20,
+    "platform_system": "Linux",
+    "platform_release": "5.15.153.1-microsoft-standard-WSL2"
+  },
+  "findings": [],
+  "caveats": [
+    "The acceptance is for this finite local regtest workload and the unchanged frozen diagnostic gates. It is not a production latency guarantee or a claim about larger or longer workloads.",
+    "The reference uses the same implementation and operator. This receipt does not supply independent operator trials, an external security review, or an independently operated rebuild.",
+    "Historical live comparisons were reconciled against the hash-pinned harness and raw ordering. The additional stopped database comparison occurred after final replay and does not substitute for those earlier live proofs.",
+    "The two missing-memory snapshots retained State R. Both mapped to transient setup commands and resolved to confirmed exit 0 within the existing 0.1-second wait. They were not observed zombie states.",
+    "Paired UTC spans exceed monotonic spans by about 127.395 seconds. Both are retained without adjustment; the cause is unestablished. Frozen duration gates use monotonic time, and no clock-cause or blanket speedup claim is made.",
+    "The 6,442 command lifecycle records exclude monitoring RPC subprocesses and header socket probes, which have their own 27,033 retained probe records.",
+    "Cleanup verification is a post-run check of the recorded supervisor and service PIDs plus all observable proc stat process-group/session fields. It found no matching survivors or read errors; it is not a continuous audit of unrelated host processes.",
+    "This is an unsigned local evidence-reconciliation receipt. Package attestation verification is separately bound in the execution specification. No node, build, network workload, publication, deployment, or mainnet action was executed during this review."
+  ]
+}

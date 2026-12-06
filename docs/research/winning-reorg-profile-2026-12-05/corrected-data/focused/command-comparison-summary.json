@@ -1,0 +1,698 @@
+{
+  "source": {
+    "path": "/mnt/c/Users/LOCAL_USER/cupidcoin/build/release-evidence-20261205/extended-recovery-worker/corrected-profile/command-comparison.json",
+    "bytes": 1039964,
+    "sha256": "1de4ecccad91be8da9f92b38875bad018bc00d82edabbdebd6eaa53280d9570e"
+  },
+  "all_18_non_poll_commands_identical_after_declared_normalization": true,
+  "normalization": "Only run directory, declared core/history executable path and the verified reconstruction-provider loopback port are normalized. Other arguments remain exact.",
+  "reconstruction_provider_bindings": {
+    "baseline": {
+      "argv": [
+        "/home/LOCAL_USER/cupid-winning-reorg-profile-0kt4ts2j/build/cupidcoin-reorg-profile",
+        "--network",
+        "regtest",
+        "--datadir",
+        "/home/LOCAL_USER/cupid-focused-recovery-profile-hsi6qwei/reference",
+        "run",
+        "--listen",
+        "127.0.0.1:46790"
+      ],
+      "endpoint": "127.0.0.1:46790",
+      "kind": "service_start",
+      "label": "reconstruction-provider",
+      "pid": 107617,
+      "t": 13.921554788999856,
+      "utc": "2026-12-06T04:17:16.397424+00:00"
+    },
+    "corrected": {
+      "argv": [
+        "/home/LOCAL_USER/cupid-retained-undo-profile-rwmarqg3/build/cupidcoin-reorg-profile",
+        "--network",
+        "regtest",
+        "--datadir",
+        "/home/LOCAL_USER/cupid-corrected-recovery-profile-i0wzypr_/reference",
+        "run",
+        "--listen",
+        "127.0.0.1:46648"
+      ],
+      "endpoint": "127.0.0.1:46648",
+      "kind": "service_start",
+      "label": "reconstruction-provider",
+      "pid": 123647,
+      "t": 14.730251113998747,
+      "utc": "2026-12-06T04:56:38.248508+00:00"
+    }
+  },
+  "preparation_non_poll_commands": 16,
+  "post_live_proof_non_poll_commands": 2,
+  "changed_command_kind": "receiver rpc-info",
+  "baseline_polls": 433,
+  "corrected_polls": 439,
+  "extra_completions": 6,
+  "explanation": "The unchanged wait_tip helper polls rpc-info until the expected tip, with a 0.10-second pause between unsuccessful observations. All differing command counts occur in that convergence wait before live state proof. The count is observed progress/response dependent; it is not a fixed transaction or recovery-work count.",
+  "other_workload_change": "None in command sequence: the 16 preparation commands and the two post-stop reopen/collection commands are identical after declared binary/run-path/provider-port normalization. No added repair or reindex command.",
+  "scope": "The direct socket monitoring probes are separate event records and are not these CLI convergence polls.",
+  "runs": {
+    "baseline": {
+      "command_count": 451,
+      "poll_count": 433,
+      "poll_first_start": 53.876719379999486,
+      "poll_last_end": 104.15705314600018,
+      "boundaries": {
+        "preparation_complete": 48.10363057399991,
+        "recovery_phase": 52.9240221630007,
+        "live_proof": 104.22787315999994,
+        "service_stops": [
+          {
+            "label": "reconstruction-provider",
+            "t": 35.034008069000265
+          },
+          {
+            "label": "profile-reference",
+            "t": 110.23890235399995
+          },
+          {
+            "label": "profile-receiver",
+            "t": 110.25428244199975
+          }
+        ]
+      },
+      "non_poll_commands": [
+        {
+          "label": "command-00001",
+          "kind": "$CORE info",
+          "phase": "preparation",
+          "start_t": 0.06504923499960569,
+          "end_t": 0.15038326200010488,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "info"
+          ]
+        },
+        {
+          "label": "command-00002",
+          "kind": "$HISTORY restore",
+          "phase": "preparation",
+          "start_t": 0.1505202280004596,
+          "end_t": 7.408121738999398,
+          "argv": [
+            "$HISTORY",
+            "restore",
+            "regtest",
+            "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/before-cycle-1.archive",
+            "$RUN/reference",
+            "7ffb931e5173ca69407bd72491c9b1702c87bd138515ff16d53bfffa365b33e45b080dabb6d8a0931759159aa5513605"
+          ]
+        },
+        {
+          "label": "command-00003",
+          "kind": "$CORE enable-branch-state",
+          "phase": "preparation",
+          "start_t": 7.408196783000676,
+          "end_t": 8.663143325999044,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/reference",
+            "enable-branch-state"
+          ]
+        },
+        {
+          "label": "command-00004",
+          "kind": "$CORE enable-block-metadata",
+          "phase": "preparation",
+          "start_t": 8.66327817399906,
+          "end_t": 9.883925846999773,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/reference",
+            "enable-block-metadata"
+          ]
+        },
+        {
+          "label": "command-00005",
+          "kind": "$CORE separate-block-bodies",
+          "phase": "preparation",
+          "start_t": 9.884000169999126,
+          "end_t": 11.021424533000754,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/reference",
+            "separate-block-bodies"
+          ]
+        },
+        {
+          "label": "command-00006",
+          "kind": "$CORE enable-undo-omissions",
+          "phase": "preparation",
+          "start_t": 11.021529018000365,
+          "end_t": 11.941681057000096,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/reference",
+            "enable-undo-omissions"
+          ]
+        },
+        {
+          "label": "command-00007",
+          "kind": "$CORE verify",
+          "phase": "preparation",
+          "start_t": 11.941740603000653,
+          "end_t": 13.918675405000613,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/reference",
+            "verify"
+          ]
+        },
+        {
+          "label": "command-00008",
+          "kind": "$CORE sync",
+          "phase": "preparation",
+          "start_t": 14.823956080999778,
+          "end_t": 35.03077877500073,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "sync",
+            "127.0.0.1:46790",
+            "--stage-losing-forks",
+            "--max-blocks",
+            "200",
+            "--max-bytes",
+            "134217728",
+            "--max-time-ms",
+            "120000"
+          ]
+        },
+        {
+          "label": "command-00009",
+          "kind": "$CORE enable-branch-state",
+          "phase": "preparation",
+          "start_t": 35.03408243599915,
+          "end_t": 36.122667793999426,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "enable-branch-state"
+          ]
+        },
+        {
+          "label": "command-00010",
+          "kind": "$CORE enable-block-metadata",
+          "phase": "preparation",
+          "start_t": 36.122731767000005,
+          "end_t": 37.11137852200045,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "enable-block-metadata"
+          ]
+        },
+        {
+          "label": "command-00011",
+          "kind": "$CORE separate-block-bodies",
+          "phase": "preparation",
+          "start_t": 37.111442692999844,
+          "end_t": 38.11728034800035,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "separate-block-bodies"
+          ]
+        },
+        {
+          "label": "command-00012",
+          "kind": "$CORE enable-undo-omissions",
+          "phase": "preparation",
+          "start_t": 38.11735656000019,
+          "end_t": 39.052560832999006,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "enable-undo-omissions"
+          ]
+        },
+        {
+          "label": "command-00013",
+          "kind": "$CORE verify",
+          "phase": "preparation",
+          "start_t": 39.05262204099927,
+          "end_t": 40.78287314000045,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "verify"
+          ]
+        },
+        {
+          "label": "command-00014",
+          "kind": "$CORE restart-anchor",
+          "phase": "preparation",
+          "start_t": 40.81930589100011,
+          "end_t": 41.71422811000048,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "restart-anchor"
+          ]
+        },
+        {
+          "label": "command-00015",
+          "kind": "$HISTORY prune-history",
+          "phase": "preparation",
+          "start_t": 41.71428713299974,
+          "end_t": 45.11117191700032,
+          "argv": [
+            "$HISTORY",
+            "prune-history",
+            "regtest",
+            "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/before-cycle-1.archive",
+            "$RUN/receiver",
+            "7ffb931e5173ca69407bd72491c9b1702c87bd138515ff16d53bfffa365b33e45b080dabb6d8a0931759159aa5513605",
+            "3200:2b52d27953ba58f421fd93bce74df7ab07f6a9d5029ba5a9cb44463108b79688c4037c036a9547a1611dc19cd09a2408",
+            "300"
+          ]
+        },
+        {
+          "label": "command-00016",
+          "kind": "$HISTORY prune-branch-state",
+          "phase": "preparation",
+          "start_t": 45.11124586799997,
+          "end_t": 48.09909402399899,
+          "argv": [
+            "$HISTORY",
+            "prune-branch-state",
+            "regtest",
+            "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/before-cycle-1.archive",
+            "$RUN/receiver",
+            "7ffb931e5173ca69407bd72491c9b1702c87bd138515ff16d53bfffa365b33e45b080dabb6d8a0931759159aa5513605",
+            "3200:2b52d27953ba58f421fd93bce74df7ab07f6a9d5029ba5a9cb44463108b79688c4037c036a9547a1611dc19cd09a2408",
+            "300",
+            "128"
+          ]
+        },
+        {
+          "label": "command-00450",
+          "kind": "$CORE --indexed-chain-metadata",
+          "phase": "after-live-proof",
+          "start_t": 110.25439695000023,
+          "end_t": 112.34969284999897,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "--indexed-chain-metadata",
+            "--disk-selected-state",
+            "--restart-anchor",
+            "3200:2b52d27953ba58f421fd93bce74df7ab07f6a9d5029ba5a9cb44463108b79688c4037c036a9547a1611dc19cd09a2408",
+            "--allow-omitted-bodies",
+            "info"
+          ]
+        },
+        {
+          "label": "command-00451",
+          "kind": "$CORE --indexed-chain-metadata",
+          "phase": "after-live-proof",
+          "start_t": 112.34976877999907,
+          "end_t": 115.32736252900031,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "--indexed-chain-metadata",
+            "--disk-selected-state",
+            "--restart-anchor",
+            "3200:2b52d27953ba58f421fd93bce74df7ab07f6a9d5029ba5a9cb44463108b79688c4037c036a9547a1611dc19cd09a2408",
+            "--allow-omitted-bodies",
+            "collect-branch-garbage"
+          ]
+        }
+      ]
+    },
+    "corrected": {
+      "command_count": 457,
+      "poll_count": 439,
+      "poll_first_start": 55.79420747599943,
+      "poll_last_end": 105.21598479400018,
+      "boundaries": {
+        "preparation_complete": 49.81901807199938,
+        "recovery_phase": 54.84125546999894,
+        "live_proof": 105.28943573299875,
+        "service_stops": [
+          {
+            "label": "reconstruction-provider",
+            "t": 35.96354181999959
+          },
+          {
+            "label": "profile-reference",
+            "t": 111.30026195199935
+          },
+          {
+            "label": "profile-receiver",
+            "t": 111.31569836000017
+          }
+        ]
+      },
+      "non_poll_commands": [
+        {
+          "label": "command-00001",
+          "kind": "$CORE info",
+          "phase": "preparation",
+          "start_t": 0.09780723499898158,
+          "end_t": 0.18862422900019737,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "info"
+          ]
+        },
+        {
+          "label": "command-00002",
+          "kind": "$HISTORY restore",
+          "phase": "preparation",
+          "start_t": 0.1887087569994037,
+          "end_t": 7.947022424999886,
+          "argv": [
+            "$HISTORY",
+            "restore",
+            "regtest",
+            "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/before-cycle-1.archive",
+            "$RUN/reference",
+            "7ffb931e5173ca69407bd72491c9b1702c87bd138515ff16d53bfffa365b33e45b080dabb6d8a0931759159aa5513605"
+          ]
+        },
+        {
+          "label": "command-00003",
+          "kind": "$CORE enable-branch-state",
+          "phase": "preparation",
+          "start_t": 7.947101021998606,
+          "end_t": 9.378012022998519,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/reference",
+            "enable-branch-state"
+          ]
+        },
+        {
+          "label": "command-00004",
+          "kind": "$CORE enable-block-metadata",
+          "phase": "preparation",
+          "start_t": 9.378072186998907,
+          "end_t": 10.478022786999645,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/reference",
+            "enable-block-metadata"
+          ]
+        },
+        {
+          "label": "command-00005",
+          "kind": "$CORE separate-block-bodies",
+          "phase": "preparation",
+          "start_t": 10.478095839998787,
+          "end_t": 11.512581834998855,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/reference",
+            "separate-block-bodies"
+          ]
+        },
+        {
+          "label": "command-00006",
+          "kind": "$CORE enable-undo-omissions",
+          "phase": "preparation",
+          "start_t": 11.51264339699992,
+          "end_t": 12.499734575998446,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/reference",
+            "enable-undo-omissions"
+          ]
+        },
+        {
+          "label": "command-00007",
+          "kind": "$CORE verify",
+          "phase": "preparation",
+          "start_t": 12.499804577999384,
+          "end_t": 14.728561430998525,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/reference",
+            "verify"
+          ]
+        },
+        {
+          "label": "command-00008",
+          "kind": "$CORE sync",
+          "phase": "preparation",
+          "start_t": 15.683079405000171,
+          "end_t": 35.96028697099973,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "sync",
+            "127.0.0.1:46648",
+            "--stage-losing-forks",
+            "--max-blocks",
+            "200",
+            "--max-bytes",
+            "134217728",
+            "--max-time-ms",
+            "120000"
+          ]
+        },
+        {
+          "label": "command-00009",
+          "kind": "$CORE enable-branch-state",
+          "phase": "preparation",
+          "start_t": 35.96361182599867,
+          "end_t": 37.14617714799897,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "enable-branch-state"
+          ]
+        },
+        {
+          "label": "command-00010",
+          "kind": "$CORE enable-block-metadata",
+          "phase": "preparation",
+          "start_t": 37.14624203999847,
+          "end_t": 38.11279818099865,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "enable-block-metadata"
+          ]
+        },
+        {
+          "label": "command-00011",
+          "kind": "$CORE separate-block-bodies",
+          "phase": "preparation",
+          "start_t": 38.112860160999844,
+          "end_t": 39.109971256999415,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "separate-block-bodies"
+          ]
+        },
+        {
+          "label": "command-00012",
+          "kind": "$CORE enable-undo-omissions",
+          "phase": "preparation",
+          "start_t": 39.11003211499883,
+          "end_t": 39.95865758799846,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "enable-undo-omissions"
+          ]
+        },
+        {
+          "label": "command-00013",
+          "kind": "$CORE verify",
+          "phase": "preparation",
+          "start_t": 39.95873336399927,
+          "end_t": 41.53408016399953,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "verify"
+          ]
+        },
+        {
+          "label": "command-00014",
+          "kind": "$CORE restart-anchor",
+          "phase": "preparation",
+          "start_t": 41.57378298599906,
+          "end_t": 42.5657178879992,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "restart-anchor"
+          ]
+        },
+        {
+          "label": "command-00015",
+          "kind": "$HISTORY prune-history",
+          "phase": "preparation",
+          "start_t": 42.565780352999354,
+          "end_t": 46.543564259998675,
+          "argv": [
+            "$HISTORY",
+            "prune-history",
+            "regtest",
+            "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/before-cycle-1.archive",
+            "$RUN/receiver",
+            "7ffb931e5173ca69407bd72491c9b1702c87bd138515ff16d53bfffa365b33e45b080dabb6d8a0931759159aa5513605",
+            "3200:2b52d27953ba58f421fd93bce74df7ab07f6a9d5029ba5a9cb44463108b79688c4037c036a9547a1611dc19cd09a2408",
+            "300"
+          ]
+        },
+        {
+          "label": "command-00016",
+          "kind": "$HISTORY prune-branch-state",
+          "phase": "preparation",
+          "start_t": 46.54363209699841,
+          "end_t": 49.81147576699914,
+          "argv": [
+            "$HISTORY",
+            "prune-branch-state",
+            "regtest",
+            "/home/LOCAL_USER/cupid-extended-recovery-release-domvfz5t/before-cycle-1.archive",
+            "$RUN/receiver",
+            "7ffb931e5173ca69407bd72491c9b1702c87bd138515ff16d53bfffa365b33e45b080dabb6d8a0931759159aa5513605",
+            "3200:2b52d27953ba58f421fd93bce74df7ab07f6a9d5029ba5a9cb44463108b79688c4037c036a9547a1611dc19cd09a2408",
+            "300",
+            "128"
+          ]
+        },
+        {
+          "label": "command-00456",
+          "kind": "$CORE --indexed-chain-metadata",
+          "phase": "after-live-proof",
+          "start_t": 111.31587025599947,
+          "end_t": 113.49306101000002,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "--indexed-chain-metadata",
+            "--disk-selected-state",
+            "--restart-anchor",
+            "3200:2b52d27953ba58f421fd93bce74df7ab07f6a9d5029ba5a9cb44463108b79688c4037c036a9547a1611dc19cd09a2408",
+            "--allow-omitted-bodies",
+            "info"
+          ]
+        },
+        {
+          "label": "command-00457",
+          "kind": "$CORE --indexed-chain-metadata",
+          "phase": "after-live-proof",
+          "start_t": 113.49312823699984,
+          "end_t": 116.78359176999948,
+          "argv": [
+            "$CORE",
+            "--network",
+            "regtest",
+            "--datadir",
+            "$RUN/receiver",
+            "--indexed-chain-metadata",
+            "--disk-selected-state",
+            "--restart-anchor",
+            "3200:2b52d27953ba58f421fd93bce74df7ab07f6a9d5029ba5a9cb44463108b79688c4037c036a9547a1611dc19cd09a2408",
+            "--allow-omitted-bodies",
+            "collect-branch-garbage"
+          ]
+        }
+      ]
+    }
+  }
+}

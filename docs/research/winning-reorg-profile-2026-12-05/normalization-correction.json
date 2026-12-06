@@ -1,0 +1,11 @@
+{
+  "reason": "Match the Python source literal including its escaped newline; the decoded value had not matched source bytes.",
+  "original_evidence_modified": false,
+  "source_original_sha256": "e8929338745afbaf1963b0f85a3e9ddfd5a3370b06886ec5c23a31896dd4f667",
+  "old_public_helper_sha256": "e7900011790d01a1f04ca3c8acc3afaf9375278245a254fee9159ffd98e61ea3",
+  "new_public_helper_sha256": "7dbbc10233d56f637664eb0eb5b91ae0f6aaa44b64c1126b5271fb5f738ea7fd",
+  "old_public_provenance_sha256": "891086e3b31dc7466615d7d4dc8fbbe1470662b20a282592aa3f2c83a2789580",
+  "old_public_manifest_sha256": "1d9e26d6124b748b40afb9ac6b93626948410c939d3ae0fb41376c98c1d61927",
+  "new_public_manifest_sha256": "d62099135e5c93e89984d701e53b9e686a44238299618c0221d68f0abb794eba",
+  "changed_public_source_literal_only": true
+}

@@ -1,0 +1,16 @@
+{
+  "attempt": 1,
+  "configuration": "focused-instrumented-winning-recovery",
+  "started_utc": "2026-12-06T04:16:59.933878+00:00",
+  "limit_seconds": 900,
+  "harness_sha256": "898f48b49cb0429b54c8c40ef64d48f0da13cafb242096b9c3d3ebe6f9f2f7c3",
+  "plan_sha256": "33809fb476d7ad05558c9956917e26b56e802dab3972b6fda40d0ad496b347fd",
+  "execution_spec_sha256": "c4f168374bc328533fced2125f2a5fd19bd5406ee3023babf2f03c7e69cb8f03",
+  "timed_out": false,
+  "leftover_process_group": false,
+  "pid": 107604,
+  "returncode": 1,
+  "elapsed_seconds": 120.66318088699882,
+  "finished_utc": "2026-12-06T04:19:10.955839+00:00",
+  "passed": false
+}

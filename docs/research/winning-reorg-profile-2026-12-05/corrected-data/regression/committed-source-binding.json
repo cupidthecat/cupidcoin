@@ -1,0 +1,11 @@
+{
+  "source_revision": "c7028f4114b79f53c7c928833fd28e002ffa65d8",
+  "parent": "f1a4983f96113b57d0b82e8432c7c398ff03e9cf",
+  "source_tree": "81e6b08b5eceb6ff1939cbd2c691c710f8669598",
+  "source_epoch": 1796532657,
+  "full_patch_sha256": "8761864566308b1916484972b38f895edeb7713c54a3646a71ba183548a06051",
+  "regression_record_sha256": "69ddbf4d330a71de38b0318ba6493601250959b1286a7d6859c1452d77b8cb1d",
+  "complete_committed_diff_matches_frozen_tested_patch": true,
+  "clean_worktree": true,
+  "verified_at_utc": "2026-12-06T04:53:23.3688147Z"
+}
