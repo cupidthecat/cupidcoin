@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace cupid::transport {
 using Clock = std::chrono::steady_clock;
@@ -50,6 +51,25 @@ Clock::time_point deadline_after(Clock::time_point now, Clock::duration duration
 int poll_timeout(Clock::time_point deadline);
 void validate_service_limits(const ServeLimits& limits);
 Socket listen_socket(const PeerEndpoint& endpoint);
+
+/** A fixed-size ring of accept-attempt expiry times. The owner charges a slot
+ * before calling accept, so transient failures cannot bypass the rate bound. */
+class AcceptRate {
+public:
+    explicit AcceptRate(std::size_t limit) : expiries_(limit, Clock::time_point::min()) {
+        assert(limit != 0);
+    }
+    Clock::time_point ready_at() const noexcept { return expiries_[next_]; }
+    bool consume(Clock::time_point now) {
+        if (now < ready_at()) return false;
+        expiries_[next_] = deadline_after(now, std::chrono::seconds(1), "serve accept");
+        next_ = (next_ + 1) % expiries_.size();
+        return true;
+    }
+private:
+    std::vector<Clock::time_point> expiries_;
+    std::size_t next_ = 0;
+};
 
 struct AcceptedSocket {
     Socket socket;

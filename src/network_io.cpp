@@ -45,7 +45,8 @@ int poll_timeout(Clock::time_point deadline) {
 }
 void validate_service_limits(const ServeLimits& limits) {
     if (limits.max_peers == 0 || limits.max_peers > 1024 ||
-        limits.max_accepts_per_round == 0 || limits.max_accepts_per_round > 1024)
+        limits.max_accepts_per_round == 0 || limits.max_accepts_per_round > 1024 ||
+        limits.max_accepts_per_second == 0 || limits.max_accepts_per_second > 1024)
         throw Error("serve peer and accept limits must be in 1..1024");
     if (limits.max_buffer_bytes < PEER_HEADER_BYTES)
         throw Error("serve buffer limit cannot hold one peer's frame headers");

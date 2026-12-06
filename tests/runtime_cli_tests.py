@@ -185,9 +185,10 @@ def invalid_arguments(root):
              ["--sync-only", "127.0.0.1:29001", "--sync-only", "127.0.0.1:29001"],
              [*base, "--listen", "[::1]:29002", "--listen", "127.0.0.2:29003"],
              [*base, "--max-outbound", "65"], [*base, "--max-buffer-bytes", "57"],
+             [*base, "--max-accepts-per-second", "1025"],
              [*base, "--retry-initial-ms", "61", "--retry-max-ms", "60"],
              [*base, "--connect", "127.0.0.1:29002", "--max-buffer-bytes", "58"]]
-    singleton = ["--max-outbound", "--max-peers", "--max-buffer-bytes", "--max-blocks", "--max-bytes",
+    singleton = ["--max-outbound", "--max-peers", "--max-buffer-bytes", "--max-accepts-per-second", "--max-blocks", "--max-bytes",
                  "--max-time-ms", "--refresh-ms", "--limit-interval-ms", "--retry-initial-ms", "--retry-max-ms",
                  "--discover-port"]
     for flag in singleton:

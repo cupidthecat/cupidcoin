@@ -55,6 +55,9 @@ struct ServeLimits {
     std::size_t max_io_bytes_per_peer = 65'536;
     std::chrono::milliseconds idle_timeout{5'000};
     std::chrono::milliseconds max_lifetime{60'000};
+    /** Shared accept syscall allowance across both listeners in a rolling second.
+     * Failed and refused attempts consume credit as well. */
+    std::size_t max_accepts_per_second = 128;
 };
 
 /**
@@ -72,9 +75,11 @@ struct ServeLimits {
  * Buffer-credit exhaustion closes that connection before admitting its next
  * payload or response; an ACK is prepared before submitting a transaction.
  * Other peers keep their credits.
+ * Both listener families share a rolling accept-attempt allowance. Exhausting it
+ * pauses new accepts without pausing existing sessions or outbound work.
  * max_connections counts every accepted socket, including rejected connections.
  * After a finite count, admitted peers drain through completion or their deadlines.
- * Zero keeps accepting until the process stops. Peer/accept limits must be 1..1024,
+ * Zero keeps accepting until the process stops. Peer and both accept limits must be 1..1024,
  * buffer bytes at least 58, and the I/O quantum 1..MAX_BLOCK_BYTES+29. Durations must
  * be positive and representable as steady-clock deadlines; invalid limits throw.
  */

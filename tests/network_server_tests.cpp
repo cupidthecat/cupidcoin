@@ -1,5 +1,8 @@
 // Copyright (c) 2026 The CupidCoin developers. Distributed under the MIT license.
 #include "cupid/network.hpp"
+#ifndef CUPID_TEST_OLD_SERVER
+#include "../src/network_io.hpp"
+#endif
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -27,6 +30,7 @@ static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
 constexpr std::size_t RECORDS = 128;
 struct PeerRecord {
     std::atomic<int> fd{-1};
+    std::atomic<std::uint64_t> accepted_ns{0};
     std::atomic<std::uint64_t> received{0}, sent{0}, closed{0};
 };
 struct Counters {
@@ -36,6 +40,7 @@ struct Counters {
     std::atomic<std::uint64_t> max_send_request{0}, max_recv_request{0};
     std::atomic<std::uint64_t> short_sends{0}, short_reads{0}, injected_again{0}, real_again{0};
     std::atomic<std::uint64_t> block_first_output{0}, instrumentation_error{0};
+    std::atomic<std::uint64_t> accept_attempts{0}, first_attempt_ns{0}, inject_accept_failure{0}, polls{0};
     std::array<PeerRecord, RECORDS> peers;
 };
 struct LocalPeer {
@@ -101,7 +106,18 @@ extern "C" int __real_poll(pollfd*, nfds_t, int);
 
 extern "C" int __wrap_accept4(int fd, sockaddr* address, socklen_t* size, int flags) {
     using namespace test_io;
-    if (counters) { listener = fd; ++accept_calls; }
+    std::uint64_t attempt_ns = 0;
+    if (counters) {
+        listener = fd;
+        ++accept_calls;
+        attempt_ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+        if (counters->accept_attempts.fetch_add(1) == 0) counters->first_attempt_ns.store(attempt_ns);
+        if (counters->inject_accept_failure.exchange(0) != 0) {
+            errno = ECONNABORTED;
+            return -1;
+        }
+    }
     const auto accepted = __real_accept4(fd, address, size, flags);
     if (accepted < 0 || !counters) return accepted;
     const auto record = static_cast<std::size_t>(counters->accepted.load());
@@ -114,6 +130,7 @@ extern "C" int __wrap_accept4(int fd, sockaddr* address, socklen_t* size, int fl
         if (counters->peers[i].fd.load() == accepted) { counters->reused.fetch_add(1); break; }
     *slot = LocalPeer{accepted, record, 0, 0, 0};
     counters->peers[record].fd.store(accepted);
+    counters->peers[record].accepted_ns.store(attempt_ns);
     const auto active = counters->active.fetch_add(1) + 1;
     maximum(counters->peak_active, active);
     counters->accepted.store(record + 1);
@@ -171,6 +188,7 @@ extern "C" int __wrap_poll(pollfd* descriptors, nfds_t count, int timeout) {
     using namespace test_io;
     if (counters) {
         finish_round();
+        counters->polls.fetch_add(1);
         counters->first_received_at_poll.store(counters->peers[0].received.load());
         if (counters->active.load() >= peer_limit) {
             counters->polls_at_cap.fetch_add(1);
@@ -487,6 +505,61 @@ void check_quanta(const test_io::Counters& stats, const ServeLimits& limits) {
                 stats.max_recv_request.load() <= limits.max_io_bytes_per_peer,
             "combined receive/send progress and syscall requests respect the peer byte quantum");
     require(stats.max_io_calls.load() <= 16, "short transfers and EAGAIN respect the peer syscall-attempt quantum");
+}
+
+void accept_rate_window() {
+    transport::AcceptRate rate(2);
+    const auto start = Clock::time_point{};
+    require(rate.consume(start) && rate.consume(start + 250ms), "accept window permits its configured burst");
+    require(!rate.consume(start + 999ms) && rate.ready_at() == start + 1s,
+            "no third attempt fits inside the rolling second");
+    require(rate.consume(start + 1s) && !rate.consume(start + 1249ms) &&
+                rate.ready_at() == start + 1250ms,
+            "each slot returns at its own deadline, not a fixed-window reset");
+    require(rate.consume(start + 1250ms) && !rate.consume(start + 1999ms),
+            "the ring wraps without losing the rolling bound");
+    require(rate.consume(start + 10s) && rate.consume(start + 10s) && !rate.consume(start + 10s),
+            "idle time restores the full allowance but does not accumulate additional credit");
+}
+
+void accept_rate_service(const std::filesystem::path& directory, const KeyPair& key) {
+    ConsensusParams params;
+    const auto block = seed(directory, key);
+    const std::array<BlockHeader, 1> offered{block.header};
+    SharedCounters shared;
+    auto& stats = shared.get();
+    ServeLimits limits;
+    limits.max_peers = 2;
+    limits.max_accepts_per_round = 1;
+    limits.max_accepts_per_second = 1;
+    stats.inject_accept_failure.store(1);
+    const auto port = free_port();
+    Child server([&] {
+        Node node(directory, params);
+        test_io::begin(stats, limits.max_peers);
+        serve(node, port, 2, limits);
+    });
+    auto first = connect_raw(port);
+    handshake(first.get(), params);
+    auto waiting = connect_raw(port);
+    send_all(waiting.get(), frame(HELLO, hello(params)));
+    request_headers(first.get(), params, offered);
+    close_page(first.get());
+    require(expect_frame(waiting.get(), HELLO) == hello(params), "queued connection resumes after rate expiry");
+    request_headers(waiting.get(), params, offered);
+    close_page(waiting.get());
+    server.finish();
+    const auto initial = stats.first_attempt_ns.load();
+    const auto accepted = stats.peers[0].accepted_ns.load();
+    const auto next = stats.peers[1].accepted_ns.load();
+    // The exact boundary is exercised in accept_rate_window. Allow scheduling
+    // between the production clock read and the instrumented syscall here.
+    require(stats.accept_attempts.load() == 3 && initial != 0 && accepted >= initial && next >= accepted &&
+                accepted - initial >= 900'000'000 && next - accepted >= 900'000'000,
+            "a transient failure and each successful accept consume the same rate allowance");
+    require(stats.polls.load() < 1000, "a rate-limited pending listener does not busy-poll");
+    check_counts(stats, 2, limits.max_peers);
+    check_quanta(stats, limits);
 }
 
 void fragmented_pipeline(const std::filesystem::path& directory, const KeyPair& key) {
@@ -1003,6 +1076,8 @@ void invalid_limits(const std::filesystem::path& directory) {
     limits = {}; limits.max_peers = 1025; cases.push_back(limits);
     limits = {}; limits.max_accepts_per_round = 0; cases.push_back(limits);
     limits = {}; limits.max_accepts_per_round = 1025; cases.push_back(limits);
+    limits = {}; limits.max_accepts_per_second = 0; cases.push_back(limits);
+    limits = {}; limits.max_accepts_per_second = 1025; cases.push_back(limits);
     limits = {}; limits.max_buffer_bytes = PEER_HEADERS - 1; cases.push_back(limits);
     limits = {}; limits.max_io_bytes_per_peer = 0; cases.push_back(limits);
     limits = {}; limits.max_io_bytes_per_peer = MAX_BLOCK_BYTES + FRAME_HEADER + 1; cases.push_back(limits);
@@ -1033,6 +1108,8 @@ int main(int argc, char** argv) {
 #ifndef CUPID_TEST_OLD_SERVER
         if (!isolation_only) {
             const auto bob = KeyPair::generate();
+            accept_rate_window();
+            accept_rate_service(temporary.path / "accept-rate", alice);
             fragmented_pipeline(temporary.path / "fragmented", alice);
             unwritable_peer_fairness(temporary.path / "output-fairness", alice);
             eagain_idle_deadline(temporary.path / "eagain-idle", alice);
