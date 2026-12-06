@@ -1,0 +1,223 @@
+{
+  "collected_workflow_results": [
+    {
+      "command": [
+        "gh",
+        "run",
+        "view",
+        "47598459676",
+        "--repo",
+        "cupidthecat/cupidcoin",
+        "--json",
+        "databaseId,name,headSha,headBranch,event,status,conclusion,url,createdAt,updatedAt,jobs",
+        "--jq",
+        "{databaseId,name,headSha,headBranch,event,status,conclusion,url,createdAt,updatedAt,jobs:[.jobs[]|{name,status,conclusion,startedAt,completedAt,url,steps:[.steps[]|{name,status,conclusion}]}]}"
+      ],
+      "file": "workflows/core.json",
+      "retrieved_at_utc": "2026-12-06T02:45:58.346664+00:00",
+      "sha256": "7a6eedcf2316a2aa9d70afd085b35de4796022acb0439c60d38985fd7e19621f"
+    },
+    {
+      "command": [
+        "gh",
+        "run",
+        "view",
+        "47598203273",
+        "--repo",
+        "cupidthecat/cupidcoin",
+        "--json",
+        "databaseId,name,headSha,headBranch,event,status,conclusion,url,createdAt,updatedAt,jobs",
+        "--jq",
+        "{databaseId,name,headSha,headBranch,event,status,conclusion,url,createdAt,updatedAt,jobs:[.jobs[]|{name,status,conclusion,startedAt,completedAt,url,steps:[.steps[]|{name,status,conclusion}]}]}"
+      ],
+      "file": "workflows/windows-wallet.json",
+      "retrieved_at_utc": "2026-12-06T02:45:59.087784+00:00",
+      "sha256": "adef37d707aa77b7c1bd40e21bfb408fa751db994ed382f79a974fdb6ce60398"
+    },
+    {
+      "command": [
+        "gh",
+        "run",
+        "view",
+        "47598203230",
+        "--repo",
+        "cupidthecat/cupidcoin",
+        "--json",
+        "databaseId,name,headSha,headBranch,event,status,conclusion,url,createdAt,updatedAt,jobs",
+        "--jq",
+        "{databaseId,name,headSha,headBranch,event,status,conclusion,url,createdAt,updatedAt,jobs:[.jobs[]|{name,status,conclusion,startedAt,completedAt,url,steps:[.steps[]|{name,status,conclusion}]}]}"
+      ],
+      "file": "workflows/macos-wallet.json",
+      "retrieved_at_utc": "2026-12-06T02:45:59.953433+00:00",
+      "sha256": "14dd3f2caf43af25ca777417ef56a45bc3d052a9a33f3f00e1c4d7ee073d82b1"
+    }
+  ],
+  "copied_files": [
+    {
+      "original_sha256": "5241c0eaa0e0001126d54f82102d87693e65fc3ce73dc0c3c526832c3a67a9a4",
+      "published": "verified-packages.json",
+      "published_sha256": "1c662c15f40487bc1a11d2c7791a80c15c67b645357931d8a06a904c22335ea0",
+      "source": "candidate-4d3ed9ecc194/verified-packages.json",
+      "transformation": "CRLF to LF"
+    },
+    {
+      "original_sha256": "7138f6e4f2b6dc779c32d397a50884e90f924bdb905896b1bcc9b9d3c3c718f3",
+      "published": "verification-environment.json",
+      "published_sha256": "fe875f29da87f63441224621da216f512342536fe9ff9a5c58b53d296c55f7ca",
+      "source": "candidate-4d3ed9ecc194/verification-environment.json",
+      "transformation": "CRLF to LF"
+    },
+    {
+      "original_sha256": "dbfc2524d1c9e9b656837e6898ebe7326dca89042f894919d3d089b3be824343",
+      "published": "package-workflows.json",
+      "published_sha256": "f5132160e7ddc5c1d9237261914db2533a557cbad4b53ec122d3a9eb5768037e",
+      "source": "candidate-4d3ed9ecc194/package-workflows.json",
+      "transformation": "CRLF to LF"
+    },
+    {
+      "original_sha256": "315bfd6a6ece72bd4fb185f847938bf8f784343364a8e5f99eb79a7c7ddfa1ad",
+      "published": "local-execution.json",
+      "published_sha256": "315bfd6a6ece72bd4fb185f847938bf8f784343364a8e5f99eb79a7c7ddfa1ad",
+      "source": "candidate-4d3ed9ecc194/local-execution.json",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "2a9d8be0f762f0b34d0f242414a2044c74dac3f576bb1d7998bf21eb283b5897",
+      "published": "local-x86-package-qualification.json",
+      "published_sha256": "2a9d8be0f762f0b34d0f242414a2044c74dac3f576bb1d7998bf21eb283b5897",
+      "source": "candidate-4d3ed9ecc194/local-x86-package-qualification.json",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "98ecc5865b003c6fe647ef85a03e7afee234fca3db9ec2f4720bf91471e35188",
+      "published": "package-internal-identities.json",
+      "published_sha256": "98ecc5865b003c6fe647ef85a03e7afee234fca3db9ec2f4720bf91471e35188",
+      "source": "candidate-4d3ed9ecc194/package-internal-identities.json",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "1a66f08feb4d72a0404b94177c5605f07a534b0b8c5d451f9f6952454d5e5d1b",
+      "published": "public-peer-probe.json",
+      "published_sha256": "1a66f08feb4d72a0404b94177c5605f07a534b0b8c5d451f9f6952454d5e5d1b",
+      "source": "candidate-4d3ed9ecc194/public-peer-probe.json",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "published": "public-peer-probe.stderr",
+      "published_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source": "candidate-4d3ed9ecc194/public-peer-probe.stderr",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "87921b7d333fad4ea81fff7360dfc5fe03e94fe11e3cbd09cb3ccf89e81e9219",
+      "published": "attestations/sha256-27aedef8565f432006292909b62d125be17135b6818f9cb6dd83e8d67be41b2b.jsonl",
+      "published_sha256": "87921b7d333fad4ea81fff7360dfc5fe03e94fe11e3cbd09cb3ccf89e81e9219",
+      "source": "candidate-4d3ed9ecc194/attestations/sha256-27aedef8565f432006292909b62d125be17135b6818f9cb6dd83e8d67be41b2b.jsonl",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "858280f9e2775399cf96d43c3d0d5a2648afdc409d1d58db5db6709d36274777",
+      "published": "attestations/sha256-5049e65b4f23f24bd86895b7e19b1df07f9a74de7212de5f26faf6d9d09773cb.jsonl",
+      "published_sha256": "858280f9e2775399cf96d43c3d0d5a2648afdc409d1d58db5db6709d36274777",
+      "source": "candidate-4d3ed9ecc194/attestations/sha256-5049e65b4f23f24bd86895b7e19b1df07f9a74de7212de5f26faf6d9d09773cb.jsonl",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "87921b7d333fad4ea81fff7360dfc5fe03e94fe11e3cbd09cb3ccf89e81e9219",
+      "published": "attestations/sha256-9ef59c63cead1e7627169f44f9e87d0f1bcdba2603bc068ec569fc12d694d741.jsonl",
+      "published_sha256": "87921b7d333fad4ea81fff7360dfc5fe03e94fe11e3cbd09cb3ccf89e81e9219",
+      "source": "candidate-4d3ed9ecc194/attestations/sha256-9ef59c63cead1e7627169f44f9e87d0f1bcdba2603bc068ec569fc12d694d741.jsonl",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "858280f9e2775399cf96d43c3d0d5a2648afdc409d1d58db5db6709d36274777",
+      "published": "attestations/sha256-bc7264640baafb2f4c10f4132323c536619b6b4eeb3239d9e8c90fd957a6972e.jsonl",
+      "published_sha256": "858280f9e2775399cf96d43c3d0d5a2648afdc409d1d58db5db6709d36274777",
+      "source": "candidate-4d3ed9ecc194/attestations/sha256-bc7264640baafb2f4c10f4132323c536619b6b4eeb3239d9e8c90fd957a6972e.jsonl",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "c53f1f571d577d99ba672d72d984fc4faca8d459a1f61d4d06f37adb2628877f",
+      "published": "node/linux-aarch64/qualification.json",
+      "published_sha256": "c53f1f571d577d99ba672d72d984fc4faca8d459a1f61d4d06f37adb2628877f",
+      "source": "candidate-4d3ed9ecc194/node/linux-aarch64/qualification.json",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "dba459be25717cfe46776af2d30e462090c2d40dc52311601b2f994c1fce9bed",
+      "published": "node/linux-aarch64/SHA256SUMS",
+      "published_sha256": "dba459be25717cfe46776af2d30e462090c2d40dc52311601b2f994c1fce9bed",
+      "source": "candidate-4d3ed9ecc194/node/linux-aarch64/SHA256SUMS",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "960c76e96606d87a8fd52669b5d1d746e84ff7625e46deccb3b351987732d321",
+      "published": "node/linux-x86_64/qualification.json",
+      "published_sha256": "960c76e96606d87a8fd52669b5d1d746e84ff7625e46deccb3b351987732d321",
+      "source": "candidate-4d3ed9ecc194/node/linux-x86_64/qualification.json",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "fe80751d7156ec24ad948513e9da3adcb840be5bf237affe39d3d2738a3c931a",
+      "published": "node/linux-x86_64/SHA256SUMS",
+      "published_sha256": "fe80751d7156ec24ad948513e9da3adcb840be5bf237affe39d3d2738a3c931a",
+      "source": "candidate-4d3ed9ecc194/node/linux-x86_64/SHA256SUMS",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "c1abbc0a93243128f386c575d4a30ab535d0b60bd4a7ff2206265c9a775e3eb1",
+      "published": "wallet/wallet-amd64/SHA256SUMS",
+      "published_sha256": "c1abbc0a93243128f386c575d4a30ab535d0b60bd4a7ff2206265c9a775e3eb1",
+      "source": "candidate-4d3ed9ecc194/wallet/wallet-amd64/SHA256SUMS",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "7105180fef0fb330360727f705ef3e6264524edf492a60d51ffce2e70fe9f0d0",
+      "published": "wallet/wallet-arm64/SHA256SUMS",
+      "published_sha256": "7105180fef0fb330360727f705ef3e6264524edf492a60d51ffce2e70fe9f0d0",
+      "source": "candidate-4d3ed9ecc194/wallet/wallet-arm64/SHA256SUMS",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "6c10518b152eaffcf67f74f2e5766f335d12df5af374b09e475c6e363d06110d",
+      "published": "wallet/wallet-install-amd64/qualification.json",
+      "published_sha256": "6c10518b152eaffcf67f74f2e5766f335d12df5af374b09e475c6e363d06110d",
+      "source": "candidate-4d3ed9ecc194/wallet/wallet-install-amd64/qualification.json",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "30422f68332eb141e0449e0902857cff5c8c65b023986d78b0d698fc6f16fa83",
+      "published": "wallet/wallet-install-arm64/qualification.json",
+      "published_sha256": "30422f68332eb141e0449e0902857cff5c8c65b023986d78b0d698fc6f16fa83",
+      "source": "candidate-4d3ed9ecc194/wallet/wallet-install-arm64/qualification.json",
+      "transformation": "none"
+    },
+    {
+      "original_sha256": "2d77e9403201fd7506e887a98eb8356ba4469ba6e3dd09d70fd98c566e01d21c",
+      "published": "exercise-downloaded-candidate.py",
+      "published_sha256": "69c9ea88926254f6b0184c9c1aaba4760092e737e43bfb760cfe2bb95ed9a3a7",
+      "source": "exercise_downloaded_candidate.py",
+      "transformation": "CRLF to LF; argparse input/output paths replace workstation-relative paths; reports use a newly created output directory"
+    },
+    {
+      "original_sha256": "d72c9f69a802c04a8a4bc1f9912535fbd6bfa98028976ca0a825ad346862e0f3",
+      "published": "retained-bundle-verification.json",
+      "published_sha256": "d06870ba7fc62b44a3e9dca777d24e3836f74d984a24a15df3200e6d4775a2ad",
+      "source": "candidate-4d3ed9ecc194/retained-bundle-verification.json",
+      "transformation": "CRLF to LF"
+    }
+  ],
+  "executed_verification_driver_sha256": "e02899875dd46a96e8fa361b0f113477da03816b6e7a03c5393654c051a036b9",
+  "independently_operated_rebuild": false,
+  "local_execution_host": {
+    "machine": "x86_64",
+    "python": "3.12.3",
+    "release": "5.15.153.1-microsoft-standard-WSL2",
+    "system": "Linux"
+  },
+  "package_binaries_included": false,
+  "publication_scope": "Unsigned evidence inventory; signed attestation bundles are preserved byte-for-byte.",
+  "source_identities_sha256": "c18cd01cb71acb74739942c3542aa2f4f4eb6b2915dc4c245328ef83d3c35615",
+  "source_revision": "4d3ed9ecc194ddd6a1c82a69c311ee5115038c70"
+}
